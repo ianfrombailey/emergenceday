@@ -28,7 +28,7 @@ UBOOL GIsCriticalError;
 UBOOL GIsAffectingClassDefaultObject;
 UBOOL GIsAsyncLoading;
 FOutputDevice* GError;
-FOutputDevice* GWarn;
+FFeedbackContext* GWarn;
 UBOOL GIsUCCMake;
 UBOOL GIsClient;
 UBOOL GIsServer;
@@ -759,6 +759,34 @@ void* UObject::GetInterfaceAddress(const UClass* interface)
 FReloadObjectArc* GReloadObjectArc;
 FCallbackEvent* GCallbackEvent;
 
+template <class... Args>
+void FCallbackEvent::SendToAll(DWORD type, Args... args)
+{
+    // a device can take itself off the list
+    for (INT i = 0; i < Devices[type].Num(); i++)
+        Devices[type](i)->Send(type, args...);
+}
+void FCallbackEvent::Send(DWORD type, const TCHAR* text, UObject* object) { SendToAll(type, text, object); }
+void FCallbackEvent::Send(DWORD type, FViewport* viewport, DWORD message) { SendToAll(type, viewport, message); }
+void FCallbackEvent::Send(DWORD type, UObject* object) { SendToAll(type, object); }
+void FCallbackEvent::Send(DWORD type, FEdMode* mode) { SendToAll(type, mode); }
+void FCallbackEvent::Send(DWORD type, const FVector& position) { SendToAll<const FVector&>(type, position); }
+void FCallbackEvent::Send(DWORD type, DWORD flag) { SendToAll(type, flag); }
+void FCallbackEvent::Send(DWORD type) { SendToAll(type); }
+
+void FCallbackEvent::Unregister(DWORD type, FCallbackEventDevice* device)
+{
+    for (INT i = Devices[type].Num() - 1; i >= 0; i--)
+        if (Devices[type](i) == device)
+            Devices[type].Remove(i);
+}
+
+void FCallbackEvent::UnregisterAll(FCallbackEventDevice* device)
+{
+    for (DWORD type = 0; type < EventCount; type++)
+        Unregister(type, device);
+}
+
 void FReloadObjectArc::SerializeObject(UObject* object) { NOT_DECOMPILED(0x8242f450); }
 
 // stores or restores the own values of the objects that take theirs from object
@@ -791,7 +819,7 @@ void UObject::PreEditChange(UProperty* property)
 
 void UObject::PostEditChange(UProperty* property)
 {
-    GCallbackEvent->Send(0x20, this);
+    GCallbackEvent->Send(0x20, static_cast<UObject*>(this));
     if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && GReloadObjectArc && property)
         ReloadDependentObjects();
 }

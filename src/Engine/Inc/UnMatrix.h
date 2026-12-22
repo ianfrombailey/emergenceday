@@ -22,3 +22,21 @@ inline FVector TransformPoint(const FMatrix& m, const FVector& v) { return Trans
 inline FQuat Inverse(const FQuat& q) { return MakeQuat(-q.X, -q.Y, -q.Z, q.W); }
 // 82194930: a quaternion too short to scale becomes the identity
 void NormalizeQuat(FQuat& q);
+
+// 82194898: any whole turn counts as none
+inline UBOOL IsZero(const FRotator& r) { return !(r.Pitch & 0xffff) && !(r.Yaw & 0xffff) && !(r.Roll & 0xffff); }
+
+inline UBOOL IsNearlyZero(const FVector& v)
+{
+    return std::fabs(v.X) < KINDA_SMALL_NUMBER && std::fabs(v.Y) < KINDA_SMALL_NUMBER && std::fabs(v.Z) < KINDA_SMALL_NUMBER;
+}
+
+// 82194da8
+inline void RemoveScaling(FMatrix& m)
+{
+    for (INT i = 0; i < 3; i++) {
+        const FVector row = MatrixRow(m, i);
+        if (Dot(row, row) > 1e-8f)
+            MatrixRow(m, i) = SafeNormal(row);
+    }
+}

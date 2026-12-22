@@ -9,6 +9,24 @@ FMemoryReader::FMemoryReader(const BYTE* data, INT size, const TCHAR* name) : Da
     ArIsPersistent = 1;
 }
 
+void FMemoryWriter::Serialize(void* data, INT length)
+{
+    const INT missing = Offset + length - Bytes.Num();
+    if (missing > 0)
+        Bytes.AddZeroed(missing);
+    if (length)
+        memcpy(&Bytes(Offset), data, length);
+    Offset += length;
+}
+
+UBOOL FBufferReader::Close()
+{
+    if (FreeData)
+        appFree(Data);
+    Data = nullptr;
+    return !ArIsError;
+}
+
 // 82490fd0
 void FMemoryReader::Serialize(void* data, INT length)
 {
@@ -20,6 +38,16 @@ void FMemoryReader::Serialize(void* data, INT length)
     } else {
         ArIsError = 1;
     }
+}
+
+UBOOL appLoadFileToArray(TArray<BYTE>& bytes, FArchive* reader)
+{
+    bytes.Empty();
+    bytes.AddZeroed(reader->TotalSize());
+    reader->Serialize(bytes.GetData(), bytes.Num());
+    const UBOOL ok = reader->Close();
+    delete reader;
+    return ok;
 }
 
 // 8232f0e0

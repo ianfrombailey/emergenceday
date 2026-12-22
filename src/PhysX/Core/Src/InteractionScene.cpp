@@ -209,7 +209,7 @@ void InteractionScene::BuildIslands(bool keepAwake)
             }
             if (readyForSleeping && !actor->IsReadyForSleeping())
                 readyForSleeping = false;
-            if (actor->CounterForIslands > 0)
+            if (actor->StaticTouchCount > 0)
                 hasCounter = true;
             for (int j = 0; j < actor->BodyInteractionCount; ++j)
             {
@@ -299,7 +299,7 @@ void PxActor::Destroy()
     Interactions.Truncate(0);
     BroadPhaseEntity = 0;
     BodyInteractionCount = 0;
-    CounterForIslands = 0;
+    StaticTouchCount = 0;
 }
 
 // 82a30b78

@@ -6,6 +6,11 @@
 // 8232dba0: keeps the message for the crash report and stops the game
 [[noreturn]] void appErrorf(const TCHAR* format, ...);
 
+// 8245cf80: a message for the user. the message box of the pc is gone, the answer is always 1.
+INT appMsgf(INT type, const TCHAR* format, ...);
+
+DOUBLE appSeconds();
+
 // 8232e678: a text from the localization files, or the key when it is missing
 FString Localize(const TCHAR* section, const TCHAR* key, const TCHAR* package = TEXT("Core"),
     const TCHAR* language = nullptr, UBOOL optional = 0);
@@ -28,4 +33,5 @@ extern TCHAR GCmdLine[4096]; // 82bf7de8
 void appSleep(DWORD milliseconds);
 
 class FOutputDevice;
-extern FOutputDevice* GWarn; // 82bed1ec
+class FFeedbackContext;
+extern FFeedbackContext* GWarn; // 82bed1ec

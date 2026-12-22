@@ -1,7 +1,9 @@
 #include "UnMisc.h"
 
 #include <cstdarg>
+#include <chrono>
 #include <cstdlib>
+#include <thread>
 
 #include "Crt.h"
 #include "UnConfig.h"
@@ -11,6 +13,11 @@ TCHAR GCmdLine[4096];
 UBOOL GIsStarted;
 
 static TCHAR GThrown[0x1000]; // 82c0f558
+
+DOUBLE appSeconds()
+{
+    return std::chrono::duration<DOUBLE>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 void appErrorf(const TCHAR* format, ...)
 {
@@ -121,3 +128,5 @@ FString Localize(const TCHAR* section, const TCHAR* key, const TCHAR* package, c
 }
 
 void appSleep(DWORD milliseconds) { NOT_PORTED(0x826128b8); }
+
+INT appMsgf(INT, const TCHAR*, ...) { return 1; }

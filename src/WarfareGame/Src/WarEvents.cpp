@@ -102,6 +102,11 @@ FVector AWarPawn::eventGetPhysicalFireStartLoc(const FVector& FireOffset)
     return parms.ReturnValue;
 }
 
+void AWarPawn::eventOn360AimingChangeNotify()
+{
+    ProcessEvent(FindFunctionChecked(WARFAREGAME_On360AimingChangeNotify), nullptr);
+}
+
 void AWarPawn::eventSetMirroredSide(UBOOL bDesiredMirrored)
 {
     struct {

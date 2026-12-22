@@ -1,6 +1,6 @@
 // the natives and classes of WarfareGame. written by tools/gen_registrants.py, do not edit.
-#include "WarfareGameClasses.h"
 #include "UnClass.h"
+#include "WarfareGameClasses.h"
 
 static const FNativeFunction WarfareGameNatives[] = {
     { "intACoverLink_DynamicexecUpdateCoverLink", -1, static_cast<Native>(&ACoverLink_Dynamic::execUpdateCoverLink) },

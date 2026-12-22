@@ -212,7 +212,8 @@ class UClass : public UState {
     TMap<UClass*, UProperty*> Interfaces{NoInit}; // 0x13c
     FString ClassHeaderFilename{NoInit}; // 0x150
     UBOOL NeedsDefaultProperties;                 // 0x15c
-    TArray<INT> Field160{NoInit};
+    // the references of the class and all its supers with an end, made when the collector first needs it
+    TArray<DWORD> AllReferenceTokens{NoInit};     // 0x160
     // where the garbage collector finds the object references of the class: a kind, how many levels to return
     // from after it, and an offset in one word each
     TArray<DWORD> ReferenceTokenStream{NoInit};   // 0x16c
@@ -227,14 +228,25 @@ class UClass : public UState {
     void StaticConstructor();
 
     static constexpr DWORD ReferenceObject = 1 << 16;
+    static constexpr DWORD ReferencePersistentObject = 2 << 16; // stays when the object is pending kill
     static constexpr DWORD ReferenceObjectArray = 3 << 16;
+    static constexpr DWORD ReferenceStructArray = 4 << 16; // the size of an element and the way past the array follow
+    static constexpr DWORD ReferenceFixedArray = 5 << 16;  // the size and the number of elements follow
+    static constexpr DWORD ReferenceEnd = 6 << 16;
+    static constexpr DWORD ReferenceInterface = 7 << 16;
 
     // makes the default object of the class, and those of its supers, on first use
     UObject* GetDefaultObject();
     // copies the values of the super's default object, then reads config and localized text
     void PropagateDefaults();
+    void SerializeDefaultObject(UObject* object, FArchive& ar); // 822ed4d0
     void EmitObjectReference(INT offset) { ReferenceTokenStream.AddItem(ReferenceObject | offset); }
     void EmitObjectArrayReference(INT offset) { ReferenceTokenStream.AddItem(ReferenceObjectArray | offset); }
+    // around the references of the structs in an array. returns what the end needs.
+    INT EmitStructArrayBegin(INT offset, INT stride); // 82444c68
+    void AssembleReferenceTokens();                   // 82444ce0
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 822ec3e0
+    void EmitStructArrayEnd(INT skipIndex);           // in 82494db0
     UClass* GetSuperClass() const { return static_cast<UClass*>(SuperField); }
     void PostLoad() override;
     void FinishDestroy() override;
@@ -326,13 +338,22 @@ class UPackage : public UObject {
     DECLARE_CLASS(UPackage, UObject, UObject, 0x10000000, "Core", "Engine")
 
     UBOOL bDirty;                        // 0x3c
+    UBOOL HasBeenFullyLoaded;            // 0x40
+    UBOOL ShouldFindExportsInMemoryFirst; // 0x48
+    FName FolderName{NoInit};            // 0x4c
+    FGuid Guid;                          // 0x5c
+    INT FileSize;                        // 0x6c
     TArray<UObject*> NetObjects{NoInit}; // 0x70
     INT CurrentNumNetObjects;            // 0x7c
+    TArray<INT> GenerationNetObjectCount{NoInit};  // 0x80
+    FName ForcedExportBasePackageName{NoInit};     // 0x8c, the file it was stored in
     DWORD PackageFlags;                  // 0x94
 
     static constexpr DWORD PKG_ServerSideOnly = 0x4;
     static constexpr DWORD PKG_PlayInEditor = 0x100000;
 
+    // makes room for its net objects. for a package stored inside an other one give the number of its export.
+    void InitNetInfo(ULinkerLoad* linker, INT exportIndex = -1); // 82410870
     void AddNetObject(UObject* object);
     void RemoveNetObject(UObject* object);
     // takes the net indices away from an object and all inside it
@@ -424,11 +445,37 @@ public:
 };
 extern FReloadObjectArc* GReloadObjectArc; // 82bf5260
 
-// told about events by their number. 0x20 is a changed object.
-class FCallbackEvent {
+// told about events by their number. 0x20 is a changed object. (8208aeac)
+class FCallbackEventDevice {
 public:
-    virtual ~FCallbackEvent() = default;
-    virtual void Send(DWORD type, UObject* object) = 0; // 0x0c
+    virtual ~FCallbackEventDevice() = default;
+    virtual void Send(DWORD type, const TCHAR* text, UObject* object) {}               // 0x04
+    virtual void Send(DWORD type, class FViewport* viewport, DWORD message) {}         // 0x08
+    virtual void Send(DWORD type, UObject* object) {}                                  // 0x0c
+    virtual void Send(DWORD type, class FEdMode* mode) {}                              // 0x10
+    virtual void Send(DWORD type, const FVector& position) {}                          // 0x14
+    virtual void Send(DWORD type, DWORD flag) {}                                       // 0x18
+    virtual void Send(DWORD type) {}                                                   // 0x1c
+};
+
+// passes events on to the devices that asked for them. (0x250 bytes, 820bc298)
+class FCallbackEvent : public FCallbackEventDevice {
+public:
+    void Send(DWORD type, const TCHAR* text, UObject* object) override;                // 82214750
+    void Send(DWORD type, class FViewport* viewport, DWORD message) override;          // 822146d0
+    void Send(DWORD type, UObject* object) override;                                   // 82214658
+    void Send(DWORD type, class FEdMode* mode) override;                               // 822145e0
+    void Send(DWORD type, const FVector& position) override;                           // 82214568
+    void Send(DWORD type, DWORD flag) override;                                        // 822144f0
+    void Send(DWORD type) override;                                                    // 82214480
+    virtual void Register(DWORD type, FCallbackEventDevice* device) { Devices[type].AddItem(device); } // 0x20, 82214370
+    virtual void Unregister(DWORD type, FCallbackEventDevice* device);                 // 0x24, 822143e8
+    virtual void UnregisterAll(FCallbackEventDevice* device);                          // 0x28, 82214428
+
+private:
+    static constexpr DWORD EventCount = 49;
+    template <class... Args> void SendToAll(DWORD type, Args... args);
+    TArray<FCallbackEventDevice*> Devices[EventCount]; // 0x04
 };
 extern FCallbackEvent* GCallbackEvent; // 82bed200
 
@@ -533,11 +580,19 @@ extern DWORD GUglyHackFlags;     // 82bf5228
 extern UBOOL GIsReplacingObject; // 82bf5248
 extern UBOOL GIsCriticalError;   // 82bf5234, the game stops with an error
 extern UBOOL GIsAffectingClassDefaultObject; // 82bf5254
+extern UBOOL GIsGarbageCollecting; // 82bf5244
+extern UBOOL GIsPurgingObject;     // 82bf7aa8
+extern UBOOL GIsInitialLoad;     // 82bb84c8, until the engine has started
+extern UBOOL GIsUnattended;      // 82bf524c, nobody answers questions
+extern UBOOL GIsCooking;         // 82bf7a84
 extern UBOOL GIsAsyncLoading;    // 82bf7a88
-extern UBOOL GKeepActorComponents; // 82bf7a94, set where packages are written
-extern const TCHAR* const GTrueText;  // 82bb82c0, in the language of the game
-extern const TCHAR* const GYesText;   // 82bb81c0
-extern const TCHAR* const GFalseText; // 82bb8340
+extern UBOOL GIsGame;            // 82bf7a94, not an editor or a commandlet
+// in the language of the game
+extern TCHAR GTrueText[64];  // 82bb82c0
+extern TCHAR GFalseText[64]; // 82bb8340
+extern TCHAR GYesText[64];   // 82bb81c0
+extern TCHAR GNoText[64];    // 82bb8240
+extern TCHAR GNoneText[64];  // 82bb83c0
 extern UBOOL GIsUCCMake;         // 82bf7aa4
 extern UBOOL GIsClient;          // 82bf522c
 extern UBOOL GIsServer;          // 82bf5230

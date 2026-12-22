@@ -6,6 +6,8 @@ run it again after writing a native by hand.
 
     gen_registrants.py <layouts.json> <Package>...
 
+symbols/registered_classes.csv has the classes the original registers, in its order. those without a c++ class yet are listed and
+left out. a package without rows there gets the classes of its script.
 symbols/native_names.csv has the names from the binary's tables, symbols/native_poll.csv natives without a name there. a native the script does not have gets token -1.
 """
 import csv
@@ -43,6 +45,13 @@ def main():
     extra = json.load(open(os.path.join(ROOT, "symbols", "native_macros.json"))) if os.path.exists(
         os.path.join(ROOT, "symbols", "native_macros.json")) else []
     written.update(extra)
+    declared = {}
+    for path in glob.glob(os.path.join(ROOT, "src", "*", "Inc", "*.h")):
+        for name in re.findall(r"^    DECLARE_CLASS\((\w+),", open(path).read(), re.M):
+            declared[name] = os.path.basename(path)
+    registered = {}
+    for row in csv.DictReader(open(os.path.join(ROOT, "symbols", "registered_classes.csv"))):
+        registered.setdefault(row["package"], []).append(row["class"])
     for package in sys.argv[2:]:
         rows = names.get(package, [])
         source = os.path.join(ROOT, "src", package, "Src")
@@ -50,8 +59,13 @@ def main():
         listed = os.path.join(source, f"{package}Classes.cpp")
         if os.path.exists(listed):
             classes = re.findall(r"^IMPLEMENT_CLASS\((\w+)\)", open(listed).read(), re.M)
+        missing = [c for c in registered.get(package, []) if c not in declared]
+        if package in registered:
+            classes = [c for c in registered[package] if c in declared]
         include = '#include "UnClass.h"\n' if package == "Core" else f'#include "{package}Classes.h"\n#include "UnClass.h"\n'
         out = [f"// the natives and classes of {package}. written by tools/gen_registrants.py, do not edit.", include]
+        extra_headers = {declared[c] for c in classes if package in registered} - {"UnClass.h", "UnObjBase.h", f"{package}Classes.h"}
+        out[-1] = "".join(f'#include "{h}"\n' for h in sorted(set(re.findall(r'"(.*?)"', include)) | extra_headers))
         out.append(f"static const FNativeFunction {package}Natives[] = {{")
         for owner, function, _ in rows:
             token = tokens.get(owner + "exec" + function, 0) or -1
@@ -66,7 +80,7 @@ def main():
         out = [f"// natives of {package} that are not written yet. written by tools/gen_registrants.py, do not edit.", include]
         out += [f"void {o}::exec{f}(FFrame& Stack, RESULT_DECL) {{ NOT_DECOMPILED(0x{h}); }}" for o, f, h in stubs] + [""]
         write_file(os.path.join(source, f"{package}NativeStubs.cpp"), "\n".join(out))
-        print(f"{package}: {len(rows)} natives, {len(stubs)} not written, {len(classes)} classes")
+        print(f"{package}: {len(rows)} natives, {len(stubs)} not written, {len(classes)} classes" + (f", no class yet: {' '.join(missing)}" if missing else ""))
 
 
 if __name__ == "__main__":

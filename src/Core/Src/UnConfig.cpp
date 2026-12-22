@@ -288,7 +288,7 @@ UBOOL FConfigCache::GetBool(const TCHAR* section, const TCHAR* key, UBOOL& value
     if (!GetString(section, key, text, file))
         return 0;
     value = 0;
-    for (const TCHAR* yes : { TEXT("On"), TEXT("True"), TEXT("Yes"), GYesText, GTrueText, TEXT("1") })
+    for (const TCHAR* yes : { TEXT("On"), TEXT("True"), TEXT("Yes"), static_cast<const TCHAR*>(GYesText), static_cast<const TCHAR*>(GTrueText), TEXT("1") })
         value |= !appStricmp(*text, yes);
     return 1;
 }
@@ -484,6 +484,7 @@ void FConfigCache::LoadCoalescedFile(const TCHAR* folder)
     BYTE* data = static_cast<BYTE*>(appMalloc(size));
     reader->Serialize(data, size);
     FBufferReaderWithSHA buffer(data, size, 1, *name);
+    buffer.ArForceByteSwapping = SwapConsoleFiles;
     // a name and a text for each file
     TArray<FString> strings;
     buffer << strings;

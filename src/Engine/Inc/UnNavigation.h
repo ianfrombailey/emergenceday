@@ -23,6 +23,8 @@ constexpr DWORD TRACE_WorldSlice = 0x6086;
 
 constexpr DWORD TRACE_ReachTest = 0x20de;  // what stops a pawn on a tried way
 constexpr DWORD TRACE_AllBlocking = 0x20df; // with other pawns
+constexpr DWORD TRACE_AllColliding = 0x209f;
+constexpr DWORD TRACE_BaseCheck = 0x60df;    // what an actor can stand on
 
 // flags of a path, what a pawn must be able to do (UReachSpec::reachFlags)
 enum EReachFlags : INT {
@@ -52,6 +54,20 @@ inline FLOAT SizeSquared(const FVector& v) { return v.X * v.X + v.Y * v.Y + v.Z 
 inline FLOAT Square(FLOAT f) { return f * f; }
 inline FLOAT appFrand() { return appRand() * (1.f / 32767.f); }
 inline FVector RotatorVector(const FRotator& r) { return TransformNormal(MakeRotationMatrix(r), MakeVector(1.f, 0.f, 0.f)); }
+
+// FVector::Normalize 82194768: leaves a vector that is too short as it is
+inline FVector NormalizeOrKeep(const FVector& v) { return SizeSquared(v) < 1e-8f ? v : SafeNormal(v); }
+
+INT fixedTurn(INT current, INT desired, INT rate); // 823beea8
+
+// the center of the collision of an actor
+inline FVector CollisionLocation(const AActor* actor)
+{
+    return actor->CollisionComponent ? actor->CollisionComponent->Translation + actor->Location : actor->Location;
+}
+inline UBOOL IsZero(const FVector& v) { return v.X == 0.f && v.Y == 0.f && v.Z == 0.f; }
+inline FLOAT Size(const FVector& v) { return std::sqrt(SizeSquared(v)); }
+inline FLOAT Size2D(const FVector& v) { return std::sqrt(v.X * v.X + v.Y * v.Y); }
 
 // the direction in the plane
 inline FVector SafeNormal2D(const FVector& v) { return SafeNormal(MakeVector(v.X, v.Y, 0.f)); }

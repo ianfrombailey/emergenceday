@@ -1,9 +1,14 @@
 // reads or writes the state of objects. one that does neither only visits what it is given.
 #pragma once
 
+#include <algorithm>
+
 #include "UnNames.h"
 
+class FUntypedBulkData;
+class ULinkerLoad;
 class UObject;
+struct FCompressedChunk;
 
 // 82bfa318: the licensee version new archives start with
 extern INT GPackageFileLicenseeVersion;
@@ -22,13 +27,21 @@ public:
     virtual void CountBytes(DWORD num, DWORD max) {}      // 0x14
     virtual FArchive& operator<<(UObject*& object) { return *this; } // 0x18
     virtual FArchive& operator<<(FName& name) { return *this; }      // 0x1c
-    virtual FString GetArchiveName() const;               // 0x28, 8242ec60
+    virtual FName GetArchiveName() const;                 // 0x28, 8242ec60
+    virtual ULinkerLoad* GetLinker() { return nullptr; }  // 0x2c
     virtual INT Tell() { return -1; }                     // 0x30
     virtual INT TotalSize() { return -1; }                // 0x34
     virtual UBOOL AtEnd();                                // 0x38, 821b5af8
     virtual void Seek(INT position) {}                    // 0x3c
+    // data that stays in the file until it is needed
+    virtual void AttachBulkData(UObject* owner, FUntypedBulkData* data) {}                // 0x40
+    virtual void DetachBulkData(FUntypedBulkData* data, UBOOL ensureBulkDataIsLoaded) {}  // 0x44
     // starts reading ahead. 0 when that is not done yet.
     virtual UBOOL Precache(INT offset, INT size) { return 1; } // 0x48
+    // data with its size, compressed in blocks
+    void SerializeCompressed(void* data, INT length, DWORD flags); // 8242ed10
+    // the parts of a compressed file. 0 when the archive cannot read those.
+    virtual UBOOL SetCompressionMap(TArray<FCompressedChunk>* chunks, DWORD flags) { return 0; } // 0x4c
     virtual void Flush() {}                               // 0x50
     virtual UBOOL Close() { return !ArIsError; }          // 0x54, 821b5b68
 
@@ -39,22 +52,22 @@ public:
     UBOOL ArIsSaving;       // 0x14
     UBOOL ArIsTransacting;  // 0x18
     UBOOL ArIsPersistent;   // 0x1c
-    UBOOL Field20;
-    UBOOL Field24;
-    UBOOL Field28;
+    UBOOL ArForEdit;
+    UBOOL ArForClient;
+    UBOOL ArForServer;
     UBOOL ArIsError;        // 0x2c
     UBOOL Field30;
     UBOOL Field34;
     UBOOL Field38;
-    UBOOL Field3C;
+    UBOOL ArForceByteSwapping;
     INT ArSerializingDefaults;    // 0x40, counts up while defaults are serialized
     UBOOL ArIgnoreArchetypeRef;   // 0x44
     UBOOL ArIgnoreOuterRef;       // 0x48
     UBOOL ArIgnoreClassRef;       // 0x4c
     INT ArAllowEliminatingReferences; // 0x50, lowered around references that must stay
-    UBOOL Field54;
+    UBOOL ArAllowLazyLoading;     // 0x54
     UBOOL ArIsObjectReferenceCollector; // 0x58, only wants objects
-    UBOOL Field5C;
+    UBOOL ArIsCountingMemory;
     INT Field60;
     DWORD ArPortFlags;            // 0x64
     UBOOL Field68;
@@ -75,26 +88,30 @@ inline FArchive& operator<<(FArchive& ar, BYTE& value)
     ar.Serialize(&value, sizeof(value));
     return ar;
 }
-inline FArchive& operator<<(FArchive& ar, WORD& value)
+// files made for the console without a tag that tells the order are big endian
+constexpr UBOOL SwapConsoleFiles = __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__;
+
+// a number in the byte order of the file. on the console files have its own order.
+template <class T>
+FArchive& SerializeNumber(FArchive& ar, T& value)
 {
-    ar.Serialize(&value, sizeof(value));
+    if (!ar.ArForceByteSwapping) {
+        ar.Serialize(&value, sizeof(value));
+        return ar;
+    }
+    BYTE* const bytes = reinterpret_cast<BYTE*>(&value);
+    // turned for the file and back again
+    if (!ar.ArIsLoading)
+        std::reverse(bytes, bytes + sizeof(T));
+    ar.Serialize(bytes, sizeof(T));
+    std::reverse(bytes, bytes + sizeof(T));
     return ar;
 }
-inline FArchive& operator<<(FArchive& ar, INT& value)
-{
-    ar.Serialize(&value, sizeof(value));
-    return ar;
-}
-inline FArchive& operator<<(FArchive& ar, DWORD& value)
-{
-    ar.Serialize(&value, sizeof(value));
-    return ar;
-}
-inline FArchive& operator<<(FArchive& ar, QWORD& value)
-{
-    ar.Serialize(&value, sizeof(value));
-    return ar;
-}
+inline FArchive& operator<<(FArchive& ar, WORD& value) { return SerializeNumber(ar, value); }
+inline FArchive& operator<<(FArchive& ar, INT& value) { return SerializeNumber(ar, value); }
+inline FArchive& operator<<(FArchive& ar, DWORD& value) { return SerializeNumber(ar, value); }
+inline FArchive& operator<<(FArchive& ar, QWORD& value) { return SerializeNumber(ar, value); }
+inline FArchive& operator<<(FArchive& ar, FLOAT& value) { return SerializeNumber(ar, value); }
 
 FArchive& operator<<(FArchive& ar, FString& text); // 8232b548
 

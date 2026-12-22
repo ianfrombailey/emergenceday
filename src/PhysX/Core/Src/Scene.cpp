@@ -1,5 +1,6 @@
 // the lists of joints and bodies in the simulation scene.
 #include "Scene.h"
+#include "ContactPair.h"
 
 #include "Body.h"
 #include "JointSim.h"
@@ -131,4 +132,14 @@ void Scene::AddWokenBody(Body* body)
 {
     if (body->ApiActor)
         WokenActors.PushBack(body->ApiActor);
+}
+
+// 8298f300
+void Scene::ForgetPair(ContactPair* pair)
+{
+    for (u32 i = 0; i < Refilter.Size();)
+        if (Refilter[i] == pair)
+            Refilter.ReplaceWithLast(i);
+        else
+            ++i;
 }

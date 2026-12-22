@@ -11,12 +11,16 @@ enum PxActorType
     PX_ACTOR_BODY = 0,
     PX_ACTOR_SHAPE = 1,
     PX_ACTOR_VOLUME = 2,
+    PX_ACTOR_CLOTH = 3,
 };
 
 enum InteractionType
 {
+    INTERACTION_CONTACT = 0,
+    INTERACTION_TRIGGER = 1,
     INTERACTION_JOINT = 2,
     INTERACTION_VOLUME = 3,
+    INTERACTION_CLOTH = 4,
     INTERACTION_TYPE_COUNT = 5,
 };
 
@@ -51,7 +55,7 @@ public:
     int ActiveInteractionCount = 0;                             // 3c
     u32 BroadPhaseEntity = 0;                                   // 40: low level handle
     u32 IslandStamp = 0;                                        // 44
-    int CounterForIslands = 0;                                  // 48
+    int StaticTouchCount = 0;                                   // 48: pairs that touch something without a body
     int IslandIndex = -1;                                       // 4c: the constructor leaves it unset on the console
     bool Active;                                                // 50
 };

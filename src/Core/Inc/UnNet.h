@@ -8,7 +8,7 @@ class UPackageMap : public UObject {
 
     BYTE Fields3C[0x34]; // not read yet
 
-    void StaticConstructor(); // 82567208
+    // 82567208 tells the collector about the objects in the list at 0x3c. it is written with the list.
     virtual UBOOL SerializeObject(FArchive& ar, UClass* c, UObject*& object) { return 1; } // 0xd4
     virtual UBOOL SupportsObject(UObject* object) { return 1; } // 0xd0
 };

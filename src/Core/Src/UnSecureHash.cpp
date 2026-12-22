@@ -1,5 +1,7 @@
 #include "UnSecureHash.h"
 
+#include "SystemSettings.h"
+
 #include <cstring>
 
 FQueuedThreadPool* GThreadPool;
@@ -68,6 +70,22 @@ void FSHA1::Final(BYTE digest[DigestSize])
         digest[i] = static_cast<BYTE>(State[i / 4] >> (24 - i % 4 * 8));
 }
 
+void appReadFileHashes()
+{
+    const BYTE* data;
+    DWORD size;
+    if (!SystemSettings::GetProgramSection("HashSec", data, size))
+        return;
+    // a missing name is the padding at the end
+    for (DWORD at = 0; at < size && data[at]; at += FSHA1::DigestSize) {
+        FString name;
+        while (data[at])
+            name.AppendChar(data[at++]);
+        at++;
+        GFileSHAHashes.Set(name, data + at);
+    }
+}
+
 void FAsyncSHAVerify::DoWork()
 {
     UBOOL failed = UnknownIsError;
@@ -91,7 +109,7 @@ void FAsyncSHAVerify::DoWork()
 UBOOL FBufferReaderWithSHA::CloseBuffer()
 {
     if (Data) {
-        GThreadPool->AddQueuedWork(new FAsyncSHAVerify(Data, TotalSize(), FreeData, *GetArchiveName(), UnknownIsError));
+        GThreadPool->AddQueuedWork(new FAsyncSHAVerify(Data, TotalSize(), FreeData, *GetArchiveName().ToString(), UnknownIsError));
         Data = nullptr;
     }
     return !ArIsError;

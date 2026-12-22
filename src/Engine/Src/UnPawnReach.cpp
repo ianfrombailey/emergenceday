@@ -534,10 +534,10 @@ INT APawn::GroundReachable(const FVector& dest, const FVector& start, AActor* go
     return bSuccess ? reachFlags : 0;
 }
 
-// 82393740: the step ran into the goal. a path node that blocks cannot be reached that way
+// 82393740: the step ran into the goal. a path node must block for that to count
 INT APawn::HitGoal(AActor* goalActor)
 {
-    return goalActor->IsA(ANavigationPoint::StaticClass()) && goalActor->bBlockActors ? TESTMOVE_Stopped : TESTMOVE_HitGoal;
+    return goalActor->IsA(ANavigationPoint::StaticClass()) && !goalActor->bBlockActors ? TESTMOVE_Stopped : TESTMOVE_HitGoal;
 }
 
 // 823937b8

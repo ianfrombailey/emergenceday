@@ -2995,6 +2995,8 @@ class AActor : public UObject
 {
     DECLARE_CLASS(AActor, UObject, UObject, 0x801, "Engine", "Engine")
 
+    virtual FMatrix LocalToWorld() const; // 0x12c, 821911e0
+    void DetachComponent(class UActorComponent* component); // 823725e0
     virtual APlayerController* GetAPlayerController() { return nullptr; } // 0x23c
     virtual AController* GetAController() { return nullptr; } // 0x240
     virtual APawn* GetAPawn() { return nullptr; } // 0x248
@@ -3027,6 +3029,45 @@ class AActor : public UObject
     UBOOL IsEncroacher() const;
     void SetCollisionSize(FLOAT radius, FLOAT height); // 82320f68
     UBOOL TestCanSeeMe(APlayerController* viewer); // 8238d2a8
+    virtual AProjectile* GetAProjectile() { return nullptr; } // 0x250
+    virtual void FindBase(); // 0xd0, 823be4a0
+    virtual FLOAT GetTerminalVelocity(); // 0xcc, 823bde60
+    virtual void performPhysics(FLOAT deltaSeconds); // 0x184, 823be8c8
+    virtual void physicsRotation(FLOAT deltaTime); // 0x1a0, 823bf530
+    virtual void physProjectile(FLOAT deltaTime, INT iterations); // 0x188, 823c72e0
+    virtual void physFalling(FLOAT deltaTime, INT iterations); // 0x198, 823c4c88
+    virtual void physWalking(FLOAT deltaTime, INT iterations); // 0x19c, 823c6df8
+    virtual void physInterpolating(FLOAT deltaTime); // 0x1b8, 823c96c0
+    virtual void physRigidBody(FLOAT deltaTime); // 0x1bc, 823ba838
+    virtual void UpdateRelativeRotation(); // 82321008
+    virtual void SetZone(UBOOL bTest, UBOOL bForceRefresh); // 0x16c, 823a1058
+    virtual void SetVolumes(const TArray<AActor*>& volumes); // 0x170, 823a1520
+    virtual UBOOL Tick(FLOAT deltaSeconds, INT tickType); // 0x10c, 823cb0f0
+    virtual UBOOL InStasis(); // 0x110, 823cb090
+    virtual void TickAuthoritative(FLOAT deltaSeconds); // 0x150, 823ca878
+    virtual void TickSimulated(FLOAT deltaSeconds) { TickAuthoritative(deltaSeconds); } // 0x154, 823ca960
+    void UpdateTimers(FLOAT deltaSeconds); // 823cbc68
+    void UnTouchActors(); // 82320c08
+    void FindTouchingActors(); // 82320c88
+    UBOOL BeginTouch(AActor* other, const FVector& hitLocation, const FVector& hitNormal); // 823218a0
+    void EndTouch(AActor* other, UBOOL bNoNotifySelf); // 823219c8
+    void eventUnTouch(AActor* Other); // 823244d0
+    void eventPhysicsVolumeChange(APhysicsVolume* NewVolume); // 823a2608
+    void eventPostTouch(AActor* Other); // 823c9fd0
+    void eventTick(FLOAT DeltaTime); // 823d04c0
+    virtual void TickSpecial(FLOAT deltaSeconds) {} // 0x158
+    virtual void ProcessState(FLOAT deltaSeconds); // 0xac, 82370288
+    UBOOL MoveSmooth(FVector delta); // 823be078
+    virtual void processHitWall(FVector hitNormal, AActor* hitActor); // 0x190, 823c2900
+    virtual void SmoothHitWall(FVector hitNormal, AActor* hitActor); // 0x1a8, 823be3f0
+    virtual void stepUp(const FVector& gravDir, const FVector& desiredDir, const FVector& delta, FCheckResult& hit); // 0x1ac, 823c22f8
+    void TwoWallAdjust(const FVector& desiredDir, FVector& delta, const FVector& hitNormal, const FVector& oldHitNormal, FLOAT hitTime); // 823ca188
+    virtual void processLanded(FVector hitNormal, AActor* hitActor, FLOAT remainingTime, INT iterations); // 0x194, 823c3618
+    virtual FRotator FindSlopeRotation(FVector floorNormal, FRotator newRotation); // 0x1a4, 823bef78
+    virtual class APortalTeleporter* GetAPortalTeleporter() { return nullptr; } // 0x258, 82790788
+    void eventHitWall(FVector HitNormal, AActor* Wall); // 823ca0f0
+    void eventLanded(FVector HitNormal, AActor* FloorActor); // 823c9d68
+    void eventFalling(); // 823c9e78
     TArray<class UActorComponent*> Components{NoInit};
     TArray<class UActorComponent*> AllComponents{NoInit};
     BYTE Physics;
@@ -3289,6 +3330,22 @@ class UActorComponent : public UComponent
 {
     DECLARE_CLASS(UActorComponent, UComponent, UObject, 0x101, "Engine", "Engine")
 
+    virtual void SetParentToWorld(const FMatrix& parentToWorld) {} // 0xcc
+    virtual void UpdateTransform() {} // 0xd4
+    // attaches to a scene, after a detach when it is in one
+    void ConditionalAttach(void* scene, AActor* owner, const FMatrix& parentToWorld); // 823b6840
+    void ConditionalDetach(); // 823b6960
+    void DetachFromAny(); // 823b6bc8
+    UBOOL DetachFromSkeletalMesh(class USkeletalMeshComponent* component); // 823b6b30
+    void BeginDestroy() override;
+    UBOOL NeedsLoadForClient() const override;
+    UBOOL NeedsLoadForServer() const override;
+    void PreEditChange(UProperty* property) override;
+    void PostEditChange(UProperty* property) override;
+    void ConditionalUpdateTransform(const FMatrix& parentToWorld); // 823b68d0
+    virtual void Attach(); // 0xd0, 823b67f8
+    virtual void Detach(); // 0xd8, 823b6da8
+    virtual UBOOL IsValidComponent() const; // 0xe4, 823b67c0
     void* Scene;
     class AActor* Owner;
     BITFIELD bAttached : 1;
@@ -3307,6 +3364,8 @@ class UPrimitiveComponent : public UActorComponent
 
     // true when nothing of the component is on the way from start to end
     virtual UBOOL LineCheck(FCheckResult& result, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags); // 0x12c
+    virtual void SetRBFixed(UBOOL bFixed); // 0xf4, 824161f8
+    virtual void WakeRigidBody(FName boneName = FName()); // 0x150, 824143b0
     void* SceneInfo;
     INT DetachFence;
     FLOAT LocalToWorldDeterminant;
@@ -3742,6 +3801,14 @@ class AController : public AActor
     void eventMoveUnreachable(FVector AttemptedDest, AActor* AttemptedTarget);
     virtual void SetAdjustLocation(FVector location) {} // 0x2d0, 82482408
     void eventHearNoise(FLOAT Loudness, AActor* NoiseMaker, FName NoiseType);
+    virtual UBOOL OverrideReachTest(ANavigationPoint* nav, const FVector& testPosition) { return 0; } // 0x2f4, 82790788
+    void PostScriptDestroyed() override; // 0x138, 8239be88
+    virtual void PostPhysWalking(FLOAT deltaTime) {} // 0x30c, 82482408
+    UBOOL eventNotifyHitWall(FVector HitNormal, AActor* Wall); // 823ca048
+    void eventNotifyFallingHitWall(FVector HitNormal, AActor* HitActor); // 823c9e00
+    UBOOL eventNotifyLanded(FVector HitNormal, AActor* FloorActor);
+    void eventNotifyPostLanded();
+    void eventMayFall(); // 823c9ee8
     virtual UBOOL Tick(FLOAT deltaSeconds, INT tickType); // 0x10c, 823cb2d8
     virtual void RouteCache_InsertItem(ANavigationPoint* nav, INT idx); // 0x294
     virtual void RouteCache_RemoveIndex(INT idx, INT count); // 0x29c
@@ -3837,6 +3904,7 @@ class UCylinderComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(UCylinderComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
 
+    void SetSize(FLOAT newHeight, FLOAT newRadius); // 82400910
     FLOAT CollisionHeight;
     FLOAT CollisionRadius;
 
@@ -3854,6 +3922,8 @@ class APlayerController : public AController
     void ChangeViewTarget(AActor* newViewTarget); // 8239a4b8
     INT FindStairRotation(FLOAT deltaTime); // 823979a0
     void eventClientSetViewTarget(AActor* A, FLOAT TransitionTime); // 8239c7f0
+    UBOOL IgnoreBlockingBy(const AActor* other) const override; // 0xf4, 82322670
+    void PostScriptDestroyed() override; // 0x138, 8239be10
     class UPlayer* Player;
     class ACamera* PlayerCamera;
     class UClass* CameraClass;
@@ -4028,6 +4098,7 @@ class AAIController : public AController
 
     void AdjustFromWall(FVector hitNormal, AActor* hitActor) override; // 8239bd08
     void SetAdjustLocation(FVector location) override; // 8239bdd8
+    FVector DesiredDirection() override; // 0x2fc, 8239c328
     BITFIELD bHunting : 1;
     BITFIELD bAdjustFromWalls : 1;
     BITFIELD bReverseScriptedRoute : 1;
@@ -4226,6 +4297,12 @@ class UAnimSequence : public UObject
     DECLARE_CLASS(UAnimSequence, UObject, UObject, 0x0, "Engine", "Engine")
 
     void GetBoneAtom(FBoneAtom& outAtom, INT trackIndex, UBOOL bLooping, UBOOL bUseRawData, FLOAT time) const;
+    void Serialize(FArchive& ar) override;
+    virtual void PreSave(); // 0x14, 823e4590
+    void PostLoad() override;
+    void PostEditChange(UProperty* property) override;
+    virtual void StripData(); // 0x78, 823e4418
+    virtual INT GetResourceSize(); // 0x90, 823e2390
     FName SequenceName{NoInit};
     TArray<FAnimNotifyEvent> Notifies{NoInit};
     FLOAT SequenceLength;
@@ -4695,6 +4772,7 @@ class UAnimNotify_Footstep : public UAnimNotify
 {
     DECLARE_CLASS(UAnimNotify_Footstep, UAnimNotify, UObject, 0x0, "Engine", "Engine")
 
+    void Notify(UAnimNodeSequence* nodeSequence) override;
     INT FootDown;
 };
 
@@ -4702,12 +4780,15 @@ class UAnimNotify_Scripted : public UAnimNotify
 {
     DECLARE_CLASS(UAnimNotify_Scripted, UAnimNotify, UObject, 0x1, "Engine", "Engine")
 
+    void Notify(UAnimNodeSequence* nodeSequence) override;
+    void eventNotify(AActor* Owner, UAnimNodeSequence* AnimSeqInstigator);
 };
 
 class UAnimNotify_Script : public UAnimNotify
 {
     DECLARE_CLASS(UAnimNotify_Script, UAnimNotify, UObject, 0x0, "Engine", "Engine")
 
+    void Notify(UAnimNodeSequence* nodeSequence) override;
     FName NotifyName{NoInit};
 };
 
@@ -4715,6 +4796,7 @@ class UAnimNotify_Sound : public UAnimNotify
 {
     DECLARE_CLASS(UAnimNotify_Sound, UAnimNotify, UObject, 0x0, "Engine", "Engine")
 
+    void Notify(UAnimNodeSequence* nodeSequence) override;
     class USoundCue* SoundCue;
     BITFIELD bFollowActor : 1;
     FName BoneName{NoInit};
@@ -4726,6 +4808,9 @@ class UAnimSet : public UObject
 
     // the index of the bone to track table for the mesh. makes it when there is none.
     INT GetMeshLinkupIndex(USkeletalMesh* mesh);
+    void PostLoad() override;
+    virtual INT GetResourceSize(); // 0x90, 823e5ae0
+    UAnimSequence* FindAnimSequence(FName sequenceName);
     BITFIELD bAnimRotationOnly : 1;
     TArray<FName> TrackBoneNames{NoInit};
     TArray<class UAnimSequence*> Sequences{NoInit};
@@ -4815,6 +4900,8 @@ class AVolume : public ABrush
     DECLARE_CLASS(AVolume, ABrush, UObject, 0x800, "Engine", "Engine")
 
     UBOOL Encompasses(FVector point); // 823c6730
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 82323068
+    void SetVolumes(const TArray<AActor*>& volumes) override {} // 0x170, 82482408
     class AActor* AssociatedActor;
     INT LocationPriority;
     FString LocationName{NoInit};
@@ -4845,6 +4932,14 @@ class ANavigationPoint : public AActor
 
     UReachSpec* GetReachSpecTo(ANavigationPoint* nav); // 823a3e88
     UBOOL eventSuggestMovePreparation(APawn* Other); // 8239c858
+    void GetBoundingCylinder(FLOAT& collisionRadius, FLOAT& collisionHeight) override; // 0xd4, 823a3658
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823ada68
+    FVector GetDestination(AController* c) override; // 0xd8, 823ad800
+    void PostScriptDestroyed() override; // 0x138, 823a34f8
+    void RemoveFromNavigationOctree(); // 823a3218
+    void SetVolumes(const TArray<AActor*>& volumes) override; // 0x170, 823a3688
+    virtual UBOOL IsUsableAnchorFor(APawn* pawn); // 0x2c0, 823adea8
+    void ClearForPathFinding(); // 823a5570
     BITFIELD bEndPoint : 1;
     BITFIELD bTransientEndPoint : 1;
     BITFIELD bHideEditorPaths : 1;
@@ -4914,6 +5009,7 @@ class ALadder : public ANavigationPoint
 {
     DECLARE_CLASS(ALadder, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823ad790
     class ALadderVolume* MyLadder;
     class ALadder* LadderList;
 };
@@ -4947,6 +5043,7 @@ class ABlockingVolume : public AVolume
 {
     DECLARE_CLASS(ABlockingVolume, AVolume, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL IgnoreBlockingBy(const AActor* other) const override; // 0xf4, 823225d8
     BITFIELD bClampFluid : 1;
 };
 
@@ -5009,6 +5106,7 @@ class ACamera : public AActor
 {
     DECLARE_CLASS(ACamera, AActor, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL IgnoresPlayersOnly() override; // 0x15c, 82421a38
     class APlayerController* PCOwner;
     FName CameraStyle{NoInit};
     FLOAT DefaultFOV;
@@ -5922,6 +6020,8 @@ class APhysicsVolume : public AVolume
 
     virtual UBOOL WillHurt(APawn* p); // 0x294, 8238f3e0
     FLOAT GetGravityZ() override; // 823bdeb0
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823231e8
+    void SetZone(UBOOL bTest, UBOOL bForceRefresh) override; // 0x16c, 823a11d0
     FVector ZoneVelocity;
     FLOAT GroundFriction;
     FLOAT TerminalVelocity;
@@ -6124,6 +6224,7 @@ class ADoorMarker : public ANavigationPoint
 {
     DECLARE_CLASS(ADoorMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    AActor* AssociatedLevelGeometry() override; // 0x208, 823af020
     class AInterpActor* MyDoor;
     BYTE DoorType;
     class AActor* DoorTrigger;
@@ -6188,6 +6289,7 @@ class ADynamicBlockingVolume : public ABlockingVolume
 {
     DECLARE_CLASS(ADynamicBlockingVolume, ABlockingVolume, UObject, 0x0, "Engine", "Engine")
 
+    FVector GetCylinderExtent() const override; // 0x134, 82324c08
 };
 
 class ULightEnvironmentComponent : public UActorComponent
@@ -6226,12 +6328,14 @@ class ATriggerVolume : public AVolume
 {
     DECLARE_CLASS(ATriggerVolume, AVolume, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 82323228
 };
 
 class ADynamicTriggerVolume : public ATriggerVolume
 {
     DECLARE_CLASS(ADynamicTriggerVolume, ATriggerVolume, UObject, 0x0, "Engine", "Engine")
 
+    FVector GetCylinderExtent() const override; // 0x134, 82324c08
 };
 
 class UEdCoordSystem : public UObject
@@ -6793,6 +6897,7 @@ class AGravityVolume : public APhysicsVolume
 {
     DECLARE_CLASS(AGravityVolume, APhysicsVolume, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT GetGravityZ() override; // 0xdc, 82325880
     FLOAT GravityZ;
 };
 
@@ -6876,6 +6981,7 @@ class AInterpActor : public ADynamicSMActor
 {
     DECLARE_CLASS(AInterpActor, ADynamicSMActor, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823bbda0
     class ANavigationPoint* MyMarker;
     BITFIELD bMonitorMover : 1;
     BITFIELD bMonitorZVelocity : 1;
@@ -7243,6 +7349,7 @@ class AKActor : public ADynamicSMActor
 {
     DECLARE_CLASS(AKActor, ADynamicSMActor, UObject, 0x800, "Engine", "Engine")
 
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823bbda0
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bWakeOnLevelStart : 1;
     BITFIELD bCurrentSlide : 1;
@@ -7282,6 +7389,28 @@ class USkeletalMeshComponent : public UMeshComponent
     void InitSkelControls();
     void InitAnimTree();
     class UMorphTarget* FindMorphTarget(FName morphName);
+    FVector GetBoneLocation(FName boneName, INT space = 0); // 823f3eb0
+    FQuat GetBoneQuaternion(FName boneName, INT space = 0); // 823f3ca8
+    void AttachComponent(UActorComponent* component, FName boneName, FVector relativeLocation = FVector{}, FRotator relativeRotation = FRotator{}, FVector relativeScale = FVector{1.f, 1.f, 1.f}); // 823ecb10
+    void DetachComponent(UActorComponent* component); // 823ece68
+    void SetPhysicsAsset(class UPhysicsAsset* newPhysicsAsset); // 823f24c0
+    void InitArticulated(UBOOL bFixed); // 0x1ac, 82416ed0
+    void TermArticulated(void* scene); // 0x1b0, 82416fa0
+    void InstanceAnimTree(class UAnimTree* animTree); // 823f27a0
+    void UpdateParentBoneMap(); // 823f2808
+    class USkelControlBase* FindSkelControl(FName controlName); // 823f2d00
+    UBOOL GetSocketWorldLocationAndRotation(FName socketName, FVector& location, FRotator& rotation); // 823f2d58
+    FName FindClosestBone(FVector testLocation, FVector* boneLocation = nullptr, FLOAT ignoreScale = -1.f); // 823f4928
+    FMatrix CalcComponentToFrameMatrix(INT boneIndex, BYTE space, FName otherBoneName); // 823f5418
+    class URB_BodyInstance* FindBodyInstanceNamed(FName boneName); // 823f5a20
+    void UpdateSkelPose(UBOOL bTickFaceFX, FLOAT deltaTime); // 823f0520
+    void InitClothSim(void* physScene); // 82417600
+    void SetSkeletalMesh(class USkeletalMesh* newMesh, UBOOL bKeepSpaceBases = 0); // 823f1d40
+    UBOOL PlayFaceFXAnim(class UFaceFXAnimSet* animSet, const FString& animName, const FString& groupName); // 823efe10
+    void StopFaceFXAnim(); // 823effd0
+    void SetFaceFXRegister(const FString& regName, FLOAT regVal, BYTE regOp, FLOAT interpDuration); // 823f0030
+    void SetFaceFXRegisterEx(const FString& regName, BYTE regOp, FLOAT firstValue, FLOAT firstInterpDuration, FLOAT nextValue, FLOAT nextInterpDuration); // 823f0120
+    FMatrix GetBoneMatrix(INT boneIndex) const; // 823f14c8
     FVector GetBoneAxis(FName boneName, BYTE axis); // 823f4068
     class USkeletalMesh* SkeletalMesh;
     class UAnimTree* AnimTreeTemplate;
@@ -7411,6 +7540,7 @@ class AKAsset : public AActor
 {
     DECLARE_CLASS(AKAsset, AActor, UObject, 0x800, "Engine", "Engine")
 
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 8245cbd8
     class USkeletalMeshComponent* SkeletalMeshComponent;
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bWakeOnLevelStart : 1;
@@ -9463,6 +9593,7 @@ class APawn : public AActor
 {
     DECLARE_CLASS(APawn, AActor, UObject, 0x805, "Engine", "Game")
 
+    void eventPlayFootStepSound(INT FootDown);
     APawn* GetAPawn() override { return this; } // 82482408
     virtual UBOOL SuggestJumpVelocity(FVector& jumpVelocity, FVector destination, FVector start); // 0x288, 82392e48
     virtual void SetAnchor(ANavigationPoint* newAnchor); // 0x294, 8238d1f0
@@ -9526,6 +9657,32 @@ class APawn : public AActor
     void UnCrouch(UBOOL bClientSimulation = 0); // 823900b0
     UBOOL PickWallAdjust3D(FVector wallHitNormal, AActor* hitActor); // 82394b50
     UBOOL TryAdjustLocation(const FVector& position, const FVector& ahead, DWORD traceFlags);
+    UBOOL IgnoresPlayersOnly() override; // 0x15c, 823cb028
+    void SetBase(AActor* newBase, FVector newFloor = FVector{0.f, 0.f, 1.f}, UBOOL bNotifyActor = 1, USkeletalMeshComponent* skelComp = nullptr, FName boneName = FName()) override; // 0x14c, 82322828
+    void SetZone(UBOOL bTest, UBOOL bForceRefresh) override; // 0x16c, 823a11e8
+    void TickSimulated(FLOAT deltaSeconds) override; // 0x154, 823ca970
+    void TickSpecial(FLOAT deltaSeconds) override; // 0x158, 823caf40
+    void SmoothHitWall(FVector hitNormal, AActor* hitActor) override; // 0x1a8, 823be420
+    void processHitWall(FVector hitNormal, AActor* hitActor) override; // 0x190, 823c2a60
+    void processLanded(FVector hitNormal, AActor* hitActor, FLOAT remainingTime, INT iterations) override; // 0x194, 823c3830
+    void physFalling(FLOAT deltaTime, INT iterations) override; // 0x198, 823c3d48
+    void physWalking(FLOAT deltaTime, INT iterations) override; // 0x19c, 823c0000
+    void performPhysics(FLOAT deltaSeconds) override; // 0x184, 823beab0
+    FRotator FindSlopeRotation(FVector floorNormal, FRotator newRotation) override; // 0x1a4, 823bf108
+    void stepUp(const FVector& gravDir, const FVector& desiredDir, const FVector& delta, FCheckResult& hit) override; // 0x1ac, 823c1e50
+    virtual void PostProcessPhysics(FLOAT deltaSeconds, const FVector& oldVelocity) {} // 0x318, 82482408
+    virtual FVector CheckForLedges(FVector accelDir, FVector delta, FVector gravDir, INT& bCheckedFall, INT& bMustJump); // 0x31c, 823bf6d8
+    virtual void startNewPhysics(FLOAT deltaTime, INT iterations); // 0x320, 823bed10
+    virtual void physicsRotation(FLOAT deltaTime, FVector oldVelocity); // 0x324, 823bf220
+    virtual FLOAT MaxSpeedModifier(); // 0x328, 823c1db0
+    virtual FVector CalculateSlopeSlide(const FVector& adjusted, const FCheckResult& hit); // 0x32c, 823c5700
+    virtual void CalcVelocity(FVector& accelDir, FLOAT deltaTime, FLOAT maxSpeed, FLOAT friction, INT bFluid, INT bBrake, INT bBuoyant); // 0x33c, 823c0f88
+    void startSwimming(FVector oldLocation, FVector oldVelocity, FLOAT timeTick, FLOAT remainingTime, INT iterations); // 823c5798
+    void physSwimming(FLOAT deltaTime, INT iterations); // 823c6890
+    void physFlying(FLOAT deltaTime, INT iterations); // 823c5b88
+    void physSpider(FLOAT deltaTime, INT iterations); // 823c8dd8
+    void physLadder(FLOAT deltaTime, INT iterations); // 823c7840
+    UBOOL CanCrouchWalk(const FVector& startLocation, const FVector& endLocation, AActor* hitActor); // 823c2710
     virtual UBOOL IsValidTargetFor(const AController* controller) const; // 0x28c
     virtual ANavigationPoint* GetBestAnchor(AActor* testActor, FVector testLocation, UBOOL bStartPoint, UBOOL bOnlyCheckVisible, FLOAT& distance); // 0x298, 8238d260
     FVector eventGetPawnViewLocation();
@@ -9731,6 +9888,7 @@ class UPhysicsAsset : public UObject
 {
     DECLARE_CLASS(UPhysicsAsset, UObject, UObject, 0x0, "Engine", "Engine")
 
+    INT FindConstraintIndex(FName constraintName); // 82458eb0
     class USkeletalMesh* DefaultSkelMesh;
     TArray<class URB_BodySetup*> BodySetup{NoInit};
     TArray<class URB_ConstraintSetup*> ConstraintSetup{NoInit};
@@ -9778,6 +9936,7 @@ class APickupFactory : public ANavigationPoint
 {
     DECLARE_CLASS(APickupFactory, ANavigationPoint, UObject, 0x801, "Engine", "Engine")
 
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823ade38
     BITFIELD bOnlyReplicateHidden : 1;
     BITFIELD bPickupHidden : 1;
     BITFIELD bPredictRespawns : 1;
@@ -9962,6 +10121,7 @@ class APortalMarker : public ANavigationPoint
 {
     DECLARE_CLASS(APortalMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823af608
     class APortalTeleporter* MyPortal;
 
     void execCanTeleport(FFrame& Stack, RESULT_DECL);
@@ -10025,6 +10185,8 @@ class APortalTeleporter : public ASceneCapturePortalActor
 {
     DECLARE_CLASS(APortalTeleporter, ASceneCapturePortalActor, UObject, 0x1, "Engine", "Engine")
 
+    class APortalTeleporter* GetAPortalTeleporter() override { return this; } // 0x258, 82482408
+    UBOOL TransformActor(AActor* actor); // 8250c6c0
     class APortalTeleporter* SisterPortal;
     INT TextureResolutionX;
     INT TextureResolutionY;
@@ -10090,6 +10252,9 @@ class AProjectile : public AActor
 {
     DECLARE_CLASS(AProjectile, AActor, UObject, 0x1, "Engine", "Engine")
 
+    UBOOL IgnoreBlockingBy(const AActor* other) const override; // 0xf4, 82322728
+    AProjectile* GetAProjectile() override { return this; } // 0x250
+    void TickSpecial(FLOAT deltaSeconds) override; // 0x158, 823cafc8
     FLOAT Speed;
     FLOAT MaxSpeed;
     BITFIELD bSwitchToZeroCollision : 1;
@@ -10542,6 +10707,8 @@ class AScout : public APawn
 {
     DECLARE_CLASS(AScout, APawn, UObject, 0x4, "Engine", "Game")
 
+    void SetMaxLandingVelocity(FLOAT velocity) override; // 0x300, 821c1948
+    void PostBeginPlay() override; // 0x17c, 823b0e70
     TArray<FPathSizeInfo> PathSizes{NoInit};
     FLOAT TestJumpZ;
     FLOAT TestGroundSpeed;
@@ -11382,6 +11549,8 @@ class USeqEvent_Touch : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_Touch, USequenceEvent, UObject, 0x0, "Engine", "Engine")
 
+    virtual UBOOL CheckTouchActivate(AActor* originator, AActor* instigator, UBOOL bTest); // 0x138
+    virtual UBOOL CheckUnTouchActivate(AActor* originator, AActor* instigator, UBOOL bTest); // 0x13c
     TArray<class UClass*> ClassProximityTypes{NoInit};
     BITFIELD bForceOverlapping : 1;
     BITFIELD bUseInstigator : 1;
@@ -11713,6 +11882,7 @@ class USkeletalMesh : public UObject
 
     // -1 when there is no such bone
     INT MatchRefBone(FName boneName) const; // 82473c70
+    USkeletalMeshSocket* FindSocket(FName socketName); // 82473d18
     FBoxSphereBounds Bounds;
     TArray<class UMaterialInstance*> Materials{NoInit};
     FVector Origin;
@@ -11930,6 +12100,7 @@ class AStaticMeshActor : public AActor
 {
     DECLARE_CLASS(AStaticMeshActor, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void PostBeginPlay() override; // 0x17c, 823a1cb8
     class UStaticMeshComponent* StaticMeshComponent;
     BYTE LODType;
 };
@@ -11945,6 +12116,8 @@ class AVehicle : public APawn
 {
     DECLARE_CLASS(AVehicle, APawn, UObject, 0x805, "Engine", "Game")
 
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 82390770
+    UBOOL IgnoreBlockingBy(const AActor* other) const override; // 0xf4, 82322618
     class APawn* Driver;
     BITFIELD bDriving : 1;
     BITFIELD bDriverIsVisible : 1;
@@ -12203,6 +12376,7 @@ class ATerrain : public AInfo
 {
     DECLARE_CLASS(ATerrain, AInfo, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 824bc108
     TArray<FTerrainHeight> Heights{NoInit};
     TArray<FTerrainInfoData> InfoData{NoInit};
     TArray<FTerrainLayer> Layers{NoInit};
@@ -12388,6 +12562,7 @@ class ATrigger : public AActor
 {
     DECLARE_CLASS(ATrigger, AActor, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823232c0
     class UCylinderComponent* CylinderComponent;
     BITFIELD bRecentlyTriggered : 1;
     FLOAT AITriggerDelay;
@@ -13705,6 +13880,7 @@ class AVolumePathNode : public APathNode
 {
     DECLARE_CLASS(AVolumePathNode, APathNode, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823aef18
 };
 
 class UWallTransReachSpec : public UForcedReachSpec
@@ -13747,6 +13923,7 @@ class UWindDirectionalSourceComponent : public UActorComponent
 {
     DECLARE_CLASS(UWindDirectionalSourceComponent, UActorComponent, UObject, 0x0, "Engine", "Engine")
 
+    void SetParentToWorld(const FMatrix& parentToWorld) override;
     FVector Direction;
     FLOAT Strength;
     FLOAT Phase;
@@ -13757,6 +13934,7 @@ class UWindPointSourceComponent : public UActorComponent
 {
     DECLARE_CLASS(UWindPointSourceComponent, UActorComponent, UObject, 0x0, "Engine", "Engine")
 
+    void SetParentToWorld(const FMatrix& parentToWorld) override;
     FVector Position;
     FLOAT Strength;
     FLOAT Phase;
@@ -13773,6 +13951,8 @@ class AWorldInfo : public AZoneInfo
     // the volume with the highest priority at location, or the one that is everywhere
     APhysicsVolume* GetPhysicsVolume(const FVector& location, AActor* actor, UBOOL bUseTouch); // 823a2030
     APhysicsVolume* GetDefaultPhysicsVolume(); // 823a1f70
+    void SetZone(UBOOL bTest, UBOOL bForceRefresh) override {} // 0x16c, 82482408
+    void SetVolumes(const TArray<AActor*>& volumes) override {} // 0x170, 82482408
     FPostProcessSettings DefaultPostProcessSettings;
     class APostProcessVolume* HighestPriorityPostProcessVolume;
     FReverbSettings DefaultReverbSettings;

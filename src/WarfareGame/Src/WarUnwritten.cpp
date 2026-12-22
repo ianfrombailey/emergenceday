@@ -4,7 +4,6 @@
 #include "UnWorld.h"
 #include "WarfareGameClasses.h"
 
-UWorld* GWorld;
 
 UBOOL UWorld::SingleLineCheck(FCheckResult&, AActor*, const FVector&, const FVector&, DWORD, const FVector&, ULightComponent*)
 {
@@ -18,8 +17,9 @@ void ACoverLink::GetSlotActions(INT, TArray<BYTE>&) { NOT_DECOMPILED(0x823ac3e0)
 UBOOL ACoverLink::HasFireLinkTo(INT, const FCoverInfo&) { NOT_DECOMPILED(0x823ac208); }
 UBOOL ACoverLink::IsExposedTo(INT, FCoverInfo) { NOT_DECOMPILED(0x823ac358); }
 UBOOL ACoverLink::IsValidClaim(AController*, INT, UBOOL, UBOOL) { NOT_DECOMPILED(0x823ac4a8); }
-FVector USkeletalMeshComponent::GetBoneAxis(FName, BYTE) { NOT_DECOMPILED(0x823f4068); }
 void FNavigationOctreeNode::RadiusCheck(const FVector&, FLOAT, const FBox&, TArray<FNavigationOctreeObject*>&, const FOctreeNodeBounds&)
 {
     NOT_DECOMPILED(0x823b13a8);
 }
+UBOOL ANavigationPoint::IsUsableAnchorFor(APawn*) { NOT_DECOMPILED(0x823adea8); }
+void ANavigationPoint::ClearForPathFinding() { NOT_DECOMPILED(0x823a5570); }

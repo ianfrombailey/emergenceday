@@ -20,3 +20,16 @@ public:
 private:
     void LogArgs(DWORD event, const TCHAR* format, va_list args);
 };
+
+// the log of warnings, which also shows progress and asks questions
+class FFeedbackContext : public FOutputDevice {
+public:
+    virtual UBOOL YesNo(const TCHAR* question) { return 1; }                          // 0x10
+    virtual void BeginSlowTask(const TCHAR* task, UBOOL showProgress) {}              // 0x14
+    virtual void EndSlowTask() {}                                                     // 0x18
+    virtual UBOOL StatusUpdate(INT done, INT total, const TCHAR* text) { return 1; }  // 0x1c
+
+    TArray<FString> Warnings;        // 0x04
+    TArray<FString> Errors;          // 0x10
+    UBOOL TreatWarningsAsErrors = 0; // 0x1c
+};

@@ -1,5 +1,7 @@
 #include "UnFileManager.h"
 
+#include "UnPaths.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -12,32 +14,6 @@
 static void ShowDirtyDisc() { NOT_PORTED(0x8245d088); }
 
 // ---- names
-
-static FString FolderOf(const FString& name) // 8232ba18
-{
-    const INT slash = std::max(name.InStr(TEXT("\\"), 1), name.InStr(TEXT("/"), 1));
-    return slash == -1 ? FString(TEXT("")) : name.Left(slash);
-}
-
-static FString ExtensionOf(const FString& name) // 8232b800
-{
-    const INT dot = name.InStr(TEXT("."), 1);
-    return dot == -1 ? FString(TEXT("")) : name.Mid(dot + 1);
-}
-
-static FString BaseNameOf(const FString& name) // 8232b940
-{
-    const FString clean = appCleanFilename(name);
-    const INT dot = clean.InStr(TEXT("."), 1);
-    return dot == -1 ? clean : clean.Left(dot);
-}
-
-static FString JoinPath(const FString& folder, const TCHAR* name) // 821bca78
-{
-    if (folder.Len() && (*folder)[folder.Len() - 1] != '\\')
-        return folder + TEXT("\\") + name;
-    return folder + name;
-}
 
 static UBOOL IsDownloaded(const TCHAR* name) { return !appStrnicmp(name, TEXT("DLC"), 3); }
 

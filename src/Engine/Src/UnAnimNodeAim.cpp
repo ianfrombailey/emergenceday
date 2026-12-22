@@ -5,9 +5,6 @@
 #include "UnMisc.h"
 #include "UnScript.h"
 
-// 8245cf80: the message box of the pc is gone, the answer is always 1
-INT appMsgf(INT type, const TCHAR* format, ...) { return 1; }
-
 static FLOAT WrapAim(FLOAT aim)
 {
     while (aim > 2.f)
@@ -51,25 +48,6 @@ static FVector BiLerpVector(const FVector& p00, const FVector& p10, const FVecto
 {
     const FVector low = p00 + (p10 - p00) * x, high = p01 + (p11 - p01) * x;
     return (high - low) * y + low;
-}
-
-// 82194898
-static UBOOL IsZero(const FRotator& r) { return !(r.Pitch & 0xffff) && !(r.Yaw & 0xffff) && !(r.Roll & 0xffff); }
-
-static UBOOL IsNearlyZero(const FVector& v)
-{
-    return std::fabs(v.X) < KINDA_SMALL_NUMBER && std::fabs(v.Y) < KINDA_SMALL_NUMBER && std::fabs(v.Z) < KINDA_SMALL_NUMBER;
-}
-
-// 82194da8
-static void RemoveScaling(FMatrix& m)
-{
-    for (INT i = 0; i < 3; i++) {
-        FVector& row = MatrixRow(m, i);
-        const FLOAT squareSum = Dot(row, row);
-        if (squareSum > 1e-8f)
-            row = row * static_cast<FLOAT>(1.0 / std::sqrt(static_cast<DOUBLE>(squareSum)));
-    }
 }
 
 static FAimTransform& AimTransform(FAimComponent& component, INT aimDir)
@@ -365,7 +343,7 @@ void UAnimNodeAimOffset::ExtractOffsets(const TArray<FBoneAtom>& refAtoms, const
 
         FMatrix targetRotation = target;
         for (FMatrix* m : {&targetRotation, &ref}) {
-            RemoveScaling(*m);
+            RemoveMatrixScaling(*m);
             MatrixRow(*m, 3) = MakeVector(0.f, 0.f, 0.f);
         }
         const FMatrix rotation = MatrixInverse(ref) * targetRotation;

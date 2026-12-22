@@ -1,5 +1,6 @@
 // renaming objects, and the end of loading.
 #include "UnLinker.h"
+#include "UnMisc.h"
 #include "UnOutputDevice.h"
 
 IMPLEMENT_CLASS(UObjectRedirector) // 822b9f50
@@ -49,7 +50,7 @@ UBOOL UObject::Rename(const TCHAR* newName, UObject* newOuter, DWORD flags)
         const UBOOL moved = (newOuter && Outer != newOuter) || Name != name;
         const UBOOL isRootPackage = Class == UPackage::StaticClass() && !Outer;
         // what is stored elsewhere still finds the object by its old name
-        if (moved && !isRootPackage && !GKeepActorComponents) {
+        if (moved && !isRootPackage && !GIsGame) {
             UObject* redirector = StaticConstructObject(UObjectRedirector::StaticClass(), Outer, Name, RF_Standalone | RF_Public);
             static_cast<UObjectRedirector*>(redirector)->DestinationObject = this;
         }
@@ -159,4 +160,70 @@ void UObject::EndLoad()
         }
         DissociateImportsAndForcedExports();
     }
+}
+
+static ULinkerLoad* FindLoader(const UPackage* package)
+{
+    for (INT i = 0; package && i < UObject::GObjLoaders.Num(); i++)
+        if (UObject::GObjLoaders(i)->LinkerRoot == package)
+            return UObject::GObjLoaders(i);
+    return nullptr;
+}
+
+// the package a file is for: its name without folders and extension
+static FString PackageNameOf(const TCHAR* filename)
+{
+    FString name(filename);
+    name = name.Left(255);
+    for (const TCHAR* separator : { TEXT("\\"), TEXT("/"), TEXT(":") }) {
+        const INT at = name.InStr(separator, 1);
+        if (at != -1)
+            name = name.Mid(at + 1);
+    }
+    const INT dot = name.InStr(TEXT("."));
+    return dot == -1 ? name : name.Left(dot);
+}
+
+ULinkerLoad* UObject::GetPackageLinker(UPackage* package, const TCHAR* filename, DWORD loadFlags, const TCHAR* language,
+    const FGuid* compatibleGuid)
+{
+    ULinkerLoad* linker = FindLoader(package);
+    if (!linker) {
+        FString found;
+        if (!filename) {
+            if (!package)
+                return nullptr;
+            if (!GPackageFileCache->FindPackageFile(*package->GetName(), compatibleGuid, found)) {
+                if (loadFlags & LOAD_AllowDll && package->IsA(UPackage::StaticClass()) && package->ShouldFindExportsInMemoryFirst)
+                    return nullptr;
+                appErrorf(*LocalizeError(TEXT("PackageNotFound")), *package->GetName());
+            }
+        } else {
+            if (!GPackageFileCache->FindPackageFile(filename, compatibleGuid, found))
+                return nullptr;
+            UPackage* own = CreatePackage(nullptr, *PackageNameOf(filename));
+            if (!package) {
+                if (!own)
+                    appErrorf(*LocalizeError(TEXT("FilenameToPackage")), filename);
+                package = own;
+                linker = FindLoader(package);
+            } else if (package != own) {
+                // the file is loaded under an other name
+                ResetLoaders(package);
+            }
+        }
+        if (!linker) {
+            FString file;
+            if (!GPackageFileCache->FindPackageFile(*found, nullptr, file))
+                return nullptr;
+            linker = ULinkerLoad::CreateLinkerAsync(package, *file, loadFlags);
+            linker->Tick(0, 0);
+        }
+    }
+    if (compatibleGuid) {
+        const FGuid& guid = linker->Summary.Guid;
+        if (guid.A != compatibleGuid->A || guid.B != compatibleGuid->B || guid.C != compatibleGuid->C || guid.D != compatibleGuid->D)
+            appErrorf(*LocalizeError(TEXT("PackageVersion")), *package->GetName());
+    }
+    return linker;
 }

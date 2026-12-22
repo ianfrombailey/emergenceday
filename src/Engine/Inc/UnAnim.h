@@ -7,6 +7,9 @@
 #include "UnMap.h"
 #include "UnMatrix.h"
 
+inline FArchive& operator<<(FArchive& ar, FVector& v) { return ar << v.X << v.Y << v.Z; }
+inline FArchive& operator<<(FArchive& ar, FQuat& q) { return ar << q.X << q.Y << q.Z << q.W; }
+
 // weights under the first are nothing, weights from the second on are everything
 constexpr FLOAT ZERO_ANIMWEIGHT_THRESH = 1e-5f;
 constexpr FLOAT FULL_ANIMWEIGHT_THRESH = 1.f - ZERO_ANIMWEIGHT_THRESH;
@@ -87,5 +90,8 @@ FLOAT GetGroupRelativePosition(const UAnimNodeSequence* node);                  
 FLOAT FindGroupRelativePosition(const UAnimNodeSequence* node, FLOAT groupRelativePosition); // 823e00f8
 FLOAT FindGroupPosition(const UAnimNodeSequence* node, FLOAT groupRelativePosition);         // 823e0060
 
-// 8245cf80: a message for the user
-INT appMsgf(INT type, const TCHAR* format, ...);
+
+// 82194da8: brings the first three rows to length 1
+void RemoveMatrixScaling(FMatrix& m);
+FMatrix MakeRotationTranslationMatrix(const FRotator& rotation, const FVector& translation);                                     // 82324350
+FMatrix MakeScaleRotationTranslationMatrix(const FVector& scale, const FRotator& rotation, const FVector& translation);         // 823f6a10

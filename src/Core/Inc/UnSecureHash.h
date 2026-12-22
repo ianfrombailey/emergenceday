@@ -37,6 +37,8 @@ extern FQueuedThreadPool* GThreadPool; // 82bfa360
 
 // the known hashes by file name, 20 bytes each
 extern TMap<FString, const BYTE*> GFileSHAHashes; // 82bbe740
+// reads them from the program: a name of 8 bit characters, then the hash. the data has to stay. (8245d150)
+void appReadFileHashes();
 
 // compares data with a hash and shows the dirty disc message when it is wrong (0x3c bytes, 8212ff24)
 class FAsyncSHAVerify : public FQueuedWork {

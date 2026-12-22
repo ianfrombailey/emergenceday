@@ -54,7 +54,7 @@ public:
     INT Tell() override { return Offset; }
     INT TotalSize() override { return Size; }
     void Seek(INT position) override { Offset = position; }
-    FString GetArchiveName() const override { return Name; }
+    FName GetArchiveName() const override { return *Name; }
 
 private:
     const BYTE* Data;
@@ -63,8 +63,43 @@ private:
     FString Name;
 };
 
+// writes to an array, which grows (8209f398)
+class FMemoryWriter : public FArchive {
+public:
+    explicit FMemoryWriter(TArray<BYTE>& bytes) : Bytes(bytes), Offset(0)
+    {
+        ArIsSaving = 1;
+        ArIsPersistent = 1;
+    }
+    using FArchive::operator<<;
+    void Serialize(void* data, INT length) override;
+    INT Tell() override { return Offset; }
+    INT TotalSize() override { return Bytes.Num(); }
+    void Seek(INT position) override { Offset = position; }
+
+private:
+    TArray<BYTE>& Bytes;
+    INT Offset;
+};
+
+// a memory reader that can own its data (0x7c bytes, 82110928)
+class FBufferReader : public FMemoryReader {
+public:
+    FBufferReader(void* data, INT size, UBOOL freeData)
+        : FMemoryReader(static_cast<const BYTE*>(data), size, TEXT("FArchive")), Data(data), FreeData(freeData)
+    {
+    }
+    ~FBufferReader() override { FBufferReader::Close(); } // 824911f8
+    UBOOL Close() override; // 824912a8
+
+private:
+    void* Data;
+    UBOOL FreeData;
+};
+
 // takes 8 bit text and both byte orders of 16 bit text. closes the reader.
 UBOOL appLoadFileToString(FString& text, FArchive* reader);
+UBOOL appLoadFileToArray(TArray<BYTE>& bytes, FArchive* reader); // 8232f010
 // writes 8 bit text when all characters fit
 UBOOL appSaveStringToFile(const FString& text, const TCHAR* name, FFileManager* files);
 

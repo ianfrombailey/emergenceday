@@ -2,6 +2,9 @@
 #include "UnMemStack.h"
 #include "UnNavigation.h"
 
+// 82bfa09c
+UWorld* GWorld = nullptr;
+
 // 823a24a8
 APhysicsVolume* AActor::GetAPhysicsVolume() { return Cast<APhysicsVolume>(this); }
 
@@ -46,7 +49,7 @@ APhysicsVolume* AWorldInfo::GetPhysicsVolume(const FVector& location, AActor* ac
     APhysicsVolume* best = GWorld->GetWorldInfo()->GetDefaultPhysicsVolume();
     if (actor) {
         // something that is attached is in the volume of its base
-        if ((actor->Base && actor->BaseSkelComponent) || (!actor->bCollideActors && !actor->bCollideWorld && GKeepActorComponents)) {
+        if ((actor->Base && actor->BaseSkelComponent) || (!actor->bCollideActors && !actor->bCollideWorld && GIsGame)) {
             if (!actor->Base)
                 return best;
             return actor->Base->PhysicsVolume ? actor->Base->PhysicsVolume : best;

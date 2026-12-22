@@ -378,9 +378,11 @@ UBOOL UBoolProperty::NetSerializeItem(FArchive& ar, UPackageMap*, void* data) co
     return 1;
 }
 
-const TCHAR* const GTrueText = TEXT("True");   // 82bb82c0
-const TCHAR* const GYesText = TEXT("Yes");     // 82bb81c0
-const TCHAR* const GFalseText = TEXT("False"); // 82bb8340
+TCHAR GTrueText[64] = { 'T', 'r', 'u', 'e' };
+TCHAR GFalseText[64] = { 'F', 'a', 'l', 's', 'e' };
+TCHAR GYesText[64] = { 'Y', 'e', 's' };
+TCHAR GNoText[64] = { 'N', 'o' };
+TCHAR GNoneText[64] = { 'N', 'o', 'n', 'e' };
 
 // 82432530
 void UBoolProperty::ExportTextItem(FString& text, const BYTE* value, const BYTE*, UObject*, DWORD portFlags) const
@@ -443,7 +445,7 @@ void UBoolProperty::ClearValue(BYTE* data, DWORD portFlags) const
 
 // 82432ab8
 UBOOL UFloatProperty::Identical(const void* a, const void* b, DWORD) const { return As<FLOAT>(a) == (b ? As<FLOAT>(b) : 0.f); }
-void UFloatProperty::SerializeItem(FArchive& ar, void* value, INT, void*) const { ar.Serialize(value, sizeof(FLOAT)); }
+void UFloatProperty::SerializeItem(FArchive& ar, void* value, INT, void*) const { SerializeNumber(ar, *static_cast<FLOAT*>(value)); }
 UBOOL UFloatProperty::NetSerializeItem(FArchive& ar, UPackageMap*, void* data) const
 {
     ar.Serialize(data, sizeof(FLOAT));

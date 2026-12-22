@@ -4,6 +4,23 @@
 FMemStack GMem;
 FTaggedMemory* GUnusedChunks;
 
+void FMemStack::Init(INT defaultChunkSize)
+{
+    DefaultChunkSize = defaultChunkSize;
+    TopChunk = nullptr;
+    End = nullptr;
+    Top = nullptr;
+}
+
+void FMemStack::Tick()
+{
+    while (GUnusedChunks) {
+        FTaggedMemory* chunk = GUnusedChunks;
+        GUnusedChunks = chunk->Next;
+        appFree(chunk);
+    }
+}
+
 // inlined in FMemMark::Pop
 void FMemStack::FreeChunks(FTaggedMemory* newTopChunk)
 {

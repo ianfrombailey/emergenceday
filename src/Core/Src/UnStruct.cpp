@@ -1,5 +1,6 @@
 // structs, classes and functions: how they are linked, loaded and how their values are stored.
 #include "UnClass.h"
+#include "UnObjectCollector.h"
 #include "UnMisc.h"
 #include "UnScript.h"
 
@@ -15,7 +16,7 @@ IMPLEMENT_CLASS(UEnum)
 IMPLEMENT_CLASS(UConst)
 
 UProperty* GSerializedProperty; // 82bed210
-UBOOL GKeepActorComponents;     // 82bf7a94
+UBOOL GIsGame;     // 82bf7a94
 
 // sets GSerializedProperty for the time of one value
 class FSerializedPropertyScope {
@@ -60,6 +61,18 @@ void UStruct::Link(FArchive& ar, UBOOL relinkExistingProperties)
             MinAlignment = 4;
         else
             MinAlignment = std::max(MinAlignment, 4);
+        // script declares these as words. they are one native value, whose size depends on the machine.
+        const auto isNativeValue = [this](const TCHAR* name, INT size, INT alignment) {
+            if (GetFName() != FName(name))
+                return;
+            PropertiesSize = size;
+            MinAlignment = alignment;
+        };
+        if (Cast<UScriptStruct>(this)) {
+            isNativeValue(TEXT("Pointer"), sizeof(void*), alignof(void*));
+            isNativeValue(TEXT("QWord"), sizeof(QWORD), alignof(QWORD));
+            isNativeValue(TEXT("Double"), sizeof(DOUBLE), alignof(DOUBLE));
+        }
     } else {
         // native code has placed these: only the rest is computed
         for (UField* field = Children; field && field->Outer == this; field = field->Next) {
@@ -245,7 +258,7 @@ static FArchive& operator<<(FArchive& ar, FPropertyTag& tag)
 // the components of an actor are made again from its class, only the class default object stores the list
 static bool IsInstanceComponentList(UProperty* property, const UClass* defaultsClass, const BYTE* data)
 {
-    return !GKeepActorComponents && !(GUglyHackFlags & 0x10) && defaultsClass && property->GetFName() == NAME_Components
+    return !GIsGame && !(GUglyHackFlags & 0x10) && defaultsClass && property->GetFName() == NAME_Components
         && property->GetOwnerClass()->GetFName() == NAME_Actor
         && !reinterpret_cast<const UObject*>(data)->HasAnyFlags(RF_ClassDefaultObject);
 }
@@ -582,25 +595,6 @@ BYTE UStruct::SerializeExpr(INT& index, FArchive& ar)
     }
     return token;
 }
-
-// 820d36a0, 82430470: lists the objects it is given, each once
-class FArchiveObjectReferenceCollector : public FArchive {
-public:
-    explicit FArchiveObjectReferenceCollector(TArray<UObject*>& objects) : Objects(objects) { ArIsObjectReferenceCollector = 1; }
-    FArchive& operator<<(UObject*& object) override
-    {
-        if (!object)
-            return *this;
-        for (INT i = 0; i < Objects.Num(); i++)
-            if (Objects(i) == object)
-                return *this;
-        Objects.AddItem(object);
-        return *this;
-    }
-
-private:
-    TArray<UObject*>& Objects; // 0x6c
-};
 
 // 822ea720
 void UStruct::Serialize(FArchive& ar)

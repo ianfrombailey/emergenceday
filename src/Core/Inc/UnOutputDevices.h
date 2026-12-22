@@ -37,6 +37,8 @@ private:
     std::recursive_mutex Mutex;                               // 0x20
 };
 
+extern FOutputDeviceRedirector* GLog; // 82bb81b4
+
 // a log file (0x810 bytes, 8210e568). it opens with the first line.
 class FOutputDeviceFile : public FOutputDevice {
 public:
@@ -60,6 +62,26 @@ class FOutputDeviceDebug : public FOutputDevice {
 public:
     void Serialize(const TCHAR* text, DWORD event) override; // 82486d90
 };
+
+// gives a warning the place it is about
+class FContextSupplier {
+public:
+    virtual FString GetContext() = 0;
+};
+
+// the warnings of the console (0x34 bytes, 820bc378)
+class FFeedbackContextConsole : public FFeedbackContext {
+public:
+    void Serialize(const TCHAR* text, DWORD event) override; // 82215e08
+    UBOOL YesNo(const TCHAR* question) override;             // 822160a0
+    void BeginSlowTask(const TCHAR* task, UBOOL showProgress) override; // 82216198
+    void EndSlowTask() override;                             // 822161c0
+
+    INT SlowTaskCount = 0;               // 0x28
+    FContextSupplier* Context = nullptr; // 0x2c
+    FOutputDevice* AuxOut = nullptr;     // 0x30
+};
+extern UBOOL GIsSlowTask; // 82bf5258
 
 // stops the game with a message (8210e578)
 class FOutputDeviceError : public FOutputDevice {

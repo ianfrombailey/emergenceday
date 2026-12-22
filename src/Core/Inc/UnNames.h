@@ -4,7 +4,7 @@
 #include "UnTemplate.h"
 
 // the names the engine knows by number
-enum EName {
+enum EName : INT {
 #define NAME(number, name) NAME_##name = number,
 #include "UnNameTable.h"
 #undef NAME

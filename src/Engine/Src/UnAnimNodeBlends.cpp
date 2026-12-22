@@ -572,7 +572,7 @@ void UAnimNodeBlendMultiBone::GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArra
             FAnimBlendChild& child = Children(j);
             if (!(child.Weight > ZERO_ANIMWEIGHT_THRESH))
                 continue;
-            const FLOAT weight = j > 0 ? BlendTargetList(j - 1).TargetPerBoneWeight(boneIndex) * child.Weight : 1.f - accumulatedWeight;
+            const FLOAT weight = j > 0 ? BlendTargetList(j).TargetPerBoneWeight(boneIndex) * child.Weight : 1.f - accumulatedWeight;
             if (childAtoms.Num() == 0)
                 childAtoms.AddZeroed(skeleton.Num());
             if (child.Anim) {

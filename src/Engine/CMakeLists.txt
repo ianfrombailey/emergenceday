@@ -11,8 +11,13 @@ add_library(Engine STATIC
     Src/UnPawnAdjust.cpp
     Src/UnPawnMove.cpp
     Src/UnPawnReach.cpp
-    Src/UnMemStack.cpp
     Src/UnWorldVolumes.cpp
+    Src/UnActorCollision.cpp
+    Src/UnActorTick.cpp
+    Src/UnActorTouch.cpp
+    Src/UnPhysics.cpp
+    Src/UnPawnPhysics.cpp
+    Src/UnNavigationPoint.cpp
     Src/UnTexture.cpp
     Src/EngineNames.cpp
     Src/UnMatrix.cpp
@@ -22,9 +27,18 @@ add_library(Engine STATIC
     Src/UnAnimNodeAim.cpp
     Src/UnAnimNodeSynch.cpp
     Src/UnAnimTree.cpp
+    Src/UnActorComponent.cpp
+    Src/UnSkeletalComponentBones.cpp
+    Src/UnFaceFXSupport.cpp
+    Src/UnAnimSequence.cpp
+    Src/UnAnimNotify.cpp
     Src/UnMorphNodes.cpp
     Src/UnSkelControl.cpp
     Src/UnAnimUnwritten.cpp
 )
 target_include_directories(Engine PUBLIC Inc)
 target_link_libraries(Engine PUBLIC Core)
+target_include_directories(Engine PRIVATE ../FaceFX/Inc)
+if(TARGET FaceFX)
+    target_link_libraries(Engine PRIVATE FaceFX)
+endif()

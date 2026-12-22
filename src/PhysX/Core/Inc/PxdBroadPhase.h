@@ -3,13 +3,24 @@
 
 #include "PxdConstraint.h"
 
+class LowLevelShape;
+
+enum PxdEntityType
+{
+    PXD_ENTITY_BOX = 1,
+    PXD_ENTITY_SHAPE = 3,
+};
+
 // 829f4fa8 clears it.
 struct PxdBroadPhaseEntityDesc
 {
-    u32 type = 0;                       // 00: 1 for boxes
+    u32 type = 0;                       // 00: PxdEntityType
     u32 group = 0;                      // 04
     void* owner = nullptr;              // 08: comes back in the overlaps
-    u32 unused[6] = {};                 // 0c
+    // the center or the shape is at 0c, only one of them is used.
+    NxVec3 center;                      // 0c
+    NxVec3 extents;                     // 18
+    LowLevelShape* shape = nullptr;
 };
 
 struct PxdOverlap

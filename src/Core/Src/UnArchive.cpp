@@ -5,13 +5,13 @@ INT GPackageFileLicenseeVersion;
 // 821b5b78
 FArchive::FArchive()
     : ArVer(GPackageFileVersion), ArNetVer(GEngineNetVersion), ArLicenseeVer(GPackageFileLicenseeVersion), ArIsLoading(0),
-      ArIsSaving(0), ArIsTransacting(0), ArIsPersistent(0), Field20(1), Field24(1), Field28(1), ArIsError(0), Field30(0), Field34(0),
-      Field38(0), Field3C(0), ArSerializingDefaults(0), ArIgnoreArchetypeRef(0), ArIgnoreOuterRef(0), ArIgnoreClassRef(0),
-      ArAllowEliminatingReferences(1), Field54(0), ArIsObjectReferenceCollector(0), Field5C(0), Field60(-1), ArPortFlags(0), Field68(0)
+      ArIsSaving(0), ArIsTransacting(0), ArIsPersistent(0), ArForEdit(1), ArForClient(1), ArForServer(1), ArIsError(0), Field30(0), Field34(0),
+      Field38(0), ArForceByteSwapping(0), ArSerializingDefaults(0), ArIgnoreArchetypeRef(0), ArIgnoreOuterRef(0), ArIgnoreClassRef(0),
+      ArAllowEliminatingReferences(1), ArAllowLazyLoading(0), ArIsObjectReferenceCollector(0), ArIsCountingMemory(0), Field60(-1), ArPortFlags(0), Field68(0)
 {
 }
 
-FString FArchive::GetArchiveName() const { return TEXT("FArchive"); }
+FName FArchive::GetArchiveName() const { return TEXT("FArchive"); }
 
 UBOOL FArchive::AtEnd()
 {

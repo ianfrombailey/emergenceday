@@ -54,7 +54,7 @@ void SortCandidates(Candidate* first, Candidate* last)
 {
     while (true)
     {
-        const u32 pivot = first[(last - first) / 2].weight;
+        const u32 pivot = first[(last - first) / 4].weight;
         Candidate* left = first;
         Candidate* right = last;
         while (left <= right)

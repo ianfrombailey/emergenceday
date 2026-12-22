@@ -97,7 +97,7 @@ UClass::UClass(ENativeConstructor, DWORD size, DWORD flags, const TCHAR* name, c
       ClassPlatformFlags(0), ClassWithin(nullptr), ClassConfigName(), ClassReps(), NetFields(), HideCategories(), AutoExpandCategories(), Field100(),
       Field10C(), ClassDefaultObject(nullptr), ClassConstructor(constructor), ClassStaticConstructor(staticConstructor),
       ClassInitializeValues(initializeValues), ComponentNameToDefaultObjectMap(), Interfaces(), ClassHeaderFilename(),
-      NeedsDefaultProperties(1), Field160(), ReferenceTokenStream(), NativeConfigName(config)
+      NeedsDefaultProperties(1), AllReferenceTokens(), ReferenceTokenStream(), NativeConfigName(config)
 {
     if (!GObjInitialized) {
         NextAutoRegister = GObjAutoRegister;
@@ -108,7 +108,7 @@ UClass::UClass(ENativeConstructor, DWORD size, DWORD flags, const TCHAR* name, c
 // 822ed608: a class made by the loader. the rest of its memory is already set.
 UClass::UClass()
     : ClassWithin(UObject::StaticClass()), ClassReps(), NetFields(), HideCategories(), AutoExpandCategories(), Field100(), Field10C(),
-      ComponentNameToDefaultObjectMap(), Interfaces(), ClassHeaderFilename(), Field160(), ReferenceTokenStream()
+      ComponentNameToDefaultObjectMap(), Interfaces(), ClassHeaderFilename(), AllReferenceTokens(), ReferenceTokenStream()
 {
     ::new (&Script) TArray<BYTE>;
     ::new (&ScriptObjectReferences) TArray<UObject*>;
@@ -247,4 +247,48 @@ void UStruct::AddCppProperty(UProperty* property)
 {
     property->Next = Children;
     Children = property;
+}
+
+// 822ed4d0
+void UClass::SerializeDefaultObject(UObject* object, FArchive& ar)
+{
+    object->SerializeNetIndex(ar);
+    ar.ArSerializingDefaults++;
+    UClass* super = GetSuperClass();
+    SerializeTaggedProperties(ar, reinterpret_cast<BYTE*>(object), super, reinterpret_cast<BYTE*>(object->ObjectArchetype));
+    ar.ArSerializingDefaults--;
+}
+
+INT UClass::EmitStructArrayBegin(INT offset, INT stride)
+{
+    ReferenceTokenStream.AddItem(ReferenceStructArray | offset);
+    ReferenceTokenStream.AddItem(stride);
+    return ReferenceTokenStream.AddItem(0xdeadbabe);
+}
+
+// the last reference says how many arrays end with it. the skip index gets the way to the end for an empty array.
+void UClass::EmitStructArrayEnd(INT skipIndex)
+{
+    DWORD& last = ReferenceTokenStream(ReferenceTokenStream.Num() - 1);
+    last += 1u << 24;
+    ReferenceTokenStream(skipIndex) = ((last >> 24) - 1) << 24 | (ReferenceTokenStream.Num() - skipIndex);
+}
+
+void UClass::AssembleReferenceTokens()
+{
+    if (ObjectFlags & RF_TokenStreamAssembled)
+        return;
+    for (const UClass* c = this; c; c = c->GetSuperClass())
+        for (INT i = 0; i < c->ReferenceTokenStream.Num(); i++)
+            AllReferenceTokens.AddItem(c->ReferenceTokenStream(i));
+    AllReferenceTokens.AddItem(ReferenceEnd);
+    ObjectFlags |= RF_TokenStreamAssembled;
+}
+
+void UClass::AddReferencedObjects(TArray<UObject*>& objects)
+{
+    for (INT i = 0; i < ComponentNameToDefaultObjectMap.Num(); i++)
+        AddReferencedObject(objects, ComponentNameToDefaultObjectMap.Pairs(i).Value);
+    for (INT i = 0; i < Interfaces.Num(); i++)
+        AddReferencedObject(objects, Interfaces.Pairs(i).Key);
 }

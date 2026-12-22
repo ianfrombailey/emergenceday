@@ -442,7 +442,7 @@ void AWarAI_Wretch::UpdatePawnRotation()
     }
     const FVector up = Pawn->Floor;
     const FVector forward = SafeNormal(Pawn->Velocity);
-    const FVector right = Cross(up, forward);
+    const FVector right = Cross(forward, up);
     FMatrix axes = {};
     axes.XPlane.X = forward.X, axes.XPlane.Y = forward.Y, axes.XPlane.Z = forward.Z;
     axes.YPlane.X = right.X, axes.YPlane.Y = right.Y, axes.YPlane.Z = right.Z;

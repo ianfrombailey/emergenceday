@@ -1,5 +1,11 @@
 // the natives and classes of Core. written by tools/gen_registrants.py, do not edit.
 #include "UnClass.h"
+#include "UnFactory.h"
+#include "UnLinker.h"
+#include "UnNet.h"
+#include "UnObjectSerializer.h"
+#include "UnProp.h"
+#include "UnSystem.h"
 
 static const FNativeFunction CoreNatives[] = {
     { "intUCommandletexecMain", -1, static_cast<Native>(&UCommandlet::execMain) },
@@ -216,11 +222,47 @@ void AutoInitializeRegistrantsCore(INT& lookup)
 {
     RegisterNatives(CoreNatives);
     GNativeLookups[lookup++] = FindCoreNative;
-    UComponent::StaticClass();
-    UInterface::StaticClass();
-    USubsystem::StaticClass();
+    UArrayProperty::StaticClass();
+    UBoolProperty::StaticClass();
+    UByteProperty::StaticClass();
+    UClass::StaticClass();
+    UClassProperty::StaticClass();
     UCommandlet::StaticClass();
+    UComponent::StaticClass();
+    UComponentProperty::StaticClass();
+    UConst::StaticClass();
+    UDelegateProperty::StaticClass();
     UDistributionFloat::StaticClass();
     UDistributionVector::StaticClass();
+    UEnum::StaticClass();
+    UExporter::StaticClass();
+    UFactory::StaticClass();
+    UField::StaticClass();
+    UFloatProperty::StaticClass();
+    UFunction::StaticClass();
     UHelpCommandlet::StaticClass();
+    UInterface::StaticClass();
+    UInterfaceProperty::StaticClass();
+    UIntProperty::StaticClass();
+    ULinker::StaticClass();
+    ULinkerLoad::StaticClass();
+    ULinkerSave::StaticClass();
+    UMapProperty::StaticClass();
+    UNameProperty::StaticClass();
+    UObject::StaticClass();
+    UObjectProperty::StaticClass();
+    UObjectRedirector::StaticClass();
+    UObjectSerializer::StaticClass();
+    UPackage::StaticClass();
+    UPackageMap::StaticClass();
+    UProperty::StaticClass();
+    UScriptStruct::StaticClass();
+    UState::StaticClass();
+    UStrProperty::StaticClass();
+    UStruct::StaticClass();
+    UStructProperty::StaticClass();
+    USubsystem::StaticClass();
+    USystem::StaticClass();
+    UTextBuffer::StaticClass();
+    UTextBufferFactory::StaticClass();
 }

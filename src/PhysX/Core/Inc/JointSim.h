@@ -153,6 +153,7 @@ protected:
     NxReal LimitPlaneToWorld(const LimitPlane& plane, const NxVec3& point, NxVec3& normal, NxReal& d);
     void SetState(NxJointState state) { Flags = (Flags & ~JOINT_STATE_MASK) | static_cast<u32>(state) << JOINT_STATE_SHIFT; }
     void BreakWithForce(NxReal force);
+    void ReleaseBodies();
     // a joint without a body that can move is not simulated.
     bool HasDynamicBody() const;
 

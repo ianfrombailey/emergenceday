@@ -9,6 +9,7 @@ class UClass;
 class UComponent;
 class UFunction;
 class UPackage;
+struct FGuid;
 class UProperty;
 class UState;
 struct FObjectInstancingGraph;
@@ -127,7 +128,7 @@ class UObject {
     UObject* HashOuterNext;  // 0x14
     FStateFrame* StateFrame; // 0x18
     ULinkerLoad* Linker;     // 0x1c
-    INT LinkerIndex;         // 0x20
+    intptr_t LinkerIndex;    // 0x20, a number. script declares it as a pointer, so it has the size of one
     INT NetIndex;            // 0x24
     UObject* Outer;          // 0x28
     FName Name{NoInit};      // 0x2c
@@ -162,6 +163,8 @@ class UObject {
     virtual void SetArchetype(UObject* archetype, UBOOL reinitialize = 0, FObjectInstancingGraph* graph = nullptr); // 0x9c
     // runs the code of a script function whose parameters are read already
     void ProcessInternal(FFrame& Stack, RESULT_DECL); // 82317970
+    // marks references that are not in the tokens of the class
+    virtual void AddReferencedObjects(TArray<UObject*>& objects) {} // 0xa0
     virtual void ProcessEvent(UFunction* function, void* parms, void* result = nullptr); // 0xa4
     // calls the function of a delegate, or name when it has none
     virtual void ProcessDelegate(FName name, FScriptDelegate* delegate, void* parms, void* result = nullptr); // 0xa8
@@ -192,6 +195,7 @@ class UObject {
 
     void MarkPackageDirty();
     static void ResetLoaders(UObject* outer);
+    static void SetLanguage(const TCHAR* language);
     static void FlushAsyncLoading();
     static void EndLoad();
     static void StaticInit();
@@ -209,6 +213,12 @@ class UObject {
     static void InitProperties(BYTE* data, UClass* c, BYTE* defaults, INT defaultsCount, UObject* destObject,
         UObject* subobjectRoot, FObjectInstancingGraph* graph);
     UBOOL ConditionalBeginDestroy();
+    // destroys what cannot be reached from the root set or an object with one of the flags. the memory is given
+    // back in small steps by the purge, or at once.
+    static void CollectGarbage(QWORD keepFlags = RF_Native, UBOOL fullPurge = 1); // 824440a8
+    static void IncrementalPurgeGarbage(UBOOL useTimeLimit, FLOAT timeLimit = 0.002f); // 82443d78
+    static void AddReferencedObject(TArray<UObject*>& objects, UObject* object); // 824442d8
+    static void StaticExit(); // 822aea68
     UBOOL ConditionalFinishDestroy();
     void ConditionalDestroy();
     void ConditionalPostLoad();
@@ -251,6 +261,9 @@ class UObject {
     static UObject* StaticFindObject(UClass* c, UObject* outer, const TCHAR* name, UBOOL exactClass = 0);
     static UBOOL ResolveName(UObject*& package, FString& name, UBOOL create, UBOOL throws);
     static UPackage* CreatePackage(UObject* outer, const TCHAR* name);
+    // the loader of a package, by the package or by the name of its file. compatibleGuid: the file must be this one.
+    static ULinkerLoad* GetPackageLinker(UPackage* package, const TCHAR* filename, DWORD loadFlags, const TCHAR* language,
+        const FGuid* compatibleGuid); // 822b33d0
     static FName MakeUniqueObjectName(UObject* outer, UClass* c);
     static UObject* StaticAllocateObject(UClass* c, UObject* outer, FName name, QWORD flags, UObject* archetype,
         FOutputDevice* error, void* memory, UObject* subobjectRoot, FObjectInstancingGraph* graph);
@@ -283,6 +296,10 @@ class UObject {
     static BYTE* PermanentObjectPool;                 // 82bed1d0
     static INT PermanentObjectPoolSize;               // 82bed1cc
     static BYTE* PermanentObjectPoolTail;             // 82bed1d4
+    static UBOOL GObjIncrementalPurgeIsInProgress;    // 82bed1b8
+    static UBOOL GObjFinishDestroyHasBeenRouted;      // 82bed1bc
+    static UBOOL GObjPurgeIsRequired;                 // 82bed1c0
+    static INT GObjCurrentPurgeObjectIndex;           // 82bed1c4
     static INT GObjFirstGCIndex;                      // 82bed1c8
     static INT GObjLastNonGCIndex;                    // 82bb8550
 

@@ -3,28 +3,44 @@ add_library(Core STATIC
     Src/CoreNativeStubs.cpp
     Src/CoreRegistrants.cpp
     Src/SystemPages.cpp
+    Src/SystemSettings.cpp
     Src/UnArchive.cpp
     Src/UnClass.cpp
     Src/UnConfig.cpp
     Src/SystemFiles.cpp
+    Src/UnAsyncIO.cpp
+    Src/UnBulkData.cpp
+    Src/UnCompression.cpp
+    Src/UnFactory.cpp
     Src/UnFile.cpp
     Src/UnFileManager.cpp
+    Src/UnGeomTests.cpp
+    Src/UnInit.cpp
+    Src/UnLinker.cpp
+    Src/UnLinkerLoad.cpp
+    Src/UnLinkerSave.cpp
     Src/UnSecureHash.cpp
     Src/UnMath.cpp
     Src/UnMathNatives.cpp
     Src/UnMemory.cpp
+    Src/UnMemStack.cpp
     Src/UnMisc.cpp
     Src/UnNames.cpp
+    Src/UnNet.cpp
     Src/UnObj.cpp
     Src/UnObjConfig.cpp
+    Src/UnObjGC.cpp
     Src/UnObjInit.cpp
     Src/UnObjLoad.cpp
     Src/UnObjSerialize.cpp
     Src/UnPackage.cpp
+    Src/UnPackageCache.cpp
+    Src/UnPaths.cpp
     Src/UnProp.cpp
     Src/UnPropStruct.cpp
     Src/UnStruct.cpp
     Src/UnObjectNatives.cpp
+    Src/UnObjectSerializer.cpp
     Src/UnOutputDevice.cpp
     Src/UnOutputDevices.cpp
     Src/UnQuatNatives.cpp
@@ -37,4 +53,5 @@ add_library(Core STATIC
     Src/UnVectorNatives.cpp
 )
 target_include_directories(Core PUBLIC Inc)
-target_link_libraries(Core PUBLIC Common)
+find_package(ZLIB REQUIRED)
+target_link_libraries(Core PUBLIC Common ZLIB::ZLIB)

@@ -2,6 +2,8 @@ add_library(WarfareGame STATIC
     Src/WarAI_Drone.cpp
     Src/WarAI_DroneCover.cpp
     Src/WarEvents.cpp
+    Src/WarPawn.cpp
+    Src/WarPawnCover.cpp
     Src/WarfareGameNames.cpp
     Src/WarUnwritten.cpp
     Src/WarfareGameClasses.cpp

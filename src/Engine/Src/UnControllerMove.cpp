@@ -35,6 +35,9 @@ void AActor::eventTouch(AActor* Other, FVector HitLocation, FVector HitNormal)
 // 821a8978
 FVector AController::DesiredDirection() { return Pawn->Velocity; }
 
+// 8239c328
+FVector AAIController::DesiredDirection() { return Destination - Pawn->Location; }
+
 // 8239be20
 void AController::PostBeginPlay()
 {

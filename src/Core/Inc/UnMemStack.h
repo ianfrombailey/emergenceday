@@ -16,7 +16,11 @@ struct FMemStack {
     INT DefaultChunkSize = 0;            // 0x08
     FTaggedMemory* TopChunk = nullptr;   // 0x0c
 
+    // memory starts at zero, blocks are at least this large. (inlined in 82331b60)
+    void Init(INT defaultChunkSize);
     void FreeChunks(FTaggedMemory* newTopChunk);
+    // gives the blocks that wait back to the allocator
+    static void Tick(); // 82421d10
 };
 
 extern FMemStack GMem;               // 82be3dac

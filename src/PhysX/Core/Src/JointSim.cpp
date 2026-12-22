@@ -87,11 +87,18 @@ void JointSim::SetBodies(Body* body0, Body* body1)
         scene->AddJoint(this);
 }
 
-// 829b7098
+// 829b7098: the bodies go first here, so the scene leaves the island alone.
 void JointSim::OnBodyRemoved(Body* body)
 {
-    if (body == Bodies[0] || body == Bodies[1])
-        JointSim::Break();
+    if (body != Bodies[0] && body != Bodies[1])
+        return;
+    delete Interaction;
+    Interaction = nullptr;
+    ReleaseBodies();
+    Scene* scene = OwnerScene;
+    scene->RemoveJoint(this);
+    SetState(NX_JS_BROKEN);
+    scene->AddBrokenJoint(this);
 }
 
 // 829b7168
@@ -102,13 +109,18 @@ void JointSim::Break()
     Scene* scene = OwnerScene;
     scene->RemoveJoint(this);
     SetState(NX_JS_BROKEN);
+    ReleaseBodies();
+    scene->AddBrokenJoint(this);
+}
+
+void JointSim::ReleaseBodies()
+{
     for (Body*& body : Bodies)
     {
         if (body)
             body->KeepAwake(WakeInterval);
+        body = nullptr;
     }
-    Bodies[0] = Bodies[1] = nullptr;
-    scene->AddBrokenJoint(this);
 }
 
 // 829b63d0

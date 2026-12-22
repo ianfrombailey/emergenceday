@@ -65,6 +65,3 @@ void UPackage::SetDirtyFlag(UBOOL dirty)
     }
     bDirty = 1;
 }
-
-UObject* ULinkerLoad::CreateExport(INT index) { NOT_DECOMPILED(0x82498aa0); }
-void ULinkerLoad::Detach(UBOOL) { NOT_DECOMPILED(0x824993a0); }

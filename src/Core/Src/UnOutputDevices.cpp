@@ -40,6 +40,9 @@ const TCHAR* appTimestamp()
 // ---- redirector
 
 // 82486438
+static FOutputDeviceRedirector MainLog; // 82bbde70
+FOutputDeviceRedirector* GLog = &MainLog;
+
 void FOutputDeviceRedirector::Serialize(const TCHAR* text, DWORD event)
 {
     std::lock_guard<std::recursive_mutex> lock(Mutex);
@@ -288,3 +291,67 @@ void FOutputDeviceError::HandleError()
     PrintLine(TEXT("\n\nExiting due to error\n"));
     UObject::StaticShutdownAfterError();
 }
+
+// ---- warnings
+
+UBOOL GIsSlowTask;
+
+static void Print(const TCHAR* text)
+{
+    for (; *text; text++)
+        std::putchar(*text < 0x80 ? static_cast<char>(*text) : '?');
+}
+
+void FFeedbackContextConsole::Serialize(const TCHAR* text, DWORD event)
+{
+    FString line(text);
+    switch (event) {
+    case NAME_Title:
+        return;
+    case NAME_Progress:
+        Print(text);
+        Print(TEXT("\r"));
+        std::fflush(stdout);
+        return;
+    case NAME_Heading:
+        line = Printf(TEXT("--------------------%s--------------------"), text);
+        break;
+    case NAME_SubHeading:
+        line = Printf(TEXT("%s..."), text);
+        break;
+    case NAME_Error:
+    case NAME_Warning:
+    case NAME_ExecWarning:
+    case NAME_ScriptWarning: {
+        const FString type = FName(static_cast<EName>(event)).ToString();
+        if (Context)
+            line = Printf(TEXT("%s : %s, %s"), *Context->GetContext(), *type, text);
+        else
+            line = Printf(TEXT("%s, %s"), *type, text);
+        (event == NAME_Error || TreatWarningsAsErrors ? Errors : Warnings).AddItem(line);
+        break;
+    }
+    default:
+        break;
+    }
+    Print(*line);
+    Print(TEXT("\n"));
+    if (!GLog->IsRedirectingTo(this))
+        GLog->Serialize(*line, event);
+    if (AuxOut)
+        AuxOut->Serialize(*line, event);
+    std::fflush(stdout);
+}
+
+// nobody can answer on a console
+UBOOL FFeedbackContextConsole::YesNo(const TCHAR* question)
+{
+    if (GIsClient) {
+        Print(question);
+        Print(TEXT(" (Y/N): Y\n"));
+    }
+    return 1;
+}
+
+void FFeedbackContextConsole::BeginSlowTask(const TCHAR*, UBOOL) { GIsSlowTask = ++SlowTaskCount > 0; }
+void FFeedbackContextConsole::EndSlowTask() { GIsSlowTask = --SlowTaskCount > 0; }

@@ -49,6 +49,25 @@ WarAI_Drone,"UBOOL FindCover(BYTE type, AActor* goalActor, FCoverInfo& outCover)
 WarAI_Drone,"void FindSquadPosition(AController* leader, INT posIdx); // 821ab438"
 WarSquadFormation,AActor* GetSquadLeaderPosition(); // 821ab688
 WarPawn,UBOOL GuessAtCover(FCoverInfo& outCover); // 821f4548
+NavigationPoint,"virtual UBOOL IsUsableAnchorFor(APawn* pawn); // 0x2c0, 823adea8"
+NavigationPoint,void ClearForPathFinding(); // 823a5570
+WarPawn,"FLOAT GetCurrentSlotPct(ACoverLink* link, INT leftSlotIdx = -1, INT rightSlotIdx = -1); // 821f4808"
+WarPawn,"void FillCoverPosInfo(ACoverLink* link, INT slotIdx, FVector fromLoc, FVector direction, FLOAT maxDistance, FCovPosInfo& out); // 821f37c8"
+WarPawn,"UBOOL ValidatePotentialCover(FVector fromLoc, FVector direction, FLOAT& outMinDotFov, FLOAT& outMaxDistanceSquared, FCovPosInfo& out); // 821f4018"
+WarPawn,"UBOOL FindCoverFromLocAndDir(FVector fromLoc, FVector direction, FLOAT fov, FLOAT maxDistance, FCovPosInfo& outCovPosInfo); // 821f2f58"
+WarPawn,"UBOOL CanPerformMantleDown(FLOAT minMantleHeight, FLOAT maxMantleHeight, FRotator testRotation); // 821f1338"
+WarPawn,UBOOL FitCollision(); // 821f15f0
+WarPawn,"void UpdateAimOffset(FVector2D newAimOffsetPct, FLOAT deltaTime); // 821eeba8"
+WarPawn,"UBOOL Simulate360Aiming(UBOOL bCurrentlyDoing360Aiming, FVector2D testAimOffsetPct, BYTE testCoverType, BYTE& outCoverDirection); // 821eed30"
+WarPawn,"void GetCameraNoRenderCylinder(FLOAT& radius, FLOAT& height, UBOOL bViewTarget, UBOOL bHiddenLocally); // 821fad70"
+WarPawn,"virtual void GetCoverInfo(); // 0x340, 821bdf48"
+WarPawn,"virtual void GetStreamingInfo(const FString& levelStatus); // 0x344, 821be5b0"
+WarPawn,"virtual void ReduceConstraintLimits(); // 0x348, 821f1d48"
+WarPawn,"virtual UBOOL SetCoverInfoFromSlotInfo(FCovPosInfo& out, FCoverInfo slotInfo); // 0x34c, 821f29c0"
+WarPawn,"virtual void MAT_BeginAnimControl(const TArray<UAnimSet*>& inAnimSets); // 0x350, 821f18c8"
+WarPawn,"virtual void MAT_SetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition, UBOOL bFireNotifies); // 0x354, 821f19f0"
+WarPawn,"virtual void MAT_SetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos); // 0x358, 821f1aa0"
+WarPawn,"virtual void MAT_FinishAnimControl(); // 0x35c, 821f1b58"
 Pawn,FVector eventGetPawnViewLocation();
 WarAI_Drone,"UBOOL eventAddEnemy(class APawn* NewEnemy, FName BroadcastSquad, UBOOL bForceNotice, UBOOL bSkipBroadcast);"
 WarAI_Drone,UBOOL eventCanRun2Cover();
@@ -59,4 +78,5 @@ WarAI_Drone,"void eventNotifyEnemyHeard(INT EnemyIdx, FName NoiseType);"
 WarAI_Drone,void eventNotifyEnemySeen(INT EnemyIdx);
 WarAI_Drone,void eventNotifyLostEnemyVisibility(INT EnemyIdx);
 WarPawn,FVector eventGetPhysicalFireStartLoc(const FVector& FireOffset);
+WarPawn,void eventOn360AimingChangeNotify();
 WarPawn,void eventSetMirroredSide(UBOOL bDesiredMirrored);

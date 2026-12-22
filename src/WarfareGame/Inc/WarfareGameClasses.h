@@ -1869,7 +1869,25 @@ class AWarPawn : public AGamePawn
     DECLARE_CLASS(AWarPawn, AGamePawn, UObject, 0x805, "WarfareGame", "Pawn")
 
     UBOOL GuessAtCover(FCoverInfo& outCover); // 821f4548
+    FLOAT GetCurrentSlotPct(ACoverLink* link, INT leftSlotIdx = -1, INT rightSlotIdx = -1); // 821f4808
+    void FillCoverPosInfo(ACoverLink* link, INT slotIdx, FVector fromLoc, FVector direction, FLOAT maxDistance, FCovPosInfo& out); // 821f37c8
+    UBOOL ValidatePotentialCover(FVector fromLoc, FVector direction, FLOAT& outMinDotFov, FLOAT& outMaxDistanceSquared, FCovPosInfo& out); // 821f4018
+    UBOOL FindCoverFromLocAndDir(FVector fromLoc, FVector direction, FLOAT fov, FLOAT maxDistance, FCovPosInfo& outCovPosInfo); // 821f2f58
+    UBOOL CanPerformMantleDown(FLOAT minMantleHeight, FLOAT maxMantleHeight, FRotator testRotation); // 821f1338
+    UBOOL FitCollision(); // 821f15f0
+    void UpdateAimOffset(FVector2D newAimOffsetPct, FLOAT deltaTime); // 821eeba8
+    UBOOL Simulate360Aiming(UBOOL bCurrentlyDoing360Aiming, FVector2D testAimOffsetPct, BYTE testCoverType, BYTE& outCoverDirection); // 821eed30
+    void GetCameraNoRenderCylinder(FLOAT& radius, FLOAT& height, UBOOL bViewTarget, UBOOL bHiddenLocally); // 821fad70
+    virtual void GetCoverInfo(); // 0x340, 821bdf48
+    virtual void GetStreamingInfo(const FString& levelStatus); // 0x344, 821be5b0
+    virtual void ReduceConstraintLimits(); // 0x348, 821f1d48
+    virtual UBOOL SetCoverInfoFromSlotInfo(FCovPosInfo& out, FCoverInfo slotInfo); // 0x34c, 821f29c0
+    virtual void MAT_BeginAnimControl(const TArray<UAnimSet*>& inAnimSets); // 0x350, 821f18c8
+    virtual void MAT_SetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition, UBOOL bFireNotifies); // 0x354, 821f19f0
+    virtual void MAT_SetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos); // 0x358, 821f1aa0
+    virtual void MAT_FinishAnimControl(); // 0x35c, 821f1b58
     FVector eventGetPhysicalFireStartLoc(const FVector& FireOffset);
+    void eventOn360AimingChangeNotify();
     void eventSetMirroredSide(UBOOL bDesiredMirrored);
     class UParticleSystem* GoreImpactParticle;
     FName FullBodyNodeName{NoInit};

@@ -2,6 +2,7 @@
 #include "BodyShape.h"
 #include "Body.h"
 #include "Scene.h"
+#include "ShapeSim.h"
 
 // 829b9840
 BroadPhaseVolume::BroadPhaseVolume(Scene* scene, const NxBounds3& bounds) : PxActor(&scene->Framework, false, PX_ACTOR_VOLUME)
@@ -38,7 +39,7 @@ VolumeInteraction::VolumeInteraction(BroadPhaseVolume* volume, PxActor* other, B
     if (other->Type == PX_ACTOR_BODY)
         shape = static_cast<Body*>(other)->RootShape ? static_cast<Body*>(other)->RootShape->GetShape() : nullptr;
     else if (other->Type == PX_ACTOR_SHAPE)
-        shape = static_cast<ShapeActor*>(other)->OwnShape;
+        shape = static_cast<ShapeActor*>(other)->OwnShape ? static_cast<ShapeActor*>(other)->OwnShape->GetShape() : nullptr;
     if (shape)
         Events->OnEnter(volume, shape);
 }
