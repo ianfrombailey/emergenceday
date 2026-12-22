@@ -8,11 +8,17 @@
 
 #include "UnMemory.h"
 
+// asks a constructor to leave its memory alone, for members of objects that already hold their defaults
+enum ENoInit { NoInit };
+
 // an array of elements of a size given with each call
 struct FArray {
-    void* Data = nullptr;
-    INT ArrayNum = 0;
-    INT ArrayMax = 0;
+    void* Data;
+    INT ArrayNum;
+    INT ArrayMax;
+
+    FArray() : Data(nullptr), ArrayNum(0), ArrayMax(0) {}
+    FArray(ENoInit) {}
 
     INT Num() const { return ArrayNum; }
 
@@ -25,6 +31,7 @@ struct FArray {
 template <class T>
 struct TArray : FArray {
     TArray() = default;
+    TArray(ENoInit) : FArray(NoInit) {}
     TArray(const TArray& other) { CopyFrom(other); }
     TArray(TArray&& other) noexcept { Swap(other); }
     ~TArray() { Free(); }
@@ -111,11 +118,14 @@ INT appStrlen(const TCHAR* s);
 INT appStrcmp(const TCHAR* a, const TCHAR* b);
 // ignores the case of a to z
 INT appStricmp(const TCHAR* a, const TCHAR* b);
+// ignores the case and stops after count characters
+INT appStrnicmp(const TCHAR* a, const TCHAR* b, INT count);
 const TCHAR* appStrstr(const TCHAR* s, const TCHAR* find);
 
 // characters with their terminator, or an empty array for an empty string
 struct FString : TArray<TCHAR> {
     FString() = default;
+    FString(ENoInit) : TArray<TCHAR>(NoInit) {}
     FString(const TCHAR* s);
     // at most count characters of s
     FString(INT count, const TCHAR* s);
@@ -125,6 +135,10 @@ struct FString : TArray<TCHAR> {
     INT Len() const { return ArrayNum ? ArrayNum - 1 : 0; }
 
     FString& operator+=(const TCHAR* s);
+    // adds one character. the terminator adds nothing.
+    FString& AppendChar(TCHAR c); // 82334e90
+    // puts a backslash before each quote that has none
+    FString ReplaceQuotesWithEscapedQuotes() const; // 8232b358
     FString operator+(const TCHAR* s) const;
     FString Left(INT count) const;
     FString Right(INT count) const;
@@ -132,6 +146,9 @@ struct FString : TArray<TCHAR> {
     FString Caps() const;
     FString Locs() const;
     FString Reverse() const;
-    // the index of the first find, or -1
-    INT InStr(const TCHAR* find, UBOOL ignoreCase = 0) const;
+    // where find starts, or -1
+    INT InStr(const TCHAR* find, UBOOL fromRight = 0, UBOOL ignoreCase = 0) const;
 };
+
+// 8232b480
+FString Printf(const TCHAR* format, ...);

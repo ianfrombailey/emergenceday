@@ -1,0 +1,2 @@
+class,declaration
+Component,"virtual UBOOL AreNativePropertiesIdenticalTo(const UComponent* other) const { return 1; } // 0xc8, 823e2388"

@@ -21,7 +21,7 @@ FNameEntry* FNameEntry::Allocate(const TCHAR* name, INT index, QWORD flags, FNam
 FName::FName(const TCHAR* name, EFindName findType) : FName(name, 0, findType, 1) {}
 
 // 82364678
-FName::FName(const TCHAR* name, INT number, EFindName findType, UBOOL split)
+FName::FName(const TCHAR* name, INT number, EFindName findType, UBOOL split) : FName()
 {
     if (!Initialized)
         StaticInit();

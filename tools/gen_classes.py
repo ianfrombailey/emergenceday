@@ -6,7 +6,9 @@ in link order, from the output of tools/layout-dump.
     gen_classes.py <layouts.json> <Package>...          packages in dependency order
     gen_classes.py <layouts.json> --check <Package>...  also writes size and offset asserts to stdout
 
-native functions in symbols/natives.csv are declared in their class. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
+native functions in symbols/natives.csv are declared in their class, and symbols/native_classes.csv gives the arguments of
+DECLARE_CLASS. symbols/overrides.csv has the c++ virtuals of a class, as they are to be declared. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
+UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
 """
 import csv
 import os
@@ -32,7 +34,16 @@ class Generator:
         with open(os.path.join(ROOT, "symbols", "natives.csv")) as f:
             for row in csv.DictReader(f):
                 self.natives.setdefault(row["class"], []).append(row["name"])
+        self.virtuals = {}
+        with open(os.path.join(ROOT, "symbols", "overrides.csv")) as f:
+            for row in csv.DictReader(f):
+                self.virtuals.setdefault(row["class"], []).append(row["declaration"])
+        self.args = {}
+        with open(os.path.join(ROOT, "symbols", "native_classes.csv")) as f:
+            for row in csv.DictReader(f):
+                self.args[row["name"]] = row
         self.structs, self.classes = [], {}
+        self.kept = {}
         names = {}
         for (kind, name), found in self.db.items.items():
             for s in found:
@@ -87,17 +98,49 @@ class Generator:
             return f"class U{p['objectClass']}*"
         return f"class {self.class_name(self.native(p['objectClass']))}*"
 
+    def keeps(self, t):
+        """a member type whose constructor clears it unless it is given NoInit"""
+        if t.startswith("TArray<") or t in ("FString", "FName", "FScriptDelegate", "FScriptMap"):
+            return True
+        s = next((x for x in self.structs if self.names[id(x)] == t), None)
+        return bool(s) and self.struct_keeps(s)
+
+    def struct_keeps(self, s):
+        if id(s) not in self.kept:
+            self.kept[id(s)] = False
+            sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
+            self.kept[id(s)] = bool(sup and self.struct_keeps(sup)) or any(self.keeps(self.type(p, [])) for p in s["properties"])
+        return self.kept[id(s)]
+
+    def no_init_constructor(self, s):
+        """the constructors of a struct with members that keep their memory"""
+        name = self.names[id(s)]
+        sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
+        init = [f"{self.names[id(sup)]}(NoInit)"] if sup and self.struct_keeps(sup) else []
+        for p in s["properties"]:
+            if self.keeps(self.type(p, [])):
+                m = p["name"] + ("_" if p["name"] in KEYWORDS else "")
+                init.append(f"{m}{{{', '.join(['NoInit'] * p['arrayDim'])}}}" if p["arrayDim"] > 1 else f"{m}(NoInit)")
+        return ["", f"    {name}() = default;", f"    {name}(ENoInit) : " + ", ".join(init) + " {}"]
+
     def members(self, s):
-        out, used = [], []
+        out, used, before = [], [], ""
         for p in s["properties"]:
             if s["name"] == "Object" and p["name"] == "VfTableObject":
                 continue
             name = p["name"] + ("_" if p["name"] in KEYWORDS else "")
+            # the console's compiler never lets flags and bytes share a word, the one of the host does
+            kind = {"UBoolProperty": "flag" if p["arrayDim"] == 1 else "", "UByteProperty": "byte"}.get(p["type"], "")
+            if {before, kind} == {"flag", "byte"}:
+                out.append("    BITFIELD : 0;")
+            before = kind
             if p["type"] == "UBoolProperty" and p["arrayDim"] == 1:
                 out.append(f"    BITFIELD {name} : 1;")
             else:
                 dim = f"[{p['arrayDim']}]" if p["arrayDim"] > 1 else ""
-                out.append(f"    {self.type(p, used)} {name}{dim};")
+                t = self.type(p, used)
+                init = "{" + ", ".join(["NoInit"] * p["arrayDim"]) + "}" if s["kind"] == "class" and self.keeps(t) else ""
+                out.append(f"    {t} {name}{dim}{init};")
         return out, used
 
     def ordered(self):
@@ -123,31 +166,43 @@ class Generator:
                 visit(s)
         return out
 
+    def declare(self, s, name):
+        a = self.args[s["name"]]
+        within = self.args[a["within"]]["name"]
+        out = [f'    DECLARE_CLASS({name}, {self.class_name(s["super"])}, {self.class_name(within)}, 0x{a["flags"]}, "{a["package"]}", "{a["config"]}")', ""]
+        if a["own_static_constructor"] == "1":
+            out.append(f'    void StaticConstructor(); // {a["static_constructor"]}')
+        if a["own_initialize_values"] == "1":
+            out.append(f'    void InitializeIntrinsicPropertyValues(); // {a["initialize_values"]}')
+        out += [f"    {line}" for line in self.virtuals.get(s["name"], [])]
+        return out
+
     def text(self, s):
         rows, _ = self.members(s)
         if s["kind"] == "class":
             name = self.class_name(s["name"])
             base = f" : public {self.class_name(s['super'])}" if s["super"] else ""
             head = [f"class {name}{base}", "{", "public:"]
-            if s["name"] == "Object":
-                head += ["    virtual ~UObject();", "    // slot 0x74, empty in this build", "    virtual void NetDirty(class UProperty* property) {}"]
+            head[-1:] = self.declare(s, name)
             if name in self.natives:
                 rows = rows + [""] + [f"    void {n}(FFrame& Stack, RESULT_DECL);" for n in self.natives[name]]
         else:
             name = self.names[id(s)]
             sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
             align = "alignas(16) " if s["name"] in ALIGN16 else ""
+            if self.struct_keeps(s):
+                rows = rows + self.no_init_constructor(s)
             head = [f"struct {align}{name}" + (f" : {self.names[id(sup)]}" if sup else ""), "{"]
         return "\n".join(head + rows + ["};", ""]), name
 
     def write(self, check):
         order = self.ordered()
         for package in self.packages:
-            mine = [s for s in order if s["package"] == package]
+            mine = [s for s in order if s["package"] == package and not (s["kind"] == "class" and s["name"] == "Object")]
             before = self.packages[:self.packages.index(package)]
             out = [f"// script structs and native classes of {package}. written by tools/gen_classes.py, do not edit.",
                    "#pragma once", ""]
-            out += [f'#include "{p}Classes.h"' for p in before[-1:]] or ['#include "ScriptTypes.h"']
+            out += [f'#include "{p}Classes.h"' for p in before[-1:]] or ['#include "UnObjBase.h"']
             body = "\n".join(self.text(s)[0] for s in mine)
             own = {self.text(s)[1] for s in mine if s["kind"] == "class"}
             fwd = sorted(set(re.findall(r"\bclass (\w+)\*", body)) | own)
@@ -156,9 +211,17 @@ class Generator:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write("\n".join(out))
+            path = os.path.join(ROOT, "src", package, "Src", f"{package}Classes.cpp")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(f"// the class objects of {package}. written by tools/gen_classes.py, do not edit.\n"
+                        f'#include "{package}Classes.h"\n#include "UnClass.h"\n\n')
+                f.write("".join(f"IMPLEMENT_CLASS({self.text(s)[1]})\n" for s in mine if s["kind"] == "class"))
             print(f"{package}: {len(own)} classes, {len(mine) - len(own)} structs", file=sys.stderr)
         if check:
             for s in order:
+                if s["kind"] == "class" and s["name"] == "Object":
+                    continue
                 size, _, _, rows = self.db.layout(s)
                 name = self.text(s)[1]
                 print(f'static_assert(sizeof({name}) == {size:#x}, "{name}");')

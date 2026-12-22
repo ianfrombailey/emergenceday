@@ -13,6 +13,9 @@ using Native = void (UObject::*)(FFrame& Stack, RESULT_DECL);
 struct FScriptDelegate {
     UObject* Object;
     FName FunctionName;
+
+    FScriptDelegate() = default;
+    FScriptDelegate(ENoInit) : FunctionName(NoInit) {}
 };
 
 struct FScriptInterface {
@@ -24,4 +27,7 @@ struct FScriptMap {
     TArray<BYTE> Pairs;
     INT* Hash;
     INT HashCount;
+
+    FScriptMap() = default;
+    FScriptMap(ENoInit) : Pairs(NoInit) {}
 };

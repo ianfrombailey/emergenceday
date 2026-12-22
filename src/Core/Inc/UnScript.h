@@ -11,8 +11,43 @@ class UStruct;
 
 // the tokens native code names
 enum EExprToken : BYTE {
-    EX_DebugInfo = 0x41,
+    EX_LocalVariable = 0x00, EX_InstanceVariable = 0x01, EX_DefaultVariable = 0x02, EX_Return = 0x04, EX_Switch = 0x05,
+    EX_Jump = 0x06, EX_JumpIfNot = 0x07, EX_Stop = 0x08, EX_Assert = 0x09, EX_Case = 0x0a, EX_Nothing = 0x0b,
+    EX_LabelTable = 0x0c, EX_GotoLabel = 0x0d, EX_EatReturnValue = 0x0e, EX_Let = 0x0f, EX_DynArrayElement = 0x10, EX_New = 0x11,
+    EX_ClassContext = 0x12, EX_MetaCast = 0x13, EX_LetBool = 0x14, EX_EndFunctionParms = 0x16, EX_Self = 0x17, EX_Skip = 0x18,
+    EX_Context = 0x19, EX_ArrayElement = 0x1a, EX_VirtualFunction = 0x1b, EX_FinalFunction = 0x1c, EX_IntConst = 0x1d,
+    EX_FloatConst = 0x1e, EX_StringConst = 0x1f, EX_ObjectConst = 0x20, EX_NameConst = 0x21, EX_RotationConst = 0x22,
+    EX_VectorConst = 0x23, EX_ByteConst = 0x24, EX_IntZero = 0x25, EX_IntOne = 0x26, EX_True = 0x27, EX_False = 0x28,
+    EX_NativeParm = 0x29, EX_NoObject = 0x2a, EX_IntConstByte = 0x2c, EX_BoolVariable = 0x2d, EX_DynamicCast = 0x2e,
+    EX_Iterator = 0x2f, EX_IteratorPop = 0x30, EX_StructCmpEq = 0x32, EX_StructCmpNe = 0x33, EX_UnicodeStringConst = 0x34,
+    EX_StructMember = 0x35, EX_DynArrayLength = 0x36, EX_GlobalFunction = 0x37, EX_PrimitiveCast = 0x38,
+    EX_DynArrayInsert = 0x39, EX_ReturnNothing = 0x3a, EX_DynArrayRemove = 0x40, EX_DebugInfo = 0x41, EX_DelegateFunction = 0x42,
+    EX_DelegateProperty = 0x43, EX_LetDelegate = 0x44, EX_Conditional = 0x45, EX_DynArrayFind = 0x46, EX_DynArrayFindStruct = 0x47,
+    EX_LocalOutVariable = 0x48, EX_DefaultParmValue = 0x49, EX_EmptyParmValue = 0x50, EX_InterfaceContext = 0x51,
+    EX_InterfaceCast = 0x52, EX_EndOfScript = 0x53,
+    EX_ExtendedNative = 0x60, // 16 tokens with a second byte
+    EX_FirstNative = 0x70,
 };
+
+// code refers to objects with four bytes, as many as a pointer of the console has: here the place in the object table
+// and one, so that jumps stay the same on a 64 bit host
+constexpr INT ScriptObjectSize = 4;
+inline UObject* ReadScriptObject(const BYTE* code)
+{
+    INT handle;
+    memcpy(&handle, code, sizeof(handle));
+    return handle ? UObject::GObjObjects(handle - 1) : nullptr;
+}
+inline void WriteScriptObject(BYTE* code, const UObject* object)
+{
+    const INT handle = object ? object->Index + 1 : 0;
+    memcpy(code, &handle, sizeof(handle));
+}
+
+// how native code finds the function or the class pointer of a name. null when it is not its own.
+using NativeLookup = const void* (*)(const char* name);
+constexpr INT MaxNativeLookups = 300;
+extern NativeLookup GNativeLookups[MaxNativeLookups]; // 82bec5e8
 
 // 82be41c0: the natives by token
 extern Native GNatives[];
@@ -21,7 +56,10 @@ extern UProperty* GProperty;
 extern BYTE* GPropAddr;
 extern UObject* GPropObject;
 // 82bed21c: what the last instructions run have noted
-enum { RUC_SkippedOptionalParm = 0x01 };
+enum {
+    RUC_ArrayLengthMutated = 0x01, // the variable was the length of an array
+    RUC_SkippedOptionalParm = 0x02,
+};
 extern DWORD GRuntimeUCFlags;
 
 // script code being run (0x14 bytes)

@@ -206,7 +206,7 @@ void UObject::execRepl(FFrame& Stack, RESULT_DECL)
     P_GET_UBOOL_OPTX(bCaseSensitive, 0);
     P_FINISH;
     FString Replaced;
-    for (INT Index = Src.InStr(*Match, !bCaseSensitive); Index != -1; Index = Src.InStr(*Match, !bCaseSensitive)) {
+    for (INT Index = Src.InStr(*Match, 0, !bCaseSensitive); Index != -1; Index = Src.InStr(*Match, 0, !bCaseSensitive)) {
         Replaced += *(Src.Left(Index) + *With);
         Src = Src.Mid(Index + Match.Len());
     }

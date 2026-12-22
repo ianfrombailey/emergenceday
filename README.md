@@ -1,6 +1,6 @@
 # EmergenceDay
 
-![decompiled](https://img.shields.io/badge/decompiled-1.28%25-blue)
+![decompiled](https://img.shields.io/badge/decompiled-10.09%25-blue)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
 ![CMake](https://img.shields.io/badge/build-CMake-064F8C?logo=cmake)
 ![Clang](https://img.shields.io/badge/compiler-Clang-262D3A?logo=llvm)
@@ -17,7 +17,7 @@ This decompilation is non-matching.
 ## Status
 
 <!-- progress -->
-**1.28%** decompiled (83,124 / 6,518,384 bytes, 241 / 23,798 functions)
+**10.09%** decompiled (661,828 / 6,556,588 bytes, 3,199 / 25,777 functions)
 <!-- /progress -->
 
 Progress is measured against the game's own code in `default.xex` and weighted by function size. The Xbox 360 system libraries and open source libraries built from their upstream source are excluded. The excluded address ranges are listed in `tools/progress.py`. Upstream functions mixed in with game code are listed one at a time in `progress/upstream.txt`.

@@ -7,6 +7,7 @@ using TCHAR = char16_t;
 using UBOOL = s32;
 using BITFIELD = u32;
 using BYTE = u8;
+using WORD = u16;
 using INT = s32;
 using DWORD = u32;
 using QWORD = u64;

@@ -29,10 +29,11 @@ struct FNameEntry {
 };
 
 struct FName {
-    INT Index = NAME_None;
-    INT Number = 0; // one more than the number after the underscore, or 0 without one
+    INT Index;
+    INT Number; // one more than the number after the underscore, or 0 without one
 
-    FName() = default;
+    FName() : Index(NAME_None), Number(0) {}
+    FName(ENoInit) {}
     FName(EName name, INT number = 0) : Index(name), Number(number) {}
     FName(const TCHAR* name, EFindName findType = FNAME_Add);
     // splits a number like the 5 of Name_5 off when split is set and number is 0

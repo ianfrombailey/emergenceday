@@ -1,6 +1,8 @@
 // the dynamic array and the string.
 #include "UnTemplate.h"
 
+#include "Crt.h"
+
 #include <cstring>
 
 // 82170408
@@ -200,10 +202,79 @@ FString FString::Reverse() const
     return result;
 }
 
-INT FString::InStr(const TCHAR* find, UBOOL ignoreCase) const
+// 828d4f68
+INT appStrnicmp(const TCHAR* a, const TCHAR* b, INT count)
+{
+    for (; count > 0; a++, b++, count--) {
+        const INT difference = appToLower(*a) - appToLower(*b);
+        if (difference || !*a)
+            return difference;
+    }
+    return 0;
+}
+
+// 821bedd0
+INT FString::InStr(const TCHAR* find, UBOOL fromRight, UBOOL ignoreCase) const
 {
     if (ignoreCase)
-        return Caps().InStr(*FString(find).Caps());
-    const TCHAR* found = appStrstr(**this, find);
-    return found ? static_cast<INT>(found - **this) : -1;
+        return Caps().InStr(*FString(find).Caps(), fromRight);
+    const TCHAR* text = **this;
+    if (!fromRight) {
+        const TCHAR* found = appStrstr(text, find);
+        return found ? static_cast<INT>(found - text) : -1;
+    }
+    const INT findLength = appStrlen(find);
+    for (INT i = appStrlen(text) - findLength; i >= 0; i--) {
+        INT j = 0;
+        while (j < findLength && text[i + j] == find[j])
+            j++;
+        if (j == findLength)
+            return i;
+    }
+    return -1;
+}
+
+FString Printf(const TCHAR* format, ...)
+{
+    TCHAR* buffer = nullptr;
+    INT length = -1;
+    for (INT size = 1024; length == -1; size *= 2) {
+        buffer = static_cast<TCHAR*>(appRealloc(buffer, size * sizeof(TCHAR)));
+        va_list args;
+        va_start(args, format);
+        length = CrtVsnwprintf(buffer, size - 1, format, args);
+        va_end(args);
+    }
+    buffer[length] = 0;
+    FString result(buffer);
+    appFree(buffer);
+    return result;
+}
+
+// 82334e90
+FString& FString::AppendChar(TCHAR c)
+{
+    if (!c)
+        return *this;
+    const INT end = Len();
+    AddZeroed(ArrayNum ? 1 : 2);
+    (*this)(end) = c;
+    return *this;
+}
+
+// 8232b358: quotes that have no backslash yet get one
+FString FString::ReplaceQuotesWithEscapedQuotes() const
+{
+    FString result;
+    bool escaped = false;
+    for (const TCHAR* s = **this; *s; s++) {
+        if (escaped)
+            escaped = false;
+        else if (*s == '\\')
+            escaped = true;
+        else if (*s == '"')
+            result.AppendChar('\\');
+        result.AppendChar(*s);
+    }
+    return result;
 }

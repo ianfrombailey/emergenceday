@@ -132,3 +132,26 @@ int CrtVsnwprintf(char16_t* buffer, size_t count, const char16_t* format, va_lis
         buffer[out.size()] = 0;
     return static_cast<int>(out.size());
 }
+
+// the ascii start of a text, for the functions of the host
+static std::string AsciiPrefix(const char16_t* text)
+{
+    std::string ascii;
+    for (; *text && *text < 0x80; text++)
+        ascii += static_cast<char>(*text);
+    return ascii;
+}
+
+int CrtWcstoi(const char16_t* text, const char16_t** end, int base)
+{
+    const std::string ascii = AsciiPrefix(text);
+    char* stop;
+    const long long value = std::strtoll(ascii.c_str(), &stop, base);
+    if (end)
+        *end = text + (stop - ascii.c_str());
+    if (value > 0xffffffffll)
+        return -1;
+    return value < INT32_MIN ? INT32_MIN : static_cast<int>(static_cast<unsigned>(value));
+}
+
+double CrtWtof(const char16_t* text) { return std::strtod(AsciiPrefix(text).c_str(), nullptr); }

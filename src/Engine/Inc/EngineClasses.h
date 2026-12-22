@@ -855,6 +855,9 @@ struct FTimerData
     FLOAT Rate;
     FLOAT Count;
     class UObject* TimerObj;
+
+    FTimerData() = default;
+    FTimerData(ENoInit) : FuncName(NoInit) {}
 };
 
 struct FTraceHitInfo
@@ -864,6 +867,9 @@ struct FTraceHitInfo
     INT Item;
     FName BoneName;
     class UPrimitiveComponent* HitComponent;
+
+    FTraceHitInfo() = default;
+    FTraceHitInfo(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FImpactInfo
@@ -873,18 +879,27 @@ struct FImpactInfo
     FVector HitNormal;
     FVector RayDir;
     FTraceHitInfo HitInfo;
+
+    FImpactInfo() = default;
+    FImpactInfo(ENoInit) : HitInfo(NoInit) {}
 };
 
 struct FAnimSlotInfo
 {
     FName SlotName;
     TArray<FLOAT> ChannelWeights;
+
+    FAnimSlotInfo() = default;
+    FAnimSlotInfo(ENoInit) : SlotName(NoInit), ChannelWeights(NoInit) {}
 };
 
 struct FAnimSlotDesc
 {
     FName SlotName;
     INT NumChannels;
+
+    FAnimSlotDesc() = default;
+    FAnimSlotDesc(ENoInit) : SlotName(NoInit) {}
 };
 
 struct FRigidBodyState
@@ -910,7 +925,11 @@ struct FReplicatedHitImpulse
     FVector HitLocation;
     FName BoneName;
     BYTE ImpulseCount;
+    BITFIELD : 0;
     BITFIELD bRadialImpulse : 1;
+
+    FReplicatedHitImpulse() = default;
+    FReplicatedHitImpulse(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FNavReference
@@ -970,6 +989,9 @@ struct FKeyValuePair
 {
     FString Key;
     FString Value;
+
+    FKeyValuePair() = default;
+    FKeyValuePair(ENoInit) : Key(NoInit), Value(NoInit) {}
 };
 
 struct FPlayerResponseLine
@@ -981,6 +1003,9 @@ struct FPlayerResponseLine
     INT Score;
     INT StatsID;
     TArray<FKeyValuePair> PlayerInfo;
+
+    FPlayerResponseLine() = default;
+    FPlayerResponseLine(ENoInit) : PlayerName(NoInit), PlayerInfo(NoInit) {}
 };
 
 struct FServerResponseLine
@@ -997,6 +1022,9 @@ struct FServerResponseLine
     INT Ping;
     TArray<FKeyValuePair> ServerInfo;
     TArray<FPlayerResponseLine> PlayerInfo;
+
+    FServerResponseLine() = default;
+    FServerResponseLine(ENoInit) : IP(NoInit), ServerName(NoInit), MapName(NoInit), GameType(NoInit), ServerInfo(NoInit), PlayerInfo(NoInit) {}
 };
 
 struct FClientAdjustment
@@ -1009,6 +1037,9 @@ struct FClientAdjustment
     class AActor* NewBase;
     FVector NewFloor;
     BYTE bAckGoodMove;
+
+    FClientAdjustment() = default;
+    FClientAdjustment(ENoInit) : NewState(NoInit) {}
 };
 
 struct FUniqueNetId
@@ -1033,6 +1064,9 @@ struct FInputMatchRequest
     FName RequestName;
     INT MatchIdx;
     FLOAT LastMatchTime;
+
+    FInputMatchRequest() = default;
+    FInputMatchRequest(ENoInit) : Inputs(NoInit), MatchFuncName(NoInit), FailedFuncName(NoInit), RequestName(NoInit) {}
 };
 
 struct FMusicTrackParamStruct
@@ -1049,6 +1083,9 @@ struct FMusicTrackStruct
     FMusicTrackParamStruct Params;
     FName TrackType;
     class USoundCue* TheSoundCue;
+
+    FMusicTrackStruct() = default;
+    FMusicTrackStruct(ENoInit) : TrackType(NoInit) {}
 };
 
 struct FAudioComponentParam
@@ -1056,6 +1093,9 @@ struct FAudioComponentParam
     FName ParamName;
     FLOAT FloatParam;
     class USoundNodeWave* WaveParam;
+
+    FAudioComponentParam() = default;
+    FAudioComponentParam(ENoInit) : ParamName(NoInit) {}
 };
 
 struct FSoundNodeEditorData
@@ -1077,6 +1117,9 @@ struct FAnimNotifyEvent
     FLOAT Time;
     class UAnimNotify* Notify;
     FName Comment;
+
+    FAnimNotifyEvent() = default;
+    FAnimNotifyEvent(ENoInit) : Comment(NoInit) {}
 };
 
 struct FRawAnimSequenceTrack
@@ -1084,18 +1127,27 @@ struct FRawAnimSequenceTrack
     TArray<FVector> PosKeys;
     TArray<FQuat> RotKeys;
     TArray<FLOAT> KeyTimes;
+
+    FRawAnimSequenceTrack() = default;
+    FRawAnimSequenceTrack(ENoInit) : PosKeys(NoInit), RotKeys(NoInit), KeyTimes(NoInit) {}
 };
 
 struct FTranslationTrack
 {
     TArray<FVector> PosKeys;
     TArray<FLOAT> Times;
+
+    FTranslationTrack() = default;
+    FTranslationTrack(ENoInit) : PosKeys(NoInit), Times(NoInit) {}
 };
 
 struct FRotationTrack
 {
     TArray<FQuat> RotKeys;
     TArray<FLOAT> Times;
+
+    FRotationTrack() = default;
+    FRotationTrack(ENoInit) : RotKeys(NoInit), Times(NoInit) {}
 };
 
 struct FAnimBlendChild
@@ -1109,6 +1161,9 @@ struct FAnimBlendChild
     FBoneAtom RootMotion;
     BITFIELD bMirrorSkeleton : 1;
     INT DrawY;
+
+    FAnimBlendChild() = default;
+    FAnimBlendChild(ENoInit) : Name(NoInit) {}
 };
 
 struct FAimTransform
@@ -1131,6 +1186,9 @@ struct FAimComponent
     FAimTransform RU;
     FAimTransform RC;
     FAimTransform RD;
+
+    FAimComponent() = default;
+    FAimComponent(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FAimOffsetProfile
@@ -1148,6 +1206,9 @@ struct FAimOffsetProfile
     FName AnimName_RU;
     FName AnimName_RC;
     FName AnimName_RD;
+
+    FAimOffsetProfile() = default;
+    FAimOffsetProfile(ENoInit) : ProfileName(NoInit), AimComponents(NoInit), AnimName_LU(NoInit), AnimName_LC(NoInit), AnimName_LD(NoInit), AnimName_CU(NoInit), AnimName_CC(NoInit), AnimName_CD(NoInit), AnimName_RU(NoInit), AnimName_RC(NoInit), AnimName_RD(NoInit) {}
 };
 
 struct FChildBoneBlendInfo
@@ -1158,6 +1219,9 @@ struct FChildBoneBlendInfo
     FName OldStartBone;
     FLOAT OldBoneIncrease;
     TArray<BYTE> TargetRequiredBones;
+
+    FChildBoneBlendInfo() = default;
+    FChildBoneBlendInfo(ENoInit) : TargetPerBoneWeight(NoInit), InitTargetStartBone(NoInit), OldStartBone(NoInit), TargetRequiredBones(NoInit) {}
 };
 
 struct FRandomAnimInfo
@@ -1174,6 +1238,9 @@ struct FAnimInfo
     FName AnimSeqName;
     class UAnimSequence* AnimSeq;
     INT AnimLinkupIndex;
+
+    FAnimInfo() = default;
+    FAnimInfo(ENoInit) : AnimSeqName(NoInit) {}
 };
 
 struct FAnimBlendInfo
@@ -1181,6 +1248,9 @@ struct FAnimBlendInfo
     FName AnimName;
     FAnimInfo AnimInfo;
     FLOAT Weight;
+
+    FAnimBlendInfo() = default;
+    FAnimBlendInfo(ENoInit) : AnimName(NoInit), AnimInfo(NoInit) {}
 };
 
 struct FSynchGroup
@@ -1190,6 +1260,9 @@ struct FSynchGroup
     FName GroupName;
     BITFIELD bFireSlaveNotifies : 1;
     FLOAT RateScale;
+
+    FSynchGroup() = default;
+    FSynchGroup(ENoInit) : SeqNodes(NoInit), GroupName(NoInit) {}
 };
 
 struct FCompressedTrack
@@ -1198,6 +1271,9 @@ struct FCompressedTrack
     TArray<FLOAT> Times;
     FLOAT Mins[3];
     FLOAT Ranges[3];
+
+    FCompressedTrack() = default;
+    FCompressedTrack(ENoInit) : ByteStream(NoInit), Times(NoInit) {}
 };
 
 struct FAnimSetMeshLinkup
@@ -1205,6 +1281,9 @@ struct FAnimSetMeshLinkup
     FString SkelMeshPathName;
     TArray<INT> BoneToTrackTable;
     TArray<BYTE> BoneUseAnimTranslation;
+
+    FAnimSetMeshLinkup() = default;
+    FAnimSetMeshLinkup(ENoInit) : SkelMeshPathName(NoInit), BoneToTrackTable(NoInit), BoneUseAnimTranslation(NoInit) {}
 };
 
 struct FSkelControlListHead
@@ -1212,6 +1291,9 @@ struct FSkelControlListHead
     FName BoneName;
     class USkelControlBase* ControlHead;
     INT DrawY;
+
+    FSkelControlListHead() = default;
+    FSkelControlListHead(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FReverbSettings
@@ -1245,6 +1327,9 @@ struct FSoundGroup
     FSoundGroupProperties Properties;
     FName GroupName;
     TArray<FName> ChildGroupNames;
+
+    FSoundGroup() = default;
+    FSoundGroup(ENoInit) : GroupName(NoInit), ChildGroupNames(NoInit) {}
 };
 
 struct FNavigationOctreeObject
@@ -1286,6 +1371,9 @@ struct FKConvexElem
     TArray<FVector> FaceNormalDirections;
     TArray<FPlane> FacePlaneData;
     FBox ElemBox;
+
+    FKConvexElem() = default;
+    FKConvexElem(ENoInit) : VertexData(NoInit), PermutedVertexData(NoInit), FaceTriData(NoInit), EdgeDirections(NoInit), FaceNormalDirections(NoInit), FacePlaneData(NoInit) {}
 };
 
 struct FKAggregateGeom
@@ -1295,11 +1383,17 @@ struct FKAggregateGeom
     TArray<FKSphylElem> SphylElems;
     TArray<FKConvexElem> ConvexElems;
     void* RenderInfo;
+
+    FKAggregateGeom() = default;
+    FKAggregateGeom(ENoInit) : SphereElems(NoInit), BoxElems(NoInit), SphylElems(NoInit), ConvexElems(NoInit) {}
 };
 
 struct FKCachedConvexData_Mirror
 {
     TArray<INT> CachedConvexElements;
+
+    FKCachedConvexData_Mirror() = default;
+    FKCachedConvexData_Mirror(ENoInit) : CachedConvexElements(NoInit) {}
 };
 
 struct FGeomSelection
@@ -1360,6 +1454,9 @@ struct FStaticMeshComponentLODInfo
     TArray<class UShadowMap2D*> ShadowMaps;
     TArray<class UObject*> ShadowVertexBuffers;
     void* LightMap;
+
+    FStaticMeshComponentLODInfo() = default;
+    FStaticMeshComponentLODInfo(ENoInit) : ShadowMaps(NoInit), ShadowVertexBuffers(NoInit) {}
 };
 
 struct FFontCharacter
@@ -1403,6 +1500,9 @@ struct FUIStyleReference
     class UClass* RequiredStyleClass;
     FSTYLE_ID AssignedStyleID;
     class UUIStyle* ResolvedStyle;
+
+    FUIStyleReference() = default;
+    FUIStyleReference(ENoInit) : DefaultStyleTag(NoInit) {}
 };
 
 struct FUIScreenValue
@@ -1461,6 +1561,9 @@ struct FInputEventSubscription
 {
     FName KeyName;
     TArray<class UUIScreenObject*> Subscribers;
+
+    FInputEventSubscription() = default;
+    FInputEventSubscription(ENoInit) : KeyName(NoInit), Subscribers(NoInit) {}
 };
 
 struct FDefaultEventSpecification
@@ -1475,11 +1578,17 @@ struct FInputKeyAction
     BYTE InputKeyState;
     class UUIAction* ActionToExecute;
     TArray<class UUIAction*> ActionsToExecute;
+
+    FInputKeyAction() = default;
+    FInputKeyAction(ENoInit) : InputKeyName(NoInit), ActionsToExecute(NoInit) {}
 };
 
 struct FStateInputKeyAction : FInputKeyAction
 {
     class UClass* Scope;
+
+    FStateInputKeyAction() = default;
+    FStateInputKeyAction(ENoInit) : FInputKeyAction(NoInit) {}
 };
 
 struct FPlayerInteractionData
@@ -1538,11 +1647,15 @@ struct FTextureCoordinates
 struct FUIStringCaretParameters
 {
     BITFIELD bDisplayCaret : 1;
+    BITFIELD : 0;
     BYTE CaretType;
     FLOAT CaretWidth;
     FName CaretStyle;
     INT CaretPosition;
     class UMaterialInstance* CaretMaterial;
+
+    FUIStringCaretParameters() = default;
+    FUIStringCaretParameters(ENoInit) : CaretStyle(NoInit) {}
 };
 
 struct FRenderParameters
@@ -1574,6 +1687,9 @@ struct FModifierData
 {
     class UUIStyle_Data* Style;
     TArray<class UFont*> InlineFontStack;
+
+    FModifierData() = default;
+    FModifierData(ENoInit) : InlineFontStack(NoInit) {}
 };
 
 struct FUIStringNodeModifier
@@ -1581,6 +1697,9 @@ struct FUIStringNodeModifier
     FUIStyleDataContainer CustomStyleData;
     TArray<FModifierData> ModifierStack;
     class UUIState* CurrentMenuState;
+
+    FUIStringNodeModifier() = default;
+    FUIStringNodeModifier(ENoInit) : ModifierStack(NoInit) {}
 };
 
 struct FUIStringNode
@@ -1592,38 +1711,59 @@ struct FUIStringNode
     FVector2D Extent;
     FVector2D Scaling;
     BITFIELD bForceWrap : 1;
+
+    FUIStringNode() = default;
+    FUIStringNode(ENoInit) : SourceText(NoInit) {}
 };
 
 struct FUIStringNode_Text : FUIStringNode
 {
     FString RenderedText;
     FUIStyleDataContainer NodeStyleParameters;
+
+    FUIStringNode_Text() = default;
+    FUIStringNode_Text(ENoInit) : FUIStringNode(NoInit), RenderedText(NoInit) {}
 };
 
 struct FUIStringNode_Image : FUIStringNode
 {
     FVector2D ForcedExtent;
     class UUITexture* RenderedImage;
+
+    FUIStringNode_Image() = default;
+    FUIStringNode_Image(ENoInit) : FUIStringNode(NoInit) {}
 };
 
 struct FUIStringNode_NestedMarkupParent : FUIStringNode
 {
+
+    FUIStringNode_NestedMarkupParent() = default;
+    FUIStringNode_NestedMarkupParent(ENoInit) : FUIStringNode(NoInit) {}
 };
 
 struct FUIStringNode_FormattedNodeParent : FUIStringNode_Text
 {
+
+    FUIStringNode_FormattedNodeParent() = default;
+    FUIStringNode_FormattedNodeParent(ENoInit) : FUIStringNode_Text(NoInit) {}
 };
 
 struct FWrappedStringElement
 {
     FString Value;
     FVector2D LineExtent;
+
+    FWrappedStringElement() = default;
+    FWrappedStringElement(ENoInit) : Value(NoInit) {}
 };
 
 struct FUIMouseCursor
 {
     FName CursorStyle;
     class UUITexture* Cursor;
+
+    FUIMouseCursor() = default;
+    FUIMouseCursor(ENoInit) : CursorStyle(NoInit) {}
 };
 
 struct FInputEventParameters
@@ -1634,6 +1774,9 @@ struct FInputEventParameters
     BYTE EventType;
     FLOAT InputDelta;
     FLOAT DeltaTime;
+
+    FInputEventParameters() = default;
+    FInputEventParameters(ENoInit) : InputKeyName(NoInit) {}
 };
 
 struct FUIAxisEmulationDefinition
@@ -1642,23 +1785,35 @@ struct FUIAxisEmulationDefinition
     FName AdjacentAxisInputKey;
     BITFIELD bEmulateButtonPress : 1;
     FName InputKeyToEmulate[2];
+
+    FUIAxisEmulationDefinition() = default;
+    FUIAxisEmulationDefinition(ENoInit) : AxisInputKey(NoInit), AdjacentAxisInputKey(NoInit), InputKeyToEmulate{NoInit, NoInit} {}
 };
 
 struct FUIInputActionAlias
 {
     FName InputAliasName;
     TArray<FName> InputKeyNames;
+
+    FUIInputActionAlias() = default;
+    FUIInputActionAlias(ENoInit) : InputAliasName(NoInit), InputKeyNames(NoInit) {}
 };
 
 struct FUIInputAliasStateMap
 {
     class UClass* State;
     TArray<FUIInputActionAlias> StateInputAliases;
+
+    FUIInputAliasStateMap() = default;
+    FUIInputAliasStateMap(ENoInit) : StateInputAliases(NoInit) {}
 };
 
 struct FUIInputAliasMap
 {
     FScriptMap InputAliasLookupTable;
+
+    FUIInputAliasMap() = default;
+    FUIInputAliasMap(ENoInit) : InputAliasLookupTable(NoInit) {}
 };
 
 struct FUIInputAliasClassMap
@@ -1667,6 +1822,9 @@ struct FUIInputAliasClassMap
     TArray<FUIInputAliasStateMap> WidgetStates;
     FScriptMap StateLookupTable;
     FScriptMap StateStructLookupTable;
+
+    FUIInputAliasClassMap() = default;
+    FUIInputAliasClassMap(ENoInit) : WidgetStates(NoInit), StateLookupTable(NoInit), StateStructLookupTable(NoInit) {}
 };
 
 struct FSeqOpInputLink
@@ -1679,6 +1837,9 @@ struct FSeqOpInputLink
     class USequenceOp* LinkedOp;
     INT DrawY;
     BITFIELD bHidden : 1;
+
+    FSeqOpInputLink() = default;
+    FSeqOpInputLink(ENoInit) : LinkDesc(NoInit), LinkAction(NoInit) {}
 };
 
 struct FSeqOpOutputInputLink
@@ -1699,6 +1860,9 @@ struct FSeqOpOutputLink
     FLOAT ActivateDelay;
     INT DrawY;
     BITFIELD bHidden : 1;
+
+    FSeqOpOutputLink() = default;
+    FSeqOpOutputLink(ENoInit) : Links(NoInit), LinkDesc(NoInit), LinkAction(NoInit) {}
 };
 
 struct FSeqVarLink
@@ -1714,6 +1878,9 @@ struct FSeqVarLink
     INT MaxVars;
     INT DrawX;
     class UProperty* CachedProperty;
+
+    FSeqVarLink() = default;
+    FSeqVarLink(ENoInit) : LinkedVariables(NoInit), LinkDesc(NoInit), LinkVar(NoInit), PropertyName(NoInit) {}
 };
 
 struct FSeqEventLink
@@ -1723,6 +1890,9 @@ struct FSeqEventLink
     FString LinkDesc;
     INT DrawX;
     BITFIELD bHidden : 1;
+
+    FSeqEventLink() = default;
+    FSeqEventLink(ENoInit) : LinkedEvents(NoInit), LinkDesc(NoInit) {}
 };
 
 struct FCoverMeshes
@@ -1777,6 +1947,9 @@ struct FFireLink
     INT TargetSlotIdx;
     FVector LastLinkLocation;
     BITFIELD bFallbackLink : 1;
+
+    FFireLink() = default;
+    FFireLink(ENoInit) : CoverActions(NoInit) {}
 };
 
 struct FCoverSlot
@@ -1811,6 +1984,9 @@ struct FCoverSlot
     BITFIELD bSelected : 1;
     FLOAT LeanTraceDist;
     class ACoverSlotMarker* SlotMarker;
+
+    FCoverSlot() = default;
+    FCoverSlot(ENoInit) : FireLinks(NoInit), ForcedFireLinks(NoInit), RejectedFireLinks(NoInit), ExposedFireLinks(NoInit), TurnTarget(NoInit), SlipTarget(NoInit), OverlapClaims(NoInit) {}
 };
 
 struct FUIDataProviderField
@@ -1818,6 +1994,9 @@ struct FUIDataProviderField
     FName FieldTag;
     BYTE FieldType;
     TArray<class UUIDataProvider*> FieldProviders;
+
+    FUIDataProviderField() = default;
+    FUIDataProviderField(ENoInit) : FieldTag(NoInit), FieldProviders(NoInit) {}
 };
 
 struct FUIProviderScriptFieldValue
@@ -1828,11 +2007,17 @@ struct FUIProviderScriptFieldValue
     class USurface* ImageValue;
     TArray<INT> ArrayValue;
     FUIRangeData RangeValue;
+
+    FUIProviderScriptFieldValue() = default;
+    FUIProviderScriptFieldValue(ENoInit) : PropertyTag(NoInit), StringValue(NoInit), ArrayValue(NoInit) {}
 };
 
 struct FUIProviderFieldValue : FUIProviderScriptFieldValue
 {
     void* CustomStringNode;
+
+    FUIProviderFieldValue() = default;
+    FUIProviderFieldValue(ENoInit) : FUIProviderScriptFieldValue(NoInit) {}
 };
 
 struct FGameDataProviderTypes
@@ -1856,6 +2041,9 @@ struct FPlayerDataStoreGroup
 {
     class ULocalPlayer* PlayerOwner;
     TArray<class UUIDataStore*> DataStores;
+
+    FPlayerDataStoreGroup() = default;
+    FPlayerDataStoreGroup(ENoInit) : DataStores(NoInit) {}
 };
 
 struct FDecalReceiver
@@ -1921,6 +2109,9 @@ struct FParticleSysParam
     FVector Vector;
     FColor Color;
     class AActor* Actor;
+
+    FParticleSysParam() = default;
+    FParticleSysParam(ENoInit) : Name(NoInit) {}
 };
 
 struct FWaveformSample
@@ -1941,6 +2132,9 @@ struct FURL
     TArray<FString> Op;
     FString Portal;
     INT Valid;
+
+    FURL() = default;
+    FURL(ENoInit) : Protocol(NoInit), Host(NoInit), Map(NoInit), Op(NoInit), Portal(NoInit) {}
 };
 
 struct FLevelStreamingStatus
@@ -1948,6 +2142,9 @@ struct FLevelStreamingStatus
     FName PackageName;
     BITFIELD bShouldBeLoaded : 1;
     BITFIELD bShouldBeVisible : 1;
+
+    FLevelStreamingStatus() = default;
+    FLevelStreamingStatus(ENoInit) : PackageName(NoInit) {}
 };
 
 struct FPerMapPackagesInfo
@@ -1955,6 +2152,9 @@ struct FPerMapPackagesInfo
     FName MapName;
     TArray<FName> PackagesToLoad;
     TArray<class UObject*> LoadedObjects;
+
+    FPerMapPackagesInfo() = default;
+    FPerMapPackagesInfo(ENoInit) : MapName(NoInit), PackagesToLoad(NoInit), LoadedObjects(NoInit) {}
 };
 
 struct FTitleSafeZoneArea
@@ -1976,6 +2176,9 @@ struct FPerPlayerSplitscreenData
 struct FSplitscreenData
 {
     TArray<FPerPlayerSplitscreenData> PlayerData;
+
+    FSplitscreenData() = default;
+    FSplitscreenData(ENoInit) : PlayerData(NoInit) {}
 };
 
 struct FConsoleMessage
@@ -1984,6 +2187,9 @@ struct FConsoleMessage
     FColor TextColor;
     FLOAT MessageLife;
     class APlayerReplicationInfo* PRI;
+
+    FConsoleMessage() = default;
+    FConsoleMessage(ENoInit) : Text(NoInit) {}
 };
 
 struct FHudLocalizedMessage
@@ -2000,6 +2206,9 @@ struct FHudLocalizedMessage
     FLOAT DX;
     FLOAT DY;
     BITFIELD Drawn : 1;
+
+    FHudLocalizedMessage() = default;
+    FHudLocalizedMessage(ENoInit) : StringMessage(NoInit) {}
 };
 
 struct FKeyBind
@@ -2009,6 +2218,9 @@ struct FKeyBind
     BITFIELD Control : 1;
     BITFIELD Shift : 1;
     BITFIELD Alt : 1;
+
+    FKeyBind() = default;
+    FKeyBind(ENoInit) : Name(NoInit), Command(NoInit) {}
 };
 
 struct FCurveEdEntry
@@ -2022,6 +2234,9 @@ struct FCurveEdEntry
     INT bClamp;
     FLOAT ClampLow;
     FLOAT ClampHigh;
+
+    FCurveEdEntry() = default;
+    FCurveEdEntry(ENoInit) : CurveName(NoInit) {}
 };
 
 struct FCurveEdTab
@@ -2032,6 +2247,9 @@ struct FCurveEdTab
     FLOAT ViewEndInput;
     FLOAT ViewStartOutput;
     FLOAT ViewEndOutput;
+
+    FCurveEdTab() = default;
+    FCurveEdTab(ENoInit) : TabName(NoInit), Curves(NoInit) {}
 };
 
 struct FInterpEdSelKey
@@ -2050,6 +2268,9 @@ struct FAnimControlTrackKey
     FLOAT AnimEndOffset;
     FLOAT AnimPlayRate;
     BITFIELD bLooping : 1;
+
+    FAnimControlTrackKey() = default;
+    FAnimControlTrackKey(ENoInit) : AnimSeqName(NoInit) {}
 };
 
 struct FDirectorTrackCut
@@ -2057,12 +2278,18 @@ struct FDirectorTrackCut
     FLOAT Time;
     FLOAT TransitionTime;
     FName TargetCamGroup;
+
+    FDirectorTrackCut() = default;
+    FDirectorTrackCut(ENoInit) : TargetCamGroup(NoInit) {}
 };
 
 struct FEventTrackKey
 {
     FLOAT Time;
     FName EventName;
+
+    FEventTrackKey() = default;
+    FEventTrackKey(ENoInit) : EventName(NoInit) {}
 };
 
 struct FFaceFXTrackKey
@@ -2070,6 +2297,9 @@ struct FFaceFXTrackKey
     FLOAT StartTime;
     FString FaceFXGroupName;
     FString FaceFXSeqName;
+
+    FFaceFXTrackKey() = default;
+    FFaceFXTrackKey(ENoInit) : FaceFXGroupName(NoInit), FaceFXSeqName(NoInit) {}
 };
 
 struct FSoundTrackKey
@@ -2093,6 +2323,9 @@ struct FAttachment
     FVector RelativeLocation;
     FRotator RelativeRotation;
     FVector RelativeScale;
+
+    FAttachment() = default;
+    FAttachment(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FSynchronizedActorVisibilityHistory
@@ -2124,18 +2357,27 @@ struct FVectorParameterValue
 {
     FName ParameterName;
     FLinearColor ParameterValue;
+
+    FVectorParameterValue() = default;
+    FVectorParameterValue(ENoInit) : ParameterName(NoInit) {}
 };
 
 struct FScalarParameterValue
 {
     FName ParameterName;
     FLOAT ParameterValue;
+
+    FScalarParameterValue() = default;
+    FScalarParameterValue(ENoInit) : ParameterName(NoInit) {}
 };
 
 struct FTextureParameterValue
 {
     FName ParameterName;
     class UTexture* ParameterValue;
+
+    FTextureParameterValue() = default;
+    FTextureParameterValue(ENoInit) : ParameterName(NoInit) {}
 };
 
 struct FMorphNodeConn
@@ -2143,6 +2385,9 @@ struct FMorphNodeConn
     TArray<class UMorphNodeBase*> ChildNodes;
     FName ConnName;
     INT DrawY;
+
+    FMorphNodeConn() = default;
+    FMorphNodeConn(ENoInit) : ChildNodes(NoInit), ConnName(NoInit) {}
 };
 
 struct FOnlineFriend
@@ -2155,6 +2400,9 @@ struct FOnlineFriend
     BITFIELD bIsPlayingThisGame : 1;
     BITFIELD bIsJoinable : 1;
     BITFIELD bHasVoiceSupport : 1;
+
+    FOnlineFriend() = default;
+    FOnlineFriend(ENoInit) : NickName(NoInit), PresenceInfo(NoInit) {}
 };
 
 struct FOnlineContent
@@ -2164,6 +2412,9 @@ struct FOnlineContent
     FString ContentPath;
     TArray<FString> ContentPackages;
     TArray<FString> ContentFiles;
+
+    FOnlineContent() = default;
+    FOnlineContent(ENoInit) : FriendlyName(NoInit), ContentPath(NoInit), ContentPackages(NoInit), ContentFiles(NoInit) {}
 };
 
 struct FFriendsQuery
@@ -2209,6 +2460,9 @@ struct FStringIdToStringMapping
     INT Id;
     FName Name;
     BITFIELD bIsWildcard : 1;
+
+    FStringIdToStringMapping() = default;
+    FStringIdToStringMapping(ENoInit) : Name(NoInit) {}
 };
 
 struct FLocalizedStringSettingMetaData
@@ -2216,6 +2470,9 @@ struct FLocalizedStringSettingMetaData
     INT Id;
     FName Name;
     TArray<FStringIdToStringMapping> ValueMappings;
+
+    FLocalizedStringSettingMetaData() = default;
+    FLocalizedStringSettingMetaData(ENoInit) : Name(NoInit), ValueMappings(NoInit) {}
 };
 
 struct FSettingsPropertyPropertyMetaData
@@ -2224,6 +2481,9 @@ struct FSettingsPropertyPropertyMetaData
     FName Name;
     FString MinVal;
     FString MaxVal;
+
+    FSettingsPropertyPropertyMetaData() = default;
+    FSettingsPropertyPropertyMetaData(ENoInit) : Name(NoInit), MinVal(NoInit), MaxVal(NoInit) {}
 };
 
 struct FOnlineProfileSetting
@@ -2236,6 +2496,9 @@ struct FIdToStringMapping
 {
     INT Id;
     FName Name;
+
+    FIdToStringMapping() = default;
+    FIdToStringMapping(ENoInit) : Name(NoInit) {}
 };
 
 struct FOnlineProfileSettingMetaData
@@ -2244,6 +2507,9 @@ struct FOnlineProfileSettingMetaData
     FName Name;
     BYTE MappingType;
     TArray<FIdToStringMapping> ValueMappings;
+
+    FOnlineProfileSettingMetaData() = default;
+    FOnlineProfileSettingMetaData(ENoInit) : Name(NoInit), ValueMappings(NoInit) {}
 };
 
 struct FOnlineStatsColumn
@@ -2258,12 +2524,18 @@ struct FOnlineStatsRow
     FSettingsData Rank;
     FString NickName;
     TArray<FOnlineStatsColumn> Columns;
+
+    FOnlineStatsRow() = default;
+    FOnlineStatsRow(ENoInit) : NickName(NoInit), Columns(NoInit) {}
 };
 
 struct FColumnMetaData
 {
     INT Id;
     FName Name;
+
+    FColumnMetaData() = default;
+    FColumnMetaData(ENoInit) : Name(NoInit) {}
 };
 
 struct FParticleBurst
@@ -2276,6 +2548,9 @@ struct FBeamTargetData
 {
     FName TargetName;
     FLOAT TargetPercentage;
+
+    FBeamTargetData() = default;
+    FBeamTargetData(ENoInit) : TargetName(NoInit) {}
 };
 
 struct FPlayerDataProviderTypes
@@ -2289,11 +2564,17 @@ struct FPlayerDataProviderTypes
 struct FKCachedConvexDataElement
 {
     TArray<BYTE> ConvexElementData;
+
+    FKCachedConvexDataElement() = default;
+    FKCachedConvexDataElement(ENoInit) : ConvexElementData(NoInit) {}
 };
 
 struct FKCachedConvexData
 {
     TArray<FKCachedConvexDataElement> CachedConvexElements;
+
+    FKCachedConvexData() = default;
+    FKCachedConvexData(ENoInit) : CachedConvexElements(NoInit) {}
 };
 
 struct FLinearDOFSetup
@@ -2308,6 +2589,9 @@ struct FPathSizeInfo
     FLOAT Radius;
     FLOAT Height;
     FLOAT CrouchHeight;
+
+    FPathSizeInfo() = default;
+    FPathSizeInfo(ENoInit) : Desc(NoInit) {}
 };
 
 struct FUIDataStoreBinding
@@ -2318,6 +2602,9 @@ struct FUIDataStoreBinding
     FName DataStoreName;
     FName DataStoreField;
     class UUIDataStore* ResolvedDataStore;
+
+    FUIDataStoreBinding() = default;
+    FUIDataStoreBinding(ENoInit) : MarkupString(NoInit), DataStoreName(NoInit), DataStoreField(NoInit) {}
 };
 
 struct FSavedTransform
@@ -2330,6 +2617,9 @@ struct FLevelStreamingNameCombo
 {
     class ULevelStreamingKismet* Level;
     FName LevelName;
+
+    FLevelStreamingNameCombo() = default;
+    FLevelStreamingNameCombo(ENoInit) : LevelName(NoInit) {}
 };
 
 struct FSwitchRange
@@ -2342,6 +2632,9 @@ struct FSwitchClassInfo
 {
     FName ClassName;
     BYTE bFallThru;
+
+    FSwitchClassInfo() = default;
+    FSwitchClassInfo(ENoInit) : ClassName(NoInit) {}
 };
 
 struct FBoneMirrorInfo
@@ -2355,6 +2648,9 @@ struct FSkeletalMeshLODInfo
     FLOAT DisplayFactor;
     FLOAT LODHysteresis;
     TArray<INT> LODMaterialMap;
+
+    FSkeletalMeshLODInfo() = default;
+    FSkeletalMeshLODInfo(ENoInit) : LODMaterialMap(NoInit) {}
 };
 
 struct FDistanceDatum
@@ -2362,12 +2658,18 @@ struct FDistanceDatum
     FRawDistributionFloat FadeInDistance;
     FRawDistributionFloat FadeOutDistance;
     FLOAT Volume;
+
+    FDistanceDatum() = default;
+    FDistanceDatum(ENoInit) : FadeInDistance(NoInit), FadeOutDistance(NoInit) {}
 };
 
 struct FSubtitleCue
 {
     FString Text;
     FLOAT Time;
+
+    FSubtitleCue() = default;
+    FSubtitleCue(ENoInit) : Text(NoInit) {}
 };
 
 struct FVehicleState
@@ -2378,6 +2680,7 @@ struct FVehicleState
     BYTE ServerGear;
     BYTE ServerSteering;
     BYTE ServerRise;
+    BITFIELD : 0;
     BITFIELD bServerHandbrake : 1;
     INT ServerViewPitch;
     INT ServerViewYaw;
@@ -2413,6 +2716,9 @@ struct FTerrainLayer
     INT MinY;
     INT MaxX;
     INT MaxY;
+
+    FTerrainLayer() = default;
+    FTerrainLayer(ENoInit) : Name(NoInit) {}
 };
 
 struct FAlphaMap
@@ -2437,6 +2743,9 @@ struct FTerrainDecoration
     FLOAT SlopeRotationBlend;
     INT RandSeed;
     TArray<FTerrainDecorationInstance> Instances;
+
+    FTerrainDecoration() = default;
+    FTerrainDecoration(ENoInit) : Instances(NoInit) {}
 };
 
 struct FTerrainDecoLayer
@@ -2444,6 +2753,9 @@ struct FTerrainDecoLayer
     FString Name;
     TArray<FTerrainDecoration> Decorations;
     INT AlphaMapIndex;
+
+    FTerrainDecoLayer() = default;
+    FTerrainDecoLayer(ENoInit) : Name(NoInit), Decorations(NoInit) {}
 };
 
 struct FTerrainMaterialResource
@@ -2458,6 +2770,9 @@ struct FTerrainkDOPTree
 {
     TArray<INT> Nodes;
     TArray<INT> Triangles;
+
+    FTerrainkDOPTree() = default;
+    FTerrainkDOPTree(ENoInit) : Nodes(NoInit), Triangles(NoInit) {}
 };
 
 struct FFilterLimit
@@ -2504,12 +2819,18 @@ struct FUIListElementCell
     FLOAT Scaling[2];
     BYTE CellState;
     FUIStyleReference CellStyle[3];
+
+    FUIListElementCell() = default;
+    FUIListElementCell(ENoInit) : CellStyle{NoInit, NoInit, NoInit} {}
 };
 
 struct FUIListElementCellTemplate : FUIListElementCell
 {
     FName CellDataField;
     FUIScreenValue CellSize;
+
+    FUIListElementCellTemplate() = default;
+    FUIListElementCellTemplate(ENoInit) : FUIListElementCell(NoInit), CellDataField(NoInit) {}
 };
 
 struct FUIListItemDataBinding
@@ -2517,23 +2838,35 @@ struct FUIListItemDataBinding
     FScriptInterface DataSourceProvider;
     FName DataSourceTag;
     INT DataSourceIndex;
+
+    FUIListItemDataBinding() = default;
+    FUIListItemDataBinding(ENoInit) : DataSourceTag(NoInit) {}
 };
 
 struct FUIListItem
 {
     FUIListItemDataBinding DataSource;
     TArray<FUIListElementCell> Cells;
+
+    FUIListItem() = default;
+    FUIListItem(ENoInit) : DataSource(NoInit), Cells(NoInit) {}
 };
 
 struct FUIElementCellSchema
 {
     TArray<FUIListElementCellTemplate> Cells;
+
+    FUIElementCellSchema() = default;
+    FUIElementCellSchema(ENoInit) : Cells(NoInit) {}
 };
 
 struct FUISoundCue
 {
     FName SoundName;
     class USoundCue* SoundToPlay;
+
+    FUISoundCue() = default;
+    FUISoundCue(ENoInit) : SoundName(NoInit) {}
 };
 
 struct FProfileSettingsArrayProvider
@@ -2541,6 +2874,9 @@ struct FProfileSettingsArrayProvider
     INT ProfileSettingsId;
     FName ProfileSettingsName;
     class UUIDataProvider_OnlineProfileSettingsArray* Provider;
+
+    FProfileSettingsArrayProvider() = default;
+    FProfileSettingsArrayProvider(ENoInit) : ProfileSettingsName(NoInit) {}
 };
 
 struct FSettingsArrayProvider
@@ -2548,6 +2884,9 @@ struct FSettingsArrayProvider
     INT SettingsId;
     FName SettingsName;
     class UUIDataProvider_SettingsArray* Provider;
+
+    FSettingsArrayProvider() = default;
+    FSettingsArrayProvider(ENoInit) : SettingsName(NoInit) {}
 };
 
 struct FGameResourceDataProvider
@@ -2555,6 +2894,9 @@ struct FGameResourceDataProvider
     FName ProviderTag;
     FString ProviderClassName;
     class UClass* ProviderClass;
+
+    FGameResourceDataProvider() = default;
+    FGameResourceDataProvider(ENoInit) : ProviderTag(NoInit), ProviderClassName(NoInit) {}
 };
 
 struct FStyleDataReference
@@ -2571,6 +2913,9 @@ struct FUIAxisEmulationData
     FName CurrentRepeatKey;
     FLOAT NextRepeatTime;
     BITFIELD bEnabled : 1;
+
+    FUIAxisEmulationData() = default;
+    FUIAxisEmulationData(ENoInit) : CurrentRepeatKey(NoInit) {}
 };
 
 struct FCellHitDetectionInfo
@@ -2647,16 +2992,17 @@ struct FWeaponsDatumLocust
 
 class AActor : public UObject
 {
-public:
-    TArray<class UActorComponent*> Components;
-    TArray<class UActorComponent*> AllComponents;
+    DECLARE_CLASS(AActor, UObject, UObject, 0x801, "Engine", "Engine")
+
+    TArray<class UActorComponent*> Components{NoInit};
+    TArray<class UActorComponent*> AllComponents{NoInit};
     BYTE Physics;
     BYTE RemoteRole;
     BYTE Role;
     BYTE TickGroup;
     class AActor* Owner;
     class AActor* Base;
-    TArray<FTimerData> Timers;
+    TArray<FTimerData> Timers{NoInit};
     BITFIELD bStatic : 1;
     BITFIELD bHidden : 1;
     BITFIELD bNoDelete : 1;
@@ -2734,10 +3080,10 @@ public:
     FLOAT LifeSpan;
     FLOAT CreationTime;
     FLOAT LastRenderTime;
-    FName Tag;
-    FName InitialState;
-    FName Group;
-    TArray<class AActor*> Touching;
+    FName Tag{NoInit};
+    FName InitialState{NoInit};
+    FName Group{NoInit};
+    TArray<class AActor*> Touching{NoInit};
     FLOAT LatentFloat;
     class UAnimNodeSequence* LatentSeqNode;
     class APhysicsVolume* PhysicsVolume;
@@ -2746,8 +3092,8 @@ public:
     FVector Velocity;
     FVector Acceleration;
     class USkeletalMeshComponent* BaseSkelComponent;
-    FName BaseBoneName;
-    TArray<class AActor*> Attached;
+    FName BaseBoneName{NoInit};
+    TArray<class AActor*> Attached{NoInit};
     FVector RelativeLocation;
     FRotator RelativeRotation;
     FLOAT DrawScale;
@@ -2762,9 +3108,9 @@ public:
     class AActor* PendingTouch;
     class UEdLayer* Layer;
     class UClass* MessageClass;
-    TArray<class UClass*> SupportedEvents;
-    TArray<class USequenceEvent*> GeneratedEvents;
-    TArray<class USeqAct_Latent*> LatentActions;
+    TArray<class UClass*> SupportedEvents{NoInit};
+    TArray<class USequenceEvent*> GeneratedEvents{NoInit};
+    TArray<class USeqAct_Latent*> LatentActions{NoInit};
 
     void execGetTargetLocation(FFrame& Stack, RESULT_DECL);
     void execIsPlayerOwned(FFrame& Stack, RESULT_DECL);
@@ -2845,11 +3191,12 @@ public:
 
 class UAnimNode : public UObject
 {
-public:
+    DECLARE_CLASS(UAnimNode, UObject, UObject, 0x1, "Engine", "Engine")
+
     class USkeletalMeshComponent* SkelComponent;
-    TArray<class UAnimNodeBlendBase*> ParentNodes;
-    FName NodeName;
-    TArray<FBoneAtom> CachedBoneAtoms;
+    TArray<class UAnimNodeBlendBase*> ParentNodes{NoInit};
+    FName NodeName{NoInit};
+    TArray<FBoneAtom> CachedBoneAtoms{NoInit};
     FBoneAtom CachedRootMotionDelta;
     INT bCachedHasRootMotion;
     BITFIELD bRelevant : 1;
@@ -2874,12 +3221,14 @@ public:
 
 class UActorComponent : public UComponent
 {
-public:
+    DECLARE_CLASS(UActorComponent, UComponent, UObject, 0x101, "Engine", "Engine")
+
     void* Scene;
     class AActor* Owner;
     BITFIELD bAttached : 1;
     BITFIELD bTickInEditor : 1;
     BITFIELD bDirty : 1;
+    BITFIELD : 0;
     BYTE TickGroup;
 
     void execSetComponentRBFixed(FFrame& Stack, RESULT_DECL);
@@ -2888,7 +3237,8 @@ public:
 
 class UPrimitiveComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(UPrimitiveComponent, UActorComponent, UObject, 0x101, "Engine", "Engine")
+
     void* SceneInfo;
     INT DetachFence;
     FLOAT LocalToWorldDeterminant;
@@ -2896,7 +3246,7 @@ public:
     FMatrix PreviousLocalToWorld;
     FMatrix PendingPreviousLocalToWorld;
     FMatrix WorldToLocal;
-    TArray<void*> DecalList;
+    TArray<void*> DecalList{NoInit};
     INT Tag;
     class UPrimitiveComponent* ShadowParent;
     FBoxSphereBounds Bounds;
@@ -2941,7 +3291,7 @@ public:
     BITFIELD AlwaysLoadOnServer : 1;
     BITFIELD bIgnoreHiddenActorsMembership : 1;
     BITFIELD bWasSNFiltered : 1;
-    TArray<INT> OctreeNodes;
+    TArray<INT> OctreeNodes{NoInit};
     QWORD ZoneMask;
     class UPhysicalMaterial* PhysMaterialOverride;
     class URB_BodyInstance* BodyInstance;
@@ -2992,7 +3342,8 @@ public:
 
 class ULightComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(ULightComponent, UActorComponent, UObject, 0x101, "Engine", "Engine")
+
     void* SceneInfo;
     FMatrix WorldToLight;
     FMatrix LightToWorld;
@@ -3013,13 +3364,13 @@ public:
     BITFIELD UseDirectLightMap : 1;
     BITFIELD bHasLightEverBeenBuiltIntoLightMap : 1;
     BITFIELD bOnlyAffectSameAndSpecifiedLevels : 1;
-    TArray<FName> OtherLevelsToAffect;
+    TArray<FName> OtherLevelsToAffect{NoInit};
     FLightingChannelContainer LightingChannels;
     BITFIELD bUseVolumes : 1;
-    TArray<class ABrush*> InclusionVolumes;
-    TArray<class ABrush*> ExclusionVolumes;
-    TArray<void*> InclusionConvexVolumes;
-    TArray<void*> ExclusionConvexVolumes;
+    TArray<class ABrush*> InclusionVolumes{NoInit};
+    TArray<class ABrush*> ExclusionVolumes{NoInit};
+    TArray<void*> InclusionConvexVolumes{NoInit};
+    TArray<void*> ExclusionConvexVolumes{NoInit};
     BYTE LightAffectsClassification;
     BYTE LightShadowMode;
     FLinearColor ModShadowColor;
@@ -3036,17 +3387,20 @@ public:
 
 class UScene : public UObject
 {
-public:
+    DECLARE_CLASS(UScene, UObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USurface : public UObject
 {
-public:
+    DECLARE_CLASS(USurface, UObject, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UTexture : public USurface
 {
-public:
+    DECLARE_CLASS(UTexture, USurface, UObject, 0x1, "Engine", "Engine")
+
     BITFIELD SRGB : 1;
     BITFIELD RGBE : 1;
     BITFIELD CompressionNoAlpha : 1;
@@ -3059,25 +3413,29 @@ public:
     FLOAT UnpackMax[4];
     FUntypedBulkData_Mirror SourceArt;
     BITFIELD bAsyncResourceReleaseHasBeenStarted : 1;
+    BITFIELD : 0;
     BYTE CompressionSettings;
     BYTE Filter;
     BYTE LODGroup;
     INT LODBias;
     INT CachedCombinedLODBias;
-    FString SourceFilePath;
-    FString SourceFileTimestamp;
+    FString SourceFilePath{NoInit};
+    FString SourceFileTimestamp{NoInit};
     void* Resource;
 };
 
 class UTexture2D : public UTexture
 {
-public:
+    DECLARE_CLASS(UTexture2D, UTexture, UObject, 0x0, "Engine", "Engine")
+
+    void InitializeIntrinsicPropertyValues(); // 824c8478
     FIndirectArray_Mirror Mips;
     INT SizeX;
     INT SizeY;
     BYTE Format;
     BYTE AddressX;
     BYTE AddressY;
+    BITFIELD : 0;
     BITFIELD bIsStreamable : 1;
     BITFIELD bHasCancelationPending : 1;
     BITFIELD bHasBeenLoadedFromPersistentArchive : 1;
@@ -3092,7 +3450,8 @@ public:
 
 class USpriteComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(USpriteComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     class UTexture2D* Sprite;
     BITFIELD bIsScreenSizeScaled : 1;
     FLOAT ScreenSize;
@@ -3100,62 +3459,71 @@ public:
 
 class AInfo : public AActor
 {
-public:
+    DECLARE_CLASS(AInfo, AActor, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UActorFactory : public UObject
 {
-public:
-    FString MenuName;
+    DECLARE_CLASS(UActorFactory, UObject, UObject, 0x5, "Engine", "Editor")
+
+    FString MenuName{NoInit};
     INT MenuPriority;
     class UClass* NewActorClass;
     BITFIELD bPlaceable : 1;
-    FString SpecificGameName;
+    FString SpecificGameName{NoInit};
 };
 
 class UActorFactoryAI : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryAI, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class UClass* ControllerClass;
     class UClass* PawnClass;
-    FString PawnName;
+    FString PawnName{NoInit};
     BITFIELD bGiveDefaultInventory : 1;
-    TArray<class UClass*> InventoryList;
+    TArray<class UClass*> InventoryList{NoInit};
     INT TeamIndex;
 };
 
 class UActorFactoryAmbientSound : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryAmbientSound, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class USoundCue* AmbientSoundCue;
 };
 
 class UActorFactoryAmbientSoundSimple : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryAmbientSoundSimple, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class USoundNodeWave* SoundNodeWave;
 };
 
 class UActorFactoryArchetype : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryArchetype, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class AActor* ArchetypeActor;
 };
 
 class UActorFactoryCoverLink : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryCoverLink, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
 };
 
 class UActorFactoryDecal : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryDecal, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class UMaterialInstance* DecalMaterial;
 };
 
 class UActorFactoryDynamicSM : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryDynamicSM, UActorFactory, UObject, 0x5, "Engine", "Editor")
+
     class UStaticMesh* StaticMesh;
     FVector DrawScale3D;
     BITFIELD bBlockActors : 1;
@@ -3166,29 +3534,34 @@ public:
 
 class UActorFactoryEmitter : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryEmitter, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class UParticleSystem* ParticleSystem;
     class UClass* GameplayActorClass;
 };
 
 class UActorFactoryLight : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryLight, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
 };
 
 class UActorFactoryMover : public UActorFactoryDynamicSM
 {
-public:
+    DECLARE_CLASS(UActorFactoryMover, UActorFactoryDynamicSM, UObject, 0x4, "Engine", "Editor")
+
 };
 
 class UActorFactoryPathNode : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryPathNode, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
 };
 
 class UActorFactoryPhysicsAsset : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryPhysicsAsset, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class UPhysicsAsset* PhysicsAsset;
     class USkeletalMesh* SkeletalMesh;
     BITFIELD bStartAwake : 1;
@@ -3202,12 +3575,14 @@ public:
 
 class UActorFactoryPlayerStart : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryPlayerStart, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
 };
 
 class UActorFactoryRigidBody : public UActorFactoryDynamicSM
 {
-public:
+    DECLARE_CLASS(UActorFactoryRigidBody, UActorFactoryDynamicSM, UObject, 0x4, "Engine", "Editor")
+
     BITFIELD bStartAwake : 1;
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bLocalSpaceInitialVelocity : 1;
@@ -3221,34 +3596,39 @@ public:
 
 class UActorFactorySkeletalMesh : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactorySkeletalMesh, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class USkeletalMesh* SkeletalMesh;
     class UAnimSet* AnimSet;
-    FName AnimSequenceName;
+    FName AnimSequenceName{NoInit};
     class UClass* GameplayActorClass;
 };
 
 class UActorFactoryStaticMesh : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryStaticMesh, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class UStaticMesh* StaticMesh;
     FVector DrawScale3D;
 };
 
 class UActorFactoryTrigger : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryTrigger, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
 };
 
 class UActorFactoryVehicle : public UActorFactory
 {
-public:
+    DECLARE_CLASS(UActorFactoryVehicle, UActorFactory, UObject, 0x4, "Engine", "Editor")
+
     class UClass* VehicleClass;
 };
 
 class AController : public AActor
 {
-public:
+    DECLARE_CLASS(AController, AActor, UObject, 0x801, "Engine", "Engine")
+
     class APawn* Pawn;
     class APlayerReplicationInfo* PlayerReplicationInfo;
     INT PlayerNum;
@@ -3271,6 +3651,7 @@ public:
     BITFIELD bPreciseDestination : 1;
     BITFIELD bSeeFriendly : 1;
     BITFIELD bUsingPathLanes : 1;
+    BITFIELD : 0;
     BYTE bFire;
     FLOAT MinHitWall;
     FLOAT MoveTimer;
@@ -3281,7 +3662,7 @@ public:
     class AActor* GoalList[4];
     FVector AdjustLoc;
     class ANavigationPoint* StartSpot;
-    TArray<class ANavigationPoint*> RouteCache;
+    TArray<class ANavigationPoint*> RouteCache{NoInit};
     class UReachSpec* CurrentPath;
     class UReachSpec* NextRoutePath;
     FVector CurrentPathDir;
@@ -3301,7 +3682,7 @@ public:
     FLOAT RespawnPredictionTime;
     class APawn* Enemy;
     class AActor* Target;
-    TArray<class APortalTeleporter*> VisiblePortals;
+    TArray<class APortalTeleporter*> VisiblePortals{NoInit};
     FLOAT LaneOffset;
 
     void execStopLatentExecution(FFrame& Stack, RESULT_DECL);
@@ -3334,7 +3715,8 @@ public:
 
 class UCylinderComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UCylinderComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     FLOAT CollisionHeight;
     FLOAT CollisionRadius;
 
@@ -3343,7 +3725,8 @@ public:
 
 class APlayerController : public AController
 {
-public:
+    DECLARE_CLASS(APlayerController, AController, UObject, 0x804, "Engine", "Game")
+
     class UPlayer* Player;
     class ACamera* PlayerCamera;
     class UClass* CameraClass;
@@ -3407,14 +3790,14 @@ public:
     FLOAT LastPingUpdate;
     FLOAT OldPing;
     FLOAT LastSpeedHackLog;
-    FClientAdjustment PendingAdjustment;
-    FString ProgressMessage[2];
+    FClientAdjustment PendingAdjustment{NoInit};
+    FString ProgressMessage[2]{NoInit, NoInit};
     FColor ProgressColor[2];
     FLOAT ProgressTimeOut;
-    FString QuickSaveString;
-    FString NoPauseMessage;
-    FString ViewingFrom;
-    FString OwnCamera;
+    FString QuickSaveString{NoInit};
+    FString NoPauseMessage{NoInit};
+    FString ViewingFrom{NoInit};
+    FString OwnCamera{NoInit};
     INT GroundPitch;
     FVector OldFloor;
     class UCheatManager* CheatManager;
@@ -3423,22 +3806,22 @@ public:
     class UClass* InputClass;
     FVector FailedPathStart;
     class UCylinderComponent* CylinderComponent;
-    FString ForceFeedbackManagerClassName;
+    FString ForceFeedbackManagerClassName{NoInit};
     class UForceFeedbackManager* ForceFeedbackManager;
-    TArray<class UInteraction*> Interactions;
-    TArray<FUniqueNetId> VoiceMuteList;
-    TArray<FUniqueNetId> GameplayVoiceMuteList;
-    TArray<FUniqueNetId> VoicePacketFilter;
+    TArray<class UInteraction*> Interactions{NoInit};
+    TArray<FUniqueNetId> VoiceMuteList{NoInit};
+    TArray<FUniqueNetId> GameplayVoiceMuteList{NoInit};
+    TArray<FUniqueNetId> VoicePacketFilter{NoInit};
     class UOnlineSubsystem* OnlineSub;
     FScriptInterface VoiceInterface;
     class UUIDataStore_OnlinePlayerData* OnlinePlayerData;
     FLOAT InteractDistance;
-    TArray<FInputMatchRequest> InputRequests;
+    TArray<FInputMatchRequest> InputRequests{NoInit};
     FLOAT LastBroadcastTime;
-    FString LastBroadcastString[4];
-    TArray<FName> PendingMapChangeLevelNames;
+    FString LastBroadcastString[4]{NoInit, NoInit, NoInit, NoInit};
+    TArray<FName> PendingMapChangeLevelNames{NoInit};
     class AReplicationInfo* MyCoverReplicator;
-    FScriptDelegate __CanUnpause__Delegate;
+    FScriptDelegate __CanUnpause__Delegate{NoInit};
 
     void execIsShowingSubtitles(FFrame& Stack, RESULT_DECL);
     void execSetShowSubtitles(FFrame& Stack, RESULT_DECL);
@@ -3469,12 +3852,14 @@ public:
 
 class UMusicTrackDataStructures : public UObject
 {
-public:
+    DECLARE_CLASS(UMusicTrackDataStructures, UObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UReachSpec : public UObject
 {
-public:
+    DECLARE_CLASS(UReachSpec, UObject, UObject, 0x0, "Engine", "Engine")
+
     void* NavOctreeObject;
     INT Distance;
     class ANavigationPoint* Start;
@@ -3485,23 +3870,26 @@ public:
     INT MaxLandingVelocity;
     BYTE bPruned;
     BYTE PathColorIndex;
+    BITFIELD : 0;
     BITFIELD bAddToNavigationOctree : 1;
     BITFIELD bCanCutCorners : 1;
     BITFIELD bSkipPrune : 1;
-    FName ForcedPathSizeName;
+    FName ForcedPathSizeName{NoInit};
     class AActor* BlockedBy;
 };
 
 class UAdvancedReachSpec : public UReachSpec
 {
-public:
+    DECLARE_CLASS(UAdvancedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
+
 
     void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class AAIController : public AController
 {
-public:
+    DECLARE_CLASS(AAIController, AController, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bHunting : 1;
     BITFIELD bAdjustFromWalls : 1;
     BITFIELD bReverseScriptedRoute : 1;
@@ -3514,15 +3902,17 @@ public:
 
 class AKeypoint : public AActor
 {
-public:
+    DECLARE_CLASS(AKeypoint, AActor, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UAudioComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(UAudioComponent, UActorComponent, UObject, 0x100, "Engine", "Engine")
+
     class USoundCue* SoundCue;
     class USoundNode* CueFirstNode;
-    TArray<FAudioComponentParam> InstanceParameters;
+    TArray<FAudioComponentParam> InstanceParameters{NoInit};
     BITFIELD bUseOwnerLocation : 1;
     BITFIELD bAutoPlay : 1;
     BITFIELD bAutoDestroy : 1;
@@ -3535,9 +3925,9 @@ public:
     BITFIELD bShouldRemainActiveIfDropped : 1;
     BITFIELD bCurrentIsMusic : 1;
     BITFIELD bCurrentNoReverb : 1;
-    TArray<void*> WaveInstances;
-    TArray<BYTE> SoundNodeData;
-    FScriptMap SoundNodeOffsetMap;
+    TArray<void*> WaveInstances{NoInit};
+    TArray<BYTE> SoundNodeData{NoInit};
+    FScriptMap SoundNodeOffsetMap{NoInit};
     FMultiMap_Mirror SoundNodeWaveMap;
     FMultiMap_Mirror SoundNodeResetWaveMap;
     void* Listener;
@@ -3572,7 +3962,7 @@ public:
     FLOAT PitchMultiplier;
     FLOAT PriorityMultiplier;
     class UDrawSoundRadiusComponent* PreviewSoundRadius;
-    FScriptDelegate __OnAudioFinished__Delegate;
+    FScriptDelegate __OnAudioFinished__Delegate{NoInit};
 
     void execSetWaveParameter(FFrame& Stack, RESULT_DECL);
     void execSetFloatParameter(FFrame& Stack, RESULT_DECL);
@@ -3585,7 +3975,8 @@ public:
 
 class AAmbientSound : public AKeypoint
 {
-public:
+    DECLARE_CLASS(AAmbientSound, AKeypoint, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bAutoPlay : 1;
     BITFIELD bIsPlaying : 1;
     class UAudioComponent* AudioComponent;
@@ -3593,7 +3984,8 @@ public:
 
 class UDrawSphereComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UDrawSphereComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     FColor SphereColor;
     class UMaterial* SphereMaterial;
     FLOAT SphereRadius;
@@ -3604,21 +3996,23 @@ public:
 
 class UDrawSoundRadiusComponent : public UDrawSphereComponent
 {
-public:
+    DECLARE_CLASS(UDrawSoundRadiusComponent, UDrawSphereComponent, UObject, 0x100, "Engine", "Engine")
+
 };
 
 class USoundCue : public UObject
 {
-public:
-    FName SoundGroup;
+    DECLARE_CLASS(USoundCue, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FName SoundGroup{NoInit};
     class USoundNode* FirstNode;
-    FScriptMap EditorData;
+    FScriptMap EditorData{NoInit};
     FLOAT MaxAudibleDistance;
     FLOAT VolumeMultiplier;
     FLOAT PitchMultiplier;
     class UFaceFXAnimSet* FaceFXAnimSetRef;
-    FString FaceFXGroupName;
-    FString FaceFXAnimName;
+    FString FaceFXGroupName{NoInit};
+    FString FaceFXAnimName{NoInit};
     INT MaxConcurrentPlayCount;
     INT CurrentPlayCount;
 
@@ -3627,44 +4021,49 @@ public:
 
 class USoundNode : public UObject
 {
-public:
+    DECLARE_CLASS(USoundNode, UObject, UObject, 0x1, "Engine", "Engine")
+
     INT NodeUpdateHint;
-    TArray<class USoundNode*> ChildNodes;
+    TArray<class USoundNode*> ChildNodes{NoInit};
 };
 
 class UDistributionFloatUniform : public UDistributionFloat
 {
-public:
+    DECLARE_CLASS(UDistributionFloatUniform, UDistributionFloat, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Min;
     FLOAT Max;
 };
 
 class USoundNodeAttenuation : public USoundNode
 {
-public:
+    DECLARE_CLASS(USoundNodeAttenuation, USoundNode, UObject, 0x0, "Engine", "Engine")
+
     BYTE DistanceModel;
-    FRawDistributionFloat MinRadius;
-    FRawDistributionFloat MaxRadius;
+    FRawDistributionFloat MinRadius{NoInit};
+    FRawDistributionFloat MaxRadius{NoInit};
     BITFIELD bSpatialize : 1;
     BITFIELD bAttenuate : 1;
 };
 
 class USoundNodeAmbient : public USoundNode
 {
-public:
+    DECLARE_CLASS(USoundNodeAmbient, USoundNode, UObject, 0x0, "Engine", "Engine")
+
     BYTE DistanceModel;
-    FRawDistributionFloat MinRadius;
-    FRawDistributionFloat MaxRadius;
+    FRawDistributionFloat MinRadius{NoInit};
+    FRawDistributionFloat MaxRadius{NoInit};
     BITFIELD bSpatialize : 1;
     BITFIELD bAttenuate : 1;
     class USoundNodeWave* Wave;
-    FRawDistributionFloat VolumeModulation;
-    FRawDistributionFloat PitchModulation;
+    FRawDistributionFloat VolumeModulation{NoInit};
+    FRawDistributionFloat PitchModulation{NoInit};
 };
 
 class AAmbientSoundSimple : public AAmbientSound
 {
-public:
+    DECLARE_CLASS(AAmbientSoundSimple, AAmbientSound, UObject, 0x0, "Engine", "Engine")
+
     class USoundNodeAmbient* AmbientProperties;
     class USoundCue* SoundCueInstance;
     class USoundNodeAmbient* SoundNodeInstance;
@@ -3672,97 +4071,109 @@ public:
 
 class USoundNodeAmbientNonLoop : public USoundNodeAmbient
 {
-public:
-    FRawDistributionFloat DelayTime;
-    TArray<FAmbientSoundSlot> SoundSlots;
+    DECLARE_CLASS(USoundNodeAmbientNonLoop, USoundNodeAmbient, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat DelayTime{NoInit};
+    TArray<FAmbientSoundSlot> SoundSlots{NoInit};
 };
 
 class AAmbientSoundNonLoop : public AAmbientSoundSimple
 {
-public:
+    DECLARE_CLASS(AAmbientSoundNonLoop, AAmbientSoundSimple, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UAnimSequence : public UObject
 {
-public:
-    FName SequenceName;
-    TArray<FAnimNotifyEvent> Notifies;
+    DECLARE_CLASS(UAnimSequence, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FName SequenceName{NoInit};
+    TArray<FAnimNotifyEvent> Notifies{NoInit};
     FLOAT SequenceLength;
     INT NumFrames;
     FLOAT RateScale;
-    TArray<FRawAnimSequenceTrack> RawAnimData;
-    TArray<FTranslationTrack> TranslationData;
-    TArray<FRotationTrack> RotationData;
+    TArray<FRawAnimSequenceTrack> RawAnimData{NoInit};
+    TArray<FTranslationTrack> TranslationData{NoInit};
+    TArray<FRotationTrack> RotationData{NoInit};
     class UAnimationCompressionAlgorithm* CompressionScheme;
     BYTE TranslationCompressionFormat;
     BYTE RotationCompressionFormat;
-    TArray<BYTE> CompressedByteStream;
-    TArray<INT> CompressedTrackOffsets;
+    TArray<BYTE> CompressedByteStream{NoInit};
+    TArray<INT> CompressedTrackOffsets{NoInit};
 };
 
 class UAnimationCompressionAlgorithm : public UObject
 {
-public:
-    FString Description;
+    DECLARE_CLASS(UAnimationCompressionAlgorithm, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FString Description{NoInit};
     BITFIELD bNeedsSkeleton : 1;
+    BITFIELD : 0;
     BYTE TranslationCompressionFormat;
     BYTE RotationCompressionFormat;
 };
 
 class UAnimationCompressionAlgorithm_BitwiseCompressOnly : public UAnimationCompressionAlgorithm
 {
-public:
+    DECLARE_CLASS(UAnimationCompressionAlgorithm_BitwiseCompressOnly, UAnimationCompressionAlgorithm, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UAnimationCompressionAlgorithm_RemoveEverySecondKey : public UAnimationCompressionAlgorithm
 {
-public:
+    DECLARE_CLASS(UAnimationCompressionAlgorithm_RemoveEverySecondKey, UAnimationCompressionAlgorithm, UObject, 0x0, "Engine", "Engine")
+
     INT MinKeys;
     BITFIELD bStartAtSecondKey : 1;
 };
 
 class UAnimationCompressionAlgorithm_RemoveTrivialKeys : public UAnimationCompressionAlgorithm
 {
-public:
+    DECLARE_CLASS(UAnimationCompressionAlgorithm_RemoveTrivialKeys, UAnimationCompressionAlgorithm, UObject, 0x0, "Engine", "Engine")
+
     FLOAT MaxPosDiff;
     FLOAT MaxAngleDiff;
 };
 
 class UAnimationCompressionAlgorithm_RevertToRaw : public UAnimationCompressionAlgorithm
 {
-public:
+    DECLARE_CLASS(UAnimationCompressionAlgorithm_RevertToRaw, UAnimationCompressionAlgorithm, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UAnimNodeBlendBase : public UAnimNode
 {
-public:
-    TArray<FAnimBlendChild> Children;
+    DECLARE_CLASS(UAnimNodeBlendBase, UAnimNode, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FAnimBlendChild> Children{NoInit};
     BITFIELD bFixNumChildren : 1;
 };
 
 class UAnimNodeAimOffset : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeAimOffset, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
     FVector2D Aim;
     FVector2D AngleOffset;
     BITFIELD bForceAimDir : 1;
     BITFIELD bBakeFromAnimations : 1;
+    BITFIELD : 0;
     BYTE ForcedAimDir;
-    TArray<BYTE> RequiredBones;
-    TArray<FMatrix> BoneTM;
+    TArray<BYTE> RequiredBones{NoInit};
+    TArray<FMatrix> BoneTM{NoInit};
     FVector2D HorizontalRange;
     FVector2D VerticalRange;
-    TArray<FAimComponent> AimComponents;
-    FName AnimName_LU;
-    FName AnimName_LC;
-    FName AnimName_LD;
-    FName AnimName_CU;
-    FName AnimName_CC;
-    FName AnimName_CD;
-    FName AnimName_RU;
-    FName AnimName_RC;
-    FName AnimName_RD;
-    TArray<FAimOffsetProfile> Profiles;
+    TArray<FAimComponent> AimComponents{NoInit};
+    FName AnimName_LU{NoInit};
+    FName AnimName_LC{NoInit};
+    FName AnimName_LD{NoInit};
+    FName AnimName_CU{NoInit};
+    FName AnimName_CC{NoInit};
+    FName AnimName_CD{NoInit};
+    FName AnimName_RU{NoInit};
+    FName AnimName_RC{NoInit};
+    FName AnimName_RD{NoInit};
+    TArray<FAimOffsetProfile> Profiles{NoInit};
     INT CurrentProfileIndex;
 
     void execSetActiveProfileByIndex(FFrame& Stack, RESULT_DECL);
@@ -3771,7 +4182,8 @@ public:
 
 class UAnimNodeBlend : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlend, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Child2Weight;
     FLOAT Child2WeightTarget;
     FLOAT BlendTimeToGo;
@@ -3781,22 +4193,23 @@ public:
 
 class UAnimNodeBlendByAim : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendByAim, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
     FVector2D Aim;
     FVector2D HorizontalRange;
     FVector2D VerticalRange;
     FVector2D AngleOffset;
     FVector2D PreviousAim;
     BITFIELD bInitialized : 1;
-    FName AnimName_LU;
-    FName AnimName_LC;
-    FName AnimName_LD;
-    FName AnimName_CU;
-    FName AnimName_CC;
-    FName AnimName_CD;
-    FName AnimName_RU;
-    FName AnimName_RC;
-    FName AnimName_RD;
+    FName AnimName_LU{NoInit};
+    FName AnimName_LC{NoInit};
+    FName AnimName_LD{NoInit};
+    FName AnimName_CU{NoInit};
+    FName AnimName_CC{NoInit};
+    FName AnimName_CD{NoInit};
+    FName AnimName_RU{NoInit};
+    FName AnimName_RC{NoInit};
+    FName AnimName_RD{NoInit};
     class UAnimNodeSequence* SeqNode1;
     class UAnimNodeSequence* SeqNode2;
     class UAnimNodeSequence* SeqNode3;
@@ -3805,8 +4218,9 @@ public:
 
 class UAnimNodeBlendList : public UAnimNodeBlendBase
 {
-public:
-    TArray<FLOAT> TargetWeight;
+    DECLARE_CLASS(UAnimNodeBlendList, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FLOAT> TargetWeight{NoInit};
     FLOAT BlendTimeToGo;
     INT ActiveChildIndex;
     BITFIELD bPlayActiveChild : 1;
@@ -3816,66 +4230,74 @@ public:
 
 class UAnimNodeBlendByBase : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendByBase, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
+
     BYTE Type;
-    FName ActorTag;
+    FName ActorTag{NoInit};
     class UClass* ActorClass;
 };
 
 class UAnimNodeBlendByPhysics : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendByPhysics, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UAnimNodeBlendByPosture : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendByPosture, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UAnimNodeBlendBySpeed : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendBySpeed, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Speed;
     INT LastChannel;
     FLOAT BlendUpTime;
     FLOAT BlendDownTime;
     FLOAT BlendDownPerc;
-    TArray<FLOAT> Constraints;
+    TArray<FLOAT> Constraints{NoInit};
     BITFIELD bUseAcceleration : 1;
 };
 
 class UAnimNodeBlendDirectional : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendDirectional, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
     FLOAT DirDegreesPerSecond;
     FLOAT DirAngle;
 };
 
 class UAnimNodeBlendMultiBone : public UAnimNodeBlendBase
 {
-public:
-    TArray<FChildBoneBlendInfo> BlendTargetList;
-    TArray<BYTE> SourceRequiredBones;
+    DECLARE_CLASS(UAnimNodeBlendMultiBone, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FChildBoneBlendInfo> BlendTargetList{NoInit};
+    TArray<BYTE> SourceRequiredBones{NoInit};
 
     void execSetTargetStartBone(FFrame& Stack, RESULT_DECL);
 };
 
 class UAnimNodeBlendPerBone : public UAnimNodeBlend
 {
-public:
+    DECLARE_CLASS(UAnimNodeBlendPerBone, UAnimNodeBlend, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bForceLocalSpaceBlend : 1;
-    TArray<FName> BranchStartBoneName;
-    TArray<FLOAT> Child2PerBoneWeight;
-    TArray<BYTE> LocalToCompReqBones;
-    TArray<FMatrix> Child1CompSpace;
-    TArray<FMatrix> Child2CompSpace;
-    TArray<FMatrix> ResultCompSpace;
+    TArray<FName> BranchStartBoneName{NoInit};
+    TArray<FLOAT> Child2PerBoneWeight{NoInit};
+    TArray<BYTE> LocalToCompReqBones{NoInit};
+    TArray<FMatrix> Child1CompSpace{NoInit};
+    TArray<FMatrix> Child2CompSpace{NoInit};
+    TArray<FMatrix> ResultCompSpace{NoInit};
 };
 
 class UAnimNodeCrossfader : public UAnimNodeBlend
 {
-public:
-    FName DefaultAnimSeqName;
+    DECLARE_CLASS(UAnimNodeCrossfader, UAnimNodeBlend, UObject, 0x0, "Engine", "Engine")
+
+    FName DefaultAnimSeqName{NoInit};
     BITFIELD bDontBlendOutOneShot : 1;
     FLOAT PendingBlendOutTimeOneShot;
 
@@ -3887,13 +4309,15 @@ public:
 
 class UAnimNodeMirror : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeMirror, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bEnableMirroring : 1;
 };
 
 class UAnimNodePlayCustomAnim : public UAnimNodeBlend
 {
-public:
+    DECLARE_CLASS(UAnimNodePlayCustomAnim, UAnimNodeBlend, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bIsPlayingCustomAnim : 1;
     FLOAT CustomPendingBlendOutTime;
 
@@ -3904,8 +4328,9 @@ public:
 
 class UAnimNodeSequence : public UAnimNode
 {
-public:
-    FName AnimSeqName;
+    DECLARE_CLASS(UAnimNodeSequence, UAnimNode, UObject, 0x0, "Engine", "Engine")
+
+    FName AnimSeqName{NoInit};
     FLOAT Rate;
     BITFIELD bPlaying : 1;
     BITFIELD bLooping : 1;
@@ -3920,7 +4345,7 @@ public:
     FLOAT NotifyWeightThreshold;
     class UAnimSequence* AnimSeq;
     INT AnimLinkupIndex;
-    FName SynchGroupName;
+    FName SynchGroupName{NoInit};
     FLOAT SynchPosOffset;
     class UTexture2D* DebugTrack;
     class UTexture2D* DebugCarat;
@@ -3938,37 +4363,43 @@ public:
 
 class UAnimNodeRandom : public UAnimNodeBlendList
 {
-public:
-    TArray<FRandomAnimInfo> RandomInfo;
+    DECLARE_CLASS(UAnimNodeRandom, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FRandomAnimInfo> RandomInfo{NoInit};
 };
 
 class UAnimNodeScalePlayRate : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeScalePlayRate, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ScaleByValue;
 };
 
 class UAnimNodeScaleRateBySpeed : public UAnimNodeScalePlayRate
 {
-public:
+    DECLARE_CLASS(UAnimNodeScaleRateBySpeed, UAnimNodeScalePlayRate, UObject, 0x0, "Engine", "Engine")
+
     FLOAT BaseSpeed;
 };
 
 class UAnimNodeSequenceBlendBase : public UAnimNodeSequence
 {
-public:
-    TArray<FAnimBlendInfo> Anims;
+    DECLARE_CLASS(UAnimNodeSequenceBlendBase, UAnimNodeSequence, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FAnimBlendInfo> Anims{NoInit};
 };
 
 class UAnimNodeSlot : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UAnimNodeSlot, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UAnimNodeSynch : public UAnimNodeBlendBase
 {
-public:
-    TArray<FSynchGroup> Groups;
+    DECLARE_CLASS(UAnimNodeSynch, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FSynchGroup> Groups{NoInit};
 
     void execSetGroupRateScale(FFrame& Stack, RESULT_DECL);
     void execGetRelativePosition(FFrame& Stack, RESULT_DECL);
@@ -3980,61 +4411,68 @@ public:
 
 class UAnimNotify : public UObject
 {
-public:
+    DECLARE_CLASS(UAnimNotify, UObject, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UAnimNotify_Footstep : public UAnimNotify
 {
-public:
+    DECLARE_CLASS(UAnimNotify_Footstep, UAnimNotify, UObject, 0x0, "Engine", "Engine")
+
     INT FootDown;
 };
 
 class UAnimNotify_Scripted : public UAnimNotify
 {
-public:
+    DECLARE_CLASS(UAnimNotify_Scripted, UAnimNotify, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UAnimNotify_Script : public UAnimNotify
 {
-public:
-    FName NotifyName;
+    DECLARE_CLASS(UAnimNotify_Script, UAnimNotify, UObject, 0x0, "Engine", "Engine")
+
+    FName NotifyName{NoInit};
 };
 
 class UAnimNotify_Sound : public UAnimNotify
 {
-public:
+    DECLARE_CLASS(UAnimNotify_Sound, UAnimNotify, UObject, 0x0, "Engine", "Engine")
+
     class USoundCue* SoundCue;
     BITFIELD bFollowActor : 1;
-    FName BoneName;
+    FName BoneName{NoInit};
 };
 
 class UAnimSet : public UObject
 {
-public:
+    DECLARE_CLASS(UAnimSet, UObject, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bAnimRotationOnly : 1;
-    TArray<FName> TrackBoneNames;
-    TArray<class UAnimSequence*> Sequences;
-    TArray<FAnimSetMeshLinkup> LinkupCache;
-    TArray<FName> UseTranslationBoneNames;
-    FName PreviewSkelMeshName;
+    TArray<FName> TrackBoneNames{NoInit};
+    TArray<class UAnimSequence*> Sequences{NoInit};
+    TArray<FAnimSetMeshLinkup> LinkupCache{NoInit};
+    TArray<FName> UseTranslationBoneNames{NoInit};
+    FName PreviewSkelMeshName{NoInit};
 };
 
 class UAnimTree : public UAnimNodeBlendBase
 {
-public:
-    TArray<class UMorphNodeBase*> RootMorphNodes;
-    TArray<FSkelControlListHead> SkelControlLists;
+    DECLARE_CLASS(UAnimTree, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UMorphNodeBase*> RootMorphNodes{NoInit};
+    TArray<FSkelControlListHead> SkelControlLists{NoInit};
     INT MorphConnDrawY;
     BITFIELD bBeingEdited : 1;
     FLOAT PreviewPlayRate;
     class USkeletalMesh* PreviewSkelMesh;
     class USkeletalMesh* SocketSkelMesh;
     class UStaticMesh* SocketStaticMesh;
-    FName SocketName;
-    TArray<FName> PrioritizedSkelBranches;
-    TArray<BYTE> PriorityList;
-    TArray<class UAnimSet*> PreviewAnimSets;
-    TArray<class UMorphTargetSet*> PreviewMorphSets;
+    FName SocketName{NoInit};
+    TArray<FName> PrioritizedSkelBranches{NoInit};
+    TArray<BYTE> PriorityList{NoInit};
+    TArray<class UAnimSet*> PreviewAnimSets{NoInit};
+    TArray<class UMorphTargetSet*> PreviewMorphSets{NoInit};
     FVector PreviewCamPos;
     FRotator PreviewCamRot;
     FVector PreviewFloorPos;
@@ -4046,48 +4484,52 @@ public:
 
 class UArrowComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UArrowComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     FColor ArrowColor;
     FLOAT ArrowSize;
 };
 
 class UAudioDevice : public USubsystem
 {
-public:
+    DECLARE_CLASS(UAudioDevice, USubsystem, UObject, 0x10c, "Engine", "Engine")
+
     INT MaxChannels;
-    TArray<class UAudioComponent*> AudioComponents;
-    TArray<void*> Sources;
-    TArray<void*> FreeSources;
-    FDynamicMap_Mirror WaveInstanceSourceMap;
+    TArray<class UAudioComponent*> AudioComponents{NoInit};
+    TArray<void*> Sources{NoInit};
+    TArray<void*> FreeSources{NoInit};
+    FDynamicMap_Mirror WaveInstanceSourceMap{NoInit};
     INT bLastRealtime;
     INT bRestartFlushedSounds;
-    TArray<FListenerStruct> Listeners;
+    TArray<FListenerStruct> Listeners{NoInit};
     QWORD CurrentTick;
     FMap_Mirror NameToSoundGroupMap;
     FMap_Mirror NameToPropagatedSoundGroupPropertiesMap;
-    TArray<FSoundGroup> SoundGroups;
+    TArray<FSoundGroup> SoundGroups{NoInit};
     FReverbSettings CurrentReverbSettings;
     FReverbSettings PreviousReverbSettings;
 };
 
 class ABrush : public AActor
 {
-public:
+    DECLARE_CLASS(ABrush, AActor, UObject, 0x0, "Engine", "Engine")
+
     BYTE CsgOper;
     FColor BrushColor;
     INT PolyFlags;
     BITFIELD bColored : 1;
     class UModel* Brush;
     class UBrushComponent* BrushComponent;
-    TArray<FGeomSelection> SavedSelections;
+    TArray<FGeomSelection> SavedSelections{NoInit};
 };
 
 class AVolume : public ABrush
 {
-public:
+    DECLARE_CLASS(AVolume, ABrush, UObject, 0x800, "Engine", "Engine")
+
     class AActor* AssociatedActor;
     INT LocationPriority;
-    FString LocationName;
+    FString LocationName{NoInit};
     BITFIELD bForcePawnWalk : 1;
     BITFIELD bProcessAllActors : 1;
 
@@ -4096,7 +4538,8 @@ public:
 
 class AReverbVolume : public AVolume
 {
-public:
+    DECLARE_CLASS(AReverbVolume, AVolume, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Priority;
     FReverbSettings Settings;
     class AReverbVolume* NextLowerPriorityVolume;
@@ -4104,12 +4547,14 @@ public:
 
 class UPathRenderingComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UPathRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ANavigationPoint : public AActor
 {
-public:
+    DECLARE_CLASS(ANavigationPoint, AActor, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bEndPoint : 1;
     BITFIELD bTransientEndPoint : 1;
     BITFIELD bHideEditorPaths : 1;
@@ -4141,9 +4586,9 @@ public:
     BITFIELD bBuildLongPaths : 1;
     BITFIELD bBlockedForVehicles : 1;
     BITFIELD bHasCrossLevelPaths : 1;
-    TArray<class UReachSpec*> PathList;
-    TArray<FNavReference> EditorProscribedPaths;
-    TArray<FNavReference> EditorForcedPaths;
+    TArray<class UReachSpec*> PathList{NoInit};
+    TArray<FNavReference> EditorProscribedPaths{NoInit};
+    TArray<FNavReference> EditorForcedPaths{NoInit};
     INT visitedWeight;
     INT bestPathWeight;
     class ANavigationPoint* nextNavigationPoint;
@@ -4177,46 +4622,52 @@ public:
 
 class ALadder : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(ALadder, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     class ALadderVolume* MyLadder;
     class ALadder* LadderList;
 };
 
 class AAutoLadder : public ALadder
 {
-public:
+    DECLARE_CLASS(AAutoLadder, ALadder, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UKMeshProps : public UObject
 {
-public:
+    DECLARE_CLASS(UKMeshProps, UObject, UObject, 0x100, "Engine", "Engine")
+
     FVector COMNudge;
-    FKAggregateGeom AggGeom;
+    FKAggregateGeom AggGeom{NoInit};
 };
 
 class UBrushComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UBrushComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     class UModel* Brush;
-    FKAggregateGeom BrushAggGeom;
+    FKAggregateGeom BrushAggGeom{NoInit};
     void* BrushPhysDesc;
-    FKCachedConvexData_Mirror CachedPhysBrushData;
+    FKCachedConvexData_Mirror CachedPhysBrushData{NoInit};
     INT CachedPhysBrushDataVersion;
 };
 
 class ABlockingVolume : public AVolume
 {
-public:
+    DECLARE_CLASS(ABlockingVolume, AVolume, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bClampFluid : 1;
 };
 
 class UPostProcessEffect : public UObject
 {
-public:
+    DECLARE_CLASS(UPostProcessEffect, UObject, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bShowInEditor : 1;
     BITFIELD bShowInGame : 1;
     BITFIELD bUseWorldSettings : 1;
-    FName EffectName;
+    FName EffectName{NoInit};
     INT NodePosY;
     INT NodePosX;
     INT DrawWidth;
@@ -4228,19 +4679,22 @@ public:
 
 class UBloomEffect : public UPostProcessEffect
 {
-public:
+    DECLARE_CLASS(UBloomEffect, UPostProcessEffect, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UBookMark : public UObject
 {
-public:
+    DECLARE_CLASS(UBookMark, UObject, UObject, 0x0, "Engine", "Engine")
+
     FVector Location;
     FRotator Rotation;
 };
 
 class UDOFEffect : public UPostProcessEffect
 {
-public:
+    DECLARE_CLASS(UDOFEffect, UPostProcessEffect, UObject, 0x0, "Engine", "Engine")
+
     FLOAT FalloffExponent;
     FLOAT BlurKernelSize;
     FLOAT MaxNearBlurAmount;
@@ -4254,7 +4708,8 @@ public:
 
 class APostProcessVolume : public AVolume
 {
-public:
+    DECLARE_CLASS(APostProcessVolume, AVolume, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Priority;
     FPostProcessSettings Settings;
     class APostProcessVolume* NextLowerPriorityVolume;
@@ -4262,9 +4717,10 @@ public:
 
 class ACamera : public AActor
 {
-public:
+    DECLARE_CLASS(ACamera, AActor, UObject, 0x0, "Engine", "Engine")
+
     class APlayerController* PCOwner;
-    FName CameraStyle;
+    FName CameraStyle{NoInit};
     FLOAT DefaultFOV;
     BITFIELD bLockedFOV : 1;
     BITFIELD bConstrainAspectRatio : 1;
@@ -4283,13 +4739,13 @@ public:
     FVector OriginalColorScale;
     FLOAT ColorScaleInterpDuration;
     FLOAT ColorScaleInterpStartTime;
-    TArray<class AActor*> HiddenActors;
+    TArray<class AActor*> HiddenActors{NoInit};
     FTCameraCache CameraCache;
     FTViewTarget ViewTarget;
     FTViewTarget PendingViewTarget;
     FLOAT BlendTimeToGo;
     FLOAT BlendLength;
-    TArray<class UCameraModifier*> ModifierList;
+    TArray<class UCameraModifier*> ModifierList{NoInit};
     FLOAT FreeCamDistance;
     FVector FreeCamOffset;
 
@@ -4299,8 +4755,9 @@ public:
 
 class UMeshComponent : public UPrimitiveComponent
 {
-public:
-    TArray<class UMaterialInstance*> Materials;
+    DECLARE_CLASS(UMeshComponent, UPrimitiveComponent, UObject, 0x101, "Engine", "Engine")
+
+    TArray<class UMaterialInstance*> Materials{NoInit};
 
     void execSetMaterial(FFrame& Stack, RESULT_DECL);
     void execGetMaterial(FFrame& Stack, RESULT_DECL);
@@ -4308,7 +4765,8 @@ public:
 
 class UStaticMeshComponent : public UMeshComponent
 {
-public:
+    DECLARE_CLASS(UStaticMeshComponent, UMeshComponent, UObject, 0x100, "Engine", "Engine")
+
     INT ForcedLodModel;
     INT PreviousLODLevel;
     class UStaticMesh* StaticMesh;
@@ -4321,15 +4779,16 @@ public:
     INT MinSubDivisions;
     INT MaxSubDivisions;
     BITFIELD bUseSubDivisions : 1;
-    TArray<FGuid> IrrelevantLights;
-    TArray<FStaticMeshComponentLODInfo> LODData;
+    TArray<FGuid> IrrelevantLights{NoInit};
+    TArray<FStaticMeshComponentLODInfo> LODData{NoInit};
 
     void execSetStaticMesh(FFrame& Stack, RESULT_DECL);
 };
 
 class UDrawFrustumComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UDrawFrustumComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     FColor FrustumColor;
     FLOAT FrustumAngle;
     FLOAT FrustumAspectRatio;
@@ -4340,7 +4799,8 @@ public:
 
 class ACameraActor : public AActor
 {
-public:
+    DECLARE_CLASS(ACameraActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bConstrainAspectRatio : 1;
     BITFIELD bCamOverridePostProcess : 1;
     FLOAT AspectRatio;
@@ -4352,17 +4812,20 @@ public:
 
 class UCameraConeComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UCameraConeComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
 };
 
 class UCameraMode : public UObject
 {
-public:
+    DECLARE_CLASS(UCameraMode, UObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UCameraModifier : public UObject
 {
-public:
+    DECLARE_CLASS(UCameraModifier, UObject, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bDisabled : 1;
     BITFIELD bPendingDisable : 1;
     BITFIELD bDebug : 1;
@@ -4371,10 +4834,11 @@ public:
 
 class UFont : public UObject
 {
-public:
-    TArray<FFontCharacter> Characters;
-    TArray<class UTexture2D*> Textures;
-    FScriptMap CharRemap;
+    DECLARE_CLASS(UFont, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FFontCharacter> Characters{NoInit};
+    TArray<class UTexture2D*> Textures{NoInit};
+    FScriptMap CharRemap{NoInit};
     INT IsRemapped;
     INT Kerning;
 
@@ -4384,7 +4848,8 @@ public:
 
 class UCanvas : public UObject
 {
-public:
+    DECLARE_CLASS(UCanvas, UObject, UObject, 0x108, "Engine", "Engine")
+
     class UFont* Font;
     FLOAT SpaceX;
     FLOAT SpaceY;
@@ -4416,49 +4881,57 @@ public:
 
 class ACarriedObject : public AActor
 {
-public:
+    DECLARE_CLASS(ACarriedObject, AActor, UObject, 0x1, "Engine", "Engine")
+
     class ANavigationPoint* LastAnchor;
     FLOAT LastValidAnchorTime;
 };
 
 class UCeilingReachSpec : public UReachSpec
 {
-public:
+    DECLARE_CLASS(UCeilingReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
+
 
     void execAdjustedCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UCheatManager : public UObject
 {
-public:
+    DECLARE_CLASS(UCheatManager, UObject, APlayerController, 0x0, "Engine", "Engine")
+
 };
 
 class AClipMarker : public AKeypoint
 {
-public:
+    DECLARE_CLASS(AClipMarker, AKeypoint, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UCodecMovie : public UObject
 {
-public:
+    DECLARE_CLASS(UCodecMovie, UObject, UObject, 0x1, "Engine", "Engine")
+
     FLOAT PlaybackDuration;
 };
 
 class UCodecMovieFallback : public UCodecMovie
 {
-public:
+    DECLARE_CLASS(UCodecMovieFallback, UCodecMovie, UObject, 0x0, "Engine", "Engine")
+
     FLOAT CurrentTime;
 };
 
 class UUIRoot : public UObject
 {
-public:
+    DECLARE_CLASS(UUIRoot, UObject, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UInteraction : public UUIRoot
 {
-public:
-    FScriptDelegate __OnInitialize__Delegate;
+    DECLARE_CLASS(UInteraction, UUIRoot, UObject, 0x8, "Engine", "Engine")
+
+    FScriptDelegate __OnInitialize__Delegate{NoInit};
 
     void execInputChar(FFrame& Stack, RESULT_DECL);
     void execInputAxis(FFrame& Stack, RESULT_DECL);
@@ -4467,7 +4940,8 @@ public:
 
 class UConsole : public UInteraction
 {
-public:
+    DECLARE_CLASS(UConsole, UInteraction, UGameViewportClient, 0xc, "Engine", "Input")
+
     class ULocalPlayer* ConsoleTargetPlayer;
     class UUIScene* LargeConsoleScene;
     class UUIScene* MiniConsoleScene;
@@ -4476,17 +4950,17 @@ public:
     class UConsoleEntry* LargeConsoleInput;
     class UTexture2D* DefaultTexture_Black;
     class UTexture2D* DefaultTexture_White;
-    FName ConsoleKey;
-    FName TypeKey;
+    FName ConsoleKey{NoInit};
+    FName TypeKey{NoInit};
     INT MaxScrollbackSize;
-    TArray<FString> Scrollback;
+    TArray<FString> Scrollback{NoInit};
     INT SBHead;
     INT SBPos;
     INT HistoryTop;
     INT HistoryBot;
     INT HistoryCur;
-    FString History[16];
-    FString TypedStr;
+    FString History[16]{NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit};
+    FString TypedStr{NoInit};
     INT TypedStrPos;
     BITFIELD bIgnoreKeys : 1;
     BITFIELD bCtrl : 1;
@@ -4495,29 +4969,30 @@ public:
 
 class UUIScreenObject : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUIScreenObject, UUIRoot, UObject, 0x1, "Engine", "Engine")
+
     FUIScreenValue_Bounds Position;
     BITFIELD bHidden : 1;
     BITFIELD bInitialized : 1;
-    TArray<class UUIObject*> Children;
-    TArray<class UClass*> DefaultStates;
+    TArray<class UUIObject*> Children{NoInit};
+    TArray<class UClass*> DefaultStates{NoInit};
     class UClass* InitialState;
-    TArray<class UUIState*> InactiveStates;
-    TArray<class UUIState*> StateStack;
-    TArray<FPlayerInteractionData> FocusControls;
-    TArray<FUIFocusPropagationData> FocusPropagation;
+    TArray<class UUIState*> InactiveStates{NoInit};
+    TArray<class UUIState*> StateStack{NoInit};
+    TArray<FPlayerInteractionData> FocusControls{NoInit};
+    TArray<FUIFocusPropagationData> FocusPropagation{NoInit};
     BYTE PlayerInputMask;
     class UUIComp_Event* EventProvider;
-    FName FocusedCue;
-    FName MouseEnterCue;
-    FName NavigateUpCue;
-    FName NavigateDownCue;
-    FName NavigateLeftCue;
-    FName NavigateRightCue;
+    FName FocusedCue{NoInit};
+    FName MouseEnterCue{NoInit};
+    FName NavigateUpCue{NoInit};
+    FName NavigateDownCue{NoInit};
+    FName NavigateLeftCue{NoInit};
+    FName NavigateRightCue{NoInit};
     FLOAT Opacity;
-    FScriptDelegate __NotifyActiveSkinChanged__Delegate;
-    FScriptDelegate __OnInputKey__Delegate;
-    FScriptDelegate __NotifyPositionChanged__Delegate;
+    FScriptDelegate __NotifyActiveSkinChanged__Delegate{NoInit};
+    FScriptDelegate __OnInputKey__Delegate{NoInit};
+    FScriptDelegate __NotifyPositionChanged__Delegate{NoInit};
 
     void execGetWidgetPathName(FFrame& Stack, RESULT_DECL);
     void execSetPosition(FFrame& Stack, RESULT_DECL);
@@ -4565,16 +5040,18 @@ public:
 
 class UUIComponent : public UComponent
 {
-public:
+    DECLARE_CLASS(UUIComponent, UComponent, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIComp_Event : public UUIComponent
 {
-public:
-    TArray<FDefaultEventSpecification> DefaultEvents;
+    DECLARE_CLASS(UUIComp_Event, UUIComponent, UUIScreenObject, 0x0, "Engine", "Engine")
+
+    TArray<FDefaultEventSpecification> DefaultEvents{NoInit};
     class UUISequence* EventContainer;
     class UUIEvent_ProcessInput* InputProcessor;
-    TArray<FName> DisabledEventAliases;
+    TArray<FName> DisabledEventAliases{NoInit};
 
     void execUnregisterInputEvents(FFrame& Stack, RESULT_DECL);
     void execRegisterInputEvents(FFrame& Stack, RESULT_DECL);
@@ -4582,12 +5059,13 @@ public:
 
 class UUIObject : public UUIScreenObject
 {
-public:
+    DECLARE_CLASS(UUIObject, UUIScreenObject, UObject, 0x1, "Engine", "Engine")
+
     FWIDGET_ID WidgetID;
-    FName WidgetTag;
+    FName WidgetTag{NoInit};
     class UUIObject* Owner;
     class UUIScene* OwnerScene;
-    FUIStyleReference PrimaryStyle;
+    FUIStyleReference PrimaryStyle{NoInit};
     FUINavigationData NavigationTargets;
     INT TabIndex;
     FUIDockingSet DockTargets;
@@ -4595,9 +5073,9 @@ public:
     FUIRotation Rotation;
     BYTE PrivateFlags;
     class UUIObject* AnimationParent;
-    TArray<FScriptInterface> StyleSubscribers;
-    FScriptDelegate __OnCreate__Delegate;
-    FScriptDelegate __OnValueChanged__Delegate;
+    TArray<FScriptInterface> StyleSubscribers{NoInit};
+    FScriptDelegate __OnCreate__Delegate{NoInit};
+    FScriptDelegate __OnValueChanged__Delegate{NoInit};
 
     void execSetDataStoreMarkup(FFrame& Stack, RESULT_DECL);
     void execGetPositionExtent(FFrame& Stack, RESULT_DECL);
@@ -4613,16 +5091,17 @@ public:
 
 class USequenceObject : public UObject
 {
-public:
+    DECLARE_CLASS(USequenceObject, UObject, UObject, 0x1, "Engine", "Engine")
+
     INT ObjClassVersion;
     INT ObjInstanceVersion;
     class USequence* ParentSequence;
     INT ObjPosX;
     INT ObjPosY;
-    FString ObjName;
-    FString ObjCategory;
+    FString ObjName{NoInit};
+    FString ObjCategory{NoInit};
     FColor ObjColor;
-    FString ObjComment;
+    FString ObjComment{NoInit};
     BITFIELD bDeletable : 1;
     BITFIELD bDrawFirst : 1;
     BITFIELD bDrawLast : 1;
@@ -4636,14 +5115,15 @@ public:
 
 class USequenceOp : public USequenceObject
 {
-public:
+    DECLARE_CLASS(USequenceOp, USequenceObject, UObject, 0x1, "Engine", "Engine")
+
     BITFIELD bActive : 1;
     BITFIELD bLatentExecution : 1;
     BITFIELD bAutoActivateOutputLinks : 1;
-    TArray<FSeqOpInputLink> InputLinks;
-    TArray<FSeqOpOutputLink> OutputLinks;
-    TArray<FSeqVarLink> VariableLinks;
-    TArray<FSeqEventLink> EventLinks;
+    TArray<FSeqOpInputLink> InputLinks{NoInit};
+    TArray<FSeqOpOutputLink> OutputLinks{NoInit};
+    TArray<FSeqVarLink> VariableLinks{NoInit};
+    TArray<FSeqEventLink> EventLinks{NoInit};
     INT ActivateCount;
 
     void execLinkedVariables(FFrame& Stack, RESULT_DECL);
@@ -4655,7 +5135,8 @@ public:
 
 class USequenceEvent : public USequenceOp
 {
-public:
+    DECLARE_CLASS(USequenceEvent, USequenceOp, UObject, 0x1, "Engine", "Engine")
+
     class AActor* Originator;
     class AActor* Instigator;
     FLOAT ActivationTime;
@@ -4665,6 +5146,7 @@ public:
     BITFIELD bEnabled : 1;
     BITFIELD bPlayerOnly : 1;
     BITFIELD bClientSideOnly : 1;
+    BITFIELD : 0;
     BYTE Priority;
     INT MaxWidth;
     BITFIELD bRegistered : 1;
@@ -4674,11 +5156,12 @@ public:
 
 class UUIEvent : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent, USequenceEvent, UObject, 0x1, "Engine", "Engine")
+
     INT PlayerIndex;
     class UUIScreenObject* EventOwner;
     class UObject* EventActivator;
-    FString Description;
+    FString Description{NoInit};
     BITFIELD bShouldRegisterEvent : 1;
 
     void execActivateUIEvent(FFrame& Stack, RESULT_DECL);
@@ -4688,22 +5171,26 @@ public:
 
 class UUIEvent_State : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_State, UUIEvent, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIEvent_OnEnterState : public UUIEvent_State
 {
-public:
+    DECLARE_CLASS(UUIEvent_OnEnterState, UUIEvent_State, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIEvent_OnLeaveState : public UUIEvent_State
 {
-public:
+    DECLARE_CLASS(UUIEvent_OnLeaveState, UUIEvent_State, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UConsoleEntry : public UUIObject
 {
-public:
+    DECLARE_CLASS(UConsoleEntry, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     class UUILabel* InputText;
     class UUIEditBox* InputBox;
     INT CursorPosition;
@@ -4712,14 +5199,16 @@ public:
 
 class UCoverGroupRenderingComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UCoverGroupRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ACoverGroup : public AInfo
 {
-public:
-    TArray<class ACoverLink*> CoverLinks;
-    TArray<FNavReference> CoverLinkRefs;
+    DECLARE_CLASS(ACoverGroup, AInfo, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class ACoverLink*> CoverLinks{NoInit};
+    TArray<FNavReference> CoverLinkRefs{NoInit};
     FLOAT AutoSelectRadius;
     FLOAT AutoSelectHeight;
 
@@ -4729,8 +5218,9 @@ public:
 
 class UCoverMeshComponent : public UStaticMeshComponent
 {
-public:
-    TArray<FCoverMeshes> Meshes;
+    DECLARE_CLASS(UCoverMeshComponent, UStaticMeshComponent, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FCoverMeshes> Meshes{NoInit};
     FVector LocationOffset;
     class UStaticMesh* AutoAdjustOn;
     class UStaticMesh* AutoAdjustOff;
@@ -4739,9 +5229,10 @@ public:
 
 class ACoverLink : public ANavigationPoint
 {
-public:
-    TArray<FCoverSlot> Slots;
-    TArray<class AController*> Claims;
+    DECLARE_CLASS(ACoverLink, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FCoverSlot> Slots{NoInit};
+    TArray<class AController*> Claims{NoInit};
     BITFIELD bDisabled : 1;
     BITFIELD bClaimAllSlots : 1;
     BITFIELD bAutoSort : 1;
@@ -4782,80 +5273,93 @@ public:
 
 class APathNode : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(APathNode, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ACoverNode : public APathNode
 {
-public:
+    DECLARE_CLASS(ACoverNode, APathNode, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UCoverRenderingComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UCoverRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class AReplicationInfo : public AInfo
 {
-public:
+    DECLARE_CLASS(AReplicationInfo, AInfo, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UForcedReachSpec : public UReachSpec
 {
-public:
+    DECLARE_CLASS(UForcedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UCoverSlipReachSpec : public UForcedReachSpec
 {
-public:
+    DECLARE_CLASS(UCoverSlipReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ACoverSlotMarker : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(ACoverSlotMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     FCoverInfo OwningSlot;
 };
 
 class UUIDataProvider : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUIDataProvider, UUIRoot, UObject, 0x9, "Engine", "Engine")
+
     BYTE WriteAccessType;
-    TArray<FScriptDelegate> ProviderChangedNotifies;
-    FScriptDelegate __OnDataProviderPropertyChange__Delegate;
+    TArray<FScriptDelegate> ProviderChangedNotifies{NoInit};
+    FScriptDelegate __OnDataProviderPropertyChange__Delegate{NoInit};
 };
 
 class UUIDataStore : public UUIDataProvider
 {
-public:
-    FName Tag;
-    TArray<FScriptDelegate> RefreshSubscriberNotifies;
-    FScriptDelegate __OnRefreshDataStore__Delegate;
+    DECLARE_CLASS(UUIDataStore, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
+
+    FName Tag{NoInit};
+    TArray<FScriptDelegate> RefreshSubscriberNotifies{NoInit};
+    FScriptDelegate __OnRefreshDataStore__Delegate{NoInit};
 };
 
 class UUIDataStore_GameState : public UUIDataStore
 {
-public:
-    FScriptDelegate __OnRefreshDataFieldValue__Delegate;
+    DECLARE_CLASS(UUIDataStore_GameState, UUIDataStore, UObject, 0x9, "Engine", "Engine")
+
+    FScriptDelegate __OnRefreshDataFieldValue__Delegate{NoInit};
 };
 
 class UCurrentGameDataStore : public UUIDataStore_GameState
 {
-public:
+    DECLARE_CLASS(UCurrentGameDataStore, UUIDataStore_GameState, UObject, 0x8, "Engine", "Engine")
+
     FGameDataProviderTypes ProviderTypes;
     class UGameInfoDataProvider* GameData;
-    TArray<class UPlayerDataProvider*> PlayerData;
-    TArray<class UTeamDataProvider*> TeamData;
+    TArray<class UPlayerDataProvider*> PlayerData{NoInit};
+    TArray<class UTeamDataProvider*> TeamData{NoInit};
 };
 
 class UUIPropertyDataProvider : public UUIDataProvider
 {
-public:
-    TArray<class UClass*> ComplexPropertyTypes;
+    DECLARE_CLASS(UUIPropertyDataProvider, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
+
+    TArray<class UClass*> ComplexPropertyTypes{NoInit};
 };
 
 class UUIDynamicDataProvider : public UUIPropertyDataProvider
 {
-public:
+    DECLARE_CLASS(UUIDynamicDataProvider, UUIPropertyDataProvider, UObject, 0x9, "Engine", "Engine")
+
     class UClass* DataClass;
     class UObject* DataSource;
 
@@ -4865,32 +5369,37 @@ public:
 
 class UInventoryDataProvider : public UUIDynamicDataProvider
 {
-public:
+    DECLARE_CLASS(UInventoryDataProvider, UUIDynamicDataProvider, UObject, 0x9, "Engine", "Engine")
+
 };
 
 class UWeaponDataProvider : public UInventoryDataProvider
 {
-public:
+    DECLARE_CLASS(UWeaponDataProvider, UInventoryDataProvider, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UCurrentWeaponDataProvider : public UWeaponDataProvider
 {
-public:
+    DECLARE_CLASS(UCurrentWeaponDataProvider, UWeaponDataProvider, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UCurveEdPresetCurve : public UObject
 {
-public:
-    FString CurveName;
-    TArray<FPresetGeneratedPoint> Points;
+    DECLARE_CLASS(UCurveEdPresetCurve, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FString CurveName{NoInit};
+    TArray<FPresetGeneratedPoint> Points{NoInit};
 };
 
 class UDamageType : public UObject
 {
-public:
-    FString DeathString;
-    FString FemaleSuicide;
-    FString MaleSuicide;
+    DECLARE_CLASS(UDamageType, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FString DeathString{NoInit};
+    FString FemaleSuicide{NoInit};
+    FString MaleSuicide{NoInit};
     BITFIELD bArmorStops : 1;
     BITFIELD bAlwaysGibs : 1;
     BITFIELD bNeverGibs : 1;
@@ -4916,12 +5425,13 @@ public:
 
 class UDataStoreClient : public UUIRoot
 {
-public:
-    TArray<FString> GlobalDataStoreClasses;
-    TArray<class UUIDataStore*> GlobalDataStores;
-    TArray<FString> PlayerDataStoreClassNames;
-    TArray<class UClass*> PlayerDataStoreClasses;
-    TArray<FPlayerDataStoreGroup> PlayerDataStores;
+    DECLARE_CLASS(UDataStoreClient, UUIRoot, UObject, 0x4, "Engine", "Engine")
+
+    TArray<FString> GlobalDataStoreClasses{NoInit};
+    TArray<class UUIDataStore*> GlobalDataStores{NoInit};
+    TArray<FString> PlayerDataStoreClassNames{NoInit};
+    TArray<class UClass*> PlayerDataStoreClasses{NoInit};
+    TArray<FPlayerDataStoreGroup> PlayerDataStores{NoInit};
 
     void execFindPlayerDataStoreIndex(FFrame& Stack, RESULT_DECL);
     void execGetAvailableDataStores(FFrame& Stack, RESULT_DECL);
@@ -4933,13 +5443,15 @@ public:
 
 class UDebugManager : public UObject
 {
-public:
+    DECLARE_CLASS(UDebugManager, UObject, UObject, 0x8, "Engine", "Engine")
+
     INT FirstColoredMip;
 };
 
 class UDecalComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UDecalComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstance* DecalMaterial;
     FLOAT Width;
     FLOAT Height;
@@ -4967,18 +5479,18 @@ public:
     BITFIELD bProjectOnSkeletalMeshes : 1;
     BITFIELD bProjectOnTerrain : 1;
     class UPrimitiveComponent* HitComponent;
-    FName HitBone;
+    FName HitBone{NoInit};
     class UDecalLifetimeData* LifetimeData;
-    TArray<FDecalReceiver> DecalReceivers;
-    TArray<void*> RenderData;
+    TArray<FDecalReceiver> DecalReceivers{NoInit};
+    TArray<void*> RenderData{NoInit};
     void* ReleaseResourcesFence;
-    TArray<FPlane> Planes;
+    TArray<FPlane> Planes{NoInit};
     FLOAT DepthBias;
     FLOAT SlopeScaleDepthBias;
     INT SortOrder;
     BYTE FilterMode;
-    TArray<class AActor*> Filter;
-    TArray<class UPrimitiveComponent*> ReceiverImages;
+    TArray<class AActor*> Filter{NoInit};
+    TArray<class UPrimitiveComponent*> ReceiverImages{NoInit};
 
     void execDisconnectFromManager(FFrame& Stack, RESULT_DECL);
     void execConnectToManager(FFrame& Stack, RESULT_DECL);
@@ -4987,39 +5499,45 @@ public:
 
 class ADecalActor : public AActor
 {
-public:
+    DECLARE_CLASS(ADecalActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UDecalComponent* Decal;
 };
 
 class UDecalLifetime : public UObject
 {
-public:
-    FString PolicyName;
-    TArray<class UDecalComponent*> ManagedDecals;
+    DECLARE_CLASS(UDecalLifetime, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FString PolicyName{NoInit};
+    TArray<class UDecalComponent*> ManagedDecals{NoInit};
 };
 
 class UDecalLifetimeAge : public UDecalLifetime
 {
-public:
+    DECLARE_CLASS(UDecalLifetimeAge, UDecalLifetime, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UDecalLifetimeData : public UObject
 {
-public:
-    FString LifetimePolicyName;
+    DECLARE_CLASS(UDecalLifetimeData, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FString LifetimePolicyName{NoInit};
 };
 
 class UDecalLifetimeDataAge : public UDecalLifetimeData
 {
-public:
+    DECLARE_CLASS(UDecalLifetimeDataAge, UDecalLifetimeData, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Age;
     FLOAT LifeSpan;
 };
 
 class UDecalManager : public UObject
 {
-public:
-    TArray<class UDecalLifetime*> LifetimePolicies;
+    DECLARE_CLASS(UDecalManager, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UDecalLifetime*> LifetimePolicies{NoInit};
 
     void execDisconnect(FFrame& Stack, RESULT_DECL);
     void execConnect(FFrame& Stack, RESULT_DECL);
@@ -5027,7 +5545,8 @@ public:
 
 class UMaterialInstance : public USurface
 {
-public:
+    DECLARE_CLASS(UMaterialInstance, USurface, UObject, 0x1, "Engine", "Engine")
+
 
     void execGetTextureParameterValue(FFrame& Stack, RESULT_DECL);
     void execGetScalarParameterValue(FFrame& Stack, RESULT_DECL);
@@ -5038,7 +5557,8 @@ public:
 
 class UMaterial : public UMaterialInstance
 {
-public:
+    DECLARE_CLASS(UMaterial, UMaterialInstance, UObject, 0x0, "Engine", "Engine")
+
     class UPhysicalMaterial* PhysMaterial;
     class UClass* PhysicalMaterial;
     FColorMaterialInput DiffuseColor;
@@ -5073,21 +5593,23 @@ public:
     INT EditorY;
     INT EditorPitch;
     INT EditorYaw;
-    FString PreviewMesh;
-    TArray<class UMaterialExpression*> Expressions;
-    TArray<class UMaterialExpressionComment*> EditorComments;
-    TArray<class UMaterialExpressionCompound*> EditorCompounds;
-    TArray<class UTexture*> ReferencedTextures;
+    FString PreviewMesh{NoInit};
+    TArray<class UMaterialExpression*> Expressions{NoInit};
+    TArray<class UMaterialExpressionComment*> EditorComments{NoInit};
+    TArray<class UMaterialExpressionCompound*> EditorCompounds{NoInit};
+    TArray<class UTexture*> ReferencedTextures{NoInit};
 };
 
 class UDecalMaterial : public UMaterial
 {
-public:
+    DECLARE_CLASS(UDecalMaterial, UMaterial, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APhysicsVolume : public AVolume
 {
-public:
+    DECLARE_CLASS(APhysicsVolume, AVolume, UObject, 0x800, "Engine", "Engine")
+
     FVector ZoneVelocity;
     FLOAT GroundFriction;
     FLOAT TerminalVelocity;
@@ -5112,18 +5634,20 @@ public:
 
 class ADefaultPhysicsVolume : public APhysicsVolume
 {
-public:
+    DECLARE_CLASS(ADefaultPhysicsVolume, APhysicsVolume, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class USequence : public USequenceOp
 {
-public:
+    DECLARE_CLASS(USequence, USequenceOp, UObject, 0x0, "Engine", "Engine")
+
     void* LogFile;
-    TArray<class USequenceObject*> SequenceObjects;
-    TArray<class USequenceOp*> ActiveSequenceOps;
-    TArray<class USequence*> NestedSequences;
-    TArray<class USequenceEvent*> UnregisteredEvents;
-    TArray<FActivateOp> DelayedActivatedOps;
+    TArray<class USequenceObject*> SequenceObjects{NoInit};
+    TArray<class USequenceOp*> ActiveSequenceOps{NoInit};
+    TArray<class USequence*> NestedSequences{NoInit};
+    TArray<class USequenceEvent*> UnregisteredEvents{NoInit};
+    TArray<FActivateOp> DelayedActivatedOps{NoInit};
     BITFIELD bEnabled : 1;
     INT DefaultViewX;
     INT DefaultViewY;
@@ -5135,43 +5659,50 @@ public:
 
 class ALight : public AActor
 {
-public:
+    DECLARE_CLASS(ALight, AActor, UObject, 0x0, "Engine", "Engine")
+
     class ULightComponent* LightComponent;
     BITFIELD bEnabled : 1;
 };
 
 class UDirectionalLightComponent : public ULightComponent
 {
-public:
+    DECLARE_CLASS(UDirectionalLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT TraceDistance;
 };
 
 class ADirectionalLight : public ALight
 {
-public:
+    DECLARE_CLASS(ADirectionalLight, ALight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ADirectionalLightToggleable : public ADirectionalLight
 {
-public:
+    DECLARE_CLASS(ADirectionalLightToggleable, ADirectionalLight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UDistributionFloatConstant : public UDistributionFloat
 {
-public:
+    DECLARE_CLASS(UDistributionFloatConstant, UDistributionFloat, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Constant;
 };
 
 class UDistributionFloatConstantCurve : public UDistributionFloat
 {
-public:
-    FInterpCurveFloat ConstantCurve;
+    DECLARE_CLASS(UDistributionFloatConstantCurve, UDistributionFloat, UObject, 0x0, "Engine", "Engine")
+
+    FInterpCurveFloat ConstantCurve{NoInit};
 };
 
 class UDistributionFloatParameterBase : public UDistributionFloatConstant
 {
-public:
-    FName ParameterName;
+    DECLARE_CLASS(UDistributionFloatParameterBase, UDistributionFloatConstant, UObject, 0x1, "Engine", "Engine")
+
+    FName ParameterName{NoInit};
     FLOAT MinInput;
     FLOAT MaxInput;
     FLOAT MinOutput;
@@ -5181,40 +5712,48 @@ public:
 
 class UDistributionFloatParticleParameter : public UDistributionFloatParameterBase
 {
-public:
+    DECLARE_CLASS(UDistributionFloatParticleParameter, UDistributionFloatParameterBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UDistributionFloatSoundParameter : public UDistributionFloatParameterBase
 {
-public:
+    DECLARE_CLASS(UDistributionFloatSoundParameter, UDistributionFloatParameterBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UDistributionFloatUniformCurve : public UDistributionFloat
 {
-public:
-    FInterpCurveVector2D ConstantCurve;
+    DECLARE_CLASS(UDistributionFloatUniformCurve, UDistributionFloat, UObject, 0x0, "Engine", "Engine")
+
+    FInterpCurveVector2D ConstantCurve{NoInit};
 };
 
 class UDistributionVectorConstant : public UDistributionVector
 {
-public:
+    DECLARE_CLASS(UDistributionVectorConstant, UDistributionVector, UObject, 0x0, "Engine", "Engine")
+
     FVector Constant;
     BITFIELD bLockAxes : 1;
+    BITFIELD : 0;
     BYTE LockedAxes;
 };
 
 class UDistributionVectorConstantCurve : public UDistributionVector
 {
-public:
-    FInterpCurveVector ConstantCurve;
+    DECLARE_CLASS(UDistributionVectorConstantCurve, UDistributionVector, UObject, 0x0, "Engine", "Engine")
+
+    FInterpCurveVector ConstantCurve{NoInit};
     BITFIELD bLockAxes : 1;
+    BITFIELD : 0;
     BYTE LockedAxes;
 };
 
 class UDistributionVectorParameterBase : public UDistributionVectorConstant
 {
-public:
-    FName ParameterName;
+    DECLARE_CLASS(UDistributionVectorParameterBase, UDistributionVectorConstant, UObject, 0x1, "Engine", "Engine")
+
+    FName ParameterName{NoInit};
     FVector MinInput;
     FVector MaxInput;
     FVector MinOutput;
@@ -5224,45 +5763,53 @@ public:
 
 class UDistributionVectorParticleParameter : public UDistributionVectorParameterBase
 {
-public:
+    DECLARE_CLASS(UDistributionVectorParticleParameter, UDistributionVectorParameterBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UDistributionVectorUniform : public UDistributionVector
 {
-public:
+    DECLARE_CLASS(UDistributionVectorUniform, UDistributionVector, UObject, 0x0, "Engine", "Engine")
+
     FVector Max;
     FVector Min;
     BITFIELD bLockAxes : 1;
     BITFIELD bUseExtremes : 1;
+    BITFIELD : 0;
     BYTE LockedAxes;
     BYTE MirrorFlags[3];
 };
 
 class UDistributionVectorUniformCurve : public UDistributionVector
 {
-public:
-    FInterpCurveTwoVectors ConstantCurve;
+    DECLARE_CLASS(UDistributionVectorUniformCurve, UDistributionVector, UObject, 0x0, "Engine", "Engine")
+
+    FInterpCurveTwoVectors ConstantCurve{NoInit};
     BITFIELD bLockAxes1 : 1;
     BITFIELD bLockAxes2 : 1;
     BITFIELD bUseExtremes : 1;
+    BITFIELD : 0;
     BYTE LockedAxes[2];
     BYTE MirrorFlags[3];
 };
 
 class UKillZDamageType : public UDamageType
 {
-public:
+    DECLARE_CLASS(UKillZDamageType, UDamageType, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UDOFAndBloomEffect : public UDOFEffect
 {
-public:
+    DECLARE_CLASS(UDOFAndBloomEffect, UDOFEffect, UObject, 0x0, "Engine", "Engine")
+
     FLOAT BloomScale;
 };
 
 class ADoorMarker : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(ADoorMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     class AInterpActor* MyDoor;
     BYTE DoorType;
     class AActor* DoorTrigger;
@@ -5275,7 +5822,8 @@ public:
 
 class UDrawConeComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UDrawConeComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
     FColor ConeColor;
     FLOAT ConeRadius;
     FLOAT ConeAngle;
@@ -5284,17 +5832,20 @@ public:
 
 class UDrawLightConeComponent : public UDrawConeComponent
 {
-public:
+    DECLARE_CLASS(UDrawLightConeComponent, UDrawConeComponent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UDrawLightRadiusComponent : public UDrawSphereComponent
 {
-public:
+    DECLARE_CLASS(UDrawLightRadiusComponent, UDrawSphereComponent, UObject, 0x100, "Engine", "Engine")
+
 };
 
 class UDrawQuadComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UDrawQuadComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     class UTexture* Texture;
     FLOAT Width;
     FLOAT Height;
@@ -5302,7 +5853,8 @@ public:
 
 class ADroppedPickup : public AActor
 {
-public:
+    DECLARE_CLASS(ADroppedPickup, AActor, UObject, 0x0, "Engine", "Engine")
+
     class AInventory* Inventory;
     class UClass* InventoryClass;
     class ANavigationPoint* PickupCache;
@@ -5313,26 +5865,30 @@ public:
 
 class ADynamicAnchor : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(ADynamicAnchor, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     class AController* CurrentUser;
 };
 
 class ADynamicBlockingVolume : public ABlockingVolume
 {
-public:
+    DECLARE_CLASS(ADynamicBlockingVolume, ABlockingVolume, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ULightEnvironmentComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(ULightEnvironmentComponent, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bEnabled : 1;
 };
 
 class UDynamicLightEnvironmentComponent : public ULightEnvironmentComponent
 {
-public:
+    DECLARE_CLASS(UDynamicLightEnvironmentComponent, ULightEnvironmentComponent, UObject, 0x0, "Engine", "Engine")
+
     void* State;
-    TArray<class ULightComponent*> Lights;
+    TArray<class ULightComponent*> Lights{NoInit};
     FLOAT LightVisibilityRefreshTime;
     FLOAT InvisibleUpdateTime;
     FLOAT EnvironmentTransitionTime;
@@ -5342,7 +5898,8 @@ public:
 
 class ADynamicSMActor : public AActor
 {
-public:
+    DECLARE_CLASS(ADynamicSMActor, AActor, UObject, 0x1, "Engine", "Engine")
+
     class UStaticMeshComponent* StaticMeshComponent;
     class ULightEnvironmentComponent* LightEnvironment;
     class UStaticMesh* ReplicatedMesh;
@@ -5353,25 +5910,29 @@ public:
 
 class ATriggerVolume : public AVolume
 {
-public:
+    DECLARE_CLASS(ATriggerVolume, AVolume, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ADynamicTriggerVolume : public ATriggerVolume
 {
-public:
+    DECLARE_CLASS(ADynamicTriggerVolume, ATriggerVolume, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UEdCoordSystem : public UObject
 {
-public:
+    DECLARE_CLASS(UEdCoordSystem, UObject, UObject, 0x0, "Engine", "Engine")
+
     FMatrix M;
-    FString Desc;
+    FString Desc{NoInit};
 };
 
 class UEdLayer : public UObject
 {
-public:
-    FString Desc;
+    DECLARE_CLASS(UEdLayer, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FString Desc{NoInit};
     BITFIELD bVisible : 1;
     BITFIELD bLocked : 1;
     BITFIELD bUseColor : 1;
@@ -5381,10 +5942,11 @@ public:
 
 class UParticleSystemComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UParticleSystemComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
     class UParticleSystem* Template;
-    TArray<void*> EmitterInstances;
-    TArray<class UStaticMeshComponent*> SMComponents;
+    TArray<void*> EmitterInstances{NoInit};
+    TArray<class UStaticMeshComponent*> SMComponents{NoInit};
     BITFIELD bAutoActivate : 1;
     BITFIELD bWasCompleted : 1;
     BITFIELD bSuppressSpawning : 1;
@@ -5397,7 +5959,7 @@ public:
     BITFIELD bIsCachedInPool : 1;
     BITFIELD bOverrideLODMethod : 1;
     BITFIELD bSkipUpdateDynamicDataDuringTick : 1;
-    TArray<FParticleSysParam> InstanceParameters;
+    TArray<FParticleSysParam> InstanceParameters{NoInit};
     FVector OldPosition;
     FVector PartSysVelocity;
     FLOAT WarmupTime;
@@ -5406,7 +5968,7 @@ public:
     INT EditorLODLevel;
     FLOAT AccumLODDistanceCheckTime;
     BYTE LODMethod;
-    FScriptDelegate __OnSystemFinished__Delegate;
+    FScriptDelegate __OnSystemFinished__Delegate{NoInit};
 
     void execSetActorParameter(FFrame& Stack, RESULT_DECL);
     void execSetColorParameter(FFrame& Stack, RESULT_DECL);
@@ -5440,13 +6002,14 @@ public:
 
 class UParticleSystem : public UObject
 {
-public:
+    DECLARE_CLASS(UParticleSystem, UObject, UObject, 0x0, "Engine", "Engine")
+
     BYTE SystemUpdateMode;
     BYTE LODMethod;
     FLOAT UpdateTime_FPS;
     FLOAT UpdateTime_Delta;
     FLOAT WarmupTime;
-    TArray<class UParticleEmitter*> Emitters;
+    TArray<class UParticleEmitter*> Emitters{NoInit};
     class UParticleSystemComponent* PreviewComponent;
     FRotator ThumbnailAngle;
     FLOAT ThumbnailDistance;
@@ -5456,13 +6019,13 @@ public:
     BITFIELD bShouldResetPeakCounts : 1;
     class UInterpCurveEdSetup* CurveEdSetup;
     FLOAT LODDistanceCheckTime;
-    TArray<FLOAT> LODDistances;
+    TArray<FLOAT> LODDistances{NoInit};
     INT EditorLODSetting;
     INT LODCount;
     INT PreviewLODSetting;
     FBox FixedRelativeBoundingBox;
     FLOAT SecondsBeforeInactive;
-    FString FloorMesh;
+    FString FloorMesh{NoInit};
     FVector FloorPosition;
     FRotator FloorRotation;
     FLOAT FloorScale;
@@ -5477,7 +6040,8 @@ public:
 
 class AEmitter : public AActor
 {
-public:
+    DECLARE_CLASS(AEmitter, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UParticleSystemComponent* ParticleSystemComponent;
     BITFIELD bDestroyOnSystemFinish : 1;
     BITFIELD bCurrentlyActive : 1;
@@ -5487,85 +6051,86 @@ public:
 
 class UEngine : public USubsystem
 {
-public:
+    DECLARE_CLASS(UEngine, USubsystem, UObject, 0xd, "Engine", "Engine")
+
     class UFont* TinyFont;
-    FString TinyFontName;
+    FString TinyFontName{NoInit};
     class UFont* SmallFont;
-    FString SmallFontName;
+    FString SmallFontName{NoInit};
     class UFont* MediumFont;
-    FString MediumFontName;
+    FString MediumFontName{NoInit};
     class UFont* LargeFont;
-    FString LargeFontName;
-    TArray<class UFont*> AdditionalFonts;
-    TArray<FString> AdditionalFontNames;
+    FString LargeFontName{NoInit};
+    TArray<class UFont*> AdditionalFonts{NoInit};
+    TArray<FString> AdditionalFontNames{NoInit};
     class UClass* ConsoleClass;
-    FString ConsoleClassName;
+    FString ConsoleClassName{NoInit};
     class UClass* GameViewportClientClass;
-    FString GameViewportClientClassName;
+    FString GameViewportClientClassName{NoInit};
     class UClass* DataStoreClientClass;
-    FString DataStoreClientClassName;
+    FString DataStoreClientClassName{NoInit};
     class UClass* LocalPlayerClass;
-    FString LocalPlayerClassName;
+    FString LocalPlayerClassName{NoInit};
     class UMaterial* DefaultMaterial;
-    FString DefaultMaterialName;
+    FString DefaultMaterialName{NoInit};
     class UMaterial* WireframeMaterial;
-    FString WireframeMaterialName;
+    FString WireframeMaterialName{NoInit};
     class UMaterial* LightingOnlyMaterial;
-    FString LightingOnlyMaterialName;
+    FString LightingOnlyMaterialName{NoInit};
     class UMaterial* SolidColorMaterial;
-    FString SolidColorMaterialName;
+    FString SolidColorMaterialName{NoInit};
     class UMaterial* EmissiveTexturedMaterial;
-    FString EmissiveTexturedMaterialName;
+    FString EmissiveTexturedMaterialName{NoInit};
     class UMaterial* ColoredNodeMaterial;
-    FString ColoredNodeMaterialName;
+    FString ColoredNodeMaterialName{NoInit};
     class UMaterial* GeomMaterial;
-    FString GeomMaterialName;
+    FString GeomMaterialName{NoInit};
     class UMaterial* TickMaterial;
-    FString TickMaterialName;
+    FString TickMaterialName{NoInit};
     class UMaterial* CrossMaterial;
-    FString CrossMaterialName;
+    FString CrossMaterialName{NoInit};
     class UMaterial* MissingCollisionMaterial;
-    FString MissingCollisionMaterialName;
+    FString MissingCollisionMaterialName{NoInit};
     class UMaterial* PerformanceColorationMaterialBest;
-    FString PerformanceColorationMaterialBestName;
+    FString PerformanceColorationMaterialBestName{NoInit};
     class UMaterial* PerformanceColorationMaterialMedium;
-    FString PerformanceColorationMaterialMediumName;
+    FString PerformanceColorationMaterialMediumName{NoInit};
     class UMaterial* PerformanceColorationMaterialWorst;
-    FString PerformanceColorationMaterialWorstName;
+    FString PerformanceColorationMaterialWorstName{NoInit};
     class UMaterial* LevelColorationLitMaterial;
-    FString LevelColorationLitMaterialName;
+    FString LevelColorationLitMaterialName{NoInit};
     class UMaterial* LevelColorationUnlitMaterial;
-    FString LevelColorationUnlitMaterialName;
+    FString LevelColorationUnlitMaterialName{NoInit};
     class UMaterial* PropertyColorationLitMaterial;
-    FString PropertyColorationLitMaterialName;
+    FString PropertyColorationLitMaterialName{NoInit};
     class UMaterial* PropertyColorationUnlitMaterial;
-    FString PropertyColorationUnlitMaterialName;
-    TArray<FColor> LightComplexityColors;
+    FString PropertyColorationUnlitMaterialName{NoInit};
+    TArray<FColor> LightComplexityColors{NoInit};
     class UMaterial* EditorBrushMaterial;
-    FString EditorBrushMaterialName;
+    FString EditorBrushMaterialName{NoInit};
     class UPhysicalMaterial* DefaultPhysMaterial;
-    FString DefaultPhysMaterialName;
+    FString DefaultPhysMaterialName{NoInit};
     class UClass* OnlineSubsystemClass;
-    FString DefaultOnlineSubsystemName;
+    FString DefaultOnlineSubsystemName{NoInit};
     class UPostProcessChain* DefaultPostProcess;
-    FString DefaultPostProcessName;
+    FString DefaultPostProcessName{NoInit};
     class UPostProcessChain* ThumbnailSkeletalMeshPostProcess;
-    FString ThumbnailSkeletalMeshPostProcessName;
+    FString ThumbnailSkeletalMeshPostProcessName{NoInit};
     class UPostProcessChain* ThumbnailParticleSystemPostProcess;
-    FString ThumbnailParticleSystemPostProcessName;
+    FString ThumbnailParticleSystemPostProcessName{NoInit};
     class UPostProcessChain* ThumbnailMaterialPostProcess;
-    FString ThumbnailMaterialPostProcessName;
+    FString ThumbnailMaterialPostProcessName{NoInit};
     class UMaterial* DefaultUICaretMaterial;
-    FString DefaultUICaretMaterialName;
+    FString DefaultUICaretMaterialName{NoInit};
     class UMaterial* SceneCaptureReflectActorMaterial;
-    FString SceneCaptureReflectActorMaterialName;
+    FString SceneCaptureReflectActorMaterialName{NoInit};
     class UTexture2D* RandomAngleTexture;
-    FString RandomAngleTextureName;
+    FString RandomAngleTextureName{NoInit};
     FLOAT TimeBetweenPurgingPendingKillObjects;
     class UClient* Client;
-    TArray<class ULocalPlayer*> GamePlayers;
+    TArray<class ULocalPlayer*> GamePlayers{NoInit};
     class UGameViewportClient* GameViewport;
-    TArray<FString> DeferredCommands;
+    TArray<FString> DeferredCommands{NoInit};
     INT TickCycles;
     INT GameCycles;
     INT ClientCycles;
@@ -5597,9 +6162,9 @@ public:
     FColor C_OrthoBackground;
     FColor C_Volume;
     FLOAT StreamingDistanceFactor;
-    FString ScoutClassName;
+    FString ScoutClassName{NoInit};
     BYTE TransitionType;
-    FString TransitionDescription;
+    FString TransitionDescription{NoInit};
     FLOAT MeshLODRange;
     INT BranchingPCFQuality;
     FLOAT BranchingPCFRadius;
@@ -5610,25 +6175,27 @@ public:
 
 class UFaceFXAnimSet : public UObject
 {
-public:
+    DECLARE_CLASS(UFaceFXAnimSet, UObject, UObject, 0x0, "Engine", "Engine")
+
     class UFaceFXAsset* DefaultFaceFXAsset;
     void* InternalFaceFXAnimSet;
-    TArray<BYTE> RawFaceFXAnimSetBytes;
-    TArray<BYTE> RawFaceFXMiniSessionBytes;
-    TArray<class USoundCue*> ReferencedSoundCues;
+    TArray<BYTE> RawFaceFXAnimSetBytes{NoInit};
+    TArray<BYTE> RawFaceFXMiniSessionBytes{NoInit};
+    TArray<class USoundCue*> ReferencedSoundCues{NoInit};
     INT NumLoadErrors;
 };
 
 class UFaceFXAsset : public UObject
 {
-public:
+    DECLARE_CLASS(UFaceFXAsset, UObject, UObject, 0x0, "Engine", "Engine")
+
     class USkeletalMesh* DefaultSkelMesh;
     void* FaceFXActor;
-    TArray<BYTE> RawFaceFXActorBytes;
-    TArray<BYTE> RawFaceFXSessionBytes;
-    TArray<class UMorphTargetSet*> PreviewMorphSets;
-    TArray<class UFaceFXAnimSet*> MountedFaceFXAnimSets;
-    TArray<class USoundCue*> ReferencedSoundCues;
+    TArray<BYTE> RawFaceFXActorBytes{NoInit};
+    TArray<BYTE> RawFaceFXSessionBytes{NoInit};
+    TArray<class UMorphTargetSet*> PreviewMorphSets{NoInit};
+    TArray<class UFaceFXAnimSet*> MountedFaceFXAnimSets{NoInit};
+    TArray<class USoundCue*> ReferencedSoundCues{NoInit};
     INT NumLoadErrors;
 
     void execUnmountFaceFXAnimSet(FFrame& Stack, RESULT_DECL);
@@ -5637,9 +6204,10 @@ public:
 
 class AFileWriter : public AInfo
 {
-public:
+    DECLARE_CLASS(AFileWriter, AInfo, UObject, 0x0, "Engine", "Engine")
+
     void* ArchivePtr;
-    FString Filename;
+    FString Filename{NoInit};
     BYTE FileType;
 
     void execLogf(FFrame& Stack, RESULT_DECL);
@@ -5648,17 +6216,20 @@ public:
 
 class AFileLog : public AFileWriter
 {
-public:
+    DECLARE_CLASS(AFileLog, AFileWriter, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UFloorToCeilingReachSpec : public UForcedReachSpec
 {
-public:
+    DECLARE_CLASS(UFloorToCeilingReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UForceFeedbackManager : public UObject
 {
-public:
+    DECLARE_CLASS(UForceFeedbackManager, UObject, APlayerController, 0x9, "Engine", "Engine")
+
     BITFIELD bAllowsForceFeedback : 1;
     BITFIELD bIsPaused : 1;
     class UForceFeedbackWaveform* FFWaveform;
@@ -5669,34 +6240,37 @@ public:
 
 class UForceFeedbackWaveform : public UObject
 {
-public:
+    DECLARE_CLASS(UForceFeedbackWaveform, UObject, UObject, 0x140, "Engine", "Engine")
+
     BITFIELD bIsLooping : 1;
-    TArray<FWaveformSample> Samples;
+    TArray<FWaveformSample> Samples{NoInit};
 };
 
 class UGameEngine : public UEngine
 {
-public:
+    DECLARE_CLASS(UGameEngine, UEngine, UObject, 0xc, "Engine", "Engine")
+
     class UPendingLevel* GPendingLevel;
-    FURL LastURL;
-    TArray<FString> ServerActors;
-    FString TravelURL;
+    FURL LastURL{NoInit};
+    TArray<FString> ServerActors{NoInit};
+    FString TravelURL{NoInit};
     BYTE TravelType;
     class UOnlineSubsystem* OnlineSubsystem;
-    TArray<FName> LevelsToLoadForPendingMapChange;
-    TArray<class ULevel*> LoadedLevelsForPendingMapChange;
-    FString PendingMapChangeFailureDescription;
+    TArray<FName> LevelsToLoadForPendingMapChange{NoInit};
+    TArray<class ULevel*> LoadedLevelsForPendingMapChange{NoInit};
+    FString PendingMapChangeFailureDescription{NoInit};
     BITFIELD bShouldCommitPendingMapChange : 1;
     BITFIELD bShouldSkipLevelStartupEventOnMapCommit : 1;
     BITFIELD bShouldSkipLevelBeginningEventOnMapCommit : 1;
-    TArray<FLevelStreamingStatus> PendingLevelStreamingStatusUpdates;
-    TArray<class UObjectReferencer*> ObjectReferencers;
-    TArray<FPerMapPackagesInfo> PerMapPackagesToLoad;
+    TArray<FLevelStreamingStatus> PendingLevelStreamingStatusUpdates{NoInit};
+    TArray<class UObjectReferencer*> ObjectReferencers{NoInit};
+    TArray<FPerMapPackagesInfo> PerMapPackagesToLoad{NoInit};
 };
 
 class AGameInfo : public AInfo
 {
-public:
+    DECLARE_CLASS(AGameInfo, AInfo, UObject, 0x4, "Engine", "Game")
+
     BITFIELD bRestartLevel : 1;
     BITFIELD bPauseable : 1;
     BITFIELD bTeamGame : 1;
@@ -5720,8 +6294,8 @@ public:
     BITFIELD bDoFearCostFallOff : 1;
     BITFIELD bUseSeamlessTravel : 1;
     BITFIELD bHasNetworkError : 1;
-    TArray<class APlayerController*> PendingArbitrationPCs;
-    TArray<class APlayerController*> ArbitrationPCs;
+    TArray<class APlayerController*> PendingArbitrationPCs{NoInit};
+    TArray<class APlayerController*> ArbitrationPCs{NoInit};
     FLOAT ArbitrationHandshakeTimeout;
     FLOAT GameDifficulty;
     INT GoreLevel;
@@ -5737,8 +6311,8 @@ public:
     INT NumPlayers;
     INT NumBots;
     INT CurrentID;
-    FString DefaultPlayerName;
-    FString GameName;
+    FString DefaultPlayerName{NoInit};
+    FString GameName{NoInit};
     FLOAT FearCostFallOff;
     INT GoalScore;
     INT MaxLives;
@@ -5753,7 +6327,7 @@ public:
     class AInfo* BroadcastHandler;
     class UClass* PlayerControllerClass;
     class UClass* PlayerReplicationInfoClass;
-    FString DialogueManagerClass;
+    FString DialogueManagerClass{NoInit};
     class AActor* DialogueManager;
     class UClass* GameReplicationInfoClass;
     class AGameReplicationInfo* GameReplicationInfo;
@@ -5761,14 +6335,14 @@ public:
     FLOAT MaxTimeMargin;
     FLOAT TimeMarginSlack;
     FLOAT MinTimeMargin;
-    TArray<class APlayerReplicationInfo*> InactivePRIArray;
-    TArray<FScriptDelegate> Pausers;
+    TArray<class APlayerReplicationInfo*> InactivePRIArray{NoInit};
+    TArray<FScriptDelegate> Pausers{NoInit};
     class UOnlineSubsystem* OnlineSub;
     FScriptInterface GameInterface;
     class UOnlineGameSettings* GameSettings;
     class UClass* OnlineStatsWriteClass;
     class AReplicationInfo* CoverReplicatorBase;
-    FScriptDelegate __CanUnpause__Delegate;
+    FScriptDelegate __CanUnpause__Delegate{NoInit};
 
     void execParseKillMessage(FFrame& Stack, RESULT_DECL);
     void execGetNetworkNumber(FFrame& Stack, RESULT_DECL);
@@ -5777,13 +6351,15 @@ public:
 
 class UGameInfoDataProvider : public UUIDynamicDataProvider
 {
-public:
+    DECLARE_CLASS(UGameInfoDataProvider, UUIDynamicDataProvider, UObject, 0x8, "Engine", "Engine")
+
     class AGameReplicationInfo* GameDataSource;
 };
 
 class AGameReplicationInfo : public AReplicationInfo
 {
-public:
+    DECLARE_CLASS(AGameReplicationInfo, AReplicationInfo, UObject, 0x804, "Engine", "Game")
+
     class UClass* GameClass;
     class UCurrentGameDataStore* CurrentGameData;
     BITFIELD bStopCountDown : 1;
@@ -5800,22 +6376,23 @@ public:
     INT TimeLimit;
     INT MaxLives;
     class ATeamInfo* Teams[2];
-    FString ServerName;
-    FString ShortName;
-    FString AdminName;
-    FString AdminEmail;
+    FString ServerName{NoInit};
+    FString ShortName{NoInit};
+    FString AdminName{NoInit};
+    FString AdminEmail{NoInit};
     INT ServerRegion;
-    FString MessageOfTheDay;
+    FString MessageOfTheDay{NoInit};
     class AActor* Winner;
-    TArray<class APlayerReplicationInfo*> PRIArray;
-    TArray<class APlayerReplicationInfo*> InactivePRIArray;
+    TArray<class APlayerReplicationInfo*> PRIArray{NoInit};
+    TArray<class APlayerReplicationInfo*> InactivePRIArray{NoInit};
     BYTE CarriedObjectState[2];
     INT MatchID;
 };
 
 class UUISceneClient : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUISceneClient, UUIRoot, UObject, 0x9, "Engine", "Engine")
+
     void* VfTable_FExec;
     void* RenderViewport;
     class UUISkin* ActiveSkin;
@@ -5823,13 +6400,14 @@ public:
     class UUIScreenObject* ActiveControl;
     class UDataStoreClient* DataStoreManager;
     class UMaterialInstanceConstant* OpacityParameter;
-    FName OpacityParameterName;
+    FName OpacityParameterName{NoInit};
 };
 
 class UGameUISceneClient : public UUISceneClient
 {
-public:
-    TArray<class UUIScene*> ActiveScenes;
+    DECLARE_CLASS(UGameUISceneClient, UUISceneClient, UUIInteraction, 0xc, "Engine", "Game")
+
+    TArray<class UUIScene*> ActiveScenes{NoInit};
     class UUITexture* CurrentMouseCursor;
     BITFIELD bRenderCursor : 1;
     BITFIELD bUpdateInputProcessingStatus : 1;
@@ -5841,40 +6419,44 @@ public:
 
 class UGameViewportClient : public UObject
 {
-public:
+    DECLARE_CLASS(UGameViewportClient, UObject, UEngine, 0x8, "Engine", "Engine")
+
     void* VfTable_FViewportClient;
     void* VfTable_FExec;
     void* Viewport;
     void* ViewportFrame;
-    TArray<class UInteraction*> GlobalInteractions;
+    TArray<class UInteraction*> GlobalInteractions{NoInit};
     class UClass* UIControllerClass;
     class UUIInteraction* UIController;
     class UConsole* ViewportConsole;
     QWORD ShowFlags;
-    FString LoadingMessage;
-    FString SavingMessage;
-    FString ConnectingMessage;
-    FString PausedMessage;
-    FString PrecachingMessage;
+    FString LoadingMessage{NoInit};
+    FString SavingMessage{NoInit};
+    FString ConnectingMessage{NoInit};
+    FString PausedMessage{NoInit};
+    FString PrecachingMessage{NoInit};
     BITFIELD bShowTitleSafeZone : 1;
     FTitleSafeZoneArea TitleSafeZone;
     BITFIELD bDisplayingUIMouseCursor : 1;
-    TArray<FSplitscreenData> SplitscreenInfo;
+    TArray<FSplitscreenData> SplitscreenInfo{NoInit};
     BYTE SplitscreenType;
     BYTE Default2PSplitType;
     BYTE Default3PSplitType;
+    BITFIELD : 0;
     BITFIELD bDisableWorldRendering : 1;
 };
 
 class AGravityVolume : public APhysicsVolume
 {
-public:
+    DECLARE_CLASS(AGravityVolume, APhysicsVolume, UObject, 0x0, "Engine", "Engine")
+
     FLOAT GravityZ;
 };
 
 class UHeightFogComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(UHeightFogComponent, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bEnabled : 1;
     FLOAT Height;
     FLOAT Density;
@@ -5888,7 +6470,8 @@ public:
 
 class AHUD : public AActor
 {
-public:
+    DECLARE_CLASS(AHUD, AActor, UObject, 0xc, "Engine", "Game")
+
     FColor WhiteColor;
     FColor GreenColor;
     FColor RedColor;
@@ -5904,12 +6487,12 @@ public:
     BITFIELD bShowBadConnectionAlert : 1;
     BITFIELD bMessageBeep : 1;
     FLOAT HudCanvasScale;
-    TArray<FConsoleMessage> ConsoleMessages;
+    TArray<FConsoleMessage> ConsoleMessages{NoInit};
     FColor ConsoleColor;
     INT ConsoleMessageCount;
     INT ConsoleFontSize;
     INT MessageFontOffset;
-    FHudLocalizedMessage LocalMessages[8];
+    FHudLocalizedMessage LocalMessages[8]{NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit};
     FLOAT ConsoleMessagePosX;
     FLOAT ConsoleMessagePosY;
     class UCanvas* Canvas;
@@ -5921,7 +6504,7 @@ public:
     FLOAT CenterY;
     FLOAT RatioX;
     FLOAT RatioY;
-    TArray<FName> DebugDisplay;
+    TArray<FName> DebugDisplay{NoInit};
 
     void execDraw2DLine(FFrame& Stack, RESULT_DECL);
     void execDraw3DLine(FFrame& Stack, RESULT_DECL);
@@ -5929,24 +6512,27 @@ public:
 
 class UInput : public UInteraction
 {
-public:
-    TArray<FKeyBind> Bindings;
-    TArray<FName> PressedKeys;
+    DECLARE_CLASS(UInput, UInteraction, UObject, 0xc, "Engine", "Input")
+
+    TArray<FKeyBind> Bindings{NoInit};
+    TArray<FName> PressedKeys{NoInit};
     BYTE CurrentEvent;
     FLOAT CurrentDelta;
     FLOAT CurrentDeltaTime;
-    FScriptMap NameToPtr;
-    TArray<void*> AxisArray;
+    FScriptMap NameToPtr{NoInit};
+    TArray<void*> AxisArray{NoInit};
 };
 
 class AInternetInfo : public AInfo
 {
-public:
+    DECLARE_CLASS(AInternetInfo, AInfo, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class AInterpActor : public ADynamicSMActor
 {
-public:
+    DECLARE_CLASS(AInterpActor, ADynamicSMActor, UObject, 0x0, "Engine", "Engine")
+
     class ANavigationPoint* MyMarker;
     BITFIELD bMonitorMover : 1;
     BITFIELD bMonitorZVelocity : 1;
@@ -5959,23 +6545,26 @@ public:
 
 class UInterpCurveEdSetup : public UObject
 {
-public:
-    TArray<FCurveEdTab> Tabs;
+    DECLARE_CLASS(UInterpCurveEdSetup, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FCurveEdTab> Tabs{NoInit};
     INT ActiveTab;
 };
 
 class USequenceVariable : public USequenceObject
 {
-public:
-    FName VarName;
+    DECLARE_CLASS(USequenceVariable, USequenceObject, UObject, 0x1, "Engine", "Engine")
+
+    FName VarName{NoInit};
 };
 
 class UInterpData : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(UInterpData, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     FLOAT InterpLength;
     FLOAT PathBuildTime;
-    TArray<class UInterpGroup*> InterpGroups;
+    TArray<class UInterpGroup*> InterpGroups{NoInit};
     class UInterpCurveEdSetup* CurveEdSetup;
     FLOAT EdSectionStart;
     FLOAT EdSectionEnd;
@@ -5983,84 +6572,96 @@ public:
 
 class UInterpGroup : public UObject
 {
-public:
-    TArray<class UInterpTrack*> InterpTracks;
-    FName GroupName;
+    DECLARE_CLASS(UInterpGroup, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UInterpTrack*> InterpTracks{NoInit};
+    FName GroupName{NoInit};
     FColor GroupColor;
-    TArray<class UAnimSet*> GroupAnimSets;
+    TArray<class UAnimSet*> GroupAnimSets{NoInit};
     BITFIELD bCollapsed : 1;
 };
 
 class UInterpGroupDirector : public UInterpGroup
 {
-public:
+    DECLARE_CLASS(UInterpGroupDirector, UInterpGroup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpGroupInst : public UObject
 {
-public:
+    DECLARE_CLASS(UInterpGroupInst, UObject, UObject, 0x0, "Engine", "Engine")
+
     class UInterpGroup* Group;
     class AActor* GroupActor;
-    TArray<class UInterpTrackInst*> TrackInst;
+    TArray<class UInterpTrackInst*> TrackInst{NoInit};
 };
 
 class UInterpGroupInstDirector : public UInterpGroupInst
 {
-public:
+    DECLARE_CLASS(UInterpGroupInstDirector, UInterpGroupInst, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrack : public UObject
 {
-public:
+    DECLARE_CLASS(UInterpTrack, UObject, UObject, 0x100, "Engine", "Engine")
+
     void* CurveEdVTable;
     class UClass* TrackInstClass;
-    FString TrackTitle;
+    FString TrackTitle{NoInit};
     BITFIELD bOnePerGroup : 1;
     BITFIELD bDirGroupOnly : 1;
 };
 
 class UInterpTrackFloatBase : public UInterpTrack
 {
-public:
-    FInterpCurveFloat FloatTrack;
+    DECLARE_CLASS(UInterpTrackFloatBase, UInterpTrack, UObject, 0x1, "Engine", "Engine")
+
+    FInterpCurveFloat FloatTrack{NoInit};
     FLOAT CurveTension;
 };
 
 class UInterpTrackAnimControl : public UInterpTrackFloatBase
 {
-public:
-    TArray<class UAnimSet*> AnimSets;
-    FName SlotName;
-    TArray<FAnimControlTrackKey> AnimSeqs;
+    DECLARE_CLASS(UInterpTrackAnimControl, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UAnimSet*> AnimSets{NoInit};
+    FName SlotName{NoInit};
+    TArray<FAnimControlTrackKey> AnimSeqs{NoInit};
 };
 
 class UInterpTrackBlurAlpha : public UInterpTrackFloatBase
 {
-public:
+    DECLARE_CLASS(UInterpTrackBlurAlpha, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackVectorBase : public UInterpTrack
 {
-public:
-    FInterpCurveVector VectorTrack;
+    DECLARE_CLASS(UInterpTrackVectorBase, UInterpTrack, UObject, 0x1, "Engine", "Engine")
+
+    FInterpCurveVector VectorTrack{NoInit};
     FLOAT CurveTension;
 };
 
 class UInterpTrackColorScale : public UInterpTrackVectorBase
 {
-public:
+    DECLARE_CLASS(UInterpTrackColorScale, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackDirector : public UInterpTrack
 {
-public:
-    TArray<FDirectorTrackCut> CutTrack;
+    DECLARE_CLASS(UInterpTrackDirector, UInterpTrack, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FDirectorTrackCut> CutTrack{NoInit};
 };
 
 class UInterpTrackEvent : public UInterpTrack
 {
-public:
-    TArray<FEventTrackKey> EventTrack;
+    DECLARE_CLASS(UInterpTrackEvent, UInterpTrack, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FEventTrackKey> EventTrack{NoInit};
     BITFIELD bFireEventsWhenForwards : 1;
     BITFIELD bFireEventsWhenBackwards : 1;
     BITFIELD bFireEventsWhenJumpingForwards : 1;
@@ -6068,97 +6669,113 @@ public:
 
 class UInterpTrackFaceFX : public UInterpTrack
 {
-public:
-    TArray<class UFaceFXAnimSet*> FaceFXAnimSets;
-    TArray<FFaceFXTrackKey> FaceFXSeqs;
+    DECLARE_CLASS(UInterpTrackFaceFX, UInterpTrack, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UFaceFXAnimSet*> FaceFXAnimSets{NoInit};
+    TArray<FFaceFXTrackKey> FaceFXSeqs{NoInit};
     class UFaceFXAsset* CachedActorFXAsset;
 };
 
 class UInterpTrackFade : public UInterpTrackFloatBase
 {
-public:
+    DECLARE_CLASS(UInterpTrackFade, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackFloatMaterialParam : public UInterpTrackFloatBase
 {
-public:
-    FName ParamName;
+    DECLARE_CLASS(UInterpTrackFloatMaterialParam, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
+    FName ParamName{NoInit};
 };
 
 class UInterpTrackFloatParticleParam : public UInterpTrackFloatBase
 {
-public:
-    FName ParamName;
+    DECLARE_CLASS(UInterpTrackFloatParticleParam, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
+    FName ParamName{NoInit};
 };
 
 class UInterpTrackFloatProp : public UInterpTrackFloatBase
 {
-public:
-    FName PropertyName;
+    DECLARE_CLASS(UInterpTrackFloatProp, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
+    FName PropertyName{NoInit};
 };
 
 class UInterpTrackInst : public UObject
 {
-public:
+    DECLARE_CLASS(UInterpTrackInst, UObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackInstAnimControl : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstAnimControl, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LastUpdatePosition;
 };
 
 class UInterpTrackInstColorScale : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstColorScale, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackInstDirector : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstDirector, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     class AActor* OldViewTarget;
 };
 
 class UInterpTrackInstEvent : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstEvent, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LastUpdatePosition;
 };
 
 class UInterpTrackInstFaceFX : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstFaceFX, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bFirstUpdate : 1;
     FLOAT LastUpdatePosition;
 };
 
 class UInterpTrackInstFade : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstFade, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackInstFloatMaterialParam : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstFloatMaterialParam, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ResetFloat;
 };
 
 class UInterpTrackInstFloatParticleParam : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstFloatParticleParam, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ResetFloat;
 };
 
 class UInterpTrackInstFloatProp : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstFloatProp, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     void* FloatProp;
     FLOAT ResetFloat;
 };
 
 class UInterpTrackInstMove : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstMove, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FVector ResetLocation;
     FRotator ResetRotation;
     FMatrix InitialTM;
@@ -6167,36 +6784,41 @@ public:
 
 class UInterpTrackInstSlomo : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstSlomo, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FLOAT OldTimeDilation;
 };
 
 class UInterpTrackInstSound : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstSound, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LastUpdatePosition;
     class UAudioComponent* PlayAudioComp;
 };
 
 class UInterpTrackInstVectorMaterialParam : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstVectorMaterialParam, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     FVector ResetVector;
 };
 
 class UInterpTrackInstVectorProp : public UInterpTrackInst
 {
-public:
+    DECLARE_CLASS(UInterpTrackInstVectorProp, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
+
     void* VectorProp;
     FVector ResetVector;
 };
 
 class UInterpTrackMove : public UInterpTrack
 {
-public:
-    FInterpCurveVector PosTrack;
-    FInterpCurveVector EulerTrack;
-    FName LookAtGroupName;
+    DECLARE_CLASS(UInterpTrackMove, UInterpTrack, UObject, 0x0, "Engine", "Engine")
+
+    FInterpCurveVector PosTrack{NoInit};
+    FInterpCurveVector EulerTrack{NoInit};
+    FName LookAtGroupName{NoInit};
     FLOAT LinCurveTension;
     FLOAT AngCurveTension;
     BITFIELD bUseQuatInterpolation : 1;
@@ -6205,41 +6827,47 @@ public:
     BITFIELD bShowTranslationOnCurveEd : 1;
     BITFIELD bShowRotationOnCurveEd : 1;
     BITFIELD bHide3DTrack : 1;
+    BITFIELD : 0;
     BYTE MoveFrame;
     BYTE RotMode;
 };
 
 class UInterpTrackSlomo : public UInterpTrackFloatBase
 {
-public:
+    DECLARE_CLASS(UInterpTrackSlomo, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UInterpTrackSound : public UInterpTrackVectorBase
 {
-public:
-    TArray<FSoundTrackKey> Sounds;
+    DECLARE_CLASS(UInterpTrackSound, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FSoundTrackKey> Sounds{NoInit};
     BITFIELD bContinueSoundOnMatineeEnd : 1;
     BITFIELD bSuppressSubtitles : 1;
 };
 
 class UInterpTrackVectorMaterialParam : public UInterpTrackVectorBase
 {
-public:
-    FName ParamName;
+    DECLARE_CLASS(UInterpTrackVectorMaterialParam, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
+
+    FName ParamName{NoInit};
 };
 
 class UInterpTrackVectorProp : public UInterpTrackVectorBase
 {
-public:
-    FName PropertyName;
+    DECLARE_CLASS(UInterpTrackVectorProp, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
+
+    FName PropertyName{NoInit};
 };
 
 class AInventory : public AActor
 {
-public:
+    DECLARE_CLASS(AInventory, AActor, UObject, 0x801, "Engine", "Engine")
+
     class AInventory* Inventory;
     class AInventoryManager* InvManager;
-    FString ItemName;
+    FString ItemName{NoInit};
     BITFIELD bRenderOverlays : 1;
     BITFIELD bReceiveOwnerEvents : 1;
     BITFIELD bDropOnDeath : 1;
@@ -6247,9 +6875,9 @@ public:
     BITFIELD bPredictRespawns : 1;
     FLOAT RespawnTime;
     FLOAT MaxDesireability;
-    FString PickupMessage;
+    FString PickupMessage{NoInit};
     class USoundCue* PickupSound;
-    FString PickupForce;
+    FString PickupForce{NoInit};
     class UClass* DroppedPickupClass;
     class UPrimitiveComponent* DroppedPickupMesh;
     class UPrimitiveComponent* PickupFactoryMesh;
@@ -6257,19 +6885,21 @@ public:
 
 class AInventoryManager : public AActor
 {
-public:
+    DECLARE_CLASS(AInventoryManager, AActor, UObject, 0x0, "Engine", "Engine")
+
     class AInventory* InventoryChain;
     class AWeapon* PendingWeapon;
     class AWeapon* LastAttemptedSwitchToWeapon;
     BITFIELD bMustHoldWeapon : 1;
-    TArray<INT> PendingFire;
+    TArray<INT> PendingFire{NoInit};
 
     void execInventoryActors(FFrame& Stack, RESULT_DECL);
 };
 
 class AKActor : public ADynamicSMActor
 {
-public:
+    DECLARE_CLASS(AKActor, ADynamicSMActor, UObject, 0x800, "Engine", "Engine")
+
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bWakeOnLevelStart : 1;
     BITFIELD bCurrentSlide : 1;
@@ -6292,31 +6922,33 @@ public:
 
 class AKActorSpawnable : public AKActor
 {
-public:
+    DECLARE_CLASS(AKActorSpawnable, AKActor, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USkeletalMeshComponent : public UMeshComponent
 {
-public:
+    DECLARE_CLASS(USkeletalMeshComponent, UMeshComponent, UObject, 0x100, "Engine", "Engine")
+
     class USkeletalMesh* SkeletalMesh;
     class UAnimTree* AnimTreeTemplate;
     class UAnimNode* Animations;
-    TArray<class UAnimNode*> AnimTickArray;
+    TArray<class UAnimNode*> AnimTickArray{NoInit};
     class UPhysicsAsset* PhysicsAsset;
     class UPhysicsAssetInstance* PhysicsAssetInstance;
     FLOAT PhysicsWeight;
     void* MeshObject;
     FColor WireframeColor;
-    TArray<FMatrix> SpaceBases;
-    TArray<FBoneAtom> LocalAtoms;
-    TArray<BYTE> RequiredBones;
+    TArray<FMatrix> SpaceBases{NoInit};
+    TArray<FBoneAtom> LocalAtoms{NoInit};
+    TArray<BYTE> RequiredBones{NoInit};
     class USkeletalMeshComponent* ParentAnimComponent;
-    TArray<INT> ParentBoneMap;
-    TArray<class UAnimSet*> AnimSets;
-    TArray<class UMorphTargetSet*> MorphSets;
-    TArray<FActiveMorph> ActiveMorphs;
-    TArray<FAttachment> Attachments;
-    TArray<BYTE> SkelControlIndex;
+    TArray<INT> ParentBoneMap{NoInit};
+    TArray<class UAnimSet*> AnimSets{NoInit};
+    TArray<class UMorphTargetSet*> MorphSets{NoInit};
+    TArray<FActiveMorph> ActiveMorphs{NoInit};
+    TArray<FAttachment> Attachments{NoInit};
+    TArray<BYTE> SkelControlIndex{NoInit};
     INT ForcedLodModel;
     INT PredictedLODLevel;
     INT OldPredictedLODLevel;
@@ -6354,9 +6986,9 @@ public:
     FVector ClothExternalForce;
     void* ClothSim;
     INT SceneIndex;
-    TArray<FVector> ClothMeshPosData;
-    TArray<FVector> ClothMeshNormalData;
-    TArray<INT> ClothMeshIndexData;
+    TArray<FVector> ClothMeshPosData{NoInit};
+    TArray<FVector> ClothMeshNormalData{NoInit};
+    TArray<INT> ClothMeshIndexData{NoInit};
     INT NumClothMeshVerts;
     INT NumClothMeshIndices;
     class UMaterial* LimitMaterial;
@@ -6424,14 +7056,15 @@ public:
 
 class AKAsset : public AActor
 {
-public:
+    DECLARE_CLASS(AKAsset, AActor, UObject, 0x800, "Engine", "Engine")
+
     class USkeletalMeshComponent* SkeletalMeshComponent;
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bWakeOnLevelStart : 1;
     BITFIELD bBlockPawns : 1;
     BITFIELD bTempRep : 1;
     class USkeletalMesh* ReplicatedMesh;
-    FReplicatedHitImpulse RepHitImpulse;
+    FReplicatedHitImpulse RepHitImpulse{NoInit};
     BYTE OldImpulseCount;
     FRigidBodyState RigidBodyStates[16];
 
@@ -6440,14 +7073,16 @@ public:
 
 class ULadderReachSpec : public UReachSpec
 {
-public:
+    DECLARE_CLASS(ULadderReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ALadderVolume : public APhysicsVolume
 {
-public:
-    FName ClimbingAnimation;
-    FName TopAnimation;
+    DECLARE_CLASS(ALadderVolume, APhysicsVolume, UObject, 0x0, "Engine", "Engine")
+
+    FName ClimbingAnimation{NoInit};
+    FName TopAnimation{NoInit};
     FRotator WallDir;
     FVector LookDir;
     FVector ClimbDir;
@@ -6460,7 +7095,8 @@ public:
 
 class AZoneInfo : public AInfo
 {
-public:
+    DECLARE_CLASS(AZoneInfo, AInfo, UObject, 0x0, "Engine", "Engine")
+
     FLOAT KillZ;
     FLOAT SoftKill;
     class UClass* KillZDamageType;
@@ -6469,8 +7105,9 @@ public:
 
 class ULevelStreaming : public UObject
 {
-public:
-    FName PackageName;
+    DECLARE_CLASS(ULevelStreaming, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FName PackageName{NoInit};
     class ULevel* LoadedLevel;
     FVector Offset;
     FVector OldOffset;
@@ -6484,51 +7121,58 @@ public:
     BITFIELD bLocked : 1;
     BITFIELD bIsFullyStatic : 1;
     FColor DrawColor;
-    TArray<class ALevelStreamingVolume*> EditorStreamingVolumes;
+    TArray<class ALevelStreamingVolume*> EditorStreamingVolumes{NoInit};
     FLOAT MinTimeBetweenVolumeUnloadRequests;
     FLOAT LastVolumeUnloadRequestTime;
 };
 
 class ULevelStreamingDistance : public ULevelStreaming
 {
-public:
+    DECLARE_CLASS(ULevelStreamingDistance, ULevelStreaming, UObject, 0x0, "Engine", "Engine")
+
     FVector Origin;
     FLOAT MaxDistance;
 };
 
 class ULevelStreamingKismet : public ULevelStreaming
 {
-public:
+    DECLARE_CLASS(ULevelStreamingKismet, ULevelStreaming, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bShouldBeLoaded : 1;
     BITFIELD bShouldBeVisible : 1;
 };
 
 class ULevelStreamingPersistent : public ULevelStreaming
 {
-public:
+    DECLARE_CLASS(ULevelStreamingPersistent, ULevelStreaming, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class ALevelStreamingVolume : public AVolume
 {
-public:
-    TArray<class ULevelStreaming*> StreamingLevels;
+    DECLARE_CLASS(ALevelStreamingVolume, AVolume, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class ULevelStreaming*> StreamingLevels{NoInit};
     BITFIELD bEditorPreVisOnly : 1;
     BITFIELD bDisabled : 1;
     BITFIELD bMakeVisibleAfterLoad : 1;
+    BITFIELD : 0;
     BYTE Usage;
 };
 
 class ULevelSummary : public UObject
 {
-public:
-    FString Title;
-    FString Author;
+    DECLARE_CLASS(ULevelSummary, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FString Title{NoInit};
+    FString Author{NoInit};
     INT IdealPlayerCount;
 };
 
 class ALiftCenter : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(ALiftCenter, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     class AInterpActor* MyLift;
     FLOAT MaxDist2D;
     FVector LiftOffset;
@@ -6539,35 +7183,40 @@ public:
 
 class ALiftExit : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(ALiftExit, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     class ALiftCenter* MyLiftCenter;
     BITFIELD bExitOnly : 1;
 };
 
 class ULightFunction : public UObject
 {
-public:
+    DECLARE_CLASS(ULightFunction, UObject, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstance* SourceMaterial;
     FVector Scale;
 };
 
 class ALightVolume : public AVolume
 {
-public:
+    DECLARE_CLASS(ALightVolume, AVolume, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ULineBatchComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(ULineBatchComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     void* FPrimitiveDrawInterfaceVfTable;
     void* FPrimitiveDrawInterfaceView;
-    TArray<void*> BatchedLines;
+    TArray<void*> BatchedLines{NoInit};
     FLOAT DefaultLifeTime;
 };
 
 class UPlayer : public UObject
 {
-public:
+    DECLARE_CLASS(UPlayer, UObject, UObject, 0xc, "Engine", "Engine")
+
     void* VfTable_FExec;
     class APlayerController* Actor;
     INT CurrentNetSpeed;
@@ -6581,7 +7230,8 @@ public:
 
 class ULocalPlayer : public UPlayer
 {
-public:
+    DECLARE_CLASS(ULocalPlayer, UPlayer, UEngine, 0xc, "Engine", "Engine")
+
     INT ControllerId;
     class UGameViewportClient* ViewportClient;
     FVector2D Origin;
@@ -6598,48 +7248,55 @@ public:
 
 class UMantleReachSpec : public UForcedReachSpec
 {
-public:
+    DECLARE_CLASS(UMantleReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialEffect : public UPostProcessEffect
 {
-public:
+    DECLARE_CLASS(UMaterialEffect, UPostProcessEffect, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstance* Material;
 };
 
 class UMaterialExpression : public UObject
 {
-public:
+    DECLARE_CLASS(UMaterialExpression, UObject, UMaterial, 0x1, "Engine", "Engine")
+
     INT EditorX;
     INT EditorY;
     BITFIELD bRealtimePreview : 1;
     class UMaterialExpressionCompound* Compound;
-    FString Desc;
+    FString Desc{NoInit};
 };
 
 class UMaterialExpressionAbs : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionAbs, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
 };
 
 class UMaterialExpressionAdd : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionAdd, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionAppendVector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionAppendVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionBumpOffset : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionBumpOffset, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Coordinate;
     FExpressionInput Height;
     FLOAT HeightRatio;
@@ -6648,18 +7305,21 @@ public:
 
 class UMaterialExpressionCameraVector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionCameraVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionCeil : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionCeil, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
 };
 
 class UMaterialExpressionClamp : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionClamp, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
     FExpressionInput Min;
     FExpressionInput Max;
@@ -6667,17 +7327,19 @@ public:
 
 class UMaterialExpressionComment : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionComment, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     INT PosX;
     INT PosY;
     INT SizeX;
     INT SizeY;
-    FString Text;
+    FString Text{NoInit};
 };
 
 class UMaterialExpressionComponentMask : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionComponentMask, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
     BITFIELD R : 1;
     BITFIELD G : 1;
@@ -6687,28 +7349,32 @@ public:
 
 class UMaterialExpressionCompound : public UMaterialExpression
 {
-public:
-    TArray<class UMaterialExpression*> MaterialExpressions;
-    FString Caption;
+    DECLARE_CLASS(UMaterialExpressionCompound, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
+    TArray<class UMaterialExpression*> MaterialExpressions{NoInit};
+    FString Caption{NoInit};
     BITFIELD bExpanded : 1;
 };
 
 class UMaterialExpressionConstant : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionConstant, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FLOAT R;
 };
 
 class UMaterialExpressionConstant2Vector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionConstant2Vector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FLOAT R;
     FLOAT G;
 };
 
 class UMaterialExpressionConstant3Vector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionConstant3Vector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FLOAT R;
     FLOAT G;
     FLOAT B;
@@ -6716,7 +7382,8 @@ public:
 
 class UMaterialExpressionConstant4Vector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionConstant4Vector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FLOAT R;
     FLOAT G;
     FLOAT B;
@@ -6725,28 +7392,32 @@ public:
 
 class UMaterialExpressionCosine : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionCosine, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
     FLOAT Period;
 };
 
 class UMaterialExpressionCrossProduct : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionCrossProduct, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionTextureSample : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTextureSample, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     class UTexture* Texture;
     FExpressionInput Coordinates;
 };
 
 class UMaterialExpressionDepthBiasBlend : public UMaterialExpressionTextureSample
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDepthBiasBlend, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD bNormalize : 1;
     FLOAT BiasScale;
     FExpressionInput Bias;
@@ -6754,7 +7425,8 @@ public:
 
 class UMaterialExpressionDepthBiasedAlpha : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDepthBiasedAlpha, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD bNormalize : 1;
     FLOAT BiasScale;
     FExpressionInput Alpha;
@@ -6763,7 +7435,8 @@ public:
 
 class UMaterialExpressionDepthBiasedBlend : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDepthBiasedBlend, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD bNormalize : 1;
     FLOAT BiasScale;
     FExpressionInput RGB;
@@ -6773,7 +7446,8 @@ public:
 
 class UMaterialExpressionDesaturation : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDesaturation, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
     FExpressionInput Percent;
     FLinearColor LuminanceFactors;
@@ -6781,56 +7455,65 @@ public:
 
 class UMaterialExpressionDestColor : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDestColor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionDestDepth : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDestDepth, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD bNormalize : 1;
 };
 
 class UMaterialExpressionDivide : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDivide, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionDotProduct : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionDotProduct, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionFlipBookSample : public UMaterialExpressionTextureSample
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionFlipBookSample, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionFloor : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionFloor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
 };
 
 class UMaterialExpressionFrac : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionFrac, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
 };
 
 class UMaterialExpressionFresnel : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionFresnel, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FLOAT Exponent;
     FExpressionInput Normal;
 };
 
 class UMaterialExpressionIf : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionIf, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
     FExpressionInput AGreaterThanB;
@@ -6840,12 +7523,14 @@ public:
 
 class UMaterialExpressionLightVector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionLightVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionLinearInterpolate : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionLinearInterpolate, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
     FExpressionInput Alpha;
@@ -6853,36 +7538,42 @@ public:
 
 class UMaterialExpressionMeshEmitterVertexColor : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionMeshEmitterVertexColor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionMeshSubUV : public UMaterialExpressionTextureSample
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionMeshSubUV, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionMultiply : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionMultiply, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionNormalize : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionNormalize, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput VectorInput;
 };
 
 class UMaterialExpressionOneMinus : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionOneMinus, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
 };
 
 class UMaterialExpressionPanner : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionPanner, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Coordinate;
     FExpressionInput Time;
     FLOAT SpeedX;
@@ -6891,30 +7582,35 @@ public:
 
 class UMaterialExpressionParticleSubUV : public UMaterialExpressionTextureSample
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionParticleSubUV, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionPixelDepth : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionPixelDepth, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD bNormalize : 1;
 };
 
 class UMaterialExpressionPower : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionPower, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Base;
     FExpressionInput Exponent;
 };
 
 class UMaterialExpressionReflectionVector : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionReflectionVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionRotator : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionRotator, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Coordinate;
     FExpressionInput Time;
     FLOAT CenterX;
@@ -6924,72 +7620,84 @@ public:
 
 class UMaterialExpressionScalarParameter : public UMaterialExpression
 {
-public:
-    FName ParameterName;
+    DECLARE_CLASS(UMaterialExpressionScalarParameter, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
+    FName ParameterName{NoInit};
     FLOAT DefaultValue;
 };
 
 class UMaterialExpressionSceneDepth : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionSceneDepth, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Coordinates;
     BITFIELD bNormalize : 1;
 };
 
 class UMaterialExpressionSceneTexture : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionSceneTexture, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Coordinates;
     BYTE SceneTextureType;
 };
 
 class UMaterialExpressionScreenPosition : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionScreenPosition, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD ScreenAlign : 1;
 };
 
 class UMaterialExpressionSine : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionSine, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
     FLOAT Period;
 };
 
 class UMaterialExpressionSquareRoot : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionSquareRoot, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
 };
 
 class UMaterialExpressionSubtract : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionSubtract, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput A;
     FExpressionInput B;
 };
 
 class UMaterialExpressionTextureCoordinate : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTextureCoordinate, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     INT CoordinateIndex;
     FLOAT Tiling;
 };
 
 class UMaterialExpressionTextureSampleParameter : public UMaterialExpressionTextureSample
 {
-public:
-    FName ParameterName;
+    DECLARE_CLASS(UMaterialExpressionTextureSampleParameter, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
+
+    FName ParameterName{NoInit};
 };
 
 class UMaterialExpressionTextureSampleParameter2D : public UMaterialExpressionTextureSampleParameter
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTextureSampleParameter2D, UMaterialExpressionTextureSampleParameter, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UTextureCube : public UTexture
 {
-public:
+    DECLARE_CLASS(UTextureCube, UTexture, UObject, 0x0, "Engine", "Engine")
+
+    void InitializeIntrinsicPropertyValues(); // 82542118
     INT SizeX;
     INT SizeY;
     BYTE Format;
@@ -7005,53 +7713,61 @@ public:
 
 class UMaterialExpressionTextureSampleParameterCube : public UMaterialExpressionTextureSampleParameter
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTextureSampleParameterCube, UMaterialExpressionTextureSampleParameter, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionTextureSampleParameterMovie : public UMaterialExpressionTextureSampleParameter
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTextureSampleParameterMovie, UMaterialExpressionTextureSampleParameter, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class UMaterialExpressionTime : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTime, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     BITFIELD bIgnorePause : 1;
 };
 
 class UMaterialExpressionTransform : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionTransform, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
     FExpressionInput Input;
     BYTE TransformType;
 };
 
 class UMaterialExpressionVectorParameter : public UMaterialExpression
 {
-public:
-    FName ParameterName;
+    DECLARE_CLASS(UMaterialExpressionVectorParameter, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
+    FName ParameterName{NoInit};
     FLinearColor DefaultValue;
 };
 
 class UMaterialExpressionVertexColor : public UMaterialExpression
 {
-public:
+    DECLARE_CLASS(UMaterialExpressionVertexColor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
+
 };
 
 class AMaterialInstanceActor : public AActor
 {
-public:
+    DECLARE_CLASS(AMaterialInstanceActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstanceConstant* MatInst;
 };
 
 class UMaterialInstanceConstant : public UMaterialInstance
 {
-public:
+    DECLARE_CLASS(UMaterialInstanceConstant, UMaterialInstance, UObject, 0x0, "Engine", "Engine")
+
     class UPhysicalMaterial* PhysMaterial;
     class UMaterialInstance* Parent;
-    TArray<FVectorParameterValue> VectorParameterValues;
-    TArray<FScalarParameterValue> ScalarParameterValues;
-    TArray<FTextureParameterValue> TextureParameterValues;
+    TArray<FVectorParameterValue> VectorParameterValues{NoInit};
+    TArray<FScalarParameterValue> ScalarParameterValues{NoInit};
+    TArray<FTextureParameterValue> TextureParameterValues{NoInit};
     void* Resources[2];
     BITFIELD ReentrantFlag : 1;
 
@@ -7064,7 +7780,8 @@ public:
 
 class AMatineeActor : public AActor
 {
-public:
+    DECLARE_CLASS(AMatineeActor, AActor, UObject, 0x800, "Engine", "Engine")
+
     class USeqAct_Interp* InterpAction;
     BITFIELD bIsPlaying : 1;
     BITFIELD bReversePlayback : 1;
@@ -7075,7 +7792,8 @@ public:
 
 class UPrimitiveComponentFactory : public UObject
 {
-public:
+    DECLARE_CLASS(UPrimitiveComponentFactory, UObject, UObject, 0x1, "Engine", "Engine")
+
     BITFIELD CollideActors : 1;
     BITFIELD BlockActors : 1;
     BITFIELD BlockZeroExtent : 1;
@@ -7088,25 +7806,28 @@ public:
 
 class UMeshComponentFactory : public UPrimitiveComponentFactory
 {
-public:
-    TArray<class UMaterialInstance*> Materials;
+    DECLARE_CLASS(UMeshComponentFactory, UPrimitiveComponentFactory, UObject, 0x1, "Engine", "Engine")
+
+    TArray<class UMaterialInstance*> Materials{NoInit};
 };
 
 class UModelComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UModelComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
     class UObject* Model;
     INT ZoneIndex;
     INT ComponentIndex;
-    TArray<void*> Nodes;
-    TArray<void*> Edges;
-    TArray<void*> Elements;
+    TArray<void*> Nodes{NoInit};
+    TArray<void*> Edges{NoInit};
+    TArray<void*> Elements{NoInit};
 };
 
 class UMorphNodeBase : public UObject
 {
-public:
-    FName NodeName;
+    DECLARE_CLASS(UMorphNodeBase, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FName NodeName{NoInit};
     BITFIELD bDrawSlider : 1;
     class USkeletalMeshComponent* SkelComponent;
     INT NodePosX;
@@ -7118,22 +7839,25 @@ public:
 
 class UMorphNodePose : public UMorphNodeBase
 {
-public:
+    DECLARE_CLASS(UMorphNodePose, UMorphNodeBase, UObject, 0x0, "Engine", "Engine")
+
     class UMorphTarget* Target;
-    FName MorphName;
+    FName MorphName{NoInit};
 
     void execSetMorphTarget(FFrame& Stack, RESULT_DECL);
 };
 
 class UMorphNodeWeightBase : public UMorphNodeBase
 {
-public:
-    TArray<FMorphNodeConn> NodeConns;
+    DECLARE_CLASS(UMorphNodeWeightBase, UMorphNodeBase, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FMorphNodeConn> NodeConns{NoInit};
 };
 
 class UMorphNodeWeight : public UMorphNodeWeightBase
 {
-public:
+    DECLARE_CLASS(UMorphNodeWeight, UMorphNodeWeightBase, UObject, 0x0, "Engine", "Engine")
+
     FLOAT NodeWeight;
 
     void execSetNodeWeight(FFrame& Stack, RESULT_DECL);
@@ -7141,14 +7865,16 @@ public:
 
 class UMorphTarget : public UObject
 {
-public:
-    TArray<INT> MorphLODModels;
+    DECLARE_CLASS(UMorphTarget, UObject, UObject, 0x140, "Engine", "Engine")
+
+    TArray<INT> MorphLODModels{NoInit};
 };
 
 class UMorphTargetSet : public UObject
 {
-public:
-    TArray<class UMorphTarget*> Targets;
+    DECLARE_CLASS(UMorphTargetSet, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UMorphTarget*> Targets{NoInit};
     class USkeletalMesh* BaseSkelMesh;
 
     void execFindMorphTarget(FFrame& Stack, RESULT_DECL);
@@ -7156,12 +7882,14 @@ public:
 
 class UMorphWeightSequence : public UObject
 {
-public:
+    DECLARE_CLASS(UMorphWeightSequence, UObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UMotionBlurEffect : public UPostProcessEffect
 {
-public:
+    DECLARE_CLASS(UMotionBlurEffect, UPostProcessEffect, UObject, 0x0, "Engine", "Engine")
+
     FLOAT MaxVelocity;
     FLOAT MotionBlurAmount;
     FLOAT CameraRotationThreshold;
@@ -7170,44 +7898,50 @@ public:
 
 class UMultiFont : public UFont
 {
-public:
-    TArray<FLOAT> ResolutionTestTable;
+    DECLARE_CLASS(UMultiFont, UFont, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FLOAT> ResolutionTestTable{NoInit};
 
     void execGetResolutionTestTableIndex(FFrame& Stack, RESULT_DECL);
 };
 
 class AMutator : public AInfo
 {
-public:
+    DECLARE_CLASS(AMutator, AInfo, UObject, 0x0, "Engine", "Engine")
+
     class AMutator* NextMutator;
     class UClass* DefaultWeapon;
-    FString DefaultWeaponName;
-    FString GroupName;
-    FString FriendlyName;
-    FString Description;
+    FString DefaultWeaponName{NoInit};
+    FString GroupName{NoInit};
+    FString FriendlyName{NoInit};
+    FString Description{NoInit};
     BITFIELD bUserAdded : 1;
 };
 
 class ANote : public AActor
 {
-public:
-    FString Text;
+    DECLARE_CLASS(ANote, AActor, UObject, 0x0, "Engine", "Engine")
+
+    FString Text{NoInit};
 };
 
 class AObjective : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(AObjective, ANavigationPoint, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UObjectReferencer : public UObject
 {
-public:
-    TArray<class UObject*> ReferencedObjects;
+    DECLARE_CLASS(UObjectReferencer, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UObject*> ReferencedObjects{NoInit};
 };
 
 class UOnlineSubsystem : public UObject
 {
-public:
+    DECLARE_CLASS(UOnlineSubsystem, UObject, UObject, 0x1, "Engine", "Engine")
+
     void* VfTable_FTickableObject;
     FScriptInterface PlayerInterface;
     FScriptInterface PlayerInterfaceEx;
@@ -7220,11 +7954,12 @@ public:
 
 class USettings : public UObject
 {
-public:
-    TArray<FLocalizedStringSetting> LocalizedSettings;
-    TArray<FSettingsProperty> Properties;
-    TArray<FLocalizedStringSettingMetaData> LocalizedSettingsMappings;
-    TArray<FSettingsPropertyPropertyMetaData> PropertyMappings;
+    DECLARE_CLASS(USettings, UObject, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FLocalizedStringSetting> LocalizedSettings{NoInit};
+    TArray<FSettingsProperty> Properties{NoInit};
+    TArray<FLocalizedStringSettingMetaData> LocalizedSettingsMappings{NoInit};
+    TArray<FSettingsPropertyPropertyMetaData> PropertyMappings{NoInit};
 
     void execUpdateProperties(FFrame& Stack, RESULT_DECL);
     void execUpdateStringSettings(FFrame& Stack, RESULT_DECL);
@@ -7266,19 +8001,21 @@ public:
 
 class UOnlineGameSearch : public USettings
 {
-public:
+    DECLARE_CLASS(UOnlineGameSearch, USettings, UObject, 0x0, "Engine", "Engine")
+
     INT MaxSearchResults;
     FLocalizedStringSetting Query;
     BITFIELD bIsLanQuery : 1;
     BITFIELD bUsesArbitration : 1;
     BITFIELD bIsSearchInProgress : 1;
     class UClass* GameSettingsClass;
-    TArray<FOnlineGameSearchResult> Results;
+    TArray<FOnlineGameSearchResult> Results{NoInit};
 };
 
 class UOnlineGameSettings : public USettings
 {
-public:
+    DECLARE_CLASS(UOnlineGameSettings, USettings, UObject, 0x0, "Engine", "Engine")
+
     INT NumPublicConnections;
     INT NumPrivateConnections;
     INT NumOpenPublicConnections;
@@ -7294,20 +8031,21 @@ public:
     BITFIELD bAllowJoinViaPresence : 1;
     BITFIELD bUsesArbitration : 1;
     BITFIELD bWasFromInvite : 1;
-    FString OwningPlayerName;
+    FString OwningPlayerName{NoInit};
     FUniqueNetId OwningPlayerId;
     INT PingInMs;
 };
 
 class UOnlineProfileSettings : public UObject
 {
-public:
+    DECLARE_CLASS(UOnlineProfileSettings, UObject, UObject, 0x0, "Engine", "Engine")
+
     INT VersionNumber;
-    TArray<INT> ProfileSettingIds;
-    TArray<FOnlineProfileSetting> ProfileSettings;
-    TArray<FOnlineProfileSetting> DefaultSettings;
-    TArray<FIdToStringMapping> OwnerMappings;
-    TArray<FOnlineProfileSettingMetaData> ProfileMappings;
+    TArray<INT> ProfileSettingIds{NoInit};
+    TArray<FOnlineProfileSetting> ProfileSettings{NoInit};
+    TArray<FOnlineProfileSetting> DefaultSettings{NoInit};
+    TArray<FIdToStringMapping> OwnerMappings{NoInit};
+    TArray<FOnlineProfileSettingMetaData> ProfileMappings{NoInit};
     BYTE AsyncState;
 
     void execSetDefaultVersionNumber(FFrame& Stack, RESULT_DECL);
@@ -7333,30 +8071,33 @@ public:
 
 class UOnlineStats : public UObject
 {
-public:
-    TArray<FStringIdToStringMapping> ViewIdMappings;
+    DECLARE_CLASS(UOnlineStats, UObject, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FStringIdToStringMapping> ViewIdMappings{NoInit};
 };
 
 class UOnlineStatsRead : public UOnlineStats
 {
-public:
+    DECLARE_CLASS(UOnlineStatsRead, UOnlineStats, UObject, 0x1, "Engine", "Engine")
+
     INT ViewId;
-    TArray<INT> ColumnIds;
+    TArray<INT> ColumnIds{NoInit};
     INT TotalRowsInView;
-    TArray<FOnlineStatsRow> Rows;
-    TArray<FColumnMetaData> ColumnMappings;
-    FScriptDelegate __OnStatsReadComplete__Delegate;
+    TArray<FOnlineStatsRow> Rows{NoInit};
+    TArray<FColumnMetaData> ColumnMappings{NoInit};
+    FScriptDelegate __OnStatsReadComplete__Delegate{NoInit};
 };
 
 class UOnlineStatsWrite : public UOnlineStats
 {
-public:
-    TArray<FStringIdToStringMapping> StatMappings;
-    TArray<FSettingsProperty> Properties;
-    TArray<INT> ViewIds;
-    TArray<INT> ArbitratedViewIds;
+    DECLARE_CLASS(UOnlineStatsWrite, UOnlineStats, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FStringIdToStringMapping> StatMappings{NoInit};
+    TArray<FSettingsProperty> Properties{NoInit};
+    TArray<INT> ViewIds{NoInit};
+    TArray<INT> ArbitratedViewIds{NoInit};
     INT RatingId;
-    FScriptDelegate __OnStatsWriteComplete__Delegate;
+    FScriptDelegate __OnStatsWriteComplete__Delegate{NoInit};
 
     void execDecrementIntStat(FFrame& Stack, RESULT_DECL);
     void execDecrementFloatStat(FFrame& Stack, RESULT_DECL);
@@ -7370,28 +8111,33 @@ public:
 
 class UParticleEmitterInstance : public UObject
 {
-public:
+    DECLARE_CLASS(UParticleEmitterInstance, UObject, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleBeam2EmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleBeam2EmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleBeamEmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleBeamEmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleDataManager : public UObject
 {
-public:
+    DECLARE_CLASS(UParticleDataManager, UObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleEmitter : public UObject
 {
-public:
-    FName EmitterName;
+    DECLARE_CLASS(UParticleEmitter, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FName EmitterName{NoInit};
     BITFIELD UseLocalSpace : 1;
     BITFIELD KillOnDeactivate : 1;
     BITFIELD bKillOnCompleted : 1;
@@ -7399,58 +8145,62 @@ public:
     BITFIELD DirectUV : 1;
     BITFIELD bEnabled : 1;
     BITFIELD ConvertedModules : 1;
-    FRawDistributionFloat SpawnRate;
+    FRawDistributionFloat SpawnRate{NoInit};
     FLOAT EmitterDuration;
     INT EmitterLoops;
     class UParticleModuleRequired* RequiredModule;
     BYTE ParticleBurstMethod;
     BYTE InterpolationMethod;
     BYTE EmitterRenderMode;
-    TArray<FParticleBurst> BurstList;
+    TArray<FParticleBurst> BurstList{NoInit};
     INT SubImages_Horizontal;
     INT SubImages_Vertical;
     FLOAT RandomImageTime;
     INT RandomImageChanges;
     INT SubUVDataOffset;
     FColor EmitterEditorColor;
-    TArray<class UParticleLODLevel*> LODLevels;
-    TArray<class UParticleModule*> Modules;
+    TArray<class UParticleLODLevel*> LODLevels{NoInit};
+    TArray<class UParticleModule*> Modules{NoInit};
     class UParticleModule* TypeDataModule;
-    TArray<class UParticleModule*> SpawnModules;
-    TArray<class UParticleModule*> UpdateModules;
+    TArray<class UParticleModule*> SpawnModules{NoInit};
+    TArray<class UParticleModule*> UpdateModules{NoInit};
     INT PeakActiveParticles;
-    TArray<FLOAT> LODSpawnRatios;
+    TArray<FLOAT> LODSpawnRatios{NoInit};
     INT InitialAllocationCount;
 };
 
 class UParticleLODLevel : public UObject
 {
-public:
+    DECLARE_CLASS(UParticleLODLevel, UObject, UObject, 0x0, "Engine", "Engine")
+
     INT Level;
     INT LevelSetting;
     BITFIELD bEnabled : 1;
     BITFIELD ConvertedModules : 1;
     class UParticleModuleRequired* RequiredModule;
-    TArray<class UParticleModule*> Modules;
+    TArray<class UParticleModule*> Modules{NoInit};
     class UParticleModule* TypeDataModule;
-    TArray<class UParticleModule*> SpawnModules;
-    TArray<class UParticleModule*> UpdateModules;
+    TArray<class UParticleModule*> SpawnModules{NoInit};
+    TArray<class UParticleModule*> UpdateModules{NoInit};
     INT PeakActiveParticles;
 };
 
 class UParticleMeshEmitter : public UParticleEmitter
 {
-public:
+    DECLARE_CLASS(UParticleMeshEmitter, UParticleEmitter, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleMeshEmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleMeshEmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleModule : public UObject
 {
-public:
+    DECLARE_CLASS(UParticleModule, UObject, UObject, 0x1, "Engine", "Engine")
+
     BITFIELD bSpawnModule : 1;
     BITFIELD bUpdateModule : 1;
     BITFIELD bCurvesAsColor : 1;
@@ -7463,55 +8213,62 @@ public:
 
 class UParticleModuleAccelerationBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleAccelerationBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleAcceleration : public UParticleModuleAccelerationBase
 {
-public:
-    FRawDistributionVector Acceleration;
+    DECLARE_CLASS(UParticleModuleAcceleration, UParticleModuleAccelerationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector Acceleration{NoInit};
 };
 
 class UParticleModuleAccelerationOverLifetime : public UParticleModuleAccelerationBase
 {
-public:
-    FRawDistributionVector AccelOverLife;
+    DECLARE_CLASS(UParticleModuleAccelerationOverLifetime, UParticleModuleAccelerationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector AccelOverLife{NoInit};
 };
 
 class UParticleModuleAttractorBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleAttractorBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleAttractorLine : public UParticleModuleAttractorBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleAttractorLine, UParticleModuleAttractorBase, UObject, 0x0, "Engine", "Engine")
+
     FVector EndPoint0;
     FVector EndPoint1;
-    FRawDistributionFloat Range;
-    FRawDistributionFloat Strength;
+    FRawDistributionFloat Range{NoInit};
+    FRawDistributionFloat Strength{NoInit};
 };
 
 class UParticleModuleAttractorParticle : public UParticleModuleAttractorBase
 {
-public:
-    FName EmitterName;
-    FRawDistributionFloat Range;
+    DECLARE_CLASS(UParticleModuleAttractorParticle, UParticleModuleAttractorBase, UObject, 0x0, "Engine", "Engine")
+
+    FName EmitterName{NoInit};
+    FRawDistributionFloat Range{NoInit};
     BITFIELD bStrengthByDistance : 1;
     BITFIELD bAffectBaseVelocity : 1;
     BITFIELD bRenewSource : 1;
     BITFIELD bInheritSourceVel : 1;
-    FRawDistributionFloat Strength;
+    FRawDistributionFloat Strength{NoInit};
     BYTE SelectionMethod;
     INT LastSelIndex;
 };
 
 class UParticleModuleAttractorPoint : public UParticleModuleAttractorBase
 {
-public:
-    FRawDistributionVector Position;
-    FRawDistributionFloat Range;
-    FRawDistributionFloat Strength;
+    DECLARE_CLASS(UParticleModuleAttractorPoint, UParticleModuleAttractorBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector Position{NoInit};
+    FRawDistributionFloat Range{NoInit};
+    FRawDistributionFloat Strength{NoInit};
     BITFIELD StrengthByDistance : 1;
     BITFIELD bAffectBaseVelocity : 1;
     BITFIELD bOverrideVelocity : 1;
@@ -7519,12 +8276,14 @@ public:
 
 class UParticleModuleBeamBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleBeamBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleBeamNoise : public UParticleModuleBeamBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleBeamNoise, UParticleModuleBeamBase, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bNoise : 1;
     BITFIELD bLowFreq_Enabled : 1;
     BITFIELD bNRScaleEmitterTime : 1;
@@ -7535,138 +8294,155 @@ public:
     BITFIELD bUseNoiseTangents : 1;
     BITFIELD bTargetNoise : 1;
     INT Frequency;
-    FRawDistributionVector NoiseRange;
-    FRawDistributionFloat NoiseRangeScale;
-    FRawDistributionVector NoiseSpeed;
+    FRawDistributionVector NoiseRange{NoInit};
+    FRawDistributionFloat NoiseRangeScale{NoInit};
+    FRawDistributionVector NoiseSpeed{NoInit};
     FLOAT NoiseLockRadius;
     FLOAT NoiseLockTime;
     FLOAT NoiseTension;
-    FRawDistributionFloat NoiseTangentStrength;
+    FRawDistributionFloat NoiseTangentStrength{NoInit};
     INT NoiseTessellation;
 };
 
 class UParticleModuleBeamSource : public UParticleModuleBeamBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleBeamSource, UParticleModuleBeamBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE SourceMethod;
     BYTE SourceTangentMethod;
-    FName SourceName;
+    FName SourceName{NoInit};
     BITFIELD bSourceAbsolute : 1;
     BITFIELD bLockSource : 1;
     BITFIELD bLockSourceTangent : 1;
     BITFIELD bLockSourceStength : 1;
-    FRawDistributionVector Source;
-    FRawDistributionVector SourceTangent;
-    FRawDistributionFloat SourceStrength;
+    FRawDistributionVector Source{NoInit};
+    FRawDistributionVector SourceTangent{NoInit};
+    FRawDistributionFloat SourceStrength{NoInit};
 };
 
 class UParticleModuleBeamTarget : public UParticleModuleBeamBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleBeamTarget, UParticleModuleBeamBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE TargetMethod;
     BYTE TargetTangentMethod;
-    FName TargetName;
-    FRawDistributionVector Target;
+    FName TargetName{NoInit};
+    FRawDistributionVector Target{NoInit};
     BITFIELD bTargetAbsolute : 1;
     BITFIELD bLockTarget : 1;
     BITFIELD bLockTargetTangent : 1;
     BITFIELD bLockTargetStength : 1;
-    FRawDistributionVector TargetTangent;
-    FRawDistributionFloat TargetStrength;
+    FRawDistributionVector TargetTangent{NoInit};
+    FRawDistributionFloat TargetStrength{NoInit};
     FLOAT LockRadius;
 };
 
 class UParticleModuleCollisionBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleCollisionBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleCollision : public UParticleModuleCollisionBase
 {
-public:
-    FRawDistributionVector DampingFactor;
-    FRawDistributionVector DampingFactorRotation;
-    FRawDistributionFloat MaxCollisions;
+    DECLARE_CLASS(UParticleModuleCollision, UParticleModuleCollisionBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector DampingFactor{NoInit};
+    FRawDistributionVector DampingFactorRotation{NoInit};
+    FRawDistributionFloat MaxCollisions{NoInit};
     BYTE CollisionCompletionOption;
+    BITFIELD : 0;
     BITFIELD bApplyPhysics : 1;
     BITFIELD bPawnsDoNotDecrementCount : 1;
     BITFIELD bOnlyVerticalNormalsDecrementCount : 1;
-    FRawDistributionFloat ParticleMass;
+    FRawDistributionFloat ParticleMass{NoInit};
     FLOAT VerticalFudgeFactor;
 };
 
 class UParticleModuleColorBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleColorBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleColor : public UParticleModuleColorBase
 {
-public:
-    FRawDistributionVector StartColor;
-    FRawDistributionFloat StartAlpha;
+    DECLARE_CLASS(UParticleModuleColor, UParticleModuleColorBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector StartColor{NoInit};
+    FRawDistributionFloat StartAlpha{NoInit};
     BITFIELD bClampAlpha : 1;
 };
 
 class UParticleModuleColorByParameter : public UParticleModuleColorBase
 {
-public:
-    FName ColorParam;
+    DECLARE_CLASS(UParticleModuleColorByParameter, UParticleModuleColorBase, UObject, 0x0, "Engine", "Engine")
+
+    FName ColorParam{NoInit};
     FColor DefaultColor;
 };
 
 class UParticleModuleColorOverLife : public UParticleModuleColorBase
 {
-public:
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
+    DECLARE_CLASS(UParticleModuleColorOverLife, UParticleModuleColorBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
     BITFIELD bClampAlpha : 1;
 };
 
 class UParticleModuleColorScaleOverLife : public UParticleModuleColorBase
 {
-public:
-    FRawDistributionVector ColorScaleOverLife;
-    FRawDistributionFloat AlphaScaleOverLife;
+    DECLARE_CLASS(UParticleModuleColorScaleOverLife, UParticleModuleColorBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector ColorScaleOverLife{NoInit};
+    FRawDistributionFloat AlphaScaleOverLife{NoInit};
     BITFIELD bEmitterTime : 1;
 };
 
 class UParticleModuleLifetimeBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleLifetimeBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleLifetime : public UParticleModuleLifetimeBase
 {
-public:
-    FRawDistributionFloat Lifetime;
+    DECLARE_CLASS(UParticleModuleLifetime, UParticleModuleLifetimeBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
 };
 
 class UParticleModuleLocationBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleLocationBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleLocation : public UParticleModuleLocationBase
 {
-public:
-    FRawDistributionVector StartLocation;
+    DECLARE_CLASS(UParticleModuleLocation, UParticleModuleLocationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector StartLocation{NoInit};
 };
 
 class UParticleModuleLocationDirect : public UParticleModuleLocationBase
 {
-public:
-    FRawDistributionVector Location;
-    FRawDistributionVector LocationOffset;
-    FRawDistributionVector ScaleFactor;
-    FRawDistributionVector Direction;
+    DECLARE_CLASS(UParticleModuleLocationDirect, UParticleModuleLocationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector Location{NoInit};
+    FRawDistributionVector LocationOffset{NoInit};
+    FRawDistributionVector ScaleFactor{NoInit};
+    FRawDistributionVector Direction{NoInit};
 };
 
 class UParticleModuleLocationEmitter : public UParticleModuleLocationBase
 {
-public:
-    FName EmitterName;
+    DECLARE_CLASS(UParticleModuleLocationEmitter, UParticleModuleLocationBase, UObject, 0x0, "Engine", "Engine")
+
+    FName EmitterName{NoInit};
     BYTE SelectionMethod;
+    BITFIELD : 0;
     BITFIELD InheritSourceVelocity : 1;
     BITFIELD bInheritSourceRotation : 1;
     FLOAT InheritSourceVelocityScale;
@@ -7675,13 +8451,15 @@ public:
 
 class UParticleModuleLocationEmitterDirect : public UParticleModuleLocationBase
 {
-public:
-    FName EmitterName;
+    DECLARE_CLASS(UParticleModuleLocationEmitterDirect, UParticleModuleLocationBase, UObject, 0x0, "Engine", "Engine")
+
+    FName EmitterName{NoInit};
 };
 
 class UParticleModuleLocationPrimitiveBase : public UParticleModuleLocationBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleLocationPrimitiveBase, UParticleModuleLocationBase, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD Positive_X : 1;
     BITFIELD Positive_Y : 1;
     BITFIELD Positive_Z : 1;
@@ -7690,62 +8468,71 @@ public:
     BITFIELD Negative_Z : 1;
     BITFIELD SurfaceOnly : 1;
     BITFIELD Velocity : 1;
-    FRawDistributionFloat VelocityScale;
-    FRawDistributionVector StartLocation;
+    FRawDistributionFloat VelocityScale{NoInit};
+    FRawDistributionVector StartLocation{NoInit};
 };
 
 class UParticleModuleLocationPrimitiveCylinder : public UParticleModuleLocationPrimitiveBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleLocationPrimitiveCylinder, UParticleModuleLocationPrimitiveBase, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD RadialVelocity : 1;
-    FRawDistributionFloat StartRadius;
-    FRawDistributionFloat StartHeight;
+    FRawDistributionFloat StartRadius{NoInit};
+    FRawDistributionFloat StartHeight{NoInit};
     BYTE HeightAxis;
 };
 
 class UParticleModuleLocationPrimitiveSphere : public UParticleModuleLocationPrimitiveBase
 {
-public:
-    FRawDistributionFloat StartRadius;
+    DECLARE_CLASS(UParticleModuleLocationPrimitiveSphere, UParticleModuleLocationPrimitiveBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat StartRadius{NoInit};
 };
 
 class UParticleModuleRotationBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleRotationBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleMeshRotation : public UParticleModuleRotationBase
 {
-public:
-    FRawDistributionVector StartRotation;
+    DECLARE_CLASS(UParticleModuleMeshRotation, UParticleModuleRotationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector StartRotation{NoInit};
     BITFIELD bInheritParent : 1;
 };
 
 class UParticleModuleRotationRateBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleRotationRateBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleMeshRotationRate : public UParticleModuleRotationRateBase
 {
-public:
-    FRawDistributionVector StartRotationRate;
+    DECLARE_CLASS(UParticleModuleMeshRotationRate, UParticleModuleRotationRateBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector StartRotationRate{NoInit};
 };
 
 class UParticleModuleOrientationBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleOrientationBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleOrientationAxisLock : public UParticleModuleOrientationBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleOrientationAxisLock, UParticleModuleOrientationBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE LockAxisFlags;
 };
 
 class UParticleModuleRequired : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleRequired, UParticleModule, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bUseLocalSpace : 1;
     BITFIELD bKillOnDeactivate : 1;
     BITFIELD bKillOnCompleted : 1;
@@ -7759,11 +8546,11 @@ public:
     FLOAT EmitterDurationLow;
     INT EmitterLoops;
     INT MaxDrawCount;
-    FRawDistributionFloat SpawnRate;
+    FRawDistributionFloat SpawnRate{NoInit};
     BYTE ParticleBurstMethod;
     BYTE InterpolationMethod;
     BYTE EmitterRenderMode;
-    TArray<FParticleBurst> BurstList;
+    TArray<FParticleBurst> BurstList{NoInit};
     FLOAT EmitterDelay;
     INT SubImages_Horizontal;
     INT SubImages_Vertical;
@@ -7774,44 +8561,51 @@ public:
 
 class UParticleModuleRotation : public UParticleModuleRotationBase
 {
-public:
-    FRawDistributionFloat StartRotation;
+    DECLARE_CLASS(UParticleModuleRotation, UParticleModuleRotationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat StartRotation{NoInit};
 };
 
 class UParticleModuleRotationOverLifetime : public UParticleModuleRotationBase
 {
-public:
-    FRawDistributionFloat RotationOverLife;
+    DECLARE_CLASS(UParticleModuleRotationOverLifetime, UParticleModuleRotationBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat RotationOverLife{NoInit};
     BITFIELD Scale : 1;
 };
 
 class UParticleModuleRotationRate : public UParticleModuleRotationRateBase
 {
-public:
-    FRawDistributionFloat StartRotationRate;
+    DECLARE_CLASS(UParticleModuleRotationRate, UParticleModuleRotationRateBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat StartRotationRate{NoInit};
 };
 
 class UParticleModuleRotationRateMultiplyLife : public UParticleModuleRotationRateBase
 {
-public:
-    FRawDistributionFloat LifeMultiplier;
+    DECLARE_CLASS(UParticleModuleRotationRateMultiplyLife, UParticleModuleRotationRateBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat LifeMultiplier{NoInit};
 };
 
 class UParticleModuleSizeBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleSizeBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleSize : public UParticleModuleSizeBase
 {
-public:
-    FRawDistributionVector StartSize;
+    DECLARE_CLASS(UParticleModuleSize, UParticleModuleSizeBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector StartSize{NoInit};
 };
 
 class UParticleModuleSizeMultiplyLife : public UParticleModuleSizeBase
 {
-public:
-    FRawDistributionVector LifeMultiplier;
+    DECLARE_CLASS(UParticleModuleSizeMultiplyLife, UParticleModuleSizeBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector LifeMultiplier{NoInit};
     BITFIELD MultiplyX : 1;
     BITFIELD MultiplyY : 1;
     BITFIELD MultiplyZ : 1;
@@ -7819,8 +8613,9 @@ public:
 
 class UParticleModuleSizeMultiplyVelocity : public UParticleModuleSizeBase
 {
-public:
-    FRawDistributionVector VelocityMultiplier;
+    DECLARE_CLASS(UParticleModuleSizeMultiplyVelocity, UParticleModuleSizeBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector VelocityMultiplier{NoInit};
     BITFIELD MultiplyX : 1;
     BITFIELD MultiplyY : 1;
     BITFIELD MultiplyZ : 1;
@@ -7828,8 +8623,9 @@ public:
 
 class UParticleModuleSizeScale : public UParticleModuleSizeBase
 {
-public:
-    FRawDistributionVector SizeScale;
+    DECLARE_CLASS(UParticleModuleSizeScale, UParticleModuleSizeBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector SizeScale{NoInit};
     BITFIELD EnableX : 1;
     BITFIELD EnableY : 1;
     BITFIELD EnableZ : 1;
@@ -7837,49 +8633,56 @@ public:
 
 class UParticleModuleSubUVBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleSubUVBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleSubUV : public UParticleModuleSubUVBase
 {
-public:
-    FRawDistributionFloat SubImageIndex;
+    DECLARE_CLASS(UParticleModuleSubUV, UParticleModuleSubUVBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat SubImageIndex{NoInit};
 };
 
 class UParticleModuleSubUVDirect : public UParticleModuleSubUVBase
 {
-public:
-    FRawDistributionVector SubUVPosition;
-    FRawDistributionVector SubUVSize;
+    DECLARE_CLASS(UParticleModuleSubUVDirect, UParticleModuleSubUVBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector SubUVPosition{NoInit};
+    FRawDistributionVector SubUVSize{NoInit};
 };
 
 class UParticleModuleSubUVSelect : public UParticleModuleSubUVBase
 {
-public:
-    FRawDistributionVector SubImageSelect;
+    DECLARE_CLASS(UParticleModuleSubUVSelect, UParticleModuleSubUVBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector SubImageSelect{NoInit};
 };
 
 class UParticleModuleTrailBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleTrailBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleTrailSource : public UParticleModuleTrailBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTrailSource, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE SourceMethod;
     BYTE SelectionMethod;
-    FName SourceName;
-    FRawDistributionFloat SourceStrength;
+    FName SourceName{NoInit};
+    FRawDistributionFloat SourceStrength{NoInit};
     BITFIELD bLockSourceStength : 1;
     BITFIELD bInheritRotation : 1;
     INT SourceOffsetCount;
-    TArray<FVector> SourceOffsetDefaults;
+    TArray<FVector> SourceOffsetDefaults{NoInit};
 };
 
 class UParticleModuleTrailSpawn : public UParticleModuleTrailBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTrailSpawn, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE SpawnMethod;
     class UDistributionFloat* SpawnVelocity;
     FLOAT VelocityScale;
@@ -7890,27 +8693,30 @@ public:
 
 class UParticleModuleTrailTaper : public UParticleModuleTrailBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTrailTaper, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE TaperMethod;
-    FRawDistributionFloat TaperFactor;
+    FRawDistributionFloat TaperFactor{NoInit};
 };
 
 class UParticleModuleTypeDataBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleTypeDataBeam : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataBeam, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE BeamMethod;
     BYTE EndPointMethod;
-    FRawDistributionFloat Distance;
-    FRawDistributionVector EndPoint;
+    FRawDistributionFloat Distance{NoInit};
+    FRawDistributionVector EndPoint{NoInit};
     INT TessellationFactor;
-    FRawDistributionFloat EmitterStrength;
-    FRawDistributionFloat TargetStrength;
-    FRawDistributionVector EndPointDirection;
+    FRawDistributionFloat EmitterStrength{NoInit};
+    FRawDistributionFloat TargetStrength{NoInit};
+    FRawDistributionVector EndPointDirection{NoInit};
     INT TextureTile;
     BITFIELD RenderGeometry : 1;
     BITFIELD RenderDirectLine : 1;
@@ -7920,7 +8726,8 @@ public:
 
 class UParticleModuleTypeDataBeam2 : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataBeam2, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     BYTE BeamMethod;
     BYTE TaperMethod;
     INT TessellationFactor;
@@ -7941,37 +8748,40 @@ public:
     BITFIELD RenderDirectLine : 1;
     BITFIELD RenderLines : 1;
     BITFIELD RenderTessellation : 1;
-    FName BranchParentName;
-    FRawDistributionVector Source;
-    FRawDistributionFloat SourceStrength;
-    FName SourceName;
-    FRawDistributionFloat Distance;
-    FRawDistributionVector Target;
+    FName BranchParentName{NoInit};
+    FRawDistributionVector Source{NoInit};
+    FRawDistributionFloat SourceStrength{NoInit};
+    FName SourceName{NoInit};
+    FRawDistributionFloat Distance{NoInit};
+    FRawDistributionVector Target{NoInit};
     FLOAT LockRadius;
-    FRawDistributionFloat TargetStrength;
-    FName TargetName;
-    TArray<FBeamTargetData> MultipleTargets;
+    FRawDistributionFloat TargetStrength{NoInit};
+    FName TargetName{NoInit};
+    TArray<FBeamTargetData> MultipleTargets{NoInit};
     INT Frequency;
-    FRawDistributionVector NoiseRange;
-    FRawDistributionVector NoiseSpeed;
+    FRawDistributionVector NoiseRange{NoInit};
+    FRawDistributionVector NoiseSpeed{NoInit};
     FLOAT NoiseLockTime;
     FLOAT NoiseTension;
-    FRawDistributionFloat TaperFactor;
-    FRawDistributionFloat TaperScale;
+    FRawDistributionFloat TaperFactor{NoInit};
+    FRawDistributionFloat TaperScale{NoInit};
 };
 
 class UParticleModuleTypeDataMesh : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataMesh, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     class UStaticMesh* Mesh;
     BITFIELD CastShadows : 1;
     BITFIELD DoCollisions : 1;
+    BITFIELD : 0;
     BYTE MeshAlignment;
 };
 
 class UParticleModuleTypeDataNxFluid : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataNxFluid, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     INT MaxParticles;
     FLOAT RestParticlesPerMeter;
     FLOAT RestDensity;
@@ -7988,6 +8798,7 @@ public:
     BYTE SimulationMethod;
     BYTE EmitterType;
     BYTE EmitterShape;
+    BITFIELD : 0;
     BITFIELD bCollisionMethodStatic : 1;
     BITFIELD bCollisionMethodDynamic : 1;
     BITFIELD bDensityAffectsDrawScale : 1;
@@ -8004,29 +8815,33 @@ public:
 
 class UParticleModuleTypeDataSubUV : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataSubUV, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     INT SubImages_Horizontal;
     INT SubImages_Vertical;
     BYTE InterpolationMethod;
+    BITFIELD : 0;
     BITFIELD DirectUV : 1;
 };
 
 class UParticleModuleTypeDataTrail : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataTrail, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD RenderGeometry : 1;
     BITFIELD RenderLines : 1;
     BITFIELD RenderTessellation : 1;
     BITFIELD Tapered : 1;
     BITFIELD SpawnByDistance : 1;
     INT TessellationFactor;
-    FRawDistributionFloat Tension;
+    FRawDistributionFloat Tension{NoInit};
     FVector SpawnDistance;
 };
 
 class UParticleModuleTypeDataTrail2 : public UParticleModuleTypeDataBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleTypeDataTrail2, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
+
     INT TessellationFactor;
     FLOAT TessellationFactorDistance;
     FLOAT TessellationStrength;
@@ -8042,54 +8857,59 @@ public:
 
 class UParticleModuleUberBase : public UParticleModule
 {
-public:
-    TArray<FName> RequiredModules;
+    DECLARE_CLASS(UParticleModuleUberBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
+    TArray<FName> RequiredModules{NoInit};
 };
 
 class UParticleModuleUberLTISIVCL : public UParticleModuleUberBase
 {
-public:
-    FRawDistributionFloat Lifetime;
-    FRawDistributionVector StartSize;
-    FRawDistributionVector StartVelocity;
-    FRawDistributionFloat StartVelocityRadial;
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
+    DECLARE_CLASS(UParticleModuleUberLTISIVCL, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
+    FRawDistributionVector StartSize{NoInit};
+    FRawDistributionVector StartVelocity{NoInit};
+    FRawDistributionFloat StartVelocityRadial{NoInit};
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
 };
 
 class UParticleModuleUberLTISIVCLIL : public UParticleModuleUberBase
 {
-public:
-    FRawDistributionFloat Lifetime;
-    FRawDistributionVector StartSize;
-    FRawDistributionVector StartVelocity;
-    FRawDistributionFloat StartVelocityRadial;
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
-    FRawDistributionVector StartLocation;
+    DECLARE_CLASS(UParticleModuleUberLTISIVCLIL, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
+    FRawDistributionVector StartSize{NoInit};
+    FRawDistributionVector StartVelocity{NoInit};
+    FRawDistributionFloat StartVelocityRadial{NoInit};
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
+    FRawDistributionVector StartLocation{NoInit};
 };
 
 class UParticleModuleUberLTISIVCLILIRSSBLIRR : public UParticleModuleUberBase
 {
-public:
-    FRawDistributionFloat Lifetime;
-    FRawDistributionVector StartSize;
-    FRawDistributionVector StartVelocity;
-    FRawDistributionFloat StartVelocityRadial;
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
-    FRawDistributionVector StartLocation;
-    FRawDistributionFloat StartRotation;
-    FRawDistributionVector SizeLifeMultiplier;
+    DECLARE_CLASS(UParticleModuleUberLTISIVCLILIRSSBLIRR, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
+    FRawDistributionVector StartSize{NoInit};
+    FRawDistributionVector StartVelocity{NoInit};
+    FRawDistributionFloat StartVelocityRadial{NoInit};
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
+    FRawDistributionVector StartLocation{NoInit};
+    FRawDistributionFloat StartRotation{NoInit};
+    FRawDistributionVector SizeLifeMultiplier{NoInit};
     BITFIELD SizeMultiplyX : 1;
     BITFIELD SizeMultiplyY : 1;
     BITFIELD SizeMultiplyZ : 1;
-    FRawDistributionFloat StartRotationRate;
+    FRawDistributionFloat StartRotationRate{NoInit};
 };
 
 class UParticleModuleUberRainDrops : public UParticleModuleUberBase
 {
-public:
+    DECLARE_CLASS(UParticleModuleUberRainDrops, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LifetimeMin;
     FLOAT LifetimeMax;
     FVector StartSizeMin;
@@ -8121,10 +8941,11 @@ public:
 
 class UParticleModuleUberRainImpacts : public UParticleModuleUberBase
 {
-public:
-    FRawDistributionFloat Lifetime;
-    FRawDistributionVector StartSize;
-    FRawDistributionVector StartRotation;
+    DECLARE_CLASS(UParticleModuleUberRainImpacts, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
+    FRawDistributionVector StartSize{NoInit};
+    FRawDistributionVector StartRotation{NoInit};
     BITFIELD bInheritParent : 1;
     BITFIELD MultiplyX : 1;
     BITFIELD MultiplyY : 1;
@@ -8139,110 +8960,124 @@ public:
     BITFIELD bSurfaceOnly : 1;
     BITFIELD bVelocity : 1;
     BITFIELD bRadialVelocity : 1;
-    FRawDistributionVector LifeMultiplier;
-    FRawDistributionFloat PC_VelocityScale;
-    FRawDistributionVector PC_StartLocation;
-    FRawDistributionFloat PC_StartRadius;
-    FRawDistributionFloat PC_StartHeight;
+    FRawDistributionVector LifeMultiplier{NoInit};
+    FRawDistributionFloat PC_VelocityScale{NoInit};
+    FRawDistributionVector PC_StartLocation{NoInit};
+    FRawDistributionFloat PC_StartRadius{NoInit};
+    FRawDistributionFloat PC_StartHeight{NoInit};
     BYTE PC_HeightAxis;
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
 };
 
 class UParticleModuleUberRainSplashA : public UParticleModuleUberBase
 {
-public:
-    FRawDistributionFloat Lifetime;
-    FRawDistributionVector StartSize;
-    FRawDistributionVector StartRotation;
+    DECLARE_CLASS(UParticleModuleUberRainSplashA, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
+    FRawDistributionVector StartSize{NoInit};
+    FRawDistributionVector StartRotation{NoInit};
     BITFIELD bInheritParent : 1;
     BITFIELD MultiplyX : 1;
     BITFIELD MultiplyY : 1;
     BITFIELD MultiplyZ : 1;
-    FRawDistributionVector LifeMultiplier;
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
+    FRawDistributionVector LifeMultiplier{NoInit};
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
 };
 
 class UParticleModuleUberRainSplashB : public UParticleModuleUberBase
 {
-public:
-    FRawDistributionFloat Lifetime;
-    FRawDistributionVector StartSize;
-    FRawDistributionVector ColorOverLife;
-    FRawDistributionFloat AlphaOverLife;
-    FRawDistributionVector LifeMultiplier;
+    DECLARE_CLASS(UParticleModuleUberRainSplashB, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Lifetime{NoInit};
+    FRawDistributionVector StartSize{NoInit};
+    FRawDistributionVector ColorOverLife{NoInit};
+    FRawDistributionFloat AlphaOverLife{NoInit};
+    FRawDistributionVector LifeMultiplier{NoInit};
     BITFIELD MultiplyX : 1;
     BITFIELD MultiplyY : 1;
     BITFIELD MultiplyZ : 1;
-    FRawDistributionFloat StartRotationRate;
+    FRawDistributionFloat StartRotationRate{NoInit};
 };
 
 class UParticleModuleVelocityBase : public UParticleModule
 {
-public:
+    DECLARE_CLASS(UParticleModuleVelocityBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UParticleModuleVelocity : public UParticleModuleVelocityBase
 {
-public:
-    FRawDistributionVector StartVelocity;
-    FRawDistributionFloat StartVelocityRadial;
+    DECLARE_CLASS(UParticleModuleVelocity, UParticleModuleVelocityBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector StartVelocity{NoInit};
+    FRawDistributionFloat StartVelocityRadial{NoInit};
 };
 
 class UParticleModuleVelocityInheritParent : public UParticleModuleVelocityBase
 {
-public:
-    FRawDistributionVector Scale;
+    DECLARE_CLASS(UParticleModuleVelocityInheritParent, UParticleModuleVelocityBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector Scale{NoInit};
 };
 
 class UParticleModuleVelocityOverLifetime : public UParticleModuleVelocityBase
 {
-public:
-    FRawDistributionVector VelOverLife;
+    DECLARE_CLASS(UParticleModuleVelocityOverLifetime, UParticleModuleVelocityBase, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionVector VelOverLife{NoInit};
     BITFIELD Absolute : 1;
 };
 
 class UParticleSpriteEmitter : public UParticleEmitter
 {
-public:
+    DECLARE_CLASS(UParticleSpriteEmitter, UParticleEmitter, UObject, 0x0, "Engine", "Engine")
+
     BYTE ScreenAlignment;
     class UMaterialInstance* Material;
 };
 
 class UParticleSpriteEmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleSpriteEmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleSpriteNxFluidEmitterInstance : public UParticleSpriteEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleSpriteNxFluidEmitterInstance, UParticleSpriteEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleSpriteSubUVEmitter : public UParticleSpriteEmitter
 {
-public:
+    DECLARE_CLASS(UParticleSpriteSubUVEmitter, UParticleSpriteEmitter, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleSpriteSubUVEmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleSpriteSubUVEmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleTrail2EmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleTrail2EmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UParticleTrailEmitterInstance : public UParticleEmitterInstance
 {
-public:
+    DECLARE_CLASS(UParticleTrailEmitterInstance, UParticleEmitterInstance, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APawn : public AActor
 {
-public:
+    DECLARE_CLASS(APawn, AActor, UObject, 0x805, "Engine", "Game")
+
     FLOAT MaxStepHeight;
     FLOAT MaxJumpHeight;
     FLOAT WalkableFloorZ;
@@ -8363,12 +9198,12 @@ public:
     FLOAT noise2loudness;
     FLOAT SoundDampening;
     FLOAT DamageScaling;
-    FString MenuName;
+    FString MenuName{NoInit};
     class UClass* ControllerClass;
     class APlayerReplicationInfo* PlayerReplicationInfo;
     class ALadderVolume* OnLadder;
-    FName LandMovementState;
-    FName WaterMovementState;
+    FName LandMovementState{NoInit};
+    FName WaterMovementState{NoInit};
     class APlayerStart* LastStartSpot;
     FLOAT LastStartTime;
     FVector TakeHitLocation;
@@ -8413,7 +9248,8 @@ public:
 
 class UPhysicalMaterial : public UObject
 {
-public:
+    DECLARE_CLASS(UPhysicalMaterial, UObject, UObject, 0x0, "Engine", "Engine")
+
     INT MaterialIndex;
     FLOAT Friction;
     FLOAT Restitution;
@@ -8436,25 +9272,28 @@ public:
 
 class UPhysicalMaterialPropertyBase : public UObject
 {
-public:
+    DECLARE_CLASS(UPhysicalMaterialPropertyBase, UObject, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UPhysicsAsset : public UObject
 {
-public:
+    DECLARE_CLASS(UPhysicsAsset, UObject, UObject, 0x0, "Engine", "Engine")
+
     class USkeletalMesh* DefaultSkelMesh;
-    TArray<class URB_BodySetup*> BodySetup;
-    TArray<class URB_ConstraintSetup*> ConstraintSetup;
+    TArray<class URB_BodySetup*> BodySetup{NoInit};
+    TArray<class URB_ConstraintSetup*> ConstraintSetup{NoInit};
     class UPhysicsAssetInstance* DefaultInstance;
 };
 
 class UPhysicsAssetInstance : public UObject
 {
-public:
+    DECLARE_CLASS(UPhysicsAssetInstance, UObject, UObject, 0x0, "Engine", "Engine")
+
     class AActor* Owner;
     INT RootBodyIndex;
-    TArray<class URB_BodyInstance*> Bodies;
-    TArray<class URB_ConstraintInstance*> Constraints;
+    TArray<class URB_BodyInstance*> Bodies{NoInit};
+    TArray<class URB_ConstraintInstance*> Constraints{NoInit};
     FMap_Mirror CollisionDisableTable;
     FLOAT LinearSpringScale;
     FLOAT LinearDampingScale;
@@ -8480,12 +9319,14 @@ public:
 
 class UPickupDataProvider : public UUIDynamicDataProvider
 {
-public:
+    DECLARE_CLASS(UPickupDataProvider, UUIDynamicDataProvider, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class APickupFactory : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(APickupFactory, ANavigationPoint, UObject, 0x801, "Engine", "Engine")
+
     BITFIELD bOnlyReplicateHidden : 1;
     BITFIELD bPickupHidden : 1;
     BITFIELD bPredictRespawns : 1;
@@ -8498,12 +9339,14 @@ public:
 
 class UPlayerDataProvider : public UUIDynamicDataProvider
 {
-public:
+    DECLARE_CLASS(UPlayerDataProvider, UUIDynamicDataProvider, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UPlayerInput : public UInput
 {
-public:
+    DECLARE_CLASS(UPlayerInput, UInput, APlayerController, 0xc, "Engine", "Input")
+
     BITFIELD bInvertMouse : 1;
     BITFIELD bWasForward : 1;
     BITFIELD bWasBack : 1;
@@ -8546,32 +9389,35 @@ public:
 
 class UPlayerOwnerDataProvider : public UPlayerDataProvider
 {
-public:
+    DECLARE_CLASS(UPlayerOwnerDataProvider, UPlayerDataProvider, UObject, 0x8, "Engine", "Engine")
+
     class UPlayerDataProvider* PlayerData;
 };
 
 class UPlayerOwnerDataStore : public UUIDataStore_GameState
 {
-public:
+    DECLARE_CLASS(UPlayerOwnerDataStore, UUIDataStore_GameState, UObject, 0x8, "Engine", "Engine")
+
     FPlayerDataProviderTypes ProviderTypes;
     class UPlayerOwnerDataProvider* PlayerData;
     class UCurrentWeaponDataProvider* CurrentWeapon;
-    TArray<class UWeaponDataProvider*> WeaponList;
-    TArray<class UPowerupDataProvider*> PowerupList;
+    TArray<class UWeaponDataProvider*> WeaponList{NoInit};
+    TArray<class UPowerupDataProvider*> PowerupList{NoInit};
 };
 
 class APlayerReplicationInfo : public AReplicationInfo
 {
-public:
+    DECLARE_CLASS(APlayerReplicationInfo, AReplicationInfo, UObject, 0x800, "Engine", "Engine")
+
     FLOAT Score;
     FLOAT Deaths;
     BYTE Ping;
     BYTE PacketLoss;
     class AActor* PlayerLocationHint;
     INT NumLives;
-    FString PlayerName;
-    FString OldName;
-    FString PreviousName;
+    FString PlayerName{NoInit};
+    FString OldName{NoInit};
+    FString PreviousName{NoInit};
     INT PlayerID;
     class ATeamInfo* Team;
     INT TeamID;
@@ -8588,14 +9434,14 @@ public:
     BITFIELD bIsInactive : 1;
     BITFIELD bControllerVibrationAllowed : 1;
     INT StartTime;
-    FString StringDead;
-    FString StringSpectating;
-    FString StringUnknown;
+    FString StringDead{NoInit};
+    FString StringSpectating{NoInit};
+    FString StringUnknown{NoInit};
     INT GoalsScored;
     INT Kills;
     class UClass* GameMessageClass;
     FLOAT ExactPing;
-    FString SavedNetworkAddress;
+    FString SavedNetworkAddress{NoInit};
     FUniqueNetId UniqueId;
 
     void execUpdatePing(FFrame& Stack, RESULT_DECL);
@@ -8604,25 +9450,29 @@ public:
 
 class UUISettingsProvider : public UUIPropertyDataProvider
 {
-public:
-    FName ProviderTag;
+    DECLARE_CLASS(UUISettingsProvider, UUIPropertyDataProvider, UObject, 0x9, "Engine", "Engine")
+
+    FName ProviderTag{NoInit};
 };
 
 class UPlayerSettingsProvider : public UUISettingsProvider
 {
-public:
+    DECLARE_CLASS(UPlayerSettingsProvider, UUISettingsProvider, UUIDataStore_PlayerSettings, 0x9, "Engine", "Engine")
+
 };
 
 class APlayerStart : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(APlayerStart, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bEnabled : 1;
     BITFIELD bPrimaryStart : 1;
 };
 
 class UPointLightComponent : public ULightComponent
 {
-public:
+    DECLARE_CLASS(UPointLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Radius;
     FLOAT FalloffExponent;
     FLOAT ShadowFalloffExponent;
@@ -8635,39 +9485,46 @@ public:
 
 class APointLight : public ALight
 {
-public:
+    DECLARE_CLASS(APointLight, ALight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APointLightMovable : public APointLight
 {
-public:
+    DECLARE_CLASS(APointLightMovable, APointLight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APointLightToggleable : public APointLight
 {
-public:
+    DECLARE_CLASS(APointLightToggleable, APointLight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APolyMarker : public AKeypoint
 {
-public:
+    DECLARE_CLASS(APolyMarker, AKeypoint, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APortalMarker : public ANavigationPoint
 {
-public:
+    DECLARE_CLASS(APortalMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
     class APortalTeleporter* MyPortal;
 };
 
 class ASceneCaptureActor : public AActor
 {
-public:
+    DECLARE_CLASS(ASceneCaptureActor, AActor, UObject, 0x1, "Engine", "Engine")
+
     class USceneCaptureComponent* SceneCapture;
 };
 
 class USceneCaptureComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(USceneCaptureComponent, UActorComponent, UObject, 0x1, "Engine", "Engine")
+
     BITFIELD bEnablePostProcess : 1;
     BITFIELD bEnableFog : 1;
     FColor ClearColor;
@@ -8680,21 +9537,24 @@ public:
 
 class USceneCaptureReflectComponent : public USceneCaptureComponent
 {
-public:
+    DECLARE_CLASS(USceneCaptureReflectComponent, USceneCaptureComponent, UObject, 0x0, "Engine", "Engine")
+
     class UTextureRenderTarget2D* TextureTarget;
     FLOAT ScaleFOV;
 };
 
 class ASceneCaptureReflectActor : public ASceneCaptureActor
 {
-public:
+    DECLARE_CLASS(ASceneCaptureReflectActor, ASceneCaptureActor, UObject, 0x0, "Engine", "Engine")
+
     class UStaticMeshComponent* StaticMesh;
     class UMaterialInstanceConstant* ReflectMaterialInst;
 };
 
 class USceneCapturePortalComponent : public USceneCaptureComponent
 {
-public:
+    DECLARE_CLASS(USceneCapturePortalComponent, USceneCaptureComponent, UObject, 0x0, "Engine", "Engine")
+
     class UTextureRenderTarget2D* TextureTarget;
     FLOAT ScaleFOV;
     class AActor* ViewDestination;
@@ -8704,12 +9564,14 @@ public:
 
 class ASceneCapturePortalActor : public ASceneCaptureReflectActor
 {
-public:
+    DECLARE_CLASS(ASceneCapturePortalActor, ASceneCaptureReflectActor, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class APortalTeleporter : public ASceneCapturePortalActor
 {
-public:
+    DECLARE_CLASS(APortalTeleporter, ASceneCapturePortalActor, UObject, 0x1, "Engine", "Engine")
+
     class APortalTeleporter* SisterPortal;
     INT TextureResolutionX;
     INT TextureResolutionY;
@@ -8726,49 +9588,55 @@ public:
 
 class UPostProcessChain : public UObject
 {
-public:
-    TArray<class UPostProcessEffect*> Effects;
+    DECLARE_CLASS(UPostProcessChain, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UPostProcessEffect*> Effects{NoInit};
 };
 
 class APotentialClimbWatcher : public AInfo
 {
-public:
+    DECLARE_CLASS(APotentialClimbWatcher, AInfo, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UPowerupDataProvider : public UInventoryDataProvider
 {
-public:
+    DECLARE_CLASS(UPowerupDataProvider, UInventoryDataProvider, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UPrefab : public UObject
 {
-public:
+    DECLARE_CLASS(UPrefab, UObject, UObject, 0x0, "Engine", "Engine")
+
     INT PrefabVersion;
-    TArray<class UObject*> PrefabArchetypes;
-    TArray<class UObject*> RemovedArchetypes;
+    TArray<class UObject*> PrefabArchetypes{NoInit};
+    TArray<class UObject*> RemovedArchetypes{NoInit};
     class USequence* PrefabSequence;
     class UTexture2D* PrefabPreview;
 };
 
 class APrefabInstance : public AActor
 {
-public:
+    DECLARE_CLASS(APrefabInstance, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UPrefab* TemplatePrefab;
     INT TemplateVersion;
-    FScriptMap ArchetypeToInstanceMap;
+    FScriptMap ArchetypeToInstanceMap{NoInit};
     class USequence* SequenceInstance;
     INT PI_PackageVersion;
     INT PI_LicenseePackageVersion;
-    TArray<BYTE> PI_Bytes;
-    TArray<class UObject*> PI_CompleteObjects;
-    TArray<class UObject*> PI_ReferencedObjects;
-    TArray<FString> PI_SavedNames;
-    FScriptMap PI_ObjectMap;
+    TArray<BYTE> PI_Bytes{NoInit};
+    TArray<class UObject*> PI_CompleteObjects{NoInit};
+    TArray<class UObject*> PI_ReferencedObjects{NoInit};
+    TArray<FString> PI_SavedNames{NoInit};
+    FScriptMap PI_ObjectMap{NoInit};
 };
 
 class AProjectile : public AActor
 {
-public:
+    DECLARE_CLASS(AProjectile, AActor, UObject, 0x1, "Engine", "Engine")
+
     FLOAT Speed;
     FLOAT MaxSpeed;
     BITFIELD bSwitchToZeroCollision : 1;
@@ -8790,12 +9658,14 @@ public:
 
 class UProscribedReachSpec : public UReachSpec
 {
-public:
+    DECLARE_CLASS(UProscribedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class URB_BodyInstance : public UObject
 {
-public:
+    DECLARE_CLASS(URB_BodyInstance, UObject, UObject, 0x0, "Engine", "Engine")
+
     class UPrimitiveComponent* OwnerComponent;
     INT BodyIndex;
     FVector Velocity;
@@ -8826,8 +9696,9 @@ public:
 
 class URB_BodySetup : public UKMeshProps
 {
-public:
-    FName BoneName;
+    DECLARE_CLASS(URB_BodySetup, UKMeshProps, UObject, 0x0, "Engine", "Engine")
+
+    FName BoneName{NoInit};
     BITFIELD bFixed : 1;
     BITFIELD bNoCollision : 1;
     BITFIELD bBlockZeroExtent : 1;
@@ -8836,22 +9707,24 @@ public:
     BITFIELD bAlwaysFullAnimWeight : 1;
     class UPhysicalMaterial* PhysMaterial;
     FLOAT MassScale;
-    TArray<void*> CollisionGeom;
-    TArray<FVector> CollisionGeomScale3D;
-    TArray<FVector> PreCachedPhysScale;
-    TArray<FKCachedConvexData> PreCachedPhysData;
+    TArray<void*> CollisionGeom{NoInit};
+    TArray<FVector> CollisionGeomScale3D{NoInit};
+    TArray<FVector> PreCachedPhysScale{NoInit};
+    TArray<FKCachedConvexData> PreCachedPhysData{NoInit};
     INT PreCachedPhysDataVersion;
 };
 
 class URB_ConstraintDrawComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(URB_ConstraintDrawComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstance* LimitMaterial;
 };
 
 class URB_ConstraintInstance : public UObject
 {
-public:
+    DECLARE_CLASS(URB_ConstraintInstance, UObject, UObject, 0x0, "Engine", "Engine")
+
     class AActor* Owner;
     class UPrimitiveComponent* OwnerComponent;
     INT ConstraintIndex;
@@ -8898,7 +9771,8 @@ public:
 
 class ARB_ConstraintActor : public AActor
 {
-public:
+    DECLARE_CLASS(ARB_ConstraintActor, AActor, UObject, 0x1, "Engine", "Engine")
+
     class AActor* ConstraintActor1;
     class AActor* ConstraintActor2;
     class URB_ConstraintSetup* ConstraintSetup;
@@ -8915,10 +9789,11 @@ public:
 
 class URB_ConstraintSetup : public UObject
 {
-public:
-    FName JointName;
-    FName ConstraintBone1;
-    FName ConstraintBone2;
+    DECLARE_CLASS(URB_ConstraintSetup, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FName JointName{NoInit};
+    FName ConstraintBone1{NoInit};
+    FName ConstraintBone2{NoInit};
     FVector Pos1;
     FVector PriAxis1;
     FVector SecAxis1;
@@ -8955,19 +9830,22 @@ public:
 
 class URB_BSJointSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_BSJointSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class URB_DistanceJointSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_DistanceJointSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class URB_Handle : public UActorComponent
 {
-public:
+    DECLARE_CLASS(URB_Handle, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     class UPrimitiveComponent* GrabbedComponent;
-    FName GrabbedBoneName;
+    FName GrabbedBoneName{NoInit};
     INT SceneIndex;
     BITFIELD bInHardware : 1;
     BITFIELD bRotationConstrained : 1;
@@ -8991,12 +9869,14 @@ public:
 
 class URB_HingeSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_HingeSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ARB_LineImpulseActor : public AActor
 {
-public:
+    DECLARE_CLASS(ARB_LineImpulseActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ImpulseStrength;
     FLOAT ImpulseRange;
     BITFIELD bVelChange : 1;
@@ -9009,27 +9889,32 @@ public:
 
 class URB_PrismaticSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_PrismaticSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class URB_PulleyJointSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_PulleyJointSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ARB_RadialForceActor : public AActor
 {
-public:
+    DECLARE_CLASS(ARB_RadialForceActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UDrawSphereComponent* RenderComponent;
     FLOAT ForceStrength;
     FLOAT ForceRadius;
     BYTE ForceFalloff;
+    BITFIELD : 0;
     BITFIELD bForceActive : 1;
 };
 
 class URB_RadialImpulseComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(URB_RadialImpulseComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
     BYTE ImpulseFalloff;
     FLOAT ImpulseStrength;
     FLOAT ImpulseRadius;
@@ -9041,7 +9926,8 @@ public:
 
 class ARB_RadialImpulseActor : public AActor
 {
-public:
+    DECLARE_CLASS(ARB_RadialImpulseActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UDrawSphereComponent* RenderComponent;
     class URB_RadialImpulseComponent* ImpulseComponent;
     BYTE ImpulseCount;
@@ -9049,16 +9935,18 @@ public:
 
 class URB_SkelJointSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_SkelJointSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class URB_Spring : public UActorComponent
 {
-public:
+    DECLARE_CLASS(URB_Spring, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     class UPrimitiveComponent* Component1;
-    FName BoneName1;
+    FName BoneName1{NoInit};
     class UPrimitiveComponent* Component2;
-    FName BoneName2;
+    FName BoneName2{NoInit};
     INT SceneIndex;
     BITFIELD bInHardware : 1;
     BITFIELD bEnableForceMassRatio : 1;
@@ -9068,7 +9956,7 @@ public:
     FLOAT SpringSaturateDist;
     FLOAT SpringMaxForce;
     FLOAT MaxForceMassRatio;
-    FInterpCurveFloat SpringMaxForceTimeScale;
+    FInterpCurveFloat SpringMaxForceTimeScale{NoInit};
     FLOAT DampSaturateVel;
     FLOAT DampMaxForce;
 
@@ -9077,31 +9965,36 @@ public:
 
 class URB_StayUprightSetup : public URB_ConstraintSetup
 {
-public:
+    DECLARE_CLASS(URB_StayUprightSetup, URB_ConstraintSetup, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ARB_Thruster : public AActor
 {
-public:
+    DECLARE_CLASS(ARB_Thruster, AActor, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bThrustEnabled : 1;
     FLOAT ThrustStrength;
 };
 
 class URouteRenderingComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(URouteRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ARoute : public AInfo
 {
-public:
+    DECLARE_CLASS(ARoute, AInfo, UObject, 0x0, "Engine", "Engine")
+
     BYTE RouteType;
-    TArray<FNavReference> NavList;
+    TArray<FNavReference> NavList{NoInit};
 };
 
 class ASavedMove : public AInfo
 {
-public:
+    DECLARE_CLASS(ASavedMove, AInfo, UObject, 0x0, "Engine", "Engine")
+
     class ASavedMove* NextMove;
     FLOAT TimeStamp;
     FLOAT Delta;
@@ -9111,6 +10004,7 @@ public:
     BITFIELD bDoubleJump : 1;
     BITFIELD bPreciseDestination : 1;
     BITFIELD bForceRMVelocity : 1;
+    BITFIELD : 0;
     BYTE DoubleClickMove;
     BYTE SavedPhysics;
     FVector StartLocation;
@@ -9128,14 +10022,16 @@ public:
 
 class USaveGameSummary : public UObject
 {
-public:
-    FName BaseLevel;
-    FString Description;
+    DECLARE_CLASS(USaveGameSummary, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FName BaseLevel{NoInit};
+    FString Description{NoInit};
 };
 
 class USceneCapture2DComponent : public USceneCaptureComponent
 {
-public:
+    DECLARE_CLASS(USceneCapture2DComponent, USceneCaptureComponent, UObject, 0x0, "Engine", "Engine")
+
     class UTextureRenderTarget2D* TextureTarget;
     FLOAT FieldOfView;
     FLOAT NearPlane;
@@ -9147,13 +10043,15 @@ public:
 
 class ASceneCapture2DActor : public ASceneCaptureActor
 {
-public:
+    DECLARE_CLASS(ASceneCapture2DActor, ASceneCaptureActor, UObject, 0x0, "Engine", "Engine")
+
     class UDrawFrustumComponent* DrawFrustum;
 };
 
 class USceneCaptureCubeMapComponent : public USceneCaptureComponent
 {
-public:
+    DECLARE_CLASS(USceneCaptureCubeMapComponent, USceneCaptureComponent, UObject, 0x0, "Engine", "Engine")
+
     class UTextureRenderTargetCube* TextureTarget;
     FLOAT NearPlane;
     FLOAT FarPlane;
@@ -9162,12 +10060,14 @@ public:
 
 class ASceneCaptureCubeMapActor : public ASceneCaptureActor
 {
-public:
+    DECLARE_CLASS(ASceneCaptureCubeMapActor, ASceneCaptureActor, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USceneCaptureParaboloidComponent : public USceneCaptureComponent
 {
-public:
+    DECLARE_CLASS(USceneCaptureParaboloidComponent, USceneCaptureComponent, UObject, 0x0, "Engine", "Engine")
+
     class UTextureRenderTarget* TextureTargets[2];
     FLOAT NearPlane;
     FLOAT FarPlane;
@@ -9175,15 +10075,17 @@ public:
 
 class USceneDataStore : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(USceneDataStore, UUIDataStore, UObject, 0x0, "Engine", "Engine")
+
     class UUIScene* OwnerScene;
     class UUIDynamicFieldProvider* SceneDataProvider;
 };
 
 class AScout : public APawn
 {
-public:
-    TArray<FPathSizeInfo> PathSizes;
+    DECLARE_CLASS(AScout, APawn, UObject, 0x4, "Engine", "Game")
+
+    TArray<FPathSizeInfo> PathSizes{NoInit};
     FLOAT TestJumpZ;
     FLOAT TestGroundSpeed;
     FLOAT TestMaxFallSpeed;
@@ -9195,13 +10097,15 @@ public:
 
 class UUIContainer : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIContainer, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     class UUIComp_AutoAlignment* AutoAlignment;
 };
 
 class UUIPanel : public UUIContainer
 {
-public:
+    DECLARE_CLASS(UUIPanel, UUIContainer, UObject, 0x0, "Engine", "Engine")
+
     class UUITexture* PanelBackground;
     FTextureCoordinates Coordinates;
 
@@ -9210,7 +10114,8 @@ public:
 
 class UUIComp_DrawString : public UUIComponent
 {
-public:
+    DECLARE_CLASS(UUIComp_DrawString, UUIComponent, UUIObject, 0x0, "Engine", "Engine")
+
     FScriptInterface SubscriberOwner;
     class UUIString* ValueString;
     class UClass* StringClass;
@@ -9230,9 +10135,10 @@ public:
 
 class UUIComp_DrawStringEditbox : public UUIComp_DrawString
 {
-public:
-    FString UserText;
-    FUIStringCaretParameters StringCaret;
+    DECLARE_CLASS(UUIComp_DrawStringEditbox, UUIComp_DrawString, UUIObject, 0x0, "Engine", "Engine")
+
+    FString UserText{NoInit};
+    FUIStringCaretParameters StringCaret{NoInit};
     void* CaretNode;
     INT FirstCharacterPosition;
     BITFIELD bRecalculateFirstCharacter : 1;
@@ -9241,52 +10147,58 @@ public:
 
 class UUIDataStoreSubscriber : public UInterface
 {
-public:
+    DECLARE_CLASS(UUIDataStoreSubscriber, UInterface, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIEditBox : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIEditBox, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
     class UUITexture* EditBoxBackground;
     FTextureCoordinates Coordinates;
-    FUIDataStoreBinding DataSource;
+    FUIDataStoreBinding DataSource{NoInit};
     class UUIComp_DrawStringEditbox* StringRenderComponent;
-    FString InitialValue;
+    FString InitialValue{NoInit};
     BITFIELD bReadOnly : 1;
     INT MaxCharacters;
     BYTE CharacterSet;
-    FScriptDelegate __OnSubmitText__Delegate;
+    FScriptDelegate __OnSubmitText__Delegate{NoInit};
 };
 
 class UUIImage : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIImage, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
-    FUIDataStoreBinding ImageDataSource;
+    FUIDataStoreBinding ImageDataSource{NoInit};
     class UUITexture* Image;
     FTextureCoordinates Coordinates;
 };
 
 class USequenceAction : public USequenceOp
 {
-public:
-    FName HandlerName;
+    DECLARE_CLASS(USequenceAction, USequenceOp, UObject, 0x1, "Engine", "Engine")
+
+    FName HandlerName{NoInit};
     BITFIELD bCallHandler : 1;
-    TArray<class UObject*> Targets;
+    TArray<class UObject*> Targets{NoInit};
 };
 
 class USeqAct_ActivateRemoteEvent : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ActivateRemoteEvent, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class AActor* Instigator;
-    FName EventName;
+    FName EventName{NoInit};
 };
 
 class USeqAct_Latent : public USequenceAction
 {
-public:
-    TArray<class AActor*> LatentActors;
+    DECLARE_CLASS(USeqAct_Latent, USequenceAction, UObject, 0x1, "Engine", "Engine")
+
+    TArray<class AActor*> LatentActors{NoInit};
     BITFIELD bAborted : 1;
 
     void execAbortFor(FFrame& Stack, RESULT_DECL);
@@ -9294,13 +10206,14 @@ public:
 
 class USeqAct_ActorFactory : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_ActorFactory, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bEnabled : 1;
     BITFIELD bIsSpawning : 1;
     BITFIELD bCheckSpawnCollision : 1;
     class UActorFactory* Factory;
     BYTE PointSelection;
-    TArray<class AActor*> SpawnPoints;
+    TArray<class AActor*> SpawnPoints{NoInit};
     INT SpawnCount;
     FLOAT SpawnDelay;
     INT LastSpawnIdx;
@@ -9310,30 +10223,35 @@ public:
 
 class USeqAct_ActorFactoryEx : public USeqAct_ActorFactory
 {
-public:
+    DECLARE_CLASS(USeqAct_ActorFactoryEx, USeqAct_ActorFactory, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_AIMoveToActor : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_AIMoveToActor, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bInterruptable : 1;
 };
 
 class USeqAct_ApplySoundNode : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ApplySoundNode, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class USoundCue* PlaySound;
     class USoundNode* ApplyNode;
 };
 
 class USeqAct_AttachToEvent : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_AttachToEvent, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_CameraLookAt : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_CameraLookAt, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bAffectCamera : 1;
     BITFIELD bAlwaysFocus : 1;
     BITFIELD bAdjustCamera : 1;
@@ -9346,15 +10264,16 @@ public:
     BITFIELD bCheckLineOfSight : 1;
     FVector2D InterpSpeedRange;
     FVector2D InFocusFOV;
-    FName FocusBoneName;
-    FString TextDisplay;
+    FName FocusBoneName{NoInit};
+    FString TextDisplay{NoInit};
     FLOAT TotalTime;
     FLOAT RemainingTime;
 };
 
 class USeqAct_CauseDamage : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_CauseDamage, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class UClass* DamageType;
     FLOAT Momentum;
     FLOAT DamageAmount;
@@ -9363,14 +10282,16 @@ public:
 
 class USeqAct_CommitMapChange : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_CommitMapChange, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_CrossFadeMusicTracks : public USequenceAction
 {
-public:
-    FName TrackBankName;
-    FName CurrTrackType;
+    DECLARE_CLASS(USeqAct_CrossFadeMusicTracks, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
+    FName TrackBankName{NoInit};
+    FName CurrTrackType{NoInit};
     class UAudioComponent* CurrPlayingTrack;
     FLOAT AdjustVolumeDuration;
     FLOAT AdjustVolumeLevel;
@@ -9381,7 +10302,8 @@ public:
 
 class USeqAct_Delay : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_Delay, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bDelayActive : 1;
     FLOAT DefaultDuration;
     FLOAT Duration;
@@ -9391,7 +10313,8 @@ public:
 
 class USeqAct_DelaySwitch : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_DelaySwitch, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     INT LinkCount;
     INT CurrentIdx;
     FLOAT SwitchDelay;
@@ -9400,13 +10323,15 @@ public:
 
 class USeqAct_FinishSequence : public USequenceAction
 {
-public:
-    FString OutputLabel;
+    DECLARE_CLASS(USeqAct_FinishSequence, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
+    FString OutputLabel{NoInit};
 };
 
 class USeqAct_ForceGarbageCollection : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_ForceGarbageCollection, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bWasGCTriggered : 1;
     INT FrameDelay;
     INT NumFramesToDelay;
@@ -9414,41 +10339,47 @@ public:
 
 class USeqAct_ForceMaterialMipsResident : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_ForceMaterialMipsResident, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ForceDuration;
-    TArray<class UMaterialInstance*> ForceMaterials;
+    TArray<class UMaterialInstance*> ForceMaterials{NoInit};
     FLOAT RemainingTime;
-    TArray<class UTexture2D*> ModifiedTextures;
+    TArray<class UTexture2D*> ModifiedTextures{NoInit};
 };
 
 class USeqAct_Gate : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Gate, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bOpen : 1;
 };
 
 class USeqAct_GetDistance : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_GetDistance, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Distance;
 };
 
 class USeqAct_GetProperty : public USequenceAction
 {
-public:
-    FName PropertyName;
+    DECLARE_CLASS(USeqAct_GetProperty, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
+    FName PropertyName{NoInit};
 };
 
 class USeqAct_GetVelocity : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_GetVelocity, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Velocity;
 };
 
 class USeqAct_Interp : public USeqAct_Latent
 {
-public:
-    FScriptMap SavedActorTransforms;
+    DECLARE_CLASS(USeqAct_Interp, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
+    FScriptMap SavedActorTransforms{NoInit};
     FLOAT PlayRate;
     FLOAT Position;
     FLOAT ForceStartPosition;
@@ -9464,9 +10395,9 @@ public:
     BITFIELD bForceStartPos : 1;
     BITFIELD bClientSideOnly : 1;
     BITFIELD bIsSkippable : 1;
-    TArray<class ACoverLink*> LinkedCover;
+    TArray<class ACoverLink*> LinkedCover{NoInit};
     class UInterpData* InterpData;
-    TArray<class UInterpGroupInst*> GroupInst;
+    TArray<class UInterpGroupInst*> GroupInst{NoInit};
     class AMatineeActor* ReplicatedActor;
 
     void execAddPlayerToDirectorTracks(FFrame& Stack, RESULT_DECL);
@@ -9475,7 +10406,8 @@ public:
 
 class USeqAct_IsAffectedByLightingChannel : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_IsAffectedByLightingChannel, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     FLightingChannelContainer LightingChannels;
     BITFIELD bAllChannelsMustMatch : 1;
     BITFIELD bAffectedByLight : 1;
@@ -9483,78 +10415,90 @@ public:
 
 class USeqAct_IsInObjectList : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_IsInObjectList, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bCheckForAllObjects : 1;
     BITFIELD bObjectFound : 1;
 };
 
 class USeqAct_LevelStreamingBase : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_LevelStreamingBase, USeqAct_Latent, UObject, 0x1, "Engine", "Engine")
+
     BITFIELD bMakeVisibleAfterLoad : 1;
     BITFIELD bShouldBlockOnLoad : 1;
 };
 
 class USeqAct_LevelStreaming : public USeqAct_LevelStreamingBase
 {
-public:
+    DECLARE_CLASS(USeqAct_LevelStreaming, USeqAct_LevelStreamingBase, UObject, 0x0, "Engine", "Engine")
+
     class ULevelStreamingKismet* Level;
-    FName LevelName;
+    FName LevelName{NoInit};
 };
 
 class USeqAct_LevelVisibility : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_LevelVisibility, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     class ULevelStreamingKismet* Level;
-    FName LevelName;
+    FName LevelName{NoInit};
 };
 
 class USeqAct_Log : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Log, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bOutputToScreen : 1;
     BITFIELD bIncludeObjComment : 1;
 };
 
 class USeqAct_SetSequenceVariable : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetSequenceVariable, USequenceAction, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class USeqAct_ModifyObjectList : public USeqAct_SetSequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqAct_ModifyObjectList, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     INT ListEntriesCount;
 };
 
 class USeqAct_MoveToActor : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_MoveToActor, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bInterruptable : 1;
 };
 
 class USeqAct_MultiLevelStreaming : public USeqAct_LevelStreamingBase
 {
-public:
-    TArray<FLevelStreamingNameCombo> Levels;
+    DECLARE_CLASS(USeqAct_MultiLevelStreaming, USeqAct_LevelStreamingBase, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FLevelStreamingNameCombo> Levels{NoInit};
 };
 
 class USeqAct_Nuke : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Nuke, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_PlayFaceFXAnim : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_PlayFaceFXAnim, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class UFaceFXAnimSet* FaceFXAnimSetRef;
-    FString FaceFXGroupName;
-    FString FaceFXAnimName;
+    FString FaceFXGroupName{NoInit};
+    FString FaceFXAnimName{NoInit};
 };
 
 class USeqAct_PlaySound : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_PlaySound, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     class USoundCue* PlaySound;
     FLOAT ExtraDelay;
     FLOAT SoundDuration;
@@ -9568,7 +10512,8 @@ public:
 
 class USeqAct_Possess : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Possess, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class APawn* PawnToPossess;
     BITFIELD bKillOldPawn : 1;
     BITFIELD bTryToLeaveVehicle : 1;
@@ -9576,53 +10521,61 @@ public:
 
 class USeqAct_PrepareMapChange : public USeqAct_Latent
 {
-public:
-    FName MainLevelName;
-    TArray<FName> InitiallyLoadedSecondaryLevelNames;
+    DECLARE_CLASS(USeqAct_PrepareMapChange, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
+    FName MainLevelName{NoInit};
+    TArray<FName> InitiallyLoadedSecondaryLevelNames{NoInit};
     BITFIELD bIsHighPriority : 1;
 };
 
 class USeqAct_Switch : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Switch, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     INT LinkCount;
     INT IncrementAmount;
     BITFIELD bLooping : 1;
     BITFIELD bAutoDisableLinks : 1;
-    TArray<INT> Indices;
+    TArray<INT> Indices{NoInit};
 };
 
 class USeqAct_RandomSwitch : public USeqAct_Switch
 {
-public:
+    DECLARE_CLASS(USeqAct_RandomSwitch, USeqAct_Switch, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_RangeSwitch : public USequenceAction
 {
-public:
-    TArray<FSwitchRange> Ranges;
+    DECLARE_CLASS(USeqAct_RangeSwitch, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FSwitchRange> Ranges{NoInit};
 };
 
 class USeqAct_SetBlockRigidBody : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetBlockRigidBody, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_SetBool : public USeqAct_SetSequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqAct_SetBool, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD DefaultValue : 1;
 };
 
 class USeqAct_SetCameraTarget : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetCameraTarget, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class AActor* CameraTarget;
 };
 
 class USeqAct_SetDOFParams : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_SetDOFParams, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT FalloffExponent;
     FLOAT BlurKernelSize;
     FLOAT MaxNearBlurAmount;
@@ -9645,52 +10598,59 @@ public:
 
 class USeqAct_SetFloat : public USeqAct_SetSequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqAct_SetFloat, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Target;
     FLOAT Value;
 };
 
 class USeqAct_SetInt : public USeqAct_SetSequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqAct_SetInt, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     INT Target;
     INT Value;
 };
 
 class USeqAct_SetMaterial : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetMaterial, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstance* NewMaterial;
     INT MaterialIndex;
 };
 
 class USeqAct_SetMatInstScalarParam : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetMatInstScalarParam, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstanceConstant* MatInst;
-    FName ParamName;
+    FName ParamName{NoInit};
     FLOAT ScalarValue;
 };
 
 class USeqAct_SetMatInstTexParam : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetMatInstTexParam, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstanceConstant* MatInst;
     class UTexture* NewTexture;
-    FName ParamName;
+    FName ParamName{NoInit};
 };
 
 class USeqAct_SetMatInstVectorParam : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetMatInstVectorParam, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     class UMaterialInstanceConstant* MatInst;
-    FName ParamName;
+    FName ParamName{NoInit};
     FLinearColor VectorValue;
 };
 
 class USeqAct_SetMotionBlurParams : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_SetMotionBlurParams, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT MotionBlurAmount;
     FLOAT InterpolateSeconds;
     FLOAT InterpolateElapsed;
@@ -9699,55 +10659,64 @@ public:
 
 class USeqAct_SetMusicTrack : public USequenceAction
 {
-public:
-    FName TrackBankName;
+    DECLARE_CLASS(USeqAct_SetMusicTrack, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
+    FName TrackBankName{NoInit};
 };
 
 class USeqAct_SetObject : public USeqAct_SetSequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqAct_SetObject, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     class UObject* DefaultValue;
     class UObject* Value;
 };
 
 class USeqAct_SetPhysics : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetPhysics, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BYTE newPhysics;
 };
 
 class USeqAct_SetRigidBodyIgnoreVehicles : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetRigidBodyIgnoreVehicles, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_SetString : public USeqAct_SetSequenceVariable
 {
-public:
-    FString Target;
-    FString Value;
+    DECLARE_CLASS(USeqAct_SetString, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
+
+    FString Target{NoInit};
+    FString Value{NoInit};
 };
 
 class USeqAct_Timer : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Timer, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ActivationTime;
     FLOAT Time;
 };
 
 class USeqAct_Toggle : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Toggle, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_ToggleDynamicChannel : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ToggleDynamicChannel, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqAct_Trace : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Trace, USequenceAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bTraceActors : 1;
     BITFIELD bTraceWorld : 1;
     FVector TraceExtent;
@@ -9759,48 +10728,56 @@ public:
 
 class USeqAct_WaitForLevelsVisible : public USeqAct_Latent
 {
-public:
-    TArray<FName> LevelNames;
+    DECLARE_CLASS(USeqAct_WaitForLevelsVisible, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FName> LevelNames{NoInit};
     BITFIELD bShouldBlockOnLoad : 1;
 };
 
 class USequenceCondition : public USequenceOp
 {
-public:
+    DECLARE_CLASS(USequenceCondition, USequenceOp, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class USeqCond_CompareBool : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_CompareBool, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqCond_CompareFloat : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_CompareFloat, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ValueA;
     FLOAT ValueB;
 };
 
 class USeqCond_CompareInt : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_CompareInt, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
     INT ValueA;
     INT ValueB;
 };
 
 class USeqCond_CompareObject : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_CompareObject, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqCond_GetServerType : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_GetServerType, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqCond_Increment : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_Increment, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
     INT IncrementAmount;
     INT ValueA;
     INT ValueB;
@@ -9808,7 +10785,8 @@ public:
 
 class USeqCond_IncrementFloat : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IncrementFloat, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
     FLOAT IncrementAmount;
     FLOAT ValueA;
     FLOAT ValueB;
@@ -9816,120 +10794,140 @@ public:
 
 class USeqCond_IsInCombat : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IsInCombat, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqCond_IsLoggedIn : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IsLoggedIn, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
     INT NumNeededLoggedIn;
 };
 
 class USeqCond_IsSameTeam : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IsSameTeam, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqCond_SwitchClass : public USequenceCondition
 {
-public:
-    TArray<FSwitchClassInfo> ClassArray;
+    DECLARE_CLASS(USeqCond_SwitchClass, USequenceCondition, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FSwitchClassInfo> ClassArray{NoInit};
 };
 
 class USeqEvent_AISeeEnemy : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_AISeeEnemy, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT MaxSightDistance;
 };
 
 class USeqEvent_ConstraintBroken : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_ConstraintBroken, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_Destroyed : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_Destroyed, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_GetInventory : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_GetInventory, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_LevelBeginning : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_LevelBeginning, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_LevelLoaded : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_LevelLoaded, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_LevelStartup : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_LevelStartup, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_Mover : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_Mover, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT StayOpenTime;
 };
 
 class USeqEvent_ProjectileLanded : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_ProjectileLanded, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT MaxDistance;
 };
 
 class USeqEvent_RemoteEvent : public USequenceEvent
 {
-public:
-    FName EventName;
+    DECLARE_CLASS(USeqEvent_RemoteEvent, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
+    FName EventName{NoInit};
 };
 
 class USeqEvent_RigidBodyCollision : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_RigidBodyCollision, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT MinCollisionVelocity;
 };
 
 class USeqEvent_SeeDeath : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_SeeDeath, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class USeqEvent_SequenceActivated : public USequenceEvent
 {
-public:
-    FString InputLabel;
+    DECLARE_CLASS(USeqEvent_SequenceActivated, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
+    FString InputLabel{NoInit};
 };
 
 class USeqEvent_Touch : public USequenceEvent
 {
-public:
-    TArray<class UClass*> ClassProximityTypes;
+    DECLARE_CLASS(USeqEvent_Touch, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UClass*> ClassProximityTypes{NoInit};
     BITFIELD bForceOverlapping : 1;
     BITFIELD bUseInstigator : 1;
-    TArray<class AActor*> TouchedList;
+    TArray<class AActor*> TouchedList{NoInit};
 
     void execCheckTouchActivate(FFrame& Stack, RESULT_DECL);
 };
 
 class USeqEvent_Used : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_Used, USequenceEvent, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bAimToInteract : 1;
     FLOAT InteractDistance;
-    FString InteractText;
+    FString InteractText{NoInit};
     class UTexture2D* InteractIcon;
 };
 
 class USequenceFrame : public USequenceObject
 {
-public:
+    DECLARE_CLASS(USequenceFrame, USequenceObject, UObject, 0x0, "Engine", "Engine")
+
     INT SizeX;
     INT SizeY;
     INT BorderWidth;
@@ -9944,124 +10942,142 @@ public:
 
 class USeqVar_Bool : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_Bool, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     INT bValue;
 };
 
 class USeqVar_External : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_External, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     class UClass* ExpectedType;
-    FString VariableLabel;
+    FString VariableLabel{NoInit};
 };
 
 class USeqVar_Float : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_Float, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     FLOAT FloatValue;
 };
 
 class USeqVar_Int : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_Int, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     INT IntValue;
 };
 
 class USeqVar_Object : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_Object, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     class UObject* ObjValue;
 };
 
 class USeqVar_MusicTrack : public USeqVar_Object
 {
-public:
-    FMusicTrackStruct MusicTrack;
+    DECLARE_CLASS(USeqVar_MusicTrack, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
+
+    FMusicTrackStruct MusicTrack{NoInit};
 };
 
 class USeqVar_MusicTrackBank : public USeqVar_Object
 {
-public:
-    TArray<FMusicTrackStruct> MusicTrackBank;
+    DECLARE_CLASS(USeqVar_MusicTrackBank, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FMusicTrackStruct> MusicTrackBank{NoInit};
 };
 
 class USeqVar_Named : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_Named, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     class UClass* ExpectedType;
-    FName FindVarName;
+    FName FindVarName{NoInit};
     BITFIELD bStatusIsOk : 1;
 };
 
 class USeqVar_ObjectList : public USeqVar_Object
 {
-public:
-    TArray<class UObject*> ObjList;
+    DECLARE_CLASS(USeqVar_ObjectList, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UObject*> ObjList{NoInit};
 };
 
 class USeqVar_ObjectVolume : public USeqVar_Object
 {
-public:
+    DECLARE_CLASS(USeqVar_ObjectVolume, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LastUpdateTime;
-    TArray<class UObject*> ContainedObjects;
-    TArray<class UClass*> ExcludeClassList;
+    TArray<class UObject*> ContainedObjects{NoInit};
+    TArray<class UClass*> ExcludeClassList{NoInit};
     BITFIELD bCollidingOnly : 1;
 };
 
 class USeqVar_Player : public USeqVar_Object
 {
-public:
-    TArray<class UObject*> Players;
+    DECLARE_CLASS(USeqVar_Player, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UObject*> Players{NoInit};
     BITFIELD bAllPlayers : 1;
     INT PlayerIdx;
 };
 
 class USeqVar_RandomFloat : public USeqVar_Float
 {
-public:
+    DECLARE_CLASS(USeqVar_RandomFloat, USeqVar_Float, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Min;
     FLOAT Max;
 };
 
 class USeqVar_RandomInt : public USeqVar_Int
 {
-public:
+    DECLARE_CLASS(USeqVar_RandomInt, USeqVar_Int, UObject, 0x0, "Engine", "Engine")
+
     INT Min;
     INT Max;
 };
 
 class USeqVar_String : public USequenceVariable
 {
-public:
-    FString StrValue;
+    DECLARE_CLASS(USeqVar_String, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
+    FString StrValue{NoInit};
 };
 
 class USeqVar_UIRange : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_UIRange, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     FUIRangeData RangeValue;
 };
 
 class USeqVar_Union : public USequenceVariable
 {
-public:
-    TArray<class UClass*> SupportedVariableClasses;
+    DECLARE_CLASS(USeqVar_Union, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UClass*> SupportedVariableClasses{NoInit};
     INT IntValue;
     INT BoolValue;
     FLOAT FloatValue;
-    FString StringValue;
+    FString StringValue{NoInit};
     class UObject* ObjectValue;
 };
 
 class USeqVar_Vector : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_Vector, USequenceVariable, UObject, 0x0, "Engine", "Engine")
+
     FVector VectValue;
 };
 
 class USessionSettingsProvider : public UUISettingsProvider
 {
-public:
+    DECLARE_CLASS(USessionSettingsProvider, UUISettingsProvider, UUIDataStore_SessionSettings, 0x9, "Engine", "Engine")
+
     class UClass* ProviderClientClass;
     class UClass* ProviderClientMetaClass;
     class UClass* ProviderClient;
@@ -10072,7 +11088,8 @@ public:
 
 class UShadowMap2D : public UObject
 {
-public:
+    DECLARE_CLASS(UShadowMap2D, UObject, UObject, 0x100, "Engine", "Engine")
+
     class UShadowMapTexture2D* Texture;
     FVector2D CoordinateScale;
     FVector2D CoordinateBias;
@@ -10081,13 +11098,15 @@ public:
 
 class UShadowMapTexture2D : public UTexture2D
 {
-public:
+    DECLARE_CLASS(UShadowMapTexture2D, UTexture2D, UObject, 0x100, "Engine", "Engine")
+
 };
 
 class USkelControlBase : public UObject
 {
-public:
-    FName ControlName;
+    DECLARE_CLASS(USkelControlBase, UObject, UObject, 0x1, "Engine", "Engine")
+
+    FName ControlName{NoInit};
     FLOAT ControlStrength;
     FLOAT BlendInTime;
     FLOAT BlendOutTime;
@@ -10097,8 +11116,8 @@ public:
     BITFIELD bPropagateSetActive : 1;
     BITFIELD ControlTickTag : 1;
     BITFIELD bIgnoreWhenNotRendered : 1;
-    TArray<FName> StrengthAnimNodeNameList;
-    TArray<class UAnimNode*> CachedNodeList;
+    TArray<FName> StrengthAnimNodeNameList{NoInit};
+    TArray<class UAnimNode*> CachedNodeList{NoInit};
     BITFIELD bInitializedCachedNodeList : 1;
     FLOAT BoneScale;
     class USkelControlBase* NextControl;
@@ -10112,15 +11131,16 @@ public:
 
 class USkelControlLimb : public USkelControlBase
 {
-public:
+    DECLARE_CLASS(USkelControlLimb, USkelControlBase, UObject, 0x0, "Engine", "Engine")
+
     FVector EffectorLocation;
     BYTE EffectorLocationSpace;
     BYTE JointTargetLocationSpace;
     BYTE BoneAxis;
     BYTE JointAxis;
-    FName EffectorSpaceBoneName;
+    FName EffectorSpaceBoneName{NoInit};
     FVector JointTargetLocation;
-    FName JointTargetSpaceBoneName;
+    FName JointTargetSpaceBoneName{NoInit};
     BITFIELD bInvertBoneAxis : 1;
     BITFIELD bInvertJointAxis : 1;
     BITFIELD bMaintainEffectorRelRot : 1;
@@ -10128,7 +11148,8 @@ public:
 
 class USkelControlFootPlacement : public USkelControlLimb
 {
-public:
+    DECLARE_CLASS(USkelControlFootPlacement, USkelControlLimb, UObject, 0x0, "Engine", "Engine")
+
     FLOAT FootOffset;
     BYTE FootUpAxis;
     FRotator FootRotOffset;
@@ -10142,12 +11163,13 @@ public:
 
 class USkelControlLookAt : public USkelControlBase
 {
-public:
+    DECLARE_CLASS(USkelControlLookAt, USkelControlBase, UObject, 0x0, "Engine", "Engine")
+
     FVector TargetLocation;
     BYTE TargetLocationSpace;
     BYTE LookAtAxis;
     BYTE UpAxis;
-    FName TargetSpaceBoneName;
+    FName TargetSpaceBoneName{NoInit};
     BITFIELD bInvertLookAtAxis : 1;
     BITFIELD bDefineUpAxis : 1;
     BITFIELD bInvertUpAxis : 1;
@@ -10167,7 +11189,8 @@ public:
 
 class USkelControlSingleBone : public USkelControlBase
 {
-public:
+    DECLARE_CLASS(USkelControlSingleBone, USkelControlBase, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bApplyTranslation : 1;
     BITFIELD bAddTranslation : 1;
     BITFIELD bApplyRotation : 1;
@@ -10175,17 +11198,19 @@ public:
     FVector BoneTranslation;
     BYTE BoneTranslationSpace;
     BYTE BoneRotationSpace;
-    FName TranslationSpaceBoneName;
+    FName TranslationSpaceBoneName{NoInit};
     FRotator BoneRotation;
-    FName RotationSpaceBoneName;
+    FName RotationSpaceBoneName{NoInit};
 };
 
 class USkelControlSpline : public USkelControlBase
 {
-public:
+    DECLARE_CLASS(USkelControlSpline, USkelControlBase, UObject, 0x0, "Engine", "Engine")
+
     INT SplineLength;
     BYTE SplineBoneAxis;
     BYTE BoneRotMode;
+    BITFIELD : 0;
     BITFIELD bInvertSplineBoneAxis : 1;
     FLOAT EndSplineTension;
     FLOAT StartSplineTension;
@@ -10193,7 +11218,8 @@ public:
 
 class USkelControlWheel : public USkelControlSingleBone
 {
-public:
+    DECLARE_CLASS(USkelControlWheel, USkelControlSingleBone, UObject, 0x0, "Engine", "Engine")
+
     FLOAT WheelDisplacement;
     FLOAT WheelMaxRenderDisplacement;
     FLOAT WheelRoll;
@@ -10206,31 +11232,32 @@ public:
 
 class USkeletalMesh : public UObject
 {
-public:
+    DECLARE_CLASS(USkeletalMesh, UObject, UObject, 0x140, "Engine", "Engine")
+
     FBoxSphereBounds Bounds;
-    TArray<class UMaterialInstance*> Materials;
+    TArray<class UMaterialInstance*> Materials{NoInit};
     FVector Origin;
     FRotator RotOrigin;
-    TArray<INT> RefSkeleton;
+    TArray<INT> RefSkeleton{NoInit};
     INT SkeletalDepth;
-    FScriptMap NameIndexMap;
+    FScriptMap NameIndexMap{NoInit};
     FIndirectArray_Mirror LODModels;
-    TArray<FMatrix> RefBasesInvMatrix;
-    TArray<FBoneMirrorInfo> SkelMirrorTable;
+    TArray<FMatrix> RefBasesInvMatrix{NoInit};
+    TArray<FBoneMirrorInfo> SkelMirrorTable{NoInit};
     BYTE SkelMirrorAxis;
     BYTE SkelMirrorFlipAxis;
-    TArray<class USkeletalMeshSocket*> Sockets;
-    TArray<FSkeletalMeshLODInfo> LODInfo;
+    TArray<class USkeletalMeshSocket*> Sockets{NoInit};
+    TArray<FSkeletalMeshLODInfo> LODInfo{NoInit};
     BITFIELD bForceCPUSkinning : 1;
     class UFaceFXAsset* FaceFXAsset;
     class UPhysicsAsset* BoundsPreviewAsset;
-    FName StartDisplayBoneName;
-    TArray<void*> ClothMesh;
-    TArray<FLOAT> ClothMeshScale;
-    TArray<INT> ClothToGraphicsVertMap;
+    FName StartDisplayBoneName{NoInit};
+    TArray<void*> ClothMesh{NoInit};
+    TArray<FLOAT> ClothMeshScale{NoInit};
+    TArray<INT> ClothToGraphicsVertMap{NoInit};
     INT NumFreeClothVerts;
-    TArray<INT> ClothIndexBuffer;
-    TArray<FName> ClothBones;
+    TArray<INT> ClothIndexBuffer{NoInit};
+    TArray<FName> ClothBones{NoInit};
     BITFIELD bEnableClothBendConstraints : 1;
     BITFIELD bEnableClothDamping : 1;
     FLOAT ClothStretchStiffness;
@@ -10245,7 +11272,8 @@ public:
 
 class ASkeletalMeshActor : public AActor
 {
-public:
+    DECLARE_CLASS(ASkeletalMeshActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     class USkeletalMeshComponent* SkeletalMeshComponent;
     class ULightEnvironmentComponent* LightEnvironment;
     class UAudioComponent* FacialAudioComp;
@@ -10254,8 +11282,9 @@ public:
 
 class ASkeletalMeshActorMAT : public ASkeletalMeshActor
 {
-public:
-    TArray<class UAnimNodeSlot*> SlotNodes;
+    DECLARE_CLASS(ASkeletalMeshActorMAT, ASkeletalMeshActor, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UAnimNodeSlot*> SlotNodes{NoInit};
 
     void execMAT_FinishAnimControl(FFrame& Stack, RESULT_DECL);
     void execMAT_SetAnimWeights(FFrame& Stack, RESULT_DECL);
@@ -10265,9 +11294,10 @@ public:
 
 class USkeletalMeshSocket : public UObject
 {
-public:
-    FName SocketName;
-    FName BoneName;
+    DECLARE_CLASS(USkeletalMeshSocket, UObject, UObject, 0x0, "Engine", "Engine")
+
+    FName SocketName{NoInit};
+    FName BoneName{NoInit};
     FVector RelativeLocation;
     FRotator RelativeRotation;
     FVector RelativeScale;
@@ -10277,108 +11307,122 @@ public:
 
 class USkyLightComponent : public ULightComponent
 {
-public:
+    DECLARE_CLASS(USkyLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LowerBrightness;
     FColor LowerColor;
 };
 
 class USoundNodeConcatenator : public USoundNode
 {
-public:
-    TArray<FLOAT> InputVolume;
+    DECLARE_CLASS(USoundNodeConcatenator, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FLOAT> InputVolume{NoInit};
 };
 
 class USoundNodeDelay : public USoundNode
 {
-public:
-    FRawDistributionFloat DelayDuration;
+    DECLARE_CLASS(USoundNodeDelay, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat DelayDuration{NoInit};
 };
 
 class USoundNodeDistanceCrossFade : public USoundNode
 {
-public:
-    TArray<FDistanceDatum> CrossFadeInput;
+    DECLARE_CLASS(USoundNodeDistanceCrossFade, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FDistanceDatum> CrossFadeInput{NoInit};
 };
 
 class USoundNodeLooping : public USoundNode
 {
-public:
-    FRawDistributionFloat LoopCount;
+    DECLARE_CLASS(USoundNodeLooping, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat LoopCount{NoInit};
 };
 
 class USoundNodeMature : public USoundNode
 {
-public:
-    TArray<UBOOL> IsMature;
+    DECLARE_CLASS(USoundNodeMature, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    TArray<UBOOL> IsMature{NoInit};
 };
 
 class USoundNodeMixer : public USoundNode
 {
-public:
-    TArray<FLOAT> InputVolume;
+    DECLARE_CLASS(USoundNodeMixer, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FLOAT> InputVolume{NoInit};
 };
 
 class USoundNodeModulator : public USoundNode
 {
-public:
-    FRawDistributionFloat VolumeModulation;
-    FRawDistributionFloat PitchModulation;
+    DECLARE_CLASS(USoundNodeModulator, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat VolumeModulation{NoInit};
+    FRawDistributionFloat PitchModulation{NoInit};
 };
 
 class USoundNodeModulatorContinuous : public USoundNode
 {
-public:
-    FRawDistributionFloat VolumeModulation;
-    FRawDistributionFloat PitchModulation;
+    DECLARE_CLASS(USoundNodeModulatorContinuous, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat VolumeModulation{NoInit};
+    FRawDistributionFloat PitchModulation{NoInit};
 };
 
 class USoundNodeOscillator : public USoundNode
 {
-public:
-    FRawDistributionFloat Amplitude;
-    FRawDistributionFloat Frequency;
-    FRawDistributionFloat Offset;
-    FRawDistributionFloat Center;
+    DECLARE_CLASS(USoundNodeOscillator, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    FRawDistributionFloat Amplitude{NoInit};
+    FRawDistributionFloat Frequency{NoInit};
+    FRawDistributionFloat Offset{NoInit};
+    FRawDistributionFloat Center{NoInit};
     BITFIELD bModulatePitch : 1;
     BITFIELD bModulateVolume : 1;
 };
 
 class USoundNodeRandom : public USoundNode
 {
-public:
-    TArray<FLOAT> Weights;
+    DECLARE_CLASS(USoundNodeRandom, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FLOAT> Weights{NoInit};
     BITFIELD bRandomizeWithoutReplacement : 1;
-    TArray<UBOOL> HasBeenUsed;
+    TArray<UBOOL> HasBeenUsed{NoInit};
     INT NumRandomUsed;
 };
 
 class USoundNodeWave : public USoundNode
 {
-public:
+    DECLARE_CLASS(USoundNodeWave, USoundNode, UObject, 0x100, "Engine", "Engine")
+
     FLOAT Volume;
     FLOAT Pitch;
     INT CompressionQualityXbox360;
     FLOAT Duration;
-    FName FileType;
+    FName FileType{NoInit};
     FUntypedBulkData_Mirror RawData;
     FUntypedBulkData_Mirror CachedCookedXbox360Data;
     INT ResourceID;
-    FString SpokenText;
-    TArray<FSubtitleCue> Subtitles;
-    FString Comment;
+    FString SpokenText{NoInit};
+    TArray<FSubtitleCue> Subtitles{NoInit};
+    FString Comment{NoInit};
     BITFIELD bMature : 1;
     BITFIELD bManualWordWrap : 1;
 };
 
 class USoundNodeWaveParam : public USoundNode
 {
-public:
-    FName WaveParameterName;
+    DECLARE_CLASS(USoundNodeWaveParam, USoundNode, UObject, 0x0, "Engine", "Engine")
+
+    FName WaveParameterName{NoInit};
 };
 
 class USpotLightComponent : public UPointLightComponent
 {
-public:
+    DECLARE_CLASS(USpotLightComponent, UPointLightComponent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT InnerConeAngle;
     FLOAT OuterConeAngle;
     class UDrawLightConeComponent* PreviewInnerCone;
@@ -10387,35 +11431,41 @@ public:
 
 class ASpotLight : public ALight
 {
-public:
+    DECLARE_CLASS(ASpotLight, ALight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ASpotLightMovable : public ASpotLight
 {
-public:
+    DECLARE_CLASS(ASpotLightMovable, ASpotLight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ASpotLightToggleable : public ASpotLight
 {
-public:
+    DECLARE_CLASS(ASpotLightToggleable, ASpotLight, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class AStaticMeshActor : public AActor
 {
-public:
+    DECLARE_CLASS(AStaticMeshActor, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UStaticMeshComponent* StaticMeshComponent;
     BYTE LODType;
 };
 
 class UStaticMeshComponentFactory : public UMeshComponentFactory
 {
-public:
+    DECLARE_CLASS(UStaticMeshComponentFactory, UMeshComponentFactory, UObject, 0x0, "Engine", "Engine")
+
     class UStaticMesh* StaticMesh;
 };
 
 class AVehicle : public APawn
 {
-public:
+    DECLARE_CLASS(AVehicle, APawn, UObject, 0x805, "Engine", "Game")
+
     class APawn* Driver;
     BITFIELD bDriving : 1;
     BITFIELD bDriverIsVisible : 1;
@@ -10425,7 +11475,7 @@ public:
     BITFIELD bFollowLookDir : 1;
     BITFIELD bHasHandbrake : 1;
     BITFIELD bScriptedRise : 1;
-    TArray<FVector> ExitPositions;
+    TArray<FVector> ExitPositions{NoInit};
     FLOAT ExitRadius;
     FVector ExitOffset;
     FLOAT Steering;
@@ -10447,9 +11497,10 @@ public:
 
 class ASVehicle : public AVehicle
 {
-public:
+    DECLARE_CLASS(ASVehicle, AVehicle, UObject, 0x805, "Engine", "Game")
+
     class USVehicleSimBase* SimObj;
-    TArray<class USVehicleWheel*> Wheels;
+    TArray<class USVehicleWheel*> Wheels{NoInit};
     FVector COMOffset;
     FVector InertiaTensorMultiplier;
     BITFIELD bStayUpright : 1;
@@ -10507,7 +11558,8 @@ public:
 
 class USVehicleSimBase : public UActorComponent
 {
-public:
+    DECLARE_CLASS(USVehicleSimBase, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT WheelSuspensionStiffness;
     FLOAT WheelSuspensionDamping;
     FLOAT WheelSuspensionBias;
@@ -10525,9 +11577,10 @@ public:
 
 class USVehicleSimCar : public USVehicleSimBase
 {
-public:
+    DECLARE_CLASS(USVehicleSimCar, USVehicleSimBase, UObject, 0x0, "Engine", "Engine")
+
     FLOAT ChassisTorqueScale;
-    FInterpCurveFloat MaxSteerAngleCurve;
+    FInterpCurveFloat MaxSteerAngleCurve{NoInit};
     FLOAT SteerSpeed;
     FLOAT ReverseThrottle;
     FLOAT EngineBrakeFactor;
@@ -10541,9 +11594,10 @@ public:
 
 class USVehicleSimCarTransmission : public USVehicleSimCar
 {
-public:
-    FInterpCurveFloat TorqueCurve;
-    FInterpCurveFloat ShiftCurve;
+    DECLARE_CLASS(USVehicleSimCarTransmission, USVehicleSimCar, UObject, 0x0, "Engine", "Engine")
+
+    FInterpCurveFloat TorqueCurve{NoInit};
+    FInterpCurveFloat ShiftCurve{NoInit};
     FLOAT RedlineRPM;
     FLOAT GearRatios[5];
     FLOAT TransRatio;
@@ -10555,21 +11609,23 @@ public:
 
 class USVehicleSimTank : public USVehicleSimCar
 {
-public:
+    DECLARE_CLASS(USVehicleSimTank, USVehicleSimCar, UObject, 0x0, "Engine", "Engine")
+
     FLOAT LeftTrackVel;
     FLOAT RightTrackVel;
     FLOAT LeftTrackTorque;
     FLOAT RightTrackTorque;
     FLOAT MaxEngineTorque;
     FLOAT EngineDamping;
-    FInterpCurveFloat InsideTrackTorqueCurve;
+    FInterpCurveFloat InsideTrackTorqueCurve{NoInit};
     FLOAT SteeringLatStiffnessFactor;
     FLOAT TurnInPlaceThrottle;
 };
 
 class USVehicleWheel : public UComponent
 {
-public:
+    DECLARE_CLASS(USVehicleWheel, UComponent, UObject, 0x0, "Engine", "Engine")
+
     FLOAT Steer;
     FLOAT MotorTorque;
     FLOAT BrakeTorque;
@@ -10579,8 +11635,8 @@ public:
     BITFIELD bIsSquealing : 1;
     BITFIELD bWheelOnGround : 1;
     FLOAT SteerFactor;
-    FName SkelControlName;
-    FName BoneName;
+    FName SkelControlName{NoInit};
+    FName BoneName{NoInit};
     FVector BoneOffset;
     FLOAT WheelRadius;
     FLOAT SuspensionTravel;
@@ -10612,18 +11668,21 @@ public:
 
 class USwatTurnReachSpec : public UForcedReachSpec
 {
-public:
+    DECLARE_CLASS(USwatTurnReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UTeamDataProvider : public UUIDynamicDataProvider
 {
-public:
+    DECLARE_CLASS(UTeamDataProvider, UUIDynamicDataProvider, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class ATeamInfo : public AReplicationInfo
 {
-public:
-    FString TeamName;
+    DECLARE_CLASS(ATeamInfo, AReplicationInfo, UObject, 0x800, "Engine", "Engine")
+
+    FString TeamName{NoInit};
     INT Size;
     FLOAT Score;
     INT TeamIndex;
@@ -10632,9 +11691,10 @@ public:
 
 class ATeleporter : public ANavigationPoint
 {
-public:
-    FString URL;
-    FName ProductRequired;
+    DECLARE_CLASS(ATeleporter, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
+
+    FString URL{NoInit};
+    FName ProductRequired{NoInit};
     BITFIELD bChangesVelocity : 1;
     BITFIELD bChangesYaw : 1;
     BITFIELD bReversesX : 1;
@@ -10648,25 +11708,27 @@ public:
 
 class UTeleportReachSpec : public UReachSpec
 {
-public:
+    DECLARE_CLASS(UTeleportReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class ATerrain : public AInfo
 {
-public:
-    TArray<FTerrainHeight> Heights;
-    TArray<FTerrainInfoData> InfoData;
-    TArray<FTerrainLayer> Layers;
+    DECLARE_CLASS(ATerrain, AInfo, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FTerrainHeight> Heights{NoInit};
+    TArray<FTerrainInfoData> InfoData{NoInit};
+    TArray<FTerrainLayer> Layers{NoInit};
     INT NormalMapLayer;
-    TArray<FTerrainDecoLayer> DecoLayers;
-    TArray<FAlphaMap> AlphaMaps;
-    TArray<class UTerrainComponent*> TerrainComponents;
+    TArray<FTerrainDecoLayer> DecoLayers{NoInit};
+    TArray<FAlphaMap> AlphaMaps{NoInit};
+    TArray<class UTerrainComponent*> TerrainComponents{NoInit};
     INT NumSectionsX;
     INT NumSectionsY;
     INT SectionSize;
-    TArray<FTerrainTerrainWeightedMaterial> WeightedMaterials;
-    TArray<class UTerrainWeightMapTexture*> WeightedTextureMaps;
-    TArray<BYTE> CachedDisplacements;
+    TArray<FTerrainTerrainWeightedMaterial> WeightedMaterials{NoInit};
+    TArray<class UTerrainWeightMapTexture*> WeightedTextureMaps{NoInit};
+    TArray<BYTE> CachedDisplacements{NoInit};
     FLOAT MaxCollisionDisplacement;
     INT MaxTesselationLevel;
     INT MinTessellationLevel;
@@ -10695,44 +11757,47 @@ public:
 
 class UTerrainComponent : public UPrimitiveComponent
 {
-public:
-    TArray<class UShadowMap2D*> ShadowMaps;
-    TArray<FGuid> IrrelevantLights;
+    DECLARE_CLASS(UTerrainComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
+
+    TArray<class UShadowMap2D*> ShadowMaps{NoInit};
+    TArray<FGuid> IrrelevantLights{NoInit};
     void* TerrainObject;
     INT SectionBaseX;
     INT SectionBaseY;
     INT SectionSizeX;
     INT SectionSizeY;
     void* LightMap;
-    TArray<INT> PatchBounds;
-    TArray<INT> PatchBatches;
-    TArray<INT> BatchMaterials;
+    TArray<INT> PatchBounds{NoInit};
+    TArray<INT> PatchBatches{NoInit};
+    TArray<INT> BatchMaterials{NoInit};
     INT FullBatch;
-    TArray<INT> Lights;
+    TArray<INT> Lights{NoInit};
     void* PatchBatchOffsets;
     void* WorkingOffsets;
     void* PatchBatchTriangles;
     void* PatchCachedTessellationValues;
     void* TesselationLevels;
     void* Batches;
-    FTerrainkDOPTree BoxCheckTree;
-    TArray<INT> CollisionVertices;
+    FTerrainkDOPTree BoxCheckTree{NoInit};
+    TArray<INT> CollisionVertices{NoInit};
     void* TerrainPhysMesh[2];
-    TArray<BYTE> CachedPhysTerrainData;
+    TArray<BYTE> CachedPhysTerrainData{NoInit};
     INT CachedPhysTerrainDataVersion;
 };
 
 class UTerrainLayerSetup : public UObject
 {
-public:
-    TArray<FTerrainFilteredMaterial> Materials;
+    DECLARE_CLASS(UTerrainLayerSetup, UObject, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FTerrainFilteredMaterial> Materials{NoInit};
 
     void execSetMaterials(FFrame& Stack, RESULT_DECL);
 };
 
 class UTerrainMaterial : public UObject
 {
-public:
+    DECLARE_CLASS(UTerrainMaterial, UObject, UObject, 0x0, "Engine", "Engine")
+
     FMatrix LocalToMapping;
     BYTE MappingType;
     FLOAT MappingScale;
@@ -10742,19 +11807,21 @@ public:
     class UMaterialInstance* Material;
     class UTexture2D* DisplacementMap;
     FLOAT DisplacementScale;
-    TArray<FTerrainFoliageMesh> FoliageMeshes;
+    TArray<FTerrainFoliageMesh> FoliageMeshes{NoInit};
 };
 
 class UTerrainWeightMapTexture : public UTexture2D
 {
-public:
+    DECLARE_CLASS(UTerrainWeightMapTexture, UTexture2D, UObject, 0x0, "Engine", "Engine")
+
     class ATerrain* ParentTerrain;
-    TArray<void*> WeightedMaterials;
+    TArray<void*> WeightedMaterials{NoInit};
 };
 
 class UTextureFlipBook : public UTexture2D
 {
-public:
+    DECLARE_CLASS(UTextureFlipBook, UTexture2D, UObject, 0x0, "Engine", "Engine")
+
     FLOAT TimeIntoMovie;
     FLOAT TimeSinceLastFrame;
     FLOAT HorizontalScale;
@@ -10779,7 +11846,9 @@ public:
 
 class UTextureMovie : public UTexture
 {
-public:
+    DECLARE_CLASS(UTextureMovie, UTexture, UObject, 0x0, "Engine", "Engine")
+
+    void InitializeIntrinsicPropertyValues(); // 82542118
     void* VfTable_FTickableObject;
     INT SizeX;
     INT SizeY;
@@ -10794,19 +11863,21 @@ public:
     BITFIELD Stopped : 1;
     BITFIELD Looping : 1;
     BITFIELD AutoPlay : 1;
-    TArray<BYTE> CurrentFrame;
+    TArray<BYTE> CurrentFrame{NoInit};
     FUntypedBulkData_Mirror Data;
     BYTE MovieStreamSource;
 };
 
 class UTextureRenderTarget : public UTexture
 {
-public:
+    DECLARE_CLASS(UTextureRenderTarget, UTexture, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UTextureRenderTarget2D : public UTextureRenderTarget
 {
-public:
+    DECLARE_CLASS(UTextureRenderTarget2D, UTextureRenderTarget, UObject, 0x0, "Engine", "Engine")
+
     INT SizeX;
     INT SizeY;
     BYTE Format;
@@ -10816,14 +11887,16 @@ public:
 
 class UTextureRenderTargetCube : public UTextureRenderTarget
 {
-public:
+    DECLARE_CLASS(UTextureRenderTargetCube, UTextureRenderTarget, UObject, 0x0, "Engine", "Engine")
+
     INT SizeX;
     BYTE Format;
 };
 
 class ATrigger : public AActor
 {
-public:
+    DECLARE_CLASS(ATrigger, AActor, UObject, 0x0, "Engine", "Engine")
+
     class UCylinderComponent* CylinderComponent;
     BITFIELD bRecentlyTriggered : 1;
     FLOAT AITriggerDelay;
@@ -10831,7 +11904,8 @@ public:
 
 class UUberPostProcessEffect : public UDOFAndBloomEffect
 {
-public:
+    DECLARE_CLASS(UUberPostProcessEffect, UDOFAndBloomEffect, UObject, 0x0, "Engine", "Engine")
+
     FVector SceneShadows;
     FVector SceneHighLights;
     FVector SceneMidTones;
@@ -10840,7 +11914,8 @@ public:
 
 class UUIAction : public USequenceAction
 {
-public:
+    DECLARE_CLASS(UUIAction, USequenceAction, UObject, 0x1, "Engine", "Engine")
+
     INT PlayerIndex;
     INT GamepadID;
     BITFIELD bAutoTargetOwner : 1;
@@ -10851,7 +11926,8 @@ public:
 
 class UUIAction_ChangeState : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ChangeState, UUIAction, UObject, 0x1, "Engine", "Engine")
+
     class UClass* StateType;
     class UUIState* TargetState;
     BITFIELD bStateChangeFailed : 1;
@@ -10859,108 +11935,125 @@ public:
 
 class UUIAction_ActivateState : public UUIAction_ChangeState
 {
-public:
+    DECLARE_CLASS(UUIAction_ActivateState, UUIAction_ChangeState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_ActivateLevelEvent : public UUIAction
 {
-public:
-    FName EventName;
+    DECLARE_CLASS(UUIAction_ActivateLevelEvent, UUIAction, UObject, 0x0, "Engine", "Engine")
+
+    FName EventName{NoInit};
 };
 
 class UUIAction_DataStore : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_DataStore, UUIAction, UObject, 0x1, "Engine", "Engine")
+
     INT BindingIndex;
 };
 
 class UUIAction_DataStoreField : public UUIAction_DataStore
 {
-public:
+    DECLARE_CLASS(UUIAction_DataStoreField, UUIAction_DataStore, UObject, 0x1, "Engine", "Engine")
+
     class UUIScene* TargetScene;
-    FString DataFieldMarkupString;
+    FString DataFieldMarkupString{NoInit};
 };
 
 class UUIAction_AddDataField : public UUIAction_DataStoreField
 {
-public:
+    DECLARE_CLASS(UUIAction_AddDataField, UUIAction_DataStoreField, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_Scene : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_Scene, UUIAction, UObject, 0x1, "Engine", "Engine")
+
     class UUIScene* Scene;
 };
 
 class UUIAction_CloseScene : public UUIAction_Scene
 {
-public:
+    DECLARE_CLASS(UUIAction_CloseScene, UUIAction_Scene, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_CreateOnlineGame : public UUIAction
 {
-public:
-    FName DataStoreName;
-    FString MapName;
+    DECLARE_CLASS(UUIAction_CreateOnlineGame, UUIAction, UObject, 0x0, "Engine", "Engine")
+
+    FName DataStoreName{NoInit};
+    FString MapName{NoInit};
 };
 
 class UUIAction_DeactivateState : public UUIAction_ChangeState
 {
-public:
+    DECLARE_CLASS(UUIAction_DeactivateState, UUIAction_ChangeState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_FindOnlineGames : public UUIAction
 {
-public:
-    FName DataStoreName;
+    DECLARE_CLASS(UUIAction_FindOnlineGames, UUIAction, UObject, 0x0, "Engine", "Engine")
+
+    FName DataStoreName{NoInit};
 };
 
 class UUIAction_GetCellValue : public UUIAction_DataStore
 {
-public:
+    DECLARE_CLASS(UUIAction_GetCellValue, UUIAction_DataStore, UObject, 0x0, "Engine", "Engine")
+
     INT CollectionIndex;
-    FName CellFieldName;
-    FString CellFieldMarkup;
-    FString CellFieldStringValue;
+    FName CellFieldName{NoInit};
+    FString CellFieldMarkup{NoInit};
+    FString CellFieldStringValue{NoInit};
     class USurface* CellFieldImageValue;
     FUIRangeData CellFieldRangeValue;
 };
 
 class UUIAction_GetDatafieldValue : public UUIAction_DataStoreField
 {
-public:
-    FString DataFieldStringValue;
+    DECLARE_CLASS(UUIAction_GetDatafieldValue, UUIAction_DataStoreField, UObject, 0x0, "Engine", "Engine")
+
+    FString DataFieldStringValue{NoInit};
     class USurface* DataFieldImageValue;
-    TArray<INT> DataFieldArrayValue;
+    TArray<INT> DataFieldArrayValue{NoInit};
     FUIRangeData DataFieldRangeValue;
 };
 
 class UUIAction_GetLastFocused : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetLastFocused, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     class UUIScreenObject* Parent;
     class UUIScreenObject* LastFocused;
 };
 
 class UUIAction_GetValue : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetValue, UUIAction, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIAction_GetListIndex : public UUIAction_GetValue
 {
-public:
+    DECLARE_CLASS(UUIAction_GetListIndex, UUIAction_GetValue, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_GetListItemCount : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetListItemCount, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     INT ItemCount;
 };
 
 class UUIAction_GetLoggedInPlayerCount : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetLoggedInPlayerCount, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     INT TotalLoggedIn;
     INT NumOnlineEnabled;
     INT NumLocalOnly;
@@ -10969,20 +12062,23 @@ public:
 
 class UUIAction_GetNATType : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetNATType, UUIAction, UObject, 0x4, "Engine", "Engine")
+
     BITFIELD bAlwaysOpen : 1;
 };
 
 class UUIAction_GetPrivilegeLevel : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetPrivilegeLevel, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     INT PlayerID;
     BYTE PrivMode;
 };
 
 class UUIAction_JoinOnlineGame : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_JoinOnlineGame, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     FOnlineGameSearchResult PendingGameJoin;
     class AWorldInfo* CachedWorldInfo;
     BITFIELD bIsDone : 1;
@@ -10991,129 +12087,147 @@ public:
 
 class UUIAction_MoveListItem : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_MoveListItem, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     INT ElementIndex;
     INT MoveCount;
 };
 
 class UUIAction_OpenScene : public UUIAction_Scene
 {
-public:
+    DECLARE_CLASS(UUIAction_OpenScene, UUIAction_Scene, UObject, 0x0, "Engine", "Engine")
+
     class UUIScene* OpenedScene;
 };
 
 class UUIAction_PlayUISoundCue : public UUIAction
 {
-public:
-    FString SoundCueName;
+    DECLARE_CLASS(UUIAction_PlayUISoundCue, UUIAction, UObject, 0x0, "Engine", "Engine")
+
+    FString SoundCueName{NoInit};
 };
 
 class UUIAction_PublishValue : public UUIAction_DataStore
 {
-public:
+    DECLARE_CLASS(UUIAction_PublishValue, UUIAction_DataStore, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_RefreshBindingValue : public UUIAction_DataStore
 {
-public:
+    DECLARE_CLASS(UUIAction_RefreshBindingValue, UUIAction_DataStore, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_RefreshStats : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_RefreshStats, UUIAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_SaveProfileSettings : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SaveProfileSettings, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bIsDone : 1;
     BITFIELD bWroteProfile : 1;
 };
 
 class UUIAction_SetDatafieldValue : public UUIAction_DataStoreField
 {
-public:
-    FString DataFieldStringValue;
+    DECLARE_CLASS(UUIAction_SetDatafieldValue, UUIAction_DataStoreField, UObject, 0x0, "Engine", "Engine")
+
+    FString DataFieldStringValue{NoInit};
     class USurface* DataFieldImageValue;
-    TArray<INT> DataFieldArrayValue;
+    TArray<INT> DataFieldArrayValue{NoInit};
     FUIRangeData DataFieldRangeValue;
 };
 
 class UUIAction_SetFocus : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetFocus, UUIAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_ShowDeviceSelectionUI : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ShowDeviceSelectionUI, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     INT SizeNeeded;
     BITFIELD bForceShowUI : 1;
     BITFIELD bIsDone : 1;
     BITFIELD bResult : 1;
     INT DeviceID;
-    FString DeviceName;
+    FString DeviceName{NoInit};
 
     void execWriteToVariables(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIAction_ShowGamercardForServerHost : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ShowGamercardForServerHost, UUIAction, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIAction_ShowKeyboardUI : public UUIAction
 {
-public:
-    FString TitleText;
-    FString DefaultText;
-    FString DescriptionText;
+    DECLARE_CLASS(UUIAction_ShowKeyboardUI, UUIAction, UObject, 0x0, "Engine", "Engine")
+
+    FString TitleText{NoInit};
+    FString DefaultText{NoInit};
+    FString DescriptionText{NoInit};
     BITFIELD bShouldValidate : 1;
     BITFIELD bIsDone : 1;
-    FString StringReturnValue;
+    FString StringReturnValue{NoInit};
 };
 
 class UUIAction_ShowLoginUI : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ShowLoginUI, UUIAction, UObject, 0x0, "Engine", "Engine")
+
     BITFIELD bIsDone : 1;
     BITFIELD bShowOnlineOnly : 1;
 };
 
 class UUIArchetypeWrapper : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIArchetypeWrapper, UUIObject, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIButton : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIButton, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     class UUITexture* ButtonBackground;
     FTextureCoordinates Coordinates;
-    FName ClickedCue;
+    FName ClickedCue{NoInit};
 
     void execSetImage(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIEvent_OnClick : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_OnClick, UUIEvent, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUICheckbox : public UUIButton
 {
-public:
+    DECLARE_CLASS(UUICheckbox, UUIButton, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
-    FUIDataStoreBinding ValueDataSource;
+    FUIDataStoreBinding ValueDataSource{NoInit};
     class UUITexture* CheckedImage;
     FTextureCoordinates CheckCoordinates;
-    FUIStyleReference CheckStyle;
+    FUIStyleReference CheckStyle{NoInit};
     BITFIELD bIsChecked : 1;
 };
 
 class UUIComp_AutoAlignment : public UUIComponent
 {
-public:
+    DECLARE_CLASS(UUIComp_AutoAlignment, UUIComponent, UUIObject, 0x0, "Engine", "Engine")
+
     BYTE Vertical;
     BYTE Horizontal;
     BYTE HorzAlignment;
@@ -11122,33 +12236,38 @@ public:
 
 class UUIComp_DrawImage : public UUIComponent
 {
-public:
+    DECLARE_CLASS(UUIComp_DrawImage, UUIComponent, UUIObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIStyleResolver;
     class UUITexture* ImageRef;
     FTextureCoordinates ImageCoordinates;
-    FUIStyleReference ImageStyle;
+    FUIStyleReference ImageStyle{NoInit};
 };
 
 class UUIComp_DrawStringSlider : public UUIComp_DrawString
 {
-public:
+    DECLARE_CLASS(UUIComp_DrawStringSlider, UUIComp_DrawString, UUIObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIComp_ListComponentBase : public UUIComponent
 {
-public:
+    DECLARE_CLASS(UUIComp_ListComponentBase, UUIComponent, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIComp_ListElementSorter : public UUIComp_ListComponentBase
 {
-public:
+    DECLARE_CLASS(UUIComp_ListElementSorter, UUIComp_ListComponentBase, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIComp_ListPresenter : public UUIComp_ListComponentBase
 {
-public:
-    FUIElementCellSchema ElementSchema;
-    TArray<FUIListItem> ListItems;
+    DECLARE_CLASS(UUIComp_ListPresenter, UUIComp_ListComponentBase, UUIList, 0x0, "Engine", "Engine")
+
+    FUIElementCellSchema ElementSchema{NoInit};
+    TArray<FUIListItem> ListItems{NoInit};
     class UUITexture* SelectionOverlay;
     FTextureCoordinates SelectionOverlayCoordinates;
     class UUITexture* ListItemOverlay[3];
@@ -11160,7 +12279,8 @@ public:
 
 class UUITexture : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUITexture, UUIRoot, UObject, 0x0, "Engine", "Engine")
+
     FUIStyleDataContainer ImageStyleData;
     class USurface* ImageTexture;
 
@@ -11170,41 +12290,47 @@ public:
 
 class UUIComp_ListPresenterCascade : public UUIComp_ListPresenter
 {
-public:
+    DECLARE_CLASS(UUIComp_ListPresenterCascade, UUIComp_ListPresenter, UUIList, 0x0, "Engine", "Engine")
+
 };
 
 class UUIComp_ListPresenterTree : public UUIComp_ListPresenter
 {
-public:
+    DECLARE_CLASS(UUIComp_ListPresenterTree, UUIComp_ListPresenter, UUIList, 0x0, "Engine", "Engine")
+
 };
 
 class UUIConfigProvider : public UUIDataProvider
 {
-public:
+    DECLARE_CLASS(UUIConfigProvider, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
+
 };
 
 class UUIConfigFileProvider : public UUIConfigProvider
 {
-public:
-    TArray<class UUIConfigSectionProvider*> Sections;
-    FString ConfigFileName;
+    DECLARE_CLASS(UUIConfigFileProvider, UUIConfigProvider, UObject, 0x8, "Engine", "Engine")
+
+    TArray<class UUIConfigSectionProvider*> Sections{NoInit};
+    FString ConfigFileName{NoInit};
 };
 
 class UUIConfigSectionProvider : public UUIConfigProvider
 {
-public:
-    FString SectionName;
+    DECLARE_CLASS(UUIConfigSectionProvider, UUIConfigProvider, UUIConfigFileProvider, 0x8, "Engine", "Engine")
+
+    FString SectionName{NoInit};
 };
 
 class UUISkin : public UUIDataStore
 {
-public:
-    TArray<class UUIStyle*> Styles;
-    TArray<FUISoundCue> SoundCues;
-    FScriptMap StyleLookupTable;
-    FScriptMap StyleNameMap;
-    FScriptMap CursorMap;
-    FScriptMap SoundCueMap;
+    DECLARE_CLASS(UUISkin, UUIDataStore, UObject, 0x0, "Engine", "Engine")
+
+    TArray<class UUIStyle*> Styles{NoInit};
+    TArray<FUISoundCue> SoundCues{NoInit};
+    FScriptMap StyleLookupTable{NoInit};
+    FScriptMap StyleNameMap{NoInit};
+    FScriptMap CursorMap{NoInit};
+    FScriptMap SoundCueMap{NoInit};
 
     void execGetSkinSoundCues(FFrame& Stack, RESULT_DECL);
     void execGetUISoundCue(FFrame& Stack, RESULT_DECL);
@@ -11216,121 +12342,137 @@ public:
 
 class UUICustomSkin : public UUISkin
 {
-public:
-    FScriptMap WidgetStyleMap;
+    DECLARE_CLASS(UUICustomSkin, UUISkin, UObject, 0x0, "Engine", "Engine")
+
+    FScriptMap WidgetStyleMap{NoInit};
 };
 
 class UUIDataProvider_OnlinePlayerDataBase : public UUIDataProvider
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
+
     class ULocalPlayer* Player;
 };
 
 class UUIDataProvider_OnlineClanMates : public UUIDataProvider_OnlinePlayerDataBase
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_OnlineClanMates, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
+
     void* VfTable_IUIListElementCellProvider;
 };
 
 class UUIDataProvider_OnlineFriends : public UUIDataProvider_OnlinePlayerDataBase
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_OnlineFriends, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
+
     void* VfTable_IUIListElementCellProvider;
-    TArray<FOnlineFriend> FriendsList;
+    TArray<FOnlineFriend> FriendsList{NoInit};
 };
 
 class UUIDataProvider_OnlinePlayers : public UUIDataProvider_OnlinePlayerDataBase
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_OnlinePlayers, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
+
     void* VfTable_IUIListElementCellProvider;
 };
 
 class UUIDataProvider_OnlineProfileSettings : public UUIDataProvider_OnlinePlayerDataBase
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_OnlineProfileSettings, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
+
     class UOnlineProfileSettings* Profile;
-    FName ProviderName;
+    FName ProviderName{NoInit};
     BITFIELD bWasErrorLastRead : 1;
-    TArray<FProfileSettingsArrayProvider> ProfileSettingsArrayProviders;
+    TArray<FProfileSettingsArrayProvider> ProfileSettingsArrayProviders{NoInit};
 };
 
 class UUIDataProvider_OnlineProfileSettingsArray : public UUIDataProvider
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_OnlineProfileSettingsArray, UUIDataProvider, UObject, 0x8, "Engine", "Engine")
+
     void* VfTable_IUIListElementProvider;
     void* VfTable_IUIListElementCellProvider;
     class UOnlineProfileSettings* ProfileSettings;
     INT ProfileSettingId;
-    FName ProfileSettingsName;
-    TArray<FName> Values;
+    FName ProfileSettingsName{NoInit};
+    TArray<FName> Values{NoInit};
 };
 
 class UUIDataProvider_Settings : public UUIDynamicDataProvider
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_Settings, UUIDynamicDataProvider, UObject, 0x8, "Engine", "Engine")
+
     class USettings* Settings;
-    TArray<FSettingsArrayProvider> SettingsArrayProviders;
+    TArray<FSettingsArrayProvider> SettingsArrayProviders{NoInit};
     BITFIELD bIsAListRow : 1;
 };
 
 class UUIDataProvider_SettingsArray : public UUIDataProvider
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_SettingsArray, UUIDataProvider, UObject, 0x8, "Engine", "Engine")
+
     void* VfTable_IUIListElementProvider;
     void* VfTable_IUIListElementCellProvider;
     class USettings* Settings;
     INT SettingsId;
-    FName SettingsName;
-    TArray<FName> Values;
+    FName SettingsName{NoInit};
+    TArray<FName> Values{NoInit};
 };
 
 class UUIDataStore_Fonts : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_Fonts, UUIDataStore, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UUIDataStore_GameResource : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_GameResource, UUIDataStore, UObject, 0xc, "Engine", "Game")
+
     void* VfTable_IUIListElementProvider;
-    TArray<FGameResourceDataProvider> ElementProviderTypes;
+    TArray<FGameResourceDataProvider> ElementProviderTypes{NoInit};
     FMultiMap_Mirror ListElementProviders;
 };
 
 class UUIDataStore_Gamma : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_Gamma, UUIDataStore, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UUIDataStore_Images : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_Images, UUIDataStore, UObject, 0x8, "Engine", "Engine")
+
 };
 
 class UUIDataStore_Settings : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_Settings, UUIDataStore, UObject, 0x9, "Engine", "Game")
+
 };
 
 class UUIDataStore_OnlineGameSearch : public UUIDataStore_Settings
 {
-public:
+    DECLARE_CLASS(UUIDataStore_OnlineGameSearch, UUIDataStore_Settings, UObject, 0x9, "Engine", "Game")
+
     void* VfTable_IUIListElementProvider;
     void* VfTable_IUIListElementCellProvider;
     class UClass* GameSearchClass;
     class UClass* DefaultGameSettingsClass;
     class UClass* SearchResultsProviderClass;
     class UUIDataProvider_Settings* DesiredSettingsProvider;
-    TArray<class UUIDataProvider_Settings*> SearchResults;
+    TArray<class UUIDataProvider_Settings*> SearchResults{NoInit};
     class UOnlineGameSearch* Search;
-    FName SearchResultsName;
+    FName SearchResultsName{NoInit};
     class UOnlineSubsystem* OnlineSub;
     FScriptInterface GameInterface;
 };
 
 class UUIDataStore_OnlineGameSettings : public UUIDataStore_Settings
 {
-public:
+    DECLARE_CLASS(UUIDataStore_OnlineGameSettings, UUIDataStore_Settings, UObject, 0x9, "Engine", "Game")
+
     class UClass* GameSettingsClass;
     class UUIDataProvider_Settings* Provider;
     class UOnlineGameSettings* GameSettings;
@@ -11338,31 +12480,33 @@ public:
 
 class UUIDataStore_OnlinePlayerData : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_OnlinePlayerData, UUIDataStore, UObject, 0xc, "Engine", "Engine")
+
     void* VfTable_IUIListElementProvider;
     class UUIDataProvider_OnlineFriends* FriendsProvider;
     class UUIDataProvider_OnlinePlayers* PlayersProvider;
     class UUIDataProvider_OnlineClanMates* ClanMatesProvider;
     class ULocalPlayer* Player;
-    FString PlayerNick;
+    FString PlayerNick{NoInit};
     INT NumNewDownloads;
     INT NumTotalDownloads;
-    FString ProfileSettingsClassName;
+    FString ProfileSettingsClassName{NoInit};
     class UClass* ProfileSettingsClass;
     class UUIDataProvider_OnlineProfileSettings* ProfileProvider;
 };
 
 class UUIDataStore_OnlineStats : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_OnlineStats, UUIDataStore, UObject, 0x9, "Engine", "Engine")
+
     void* VfTable_IUIListElementProvider;
     void* VfTable_IUIListElementCellProvider;
-    TArray<class UClass*> StatsReadClasses;
-    FName StatsReadName;
-    FName PlayerNickName;
-    FName RankName;
-    FName TotalRowsName;
-    TArray<class UOnlineStatsRead*> StatsReadObjects;
+    TArray<class UClass*> StatsReadClasses{NoInit};
+    FName StatsReadName{NoInit};
+    FName PlayerNickName{NoInit};
+    FName RankName{NoInit};
+    FName TotalRowsName{NoInit};
+    TArray<class UOnlineStatsRead*> StatsReadObjects{NoInit};
     class UOnlineStatsRead* StatsRead;
     BYTE CurrentReadType;
     FScriptInterface StatsInterface;
@@ -11371,10 +12515,11 @@ public:
 
 class UUIDataStore_PlayerSettings : public UUIDataStore_Settings
 {
-public:
-    TArray<FString> PlayerSettingsProviderClassNames;
-    TArray<class UClass*> PlayerSettingsProviderClasses;
-    TArray<class UPlayerSettingsProvider*> PlayerSettings;
+    DECLARE_CLASS(UUIDataStore_PlayerSettings, UUIDataStore_Settings, UObject, 0xc, "Engine", "Game")
+
+    TArray<FString> PlayerSettingsProviderClassNames{NoInit};
+    TArray<class UClass*> PlayerSettingsProviderClasses{NoInit};
+    TArray<class UPlayerSettingsProvider*> PlayerSettings{NoInit};
     INT PlayerIndex;
 
     void execGetPlayerOwner(FFrame& Stack, RESULT_DECL);
@@ -11382,33 +12527,38 @@ public:
 
 class UUIDataStore_Remote : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_Remote, UUIDataStore, UObject, 0x9, "Engine", "Engine")
+
 };
 
 class UUIDataStore_SessionSettings : public UUIDataStore_Settings
 {
-public:
-    TArray<FString> SessionSettingsProviderClassNames;
-    TArray<class UClass*> SessionSettingsProviderClasses;
-    TArray<class USessionSettingsProvider*> SessionSettings;
+    DECLARE_CLASS(UUIDataStore_SessionSettings, UUIDataStore_Settings, UObject, 0xc, "Engine", "Game")
+
+    TArray<FString> SessionSettingsProviderClassNames{NoInit};
+    TArray<class UClass*> SessionSettingsProviderClasses{NoInit};
+    TArray<class USessionSettingsProvider*> SessionSettings{NoInit};
 };
 
 class UUIDataStore_Strings : public UUIDataStore
 {
-public:
-    TArray<class UUIConfigFileProvider*> LocFileProviders;
+    DECLARE_CLASS(UUIDataStore_Strings, UUIDataStore, UObject, 0x8, "Engine", "Engine")
+
+    TArray<class UUIConfigFileProvider*> LocFileProviders{NoInit};
 };
 
 class UUIDataStorePublisher : public UUIDataStoreSubscriber
 {
-public:
+    DECLARE_CLASS(UUIDataStorePublisher, UUIDataStoreSubscriber, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIDynamicFieldProvider : public UUIDataProvider
 {
-public:
-    TArray<FUIProviderScriptFieldValue> PersistentDataFields;
-    TArray<FUIProviderScriptFieldValue> RuntimeDataFields;
+    DECLARE_CLASS(UUIDynamicFieldProvider, UUIDataProvider, UObject, 0x0, "Engine", "Engine")
+
+    TArray<FUIProviderScriptFieldValue> PersistentDataFields{NoInit};
+    TArray<FUIProviderScriptFieldValue> RuntimeDataFields{NoInit};
 
     void execSetField(FFrame& Stack, RESULT_DECL);
     void execGetField(FFrame& Stack, RESULT_DECL);
@@ -11420,8 +12570,9 @@ public:
 
 class UUIStyle_Data : public UUIRoot
 {
-public:
-    FString UIEditorControlClass;
+    DECLARE_CLASS(UUIStyle_Data, UUIRoot, UObject, 0x1, "Engine", "Engine")
+
+    FString UIEditorControlClass{NoInit};
     FLinearColor StyleColor;
     BITFIELD bEnabled : 1;
     BITFIELD bDirty : 1;
@@ -11429,15 +12580,17 @@ public:
 
 class UUIStyle_Combo : public UUIStyle_Data
 {
-public:
+    DECLARE_CLASS(UUIStyle_Combo, UUIStyle_Data, UObject, 0x0, "Engine", "Engine")
+
     FStyleDataReference ImageStyle;
     FStyleDataReference TextStyle;
 };
 
 class UUIString : public UUIRoot
 {
-public:
-    TArray<void*> Nodes;
+    DECLARE_CLASS(UUIString, UUIRoot, UUIScreenObject, 0x8, "Engine", "Engine")
+
+    TArray<void*> Nodes{NoInit};
     class UUIStyle_Combo* DefaultStringStyle;
     BYTE StringClipMode;
     BYTE StringClipAlignment;
@@ -11449,140 +12602,161 @@ public:
 
 class UUIEditboxString : public UUIString
 {
-public:
+    DECLARE_CLASS(UUIEditboxString, UUIString, UUIEditBox, 0x8, "Engine", "Engine")
+
 };
 
 class UUIEvent_ValueChanged : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_ValueChanged, UUIEvent, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIEvent_CheckValueChanged : public UUIEvent_ValueChanged
 {
-public:
+    DECLARE_CLASS(UUIEvent_CheckValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIEvent_ListIndexChanged : public UUIEvent_ValueChanged
 {
-public:
+    DECLARE_CLASS(UUIEvent_ListIndexChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
+
     INT PreviousIndex;
     INT CurrentIndex;
 };
 
 class UUIEvent_MetaObject : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_MetaObject, UUIEvent, UObject, 0x8, "Engine", "Engine")
+
     void* VfTable_FCallbackEventDevice;
 };
 
 class UUIEvent_ProcessInput : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_ProcessInput, UUIEvent, UObject, 0x8, "Engine", "Engine")
+
     FMultiMap_Mirror ActionMap;
 };
 
 class UUIEvent_ProgressBarValueChanged : public UUIEvent_ValueChanged
 {
-public:
+    DECLARE_CLASS(UUIEvent_ProgressBarValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIEvent_Scene : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_Scene, UUIEvent, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIEvent_SliderValueChanged : public UUIEvent_ValueChanged
 {
-public:
+    DECLARE_CLASS(UUIEvent_SliderValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIEvent_SubmitData : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_SubmitData, UUIEvent, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIEvent_SubmitListData : public UUIEvent_SubmitData
 {
-public:
+    DECLARE_CLASS(UUIEvent_SubmitListData, UUIEvent_SubmitData, UObject, 0x0, "Engine", "Engine")
+
     INT SelectedItem;
 };
 
 class UUIEvent_SubmitTextData : public UUIEvent_SubmitData
 {
-public:
-    FString Value;
+    DECLARE_CLASS(UUIEvent_SubmitTextData, UUIEvent_SubmitData, UObject, 0x0, "Engine", "Engine")
+
+    FString Value{NoInit};
     BITFIELD bClearValue : 1;
 };
 
 class UUIEvent_TextValueChanged : public UUIEvent_ValueChanged
 {
-public:
+    DECLARE_CLASS(UUIEvent_TextValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIEventContainer : public UInterface
 {
-public:
+    DECLARE_CLASS(UUIEventContainer, UInterface, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIResourceDataProvider : public UUIPropertyDataProvider
 {
-public:
+    DECLARE_CLASS(UUIResourceDataProvider, UUIPropertyDataProvider, UObject, 0x9, "Engine", "Engine")
+
     void* VfTable_IUIListElementCellProvider;
 };
 
 class UUIInputConfiguration : public UUIRoot
 {
-public:
-    TArray<FUIInputAliasClassMap> WidgetInputAliases;
-    TArray<FUIAxisEmulationDefinition> AxisEmulationDefinitions;
+    DECLARE_CLASS(UUIInputConfiguration, UUIRoot, UObject, 0x4, "Engine", "Input")
+
+    TArray<FUIInputAliasClassMap> WidgetInputAliases{NoInit};
+    TArray<FUIAxisEmulationDefinition> AxisEmulationDefinitions{NoInit};
 };
 
 class UUIInteraction : public UInteraction
 {
-public:
+    DECLARE_CLASS(UUIInteraction, UInteraction, UGameViewportClient, 0xc, "Engine", "Engine")
+
     void* VfTable_FExec;
     void* VfTable_FGlobalDataStoreClientManager;
     class UClass* SceneClientClass;
     class UGameUISceneClient* SceneClient;
-    FString UISkinName;
-    TArray<FName> UISoundCueNames;
+    FString UISkinName{NoInit};
+    TArray<FName> UISoundCueNames{NoInit};
     class UDataStoreClient* DataStoreManager;
-    FScriptMap WidgetInputAliasLookupTable;
+    FScriptMap WidgetInputAliasLookupTable{NoInit};
     BITFIELD bProcessInput : 1;
     BITFIELD bCaptureUnprocessedInput : 1;
     FLOAT UIJoystickDeadZone;
     FLOAT UIAxisMultiplier;
     FLOAT AxisRepeatDelay;
-    FScriptMap AxisEmulationDefinitions;
-    FUIAxisEmulationData AxisInputEmulation[4];
+    FScriptMap AxisEmulationDefinitions{NoInit};
+    FUIAxisEmulationData AxisInputEmulation[4]{NoInit, NoInit, NoInit, NoInit};
 };
 
 class UUILabel : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUILabel, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStoreSubscriber;
     void* VfTable_IUIStringRenderer;
-    FUIDataStoreBinding DataSource;
+    FUIDataStoreBinding DataSource{NoInit};
     class UUIComp_DrawString* StringRenderComponent;
     class UUIComp_DrawImage* LabelBackground;
 };
 
 class UUILabelButton : public UUIButton
 {
-public:
+    DECLARE_CLASS(UUILabelButton, UUIButton, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
-    FUIDataStoreBinding CaptionDataSource;
+    FUIDataStoreBinding CaptionDataSource{NoInit};
     class UUIComp_DrawString* StringRenderComponent;
 };
 
 class UUILayerBase : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUILayerBase, UUIRoot, UObject, 0x1, "Engine", "Engine")
+
 };
 
 class UUIList : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIList, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
     FUIScreenValue RowHeight;
     FUIScreenValue ColumnWidth;
@@ -11595,48 +12769,53 @@ public:
     INT RowCount;
     BYTE CellLinkType;
     BYTE WrapType;
+    BITFIELD : 0;
     BITFIELD bEnableMultiSelect : 1;
     BITFIELD bEnableVerticalScrollbar : 1;
     BITFIELD bInitializeScrollbars : 1;
     BITFIELD bAllowDisabledItemSelection : 1;
     class UUIScrollbar* VerticalScrollbar;
-    FUIStyleReference GlobalCellStyle[3];
-    FUIStyleReference SelectionOverlayStyle;
-    FUIStyleReference ItemOverlayStyle[3];
+    FUIStyleReference GlobalCellStyle[3]{NoInit, NoInit, NoInit};
+    FUIStyleReference SelectionOverlayStyle{NoInit};
+    FUIStyleReference ItemOverlayStyle[3]{NoInit, NoInit, NoInit};
     BITFIELD bDisplayDataBindings : 1;
-    FUIDataStoreBinding DataSource;
+    FUIDataStoreBinding DataSource{NoInit};
     FScriptInterface DataProvider;
-    TArray<INT> Items;
-    TArray<INT> SelectedIndices;
+    TArray<INT> Items{NoInit};
+    TArray<INT> SelectedIndices{NoInit};
     class UUIComp_ListElementSorter* SortComponent;
     class UUIComp_ListPresenter* CellDataComponent;
-    FName SubmitDataSuccessCue;
-    FName SubmitDataFailedCue;
-    FName DecrementIndexCue;
-    FName IncrementIndexCue;
-    FScriptDelegate __OnSubmitSelection__Delegate;
+    FName SubmitDataSuccessCue{NoInit};
+    FName SubmitDataFailedCue{NoInit};
+    FName DecrementIndexCue{NoInit};
+    FName IncrementIndexCue{NoInit};
+    FScriptDelegate __OnSubmitSelection__Delegate{NoInit};
 };
 
 class UUIListElementCellProvider : public UInterface
 {
-public:
+    DECLARE_CLASS(UUIListElementCellProvider, UInterface, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIListElementProvider : public UInterface
 {
-public:
+    DECLARE_CLASS(UUIListElementProvider, UInterface, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIListString : public UUIString
 {
-public:
+    DECLARE_CLASS(UUIListString, UUIString, UUIList, 0x8, "Engine", "Engine")
+
 };
 
 class UUINumericEditBox : public UUIEditBox
 {
-public:
-    FUIStyleReference IncrementStyle;
-    FUIStyleReference DecrementStyle;
+    DECLARE_CLASS(UUINumericEditBox, UUIEditBox, UObject, 0x0, "Engine", "Engine")
+
+    FUIStyleReference IncrementStyle{NoInit};
+    FUIStyleReference DecrementStyle{NoInit};
     class UUINumericEditBoxButton* IncrementButton;
     class UUINumericEditBoxButton* DecrementButton;
     FUIRangeData NumericValue;
@@ -11647,15 +12826,17 @@ public:
 
 class UUINumericEditBoxButton : public UUIButton
 {
-public:
-    FScriptDelegate __OnButtonClicked__Delegate;
-    FScriptDelegate __OnButtonReleased__Delegate;
-    FScriptDelegate __OnButtonDragged__Delegate;
+    DECLARE_CLASS(UUINumericEditBoxButton, UUIButton, UObject, 0x0, "Engine", "Engine")
+
+    FScriptDelegate __OnButtonClicked__Delegate{NoInit};
+    FScriptDelegate __OnButtonReleased__Delegate{NoInit};
+    FScriptDelegate __OnButtonDragged__Delegate{NoInit};
 };
 
 class UUIProgressBar : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIProgressBar, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
     class UUITexture* Background;
     class UUITexture* BarFill;
@@ -11664,30 +12845,32 @@ public:
     FTextureCoordinates BarFillCoordinates;
     FTextureCoordinates OverlayCoordinates;
     BITFIELD bDrawOverlay : 1;
-    FUIDataStoreBinding DataSource;
+    FUIDataStoreBinding DataSource{NoInit};
     FUIRangeData ProgressBarValue;
     BYTE ProgressBarOrientation;
-    FUIStyleReference FillStyle;
-    FUIStyleReference OverlayStyle;
+    FUIStyleReference FillStyle{NoInit};
+    FUIStyleReference OverlayStyle{NoInit};
 };
 
 class UUISafeRegionPanel : public UUIContainer
 {
-public:
+    DECLARE_CLASS(UUISafeRegionPanel, UUIContainer, UObject, 0x0, "Engine", "Engine")
+
     BYTE RegionType;
-    TArray<FLOAT> RegionPercentages;
+    TArray<FLOAT> RegionPercentages{NoInit};
 };
 
 class UUIScene : public UUIScreenObject
 {
-public:
+    DECLARE_CLASS(UUIScene, UUIScreenObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_FCallbackEventDevice;
-    FName SceneTag;
+    FName SceneTag{NoInit};
     class UUISceneClient* SceneClient;
     class USceneDataStore* SceneData;
     class ULocalPlayer* PlayerOwner;
-    TArray<FUIDockingNode> DockingStack;
-    TArray<class UUIObject*> RenderStack;
+    TArray<FUIDockingNode> DockingStack{NoInit};
+    TArray<class UUIObject*> RenderStack{NoInit};
     FMap_Mirror InputSubscriptions;
     INT LastPlayerIndex;
     BITFIELD bUpdateDockingStack : 1;
@@ -11705,25 +12888,26 @@ public:
     class UTexture2D* ScenePreview;
     BYTE SceneInputMode;
     BYTE SceneRenderMode;
-    FName SceneOpenedCue;
-    FName SceneClosedCue;
+    FName SceneOpenedCue{NoInit};
+    FName SceneClosedCue{NoInit};
     class UUILayerBase* SceneLayerRoot;
-    FScriptDelegate __GetSceneInputMode__Delegate;
-    FScriptDelegate __OnSceneActivated__Delegate;
-    FScriptDelegate __OnSceneDeactivated__Delegate;
+    FScriptDelegate __GetSceneInputMode__Delegate{NoInit};
+    FScriptDelegate __OnSceneActivated__Delegate{NoInit};
+    FScriptDelegate __OnSceneDeactivated__Delegate{NoInit};
 };
 
 class UUIScrollbar : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIScrollbar, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     class UUITexture* Background;
     FTextureCoordinates BackgroundCoordinates;
     class UUINumericEditBoxButton* IncrementButton;
     class UUINumericEditBoxButton* DecrementButton;
     class UUINumericEditBoxButton* MarkerButton;
-    FUIStyleReference IncrementStyle;
-    FUIStyleReference DecrementStyle;
-    FUIStyleReference MarkerStyle;
+    FUIStyleReference IncrementStyle{NoInit};
+    FUIStyleReference DecrementStyle{NoInit};
+    FUIStyleReference MarkerStyle{NoInit};
     INT NudgeValue;
     FLOAT NudgeMultiplier;
     FLOAT NudgePercent;
@@ -11732,11 +12916,12 @@ public:
     FUIScreenValue BarWidth;
     FUIScreenValue ButtonsExtent;
     BYTE ScrollbarOrientation;
+    BITFIELD : 0;
     BITFIELD bAddCornerPadding : 1;
     FUIScreenValue_Position MousePosition;
     INT MousePositionDelta;
     BITFIELD bInitializeMarker : 1;
-    FScriptDelegate __OnScrollActivity__Delegate;
+    FScriptDelegate __OnScrollActivity__Delegate{NoInit};
 
     void execDragScroll(FFrame& Stack, RESULT_DECL);
     void execDragScrollEnd(FFrame& Stack, RESULT_DECL);
@@ -11754,7 +12939,8 @@ public:
 
 class UUIScrollFrame : public UUIContainer
 {
-public:
+    DECLARE_CLASS(UUIScrollFrame, UUIContainer, UObject, 0x0, "Engine", "Engine")
+
     class UUITexture* Background;
     FTextureCoordinates BackgroundCoordinates;
     BITFIELD bDisplayBackground : 1;
@@ -11770,14 +12956,16 @@ public:
 
 class UUISequence : public USequence
 {
-public:
+    DECLARE_CLASS(UUISequence, USequence, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIEventContainer;
-    TArray<class UUIEvent*> UIEvents;
+    TArray<class UUIEvent*> UIEvents{NoInit};
 };
 
 class UUISlider : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUISlider, UUIObject, UObject, 0x0, "Engine", "Engine")
+
     void* VfTable_IUIDataStorePublisher;
     class UUITexture* Background;
     class UUITexture* SliderBar;
@@ -11785,7 +12973,7 @@ public:
     FTextureCoordinates BackgroundCoordinates;
     FTextureCoordinates BarCoordinates;
     FTextureCoordinates MarkerCoordinates;
-    FUIDataStoreBinding DataSource;
+    FUIDataStoreBinding DataSource{NoInit};
     class UUIComp_DrawStringSlider* CaptionRenderComponent;
     FUIRangeData SliderValue;
     FLOAT MinValue;
@@ -11794,71 +12982,81 @@ public:
     FLOAT NudgeValue;
     BITFIELD bIntValuesOnly : 1;
     BITFIELD bRenderCaption : 1;
+    BITFIELD : 0;
     BYTE SliderOrientation;
     FUIScreenValue BarSize;
     FUIScreenValue MarkerHeight;
     FUIScreenValue MarkerWidth;
-    FUIStyleReference BarStyle;
-    FUIStyleReference MarkerStyle;
-    FUIStyleReference CaptionStyle;
-    FName IncrementCue;
-    FName DecrementCue;
+    FUIStyleReference BarStyle{NoInit};
+    FUIStyleReference MarkerStyle{NoInit};
+    FUIStyleReference CaptionStyle{NoInit};
+    FName IncrementCue{NoInit};
+    FName DecrementCue{NoInit};
 };
 
 class UUIState : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUIState, UUIRoot, UObject, 0x1, "Engine", "Engine")
+
     void* VfTable_IUIEventContainer;
     class UUIStateSequence* StateSequence;
-    TArray<FInputKeyAction> StateInputActions;
-    TArray<FInputKeyAction> DisabledInputActions;
-    FName MouseCursorName;
+    TArray<FInputKeyAction> StateInputActions{NoInit};
+    TArray<FInputKeyAction> DisabledInputActions{NoInit};
+    FName MouseCursorName{NoInit};
     BYTE PlayerIndexMask;
 };
 
 class UUIState_Active : public UUIState
 {
-public:
+    DECLARE_CLASS(UUIState_Active, UUIState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIState_Disabled : public UUIState
 {
-public:
+    DECLARE_CLASS(UUIState_Disabled, UUIState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIState_Enabled : public UUIState
 {
-public:
+    DECLARE_CLASS(UUIState_Enabled, UUIState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIState_Focused : public UUIState
 {
-public:
+    DECLARE_CLASS(UUIState_Focused, UUIState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIState_Pressed : public UUIState
 {
-public:
+    DECLARE_CLASS(UUIState_Pressed, UUIState, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIStateSequence : public UUISequence
 {
-public:
+    DECLARE_CLASS(UUIStateSequence, UUISequence, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UUIStringRenderer : public UInterface
 {
-public:
+    DECLARE_CLASS(UUIStringRenderer, UInterface, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIStyle : public UUIRoot
 {
-public:
+    DECLARE_CLASS(UUIStyle, UUIRoot, UUISkin, 0x0, "Engine", "Engine")
+
     FSTYLE_ID StyleID;
-    FName StyleTag;
-    FString StyleName;
+    FName StyleTag{NoInit};
+    FString StyleName{NoInit};
     class UClass* StyleDataClass;
-    FScriptMap StateDataMap;
+    FScriptMap StateDataMap{NoInit};
 
     void execGetStyleForStateByClass(FFrame& Stack, RESULT_DECL);
     void execGetStyleForState(FFrame& Stack, RESULT_DECL);
@@ -11866,7 +13064,8 @@ public:
 
 class UUIStyle_Image : public UUIStyle_Data
 {
-public:
+    DECLARE_CLASS(UUIStyle_Image, UUIStyle_Data, UObject, 0x0, "Engine", "Engine")
+
     class USurface* DefaultImage;
     FTextureCoordinates Coordinates;
     FUIImageAdjustmentData AdjustmentType[2];
@@ -11874,7 +13073,8 @@ public:
 
 class UUIStyle_Text : public UUIStyle_Data
 {
-public:
+    DECLARE_CLASS(UUIStyle_Text, UUIStyle_Data, UObject, 0x0, "Engine", "Engine")
+
     class UFont* StyleFont;
     FUITextAttributes Attributes;
     BYTE Alignment[2];
@@ -11882,37 +13082,42 @@ public:
 
 class UUIStyleResolver : public UInterface
 {
-public:
+    DECLARE_CLASS(UUIStyleResolver, UInterface, UObject, 0x4001, "Engine", "Engine")
+
 };
 
 class UUIToggleButton : public UUIButton
 {
-public:
+    DECLARE_CLASS(UUIToggleButton, UUIButton, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class AVolumePathNode : public APathNode
 {
-public:
+    DECLARE_CLASS(AVolumePathNode, APathNode, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class UWallTransReachSpec : public UForcedReachSpec
 {
-public:
+    DECLARE_CLASS(UWallTransReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
+
 };
 
 class AWeapon : public AInventory
 {
-public:
+    DECLARE_CLASS(AWeapon, AInventory, UObject, 0x5, "Engine", "Game")
+
     BYTE CurrentFireMode;
-    TArray<BYTE> ShouldFireOnRelease;
-    TArray<BYTE> WeaponFireTypes;
-    TArray<FName> FiringStatesArray;
-    TArray<class UClass*> WeaponProjectiles;
-    TArray<FLOAT> FireInterval;
-    TArray<FLOAT> Spread;
-    TArray<FLOAT> InstantHitDamage;
-    TArray<FLOAT> InstantHitMomentum;
-    TArray<class UClass*> InstantHitDamageTypes;
+    TArray<BYTE> ShouldFireOnRelease{NoInit};
+    TArray<BYTE> WeaponFireTypes{NoInit};
+    TArray<FName> FiringStatesArray{NoInit};
+    TArray<class UClass*> WeaponProjectiles{NoInit};
+    TArray<FLOAT> FireInterval{NoInit};
+    TArray<FLOAT> Spread{NoInit};
+    TArray<FLOAT> InstantHitDamage{NoInit};
+    TArray<FLOAT> InstantHitMomentum{NoInit};
+    TArray<class UClass*> InstantHitDamageTypes{NoInit};
     FLOAT EquipTime;
     FLOAT PutDownTime;
     FVector FireOffset;
@@ -11929,7 +13134,8 @@ public:
 
 class UWindDirectionalSourceComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(UWindDirectionalSourceComponent, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     FVector Direction;
     FLOAT Strength;
     FLOAT Phase;
@@ -11938,7 +13144,8 @@ public:
 
 class UWindPointSourceComponent : public UActorComponent
 {
-public:
+    DECLARE_CLASS(UWindPointSourceComponent, UActorComponent, UObject, 0x0, "Engine", "Engine")
+
     FVector Position;
     FLOAT Strength;
     FLOAT Phase;
@@ -11949,12 +13156,13 @@ public:
 
 class AWorldInfo : public AZoneInfo
 {
-public:
+    DECLARE_CLASS(AWorldInfo, AZoneInfo, UObject, 0x804, "Engine", "Game")
+
     FPostProcessSettings DefaultPostProcessSettings;
     class APostProcessVolume* HighestPriorityPostProcessVolume;
     FReverbSettings DefaultReverbSettings;
     class AReverbVolume* HighestPriorityReverbVolume;
-    TArray<class ULevelStreaming*> StreamingLevels;
+    TArray<class ULevelStreaming*> StreamingLevels{NoInit};
     BITFIELD bMapNeedsLightingFullyRebuilt : 1;
     BITFIELD bRequestedBlockOnAsyncLoading : 1;
     BITFIELD bBegunPlay : 1;
@@ -11968,7 +13176,7 @@ public:
     BITFIELD bNoPathWarnings : 1;
     BITFIELD bHighPriorityLoading : 1;
     BITFIELD bHalfClientUpdateRate : 1;
-    TArray<class UEdLayer*> Layers;
+    TArray<class UEdLayer*> Layers{NoInit};
     class UBookMark* BookMarks[10];
     FLOAT TimeDilation;
     FLOAT TimeSeconds;
@@ -11978,19 +13186,19 @@ public:
     FLOAT RealTimeToUnPause;
     class APlayerReplicationInfo* Pauser;
     class ULevelSummary* Summary;
-    FString VisibleGroups;
-    FString SelectedGroups;
+    FString VisibleGroups{NoInit};
+    FString SelectedGroups{NoInit};
     class UTexture2D* DefaultTexture;
     class UTexture2D* WireframeTexture;
     class UTexture2D* WhiteSquareTexture;
     class UTexture2D* LargeVertex;
     class UTexture2D* BSPVertex;
-    TArray<FString> DeferredExecs;
+    TArray<FString> DeferredExecs{NoInit};
     class AGameReplicationInfo* GRI;
     BYTE NetMode;
-    FString ComputerName;
-    FString EngineVersion;
-    FString MinNetVersion;
+    FString ComputerName{NoInit};
+    FString EngineVersion{NoInit};
+    FString MinNetVersion{NoInit};
     class AGameInfo* Game;
     FLOAT StallZ;
     FLOAT WorldGravityZ;
@@ -12002,15 +13210,15 @@ public:
     class APawn* PawnList;
     class ACoverLink* CoverList;
     FLOAT MoveRepSize;
-    FString NextURL;
+    FString NextURL{NoInit};
     FLOAT NextSwitchCountdown;
     INT PackedLightAndShadowMapTextureSize;
     FVector DefaultColorScale;
-    TArray<class UClass*> GameTypesSupportedOnThisMap;
-    TArray<FName> PreparingLevelNames;
-    TArray<FName> CommittedLevelNames;
+    TArray<class UClass*> GameTypesSupportedOnThisMap{NoInit};
+    TArray<FName> PreparingLevelNames{NoInit};
+    TArray<FName> CommittedLevelNames{NoInit};
     class USeqAct_CrossFadeMusicTracks* LastMusicAction;
-    FMusicTrackStruct LastMusicTrack;
+    FMusicTrackStruct LastMusicTrack{NoInit};
     FRimShaderClassesDatum Gears_CharactersCOG;
     FRimShaderClassesDatumTwo Gears_CharactersLocust;
     FWeaponsDatum Gears_COGWeapons;

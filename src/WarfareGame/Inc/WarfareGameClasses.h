@@ -395,6 +395,9 @@ struct FScreenShakeStruct
     FName ShakeName;
     BITFIELD bOverrideTargetingDampening : 1;
     FLOAT TargetingDampening;
+
+    FScreenShakeStruct() = default;
+    FScreenShakeStruct(ENoInit) : ShakeName(NoInit) {}
 };
 
 struct FBattleStatusStruct
@@ -403,12 +406,18 @@ struct FBattleStatusStruct
     FVector ToEnemyCentroid;
     BITFIELD bSpawnerIsActive : 1;
     TArray<class USeqAct_AIFactory*> AIFactories;
+
+    FBattleStatusStruct() = default;
+    FBattleStatusStruct(ENoInit) : KnownEnemies(NoInit), AIFactories(NoInit) {}
 };
 
 struct FRecentEnemyNotice
 {
     class AWarPawn* Enemy;
     TArray<class AWarPawn*> WhoNoticed;
+
+    FRecentEnemyNotice() = default;
+    FRecentEnemyNotice(ENoInit) : WhoNoticed(NoInit) {}
 };
 
 struct FGUDLine
@@ -416,12 +425,18 @@ struct FGUDLine
     FString Text;
     class USoundCue* Audio;
     BYTE Addressee;
+
+    FGUDLine() = default;
+    FGUDLine(ENoInit) : Text(NoInit) {}
 };
 
 struct FGUDAction
 {
     TArray<INT> CombatLineIndices;
     TArray<INT> LineIndices;
+
+    FGUDAction() = default;
+    FGUDAction(ENoInit) : CombatLineIndices(NoInit), LineIndices(NoInit) {}
 };
 
 struct FGUDEventProperties
@@ -441,6 +456,9 @@ struct FGUDEventProperties
     FLOAT ObserverDelay;
     TArray<BYTE> LinkedEvents;
     INT MPBroadcastFilter;
+
+    FGUDEventProperties() = default;
+    FGUDEventProperties(ENoInit) : LinkedEvents(NoInit) {}
 };
 
 struct FGUDEvent
@@ -456,12 +474,18 @@ struct FLocDmgStruct
     TArray<FName> BoneNameArray;
     FName BodyPartName;
     FLOAT fDamageMultiplier;
+
+    FLocDmgStruct() = default;
+    FLocDmgStruct(ENoInit) : BoneNameArray(NoInit), BodyPartName(NoInit) {}
 };
 
 struct FPhysicsImpactRBRemap
 {
     FName RB_FromName;
     FName RB_ToName;
+
+    FPhysicsImpactRBRemap() = default;
+    FPhysicsImpactRBRemap(ENoInit) : RB_FromName(NoInit), RB_ToName(NoInit) {}
 };
 
 struct FDeadRagdollLimitScale
@@ -470,6 +494,9 @@ struct FDeadRagdollLimitScale
     FLOAT Swing1Scale;
     FLOAT Swing2Scale;
     FLOAT TwistScale;
+
+    FDeadRagdollLimitScale() = default;
+    FDeadRagdollLimitScale(ENoInit) : RB_ConstraintName(NoInit) {}
 };
 
 struct FSAttachSlot
@@ -478,6 +505,9 @@ struct FSAttachSlot
     class UClass* WeaponClass;
     class UStaticMeshComponent* StaticMesh;
     class USkeletalMeshComponent* SkeletalMesh;
+
+    FSAttachSlot() = default;
+    FSAttachSlot(ENoInit) : SocketName(NoInit) {}
 };
 
 struct FCustomCameraAnimPropertiesStruct
@@ -489,6 +519,9 @@ struct FCustomCameraAnimPropertiesStruct
 struct FBodyStance
 {
     TArray<FName> AnimName;
+
+    FBodyStance() = default;
+    FBodyStance(ENoInit) : AnimName(NoInit) {}
 };
 
 struct FAimAttractor
@@ -496,6 +529,9 @@ struct FAimAttractor
     FLOAT OuterRadius;
     FLOAT InnerRadius;
     FName BoneName;
+
+    FAimAttractor() = default;
+    FAimAttractor(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FDelayedSpeakLineParamStruct
@@ -504,10 +540,16 @@ struct FDelayedSpeakLineParamStruct
     class USoundCue* Audio;
     FString DebugText;
     BITFIELD bNoHeadTrack : 1;
+    BITFIELD : 0;
     BYTE BroadcastFilter;
+    BITFIELD : 0;
     BITFIELD bSuppressSubtitle : 1;
+    BITFIELD : 0;
     BYTE Priority;
     FLOAT DelayTime;
+
+    FDelayedSpeakLineParamStruct() = default;
+    FDelayedSpeakLineParamStruct(ENoInit) : DebugText(NoInit) {}
 };
 
 struct FTakeHitInfo
@@ -519,6 +561,9 @@ struct FTakeHitInfo
     FName HitBone;
     class UPhysicalMaterial* PhysicalMaterial;
     FLOAT HitTime;
+
+    FTakeHitInfo() = default;
+    FTakeHitInfo(ENoInit) : HitBone(NoInit) {}
 };
 
 struct FLegAttack
@@ -538,6 +583,9 @@ struct FLegIKInfo
     class USkelControlLimb* BoneIKCtrl;
     FName SlotName;
     class UWarAnim_Slot* SlotNode;
+
+    FLegIKInfo() = default;
+    FLegIKInfo(ENoInit) : WorldIKName(NoInit), BoneIKName(NoInit), SlotName(NoInit) {}
 };
 
 struct FLegAttackDelay
@@ -556,6 +604,9 @@ struct FLegAttackDelay
 struct FLegAttackPattern
 {
     TArray<FLegAttackDelay> Legs;
+
+    FLegAttackPattern() = default;
+    FLegAttackPattern(ENoInit) : Legs(NoInit) {}
 };
 
 struct FCorpserStageInfo
@@ -573,12 +624,18 @@ struct FAttackZoneInfo
     FVector Min;
     FVector Max;
     TArray<INT> PatternList;
+
+    FAttackZoneInfo() = default;
+    FAttackZoneInfo(ENoInit) : PatternList(NoInit) {}
 };
 
 struct FMeleeVictimInfo
 {
     class AWarPawn* Victim;
     FName VictimBone;
+
+    FMeleeVictimInfo() = default;
+    FMeleeVictimInfo(ENoInit) : VictimBone(NoInit) {}
 };
 
 struct FRemoteSpeakerDelayedLine
@@ -588,6 +645,9 @@ struct FRemoteSpeakerDelayedLine
     BITFIELD bSuppressSubtitle : 1;
     FLOAT DelayTime;
     FString DebugText;
+
+    FRemoteSpeakerDelayedLine() = default;
+    FRemoteSpeakerDelayedLine(ENoInit) : DebugText(NoInit) {}
 };
 
 struct FAISpawnInfo
@@ -602,6 +662,7 @@ struct FAISpawnInfo
     FLOAT CurrentDelay;
     TArray<BYTE> WeaponLoadOut;
     BITFIELD bClearDefaultWeapons : 1;
+    BITFIELD : 0;
     BYTE PreviousAIType;
     TArray<FString> VarLinkDescs;
     TArray<FString> OutLinkDescs;
@@ -617,6 +678,9 @@ struct FAISpawnInfo
     BITFIELD bAutoAcquireEnemy : 1;
     BITFIELD bAutoNotifyEnemy : 1;
     BITFIELD bSpawnOnlyIfCoop : 1;
+
+    FAISpawnInfo() = default;
+    FAISpawnInfo(ENoInit) : WatchList(NoInit), WeaponLoadOut(NoInit), VarLinkDescs(NoInit), OutLinkDescs(NoInit), CurrentSpawns(NoInit), LoadoutClasses(NoInit), SquadName(NoInit) {}
 };
 
 struct FAITypeInfo
@@ -625,6 +689,9 @@ struct FAITypeInfo
     FName PawnClassName;
     INT TeamIdx;
     BITFIELD bUnique : 1;
+
+    FAITypeInfo() = default;
+    FAITypeInfo(ENoInit) : ControllerClassName(NoInit), PawnClassName(NoInit) {}
 };
 
 struct FCamFocusPoint
@@ -636,6 +703,9 @@ struct FCamFocusPoint
     BITFIELD bAdjustCamera : 1;
     BITFIELD bIgnoreTrace : 1;
     FName FocusBoneName;
+
+    FCamFocusPoint() = default;
+    FCamFocusPoint(ENoInit) : FocusBoneName(NoInit) {}
 };
 
 struct FPenetrationAvoidanceFeeler
@@ -649,6 +719,9 @@ struct FPenetrationAvoidanceFeeler
 struct FActionIconData
 {
     TArray<FCanvasIcon> ActionIcons;
+
+    FActionIconData() = default;
+    FActionIconData(ENoInit) : ActionIcons(NoInit) {}
 };
 
 struct FActionInfo
@@ -669,11 +742,17 @@ struct FActionInfo
     FLOAT ActivateTime;
     BITFIELD bMirror : 1;
     FLOAT IconAnimationSpeed;
+
+    FActionInfo() = default;
+    FActionInfo(ENoInit) : ActionName(NoInit), ActionIconDatas(NoInit), TooltipText(NoInit) {}
 };
 
 struct FAttributeRatingStruct
 {
     TArray<FLOAT> Values;
+
+    FAttributeRatingStruct() = default;
+    FAttributeRatingStruct(ENoInit) : Values(NoInit) {}
 };
 
 struct FDelayUpdateInfo
@@ -682,6 +761,9 @@ struct FDelayUpdateInfo
     class APawn* Pawn;
     FLOAT UpdateTime;
     FName EventName;
+
+    FDelayUpdateInfo() = default;
+    FDelayUpdateInfo(ENoInit) : EventName(NoInit) {}
 };
 
 struct FPlayerInfo
@@ -697,6 +779,7 @@ struct FPlayerInfo
     FLOAT LastNotifyTime;
     FLOAT LastFailedPathTime;
     BITFIELD bVisible : 1;
+    BITFIELD : 0;
     BYTE FootStepCount;
     FLOAT LastFootStepTime;
 };
@@ -711,6 +794,9 @@ struct FCommandInfo
 struct FArrayHack
 {
     TArray<FName> PawnTypes;
+
+    FArrayHack() = default;
+    FArrayHack(ENoInit) : PawnTypes(NoInit) {}
 };
 
 struct FWarSoundGroupEntry
@@ -730,6 +816,9 @@ struct FWarGameSave
 {
     FString SaveFileName;
     FString FriendlyName;
+
+    FWarGameSave() = default;
+    FWarGameSave(ENoInit) : SaveFileName(NoInit), FriendlyName(NoInit) {}
 };
 
 struct FSceneButtons
@@ -739,6 +828,9 @@ struct FSceneButtons
     TArray<FString> LastButtons;
     INT EnabledButton;
     FString Title;
+
+    FSceneButtons() = default;
+    FSceneButtons(ENoInit) : SceneTag(NoInit), Button(NoInit), LastButtons(NoInit), Title(NoInit) {}
 };
 
 struct FCoopPlayerWidgets
@@ -754,6 +846,9 @@ struct FCreditsImageSet
     class USurface* TexImage;
     FTextureCoordinates TexCoords;
     TArray<FString> LabelMarkup;
+
+    FCreditsImageSet() = default;
+    FCreditsImageSet(ENoInit) : LabelMarkup(NoInit) {}
 };
 
 struct FVincePlayerInfo
@@ -779,6 +874,9 @@ struct FVincePlayerInfo
     INT ammoCount[4];
     FString gunName[4];
     BITFIELD bIsAiming : 1;
+
+    FVincePlayerInfo() = default;
+    FVincePlayerInfo(ENoInit) : map_name(NoInit), encounter_name(NoInit), Weapon(NoInit), gunName{NoInit, NoInit, NoInit, NoInit} {}
 };
 
 struct FVinceMPPlayerInfo
@@ -786,6 +884,9 @@ struct FVinceMPPlayerInfo
     INT round_id;
     FString match_id;
     FString gamertag;
+
+    FVinceMPPlayerInfo() = default;
+    FVinceMPPlayerInfo(ENoInit) : match_id(NoInit), gamertag(NoInit) {}
 };
 
 struct FVinceMPDetails
@@ -804,6 +905,9 @@ struct FVinceMPDetails
     INT mp_players_at_start;
     INT mp_players_max;
     BITFIELD mp_ranked : 1;
+
+    FVinceMPDetails() = default;
+    FVinceMPDetails(ENoInit) : host_gamertag(NoInit), friends_in_game(NoInit), map_id(NoInit) {}
 };
 
 struct FVinceMPEndDetails
@@ -824,18 +928,27 @@ struct FWeightNodeRule
     class UAnimNodeBlendBase* CachedNode;
     BYTE WeightCheck;
     INT ChildIndex;
+
+    FWeightNodeRule() = default;
+    FWeightNodeRule(ENoInit) : NodeName(NoInit) {}
 };
 
 struct FWeightRule
 {
     FWeightNodeRule FirstNode;
     FWeightNodeRule SecondNode;
+
+    FWeightRule() = default;
+    FWeightRule(ENoInit) : FirstNode(NoInit), SecondNode(NoInit) {}
 };
 
 struct FBranchInfo
 {
     FName BoneName;
     FLOAT PerBoneWeightIncrease;
+
+    FBranchInfo() = default;
+    FBranchInfo(ENoInit) : BoneName(NoInit) {}
 };
 
 struct FPerBoneMaskInfo
@@ -853,6 +966,9 @@ struct FPerBoneMaskInfo
     TArray<FMatrix> MeshSpaceTM;
     TArray<BYTE> TransformReqBone;
     INT TransformReqBoneIndex;
+
+    FPerBoneMaskInfo() = default;
+    FPerBoneMaskInfo(ENoInit) : BranchList(NoInit), WeightRuleList(NoInit), PerBoneWeights(NoInit), MaskAtoms(NoInit), MeshSpaceTM(NoInit), TransformReqBone(NoInit) {}
 };
 
 struct FDTransInfo
@@ -862,6 +978,9 @@ struct FDTransInfo
     FName AnimName_Bd;
     FName AnimName_Lt;
     FName AnimName_Rt;
+
+    FDTransInfo() = default;
+    FDTransInfo(ENoInit) : TransitionName(NoInit), AnimName_Fd(NoInit), AnimName_Bd(NoInit), AnimName_Lt(NoInit), AnimName_Rt(NoInit) {}
 };
 
 struct FTransInfo
@@ -872,6 +991,9 @@ struct FTransInfo
     BITFIELD bAdjustAnimPos : 1;
     BITFIELD bNoTransitionAnim : 1;
     BITFIELD bForcePlayerToAim : 1;
+
+    FTransInfo() = default;
+    FTransInfo(ENoInit) : TransName(NoInit) {}
 };
 
 struct FMovementDef
@@ -879,18 +1001,27 @@ struct FMovementDef
     FLOAT BaseSpeed;
     TArray<FTransInfo> Move2IdleTransitions;
     TArray<class UAnimNodeSequence*> SeqNodes;
+
+    FMovementDef() = default;
+    FMovementDef(ENoInit) : Move2IdleTransitions(NoInit), SeqNodes(NoInit) {}
 };
 
 struct FRotTransitionInfo
 {
     FLOAT RotationOffset;
     FName TransName;
+
+    FRotTransitionInfo() = default;
+    FRotTransitionInfo(ENoInit) : TransName(NoInit) {}
 };
 
 struct FTIP_Transition
 {
     FName TransName;
     FName AnimName;
+
+    FTIP_Transition() = default;
+    FTIP_Transition(ENoInit) : TransName(NoInit), AnimName(NoInit) {}
 };
 
 struct FBoneCopyInfo
@@ -899,12 +1030,18 @@ struct FBoneCopyInfo
     FName DstBoneName;
     INT SrcBoneIndex;
     INT DstBoneIndex;
+
+    FBoneCopyInfo() = default;
+    FBoneCopyInfo(ENoInit) : SrcBoneName(NoInit), DstBoneName(NoInit) {}
 };
 
 struct FCtrlInfo
 {
     FName ControlName;
     FName SeqNodeName;
+
+    FCtrlInfo() = default;
+    FCtrlInfo(ENoInit) : ControlName(NoInit), SeqNodeName(NoInit) {}
 };
 
 struct FViewOffsetData
@@ -920,6 +1057,9 @@ struct FCheckpointOverride
     BYTE LevelLoadOverride;
     BYTE LevelVisibilityOverride;
     BYTE StreamingVolumeOverride;
+
+    FCheckpointOverride() = default;
+    FCheckpointOverride(ENoInit) : LevelName(NoInit) {}
 };
 
 struct FMaterialReplaceMod
@@ -933,6 +1073,9 @@ struct FMaterialScalarParamMod
     class UMaterialInstanceConstant* MatInst;
     FName ParamName;
     FLOAT ScalarVal;
+
+    FMaterialScalarParamMod() = default;
+    FMaterialScalarParamMod(ENoInit) : ParamName(NoInit) {}
 };
 
 struct FMaterialTexParamMod
@@ -940,6 +1083,9 @@ struct FMaterialTexParamMod
     class UMaterialInstanceConstant* MatInst;
     FName ParamName;
     class UTexture* NewTexture;
+
+    FMaterialTexParamMod() = default;
+    FMaterialTexParamMod(ENoInit) : ParamName(NoInit) {}
 };
 
 struct FMaterialVectorParamMod
@@ -947,6 +1093,9 @@ struct FMaterialVectorParamMod
     class UMaterialInstanceConstant* MatInst;
     FName ParamName;
     FLinearColor VectorVal;
+
+    FMaterialVectorParamMod() = default;
+    FMaterialVectorParamMod(ENoInit) : ParamName(NoInit) {}
 };
 
 struct FActorSpawnParams
@@ -977,6 +1126,9 @@ struct FObjDamageModifierDependency
     FName DependentSubObjName;
     FLOAT MaxHealthToAllow;
     INT DependentSubObjIdx;
+
+    FObjDamageModifierDependency() = default;
+    FObjDamageModifierDependency(ENoInit) : DependentSubObjName(NoInit) {}
 };
 
 struct FCoverModParams
@@ -985,7 +1137,9 @@ struct FCoverModParams
     BITFIELD bDisableCoverLink : 1;
     INT SlotIndex;
     BITFIELD bDisableSlot : 1;
+    BITFIELD : 0;
     BYTE NewCoverType;
+    BITFIELD : 0;
     BITFIELD bUpdateCanMantle : 1;
     BITFIELD bUpdateCanCoverSlip_Left : 1;
     BITFIELD bUpdateCanCoverSlip_Right : 1;
@@ -1023,6 +1177,9 @@ struct FObjectDamageModifier
     TArray<FObjDamageModifierDependency> DependentSubObjs;
     TArray<FCoverModParams> CoverMods;
     BITFIELD bApplied : 1;
+
+    FObjectDamageModifier() = default;
+    FObjectDamageModifier(ENoInit) : DamageModName(NoInit), MaterialReplacements(NoInit), MaterialScalarParams(NoInit), MaterialTexParams(NoInit), MaterialVectorParams(NoInit), Sounds(NoInit), DestroyedEffects(NoInit), ActorsToSpawn(NoInit), DependentSubObjs(NoInit), CoverMods(NoInit) {}
 };
 
 struct FDestructibleSubobject
@@ -1032,12 +1189,16 @@ struct FDestructibleSubobject
     TArray<FObjectDamageModifier> DamageMods;
     FLOAT DefaultHealth;
     FObjectDamageModifier UndoMod;
+
+    FDestructibleSubobject() = default;
+    FDestructibleSubobject(ENoInit) : SubObjName(NoInit), DamageMods(NoInit), UndoMod(NoInit) {}
 };
 
 struct FReplicatedDamageModInfo
 {
     BYTE objIdx;
     BYTE ModIdx;
+    BITFIELD : 0;
     BITFIELD bPartial : 1;
 };
 
@@ -1045,18 +1206,27 @@ struct FTeamEncouragementData
 {
     TArray<class USoundCue*> COGSounds;
     TArray<class USoundCue*> LocustSounds;
+
+    FTeamEncouragementData() = default;
+    FTeamEncouragementData(ENoInit) : COGSounds(NoInit), LocustSounds(NoInit) {}
 };
 
 struct FSettingInfo
 {
     FName WidgetName;
     FString Desc;
+
+    FSettingInfo() = default;
+    FSettingInfo(ENoInit) : WidgetName(NoInit), Desc(NoInit) {}
 };
 
 struct FSettingInfo_Bool : FSettingInfo
 {
     FString ValuesDesc[2];
     BITFIELD bValue : 1;
+
+    FSettingInfo_Bool() = default;
+    FSettingInfo_Bool(ENoInit) : FSettingInfo(NoInit), ValuesDesc{NoInit, NoInit} {}
 };
 
 struct FSettingInfo_Float : FSettingInfo
@@ -1064,6 +1234,9 @@ struct FSettingInfo_Float : FSettingInfo
     FLOAT MinValue;
     FLOAT MaxValue;
     FLOAT Value;
+
+    FSettingInfo_Float() = default;
+    FSettingInfo_Float(ENoInit) : FSettingInfo(NoInit) {}
 };
 
 struct FSettingInfo_Int : FSettingInfo
@@ -1071,6 +1244,9 @@ struct FSettingInfo_Int : FSettingInfo
     TArray<INT> PotentialValues;
     TArray<FString> ValuesDesc;
     INT Value;
+
+    FSettingInfo_Int() = default;
+    FSettingInfo_Int(ENoInit) : FSettingInfo(NoInit), PotentialValues(NoInit), ValuesDesc(NoInit) {}
 };
 
 struct FOrderDisplayInfo
@@ -1080,6 +1256,9 @@ struct FOrderDisplayInfo
     FLOAT ButtonDistanceFromCenter;
     FLOAT TextOffsetFromButton;
     BYTE Placement;
+
+    FOrderDisplayInfo() = default;
+    FOrderDisplayInfo(ENoInit) : OrderLabel(NoInit), ButtonText(NoInit) {}
 };
 
 struct FAssessSquadData
@@ -1098,6 +1277,9 @@ struct FAssessSquadCoord
 struct FAllAssessSquadCoord
 {
     TArray<FAssessSquadCoord> Coords;
+
+    FAllAssessSquadCoord() = default;
+    FAllAssessSquadCoord(ENoInit) : Coords(NoInit) {}
 };
 
 struct FSquadLocatorDatum
@@ -1114,6 +1296,9 @@ struct FHitLocatorDatum
     class UMaterialInstanceConstant* MILocation;
     class APawn* ActorWhoShotMe;
     FImpactInfo Impactzor;
+
+    FHitLocatorDatum() = default;
+    FHitLocatorDatum(ENoInit) : Impactzor(NoInit) {}
 };
 
 struct FDeathData
@@ -1128,6 +1313,9 @@ struct FDeathData
     FString MessageText;
     BITFIELD bUseTeamColors : 1;
     BITFIELD bAlwaysShow : 1;
+
+    FDeathData() = default;
+    FDeathData(ENoInit) : MessageText(NoInit) {}
 };
 
 struct FWeaponSelectData
@@ -1164,6 +1352,9 @@ struct FTeamInfoRequest
     class UClass* TypeClass;
     FLOAT MinAnswerTime;
     FLOAT ExpirationTime;
+
+    FTeamInfoRequest() = default;
+    FTeamInfoRequest(ENoInit) : Askers(NoInit) {}
 };
 
 struct FBurstDamageModConfig
@@ -1185,6 +1376,9 @@ struct FMapNameToContextMapping
 {
     FName MapName;
     INT ContextValue;
+
+    FMapNameToContextMapping() = default;
+    FMapNameToContextMapping(ENoInit) : MapName(NoInit) {}
 };
 
 struct FPostProcessInfo
@@ -1206,6 +1400,9 @@ struct FObjectiveInfo
     FLOAT UpdatedTime;
     BITFIELD bIsTutorial : 1;
     BITFIELD bNotifyPlayer : 1;
+
+    FObjectiveInfo() = default;
+    FObjectiveInfo(ENoInit) : ObjectiveName(NoInit), ObjectiveDesc(NoInit) {}
 };
 
 struct FScaleDamageInfo
@@ -1220,6 +1417,9 @@ struct FCheckpointLoadout
     INT WeaponAmmoSpare[4];
     INT WeaponAmmoUsed[4];
     BITFIELD bIsValid : 1;
+
+    FCheckpointLoadout() = default;
+    FCheckpointLoadout(ENoInit) : WeaponName{NoInit, NoInit, NoInit, NoInit} {}
 };
 
 struct FTutorialData
@@ -1231,6 +1431,9 @@ struct FTutorialData
     class USeqAct_Tutorial* TutorialAction;
     FLOAT DialogDuration;
     FLOAT DialogDurationLeft;
+
+    FTutorialData() = default;
+    FTutorialData(ENoInit) : ObjectiveName(NoInit), ObjectiveDesc(NoInit) {}
 };
 
 struct FTutorialDataConsts
@@ -1240,6 +1443,9 @@ struct FTutorialDataConsts
     FName ObjectiveName;
     FString ObjectiveDesc;
     FLOAT DialogDuration;
+
+    FTutorialDataConsts() = default;
+    FTutorialDataConsts(ENoInit) : ObjectiveName(NoInit), ObjectiveDesc(NoInit) {}
 };
 
 struct FDoorTriggerData
@@ -1261,6 +1467,9 @@ struct FCameraAnimation
 {
     FName AnimName;
     FVector CollisionTestVector;
+
+    FCameraAnimation() = default;
+    FCameraAnimation(ENoInit) : AnimName(NoInit) {}
 };
 
 struct FRecoilParams
@@ -1291,6 +1500,9 @@ struct FTWeaponParam
 {
     TArray<FLOAT> Value;
     FName Name;
+
+    FTWeaponParam() = default;
+    FTWeaponParam(ENoInit) : Value(NoInit), Name(NoInit) {}
 };
 
 struct FAmmoDrawData
@@ -1325,6 +1537,9 @@ struct FTimedDelegate
 {
     FScriptDelegate Delegate;
     FLOAT Time;
+
+    FTimedDelegate() = default;
+    FTimedDelegate(ENoInit) : Delegate(NoInit) {}
 };
 
 struct FFormationPosition
@@ -1340,6 +1555,9 @@ struct FFormationPosition
     class ANavigationPoint* Nav;
     class AWarAI_Drone* AI;
     FColor DebugColor;
+
+    FFormationPosition() = default;
+    FFormationPosition(ENoInit) : PosName(NoInit) {}
 };
 
 struct FVehicleSeat
@@ -1373,6 +1591,9 @@ struct FVehicleSeat
     FRotator SeatRotation;
     FName SeatSocket;
     FLOAT DriverDamageMult;
+
+    FVehicleSeat() = default;
+    FVehicleSeat(ENoInit) : GunSocket(NoInit), GunPivotPoints(NoInit), TurretVarPrefix(NoInit), WeaponRotationName(NoInit), FlashLocationName(NoInit), FlashCountName(NoInit), FiringModeName(NoInit), TurretControls(NoInit), TurretControllers(NoInit), TurretInitialRot(NoInit), CameraTag(NoInit), SeatBone(NoInit), SeatSocket(NoInit) {}
 };
 
 struct FVehicleEffect
@@ -1382,6 +1603,9 @@ struct FVehicleEffect
     class UParticleSystem* EffectTemplate;
     FName EffectSocket;
     class UParticleSystemComponent* EffectRef;
+
+    FVehicleEffect() = default;
+    FVehicleEffect(ENoInit) : EffectStartTag(NoInit), EffectEndTag(NoInit), EffectSocket(NoInit) {}
 };
 
 struct FVehicleAnim
@@ -1391,6 +1615,9 @@ struct FVehicleAnim
     FLOAT AnimRate;
     BITFIELD bAnimLoopLastSeq : 1;
     FName AnimPlayerName;
+
+    FVehicleAnim() = default;
+    FVehicleAnim(ENoInit) : AnimTag(NoInit), AnimSeqs(NoInit), AnimPlayerName(NoInit) {}
 };
 
 struct FFDamageMorphTargets
@@ -1403,6 +1630,9 @@ struct FFDamageMorphTargets
     FName InfluenceBone;
     INT Health;
     TArray<FName> DamagePropNames;
+
+    FFDamageMorphTargets() = default;
+    FFDamageMorphTargets(ENoInit) : MorphNodeName(NoInit), LinkedMorphNodeName(NoInit), AssociatedSkelControl(NoInit), InfluenceBone(NoInit), DamagePropNames(NoInit) {}
 };
 
 struct FTimePosition
@@ -1413,13 +1643,16 @@ struct FTimePosition
 
 class UActorFactoryPushable : public UActorFactoryMover
 {
-public:
+    DECLARE_CLASS(UActorFactoryPushable, UActorFactoryMover, UObject, 0x4, "WarfareGame", "Editor")
+
 };
 
 class UWarCameraModifier : public UCameraModifier
 {
-public:
+    DECLARE_CLASS(UWarCameraModifier, UCameraModifier, UObject, 0x0, "WarfareGame", "Camera")
+
     BYTE Priority;
+    BITFIELD : 0;
     BITFIELD bExclusive : 1;
     FLOAT AlphaInTime;
     FLOAT AlphaOutTime;
@@ -1429,9 +1662,10 @@ public:
 
 class UWarCamMod_ScreenShake : public UWarCameraModifier
 {
-public:
-    TArray<FScreenShakeStruct> Shakes;
-    FScreenShakeStruct TestShake;
+    DECLARE_CLASS(UWarCamMod_ScreenShake, UWarCameraModifier, UObject, 0x0, "WarfareGame", "Camera")
+
+    TArray<FScreenShakeStruct> Shakes{NoInit};
+    FScreenShakeStruct TestShake{NoInit};
     FLOAT TargetingAlpha;
 
     void execUpdateScreenShake(FFrame& Stack, RESULT_DECL);
@@ -1439,26 +1673,29 @@ public:
 
 class ABattleStatusMonitor : public AActor
 {
-public:
-    FBattleStatusStruct COGBattleStatus;
+    DECLARE_CLASS(ABattleStatusMonitor, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
+    FBattleStatusStruct COGBattleStatus{NoInit};
     FLOAT CombatLullNotifyTime;
     FLOAT LastCombalLullEvent;
-    TArray<FRecentEnemyNotice> RecentNoticeQueue;
+    TArray<FRecentEnemyNotice> RecentNoticeQueue{NoInit};
     FLOAT LastZeroKnownEnemiesTime;
     BITFIELD bNoGUDSNextUpdate : 1;
 };
 
 class AGUDManager : public AActor
 {
-public:
-    FGUDEventProperties EventProperties[100];
-    TArray<FGUDEvent> QueuedEvents;
+    DECLARE_CLASS(AGUDManager, AActor, UObject, 0x4, "WarfareGame", "Game")
+
+    FGUDEventProperties EventProperties[100]{NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit};
+    TArray<FGUDEvent> QueuedEvents{NoInit};
     BITFIELD bDebugGUDEvents : 1;
     BITFIELD bRollDiceRightAway : 1;
     BITFIELD bShowGUDDebugText : 1;
     FLOAT MaxWitnessDistSq;
     FLOAT GlobalChanceToPlayMultiplier;
     BITFIELD bDisabled : 1;
+    BITFIELD : 0;
     BYTE TeamChannel[3];
 
     void execChooseLineToPlay(FFrame& Stack, RESULT_DECL);
@@ -1466,7 +1703,8 @@ public:
 
 class ACoverLink_Dynamic : public ACoverLink
 {
-public:
+    DECLARE_CLASS(ACoverLink_Dynamic, ACoverLink, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bSkipPathUpdate : 1;
     BITFIELD bAddToPathNetwork : 1;
     BITFIELD bClearPaths : 1;
@@ -1479,17 +1717,20 @@ public:
 
 class ACoverLink_Stationary : public ACoverLink
 {
-public:
+    DECLARE_CLASS(ACoverLink_Stationary, ACoverLink, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class ACoverSlotMarker_Dynamic : public ACoverSlotMarker
 {
-public:
+    DECLARE_CLASS(ACoverSlotMarker_Dynamic, ACoverSlotMarker, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UWarDamageType : public UDamageType
 {
-public:
+    DECLARE_CLASS(UWarDamageType, UDamageType, UObject, 0x1, "WarfareGame", "Engine")
+
     BITFIELD bShouldCauseStumbles : 1;
     BITFIELD bIgnoreCover : 1;
     BITFIELD bNoDeathAnimation : 1;
@@ -1508,7 +1749,8 @@ public:
 
 class ADummyWeaponFireActor : public AActor
 {
-public:
+    DECLARE_CLASS(ADummyWeaponFireActor, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     class USeqAct_DummyWeaponFire* FireAction;
     class AActor* OriginActor;
     class AActor* TargetActor;
@@ -1517,24 +1759,28 @@ public:
 
 class UEmergenceHoleRenderingComponent : public UPrimitiveComponent
 {
-public:
+    DECLARE_CLASS(UEmergenceHoleRenderingComponent, UPrimitiveComponent, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AWarEmitter : public AEmitter
 {
-public:
+    DECLARE_CLASS(AWarEmitter, AEmitter, UObject, 0x0, "WarfareGame", "Engine")
+
     class USoundCue* Sound;
     class UParticleSystem* ParticleSystem;
 };
 
 class ASpawnedWarEmitter : public AWarEmitter
 {
-public:
+    DECLARE_CLASS(ASpawnedWarEmitter, AWarEmitter, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AEmit_CameraBlood : public ASpawnedWarEmitter
 {
-public:
+    DECLARE_CLASS(AEmit_CameraBlood, ASpawnedWarEmitter, UObject, 0x0, "WarfareGame", "Weapon")
+
     FLOAT DistFromCamera;
     class AWarPlayerCamera* Cam;
 
@@ -1543,14 +1789,16 @@ public:
 
 class UGUDData : public UObject
 {
-public:
-    TArray<FGUDLine> GUDLines;
-    FGUDAction GUDActions[165];
+    DECLARE_CLASS(UGUDData, UObject, UObject, 0x1, "WarfareGame", "Engine")
+
+    TArray<FGUDLine> GUDLines{NoInit};
+    FGUDAction GUDActions[165]{NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit};
 };
 
 class AHammerOfDawnBeamManagerBase : public AActor
 {
-public:
+    DECLARE_CLASS(AHammerOfDawnBeamManagerBase, AActor, UObject, 0x1, "WarfareGame", "Engine")
+
     BITFIELD bEnabled : 1;
     FVector DirectionToDeathRayOriginNorm;
     BITFIELD bPlayerNotifiedOfDisabledStatus : 1;
@@ -1560,19 +1808,22 @@ public:
 
 class AHeadTrackTarget : public AActor
 {
-public:
+    DECLARE_CLASS(AHeadTrackTarget, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT Radius;
     BITFIELD bEnabled : 1;
     class AActor* AlternateLookatActor;
-    FName AlternateLookAtActorBoneName;
+    FName AlternateLookAtActorBoneName{NoInit};
     BITFIELD bRegistered : 1;
+    BITFIELD : 0;
     BYTE PawnFilter;
     class UDrawSphereComponent* SphereRenderComponent;
 };
 
 class AInterpActor_Pushable : public AInterpActor
 {
-public:
+    DECLARE_CLASS(AInterpActor_Pushable, AInterpActor, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT PushForce;
     FVector PushDirection;
     class USoundCue* PushSound;
@@ -1581,17 +1832,20 @@ public:
 
 class AJumpPoint : public APathNode
 {
-public:
+    DECLARE_CLASS(AJumpPoint, APathNode, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AKryllFlockBase : public AInterpActor
 {
-public:
+    DECLARE_CLASS(AKryllFlockBase, AInterpActor, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AKryllRepulsor : public AActor
 {
-public:
+    DECLARE_CLASS(AKryllRepulsor, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT Radius;
     BITFIELD bEnabled : 1;
     class UDrawSphereComponent* SphereRenderComponent;
@@ -1601,19 +1855,21 @@ public:
 
 class AKryllRepulsorCone : public AKryllRepulsor
 {
-public:
+    DECLARE_CLASS(AKryllRepulsorCone, AKryllRepulsor, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT Angle;
     class UDrawConeComponent* ConeRenderComponent;
 };
 
 class AWarPawn : public AGamePawn
 {
-public:
+    DECLARE_CLASS(AWarPawn, AGamePawn, UObject, 0x805, "WarfareGame", "Pawn")
+
     class UParticleSystem* GoreImpactParticle;
-    FName FullBodyNodeName;
+    FName FullBodyNodeName{NoInit};
     class UWarAnim_Slot* FullBodyNode;
-    FName HeadSlotName;
-    FString DisplayName;
+    FName HeadSlotName{NoInit};
+    FString DisplayName{NoInit};
     BITFIELD bUseIniCharacterName : 1;
     BITFIELD bDoingMirrorTransition : 1;
     BITFIELD bDoing360Aiming : 1;
@@ -1624,7 +1880,7 @@ public:
     BITFIELD bCoveringHead : 1;
     BITFIELD bCannotRoadieRun : 1;
     BITFIELD bOverrideDeathCamLookat : 1;
-    FString CharacterName;
+    FString CharacterName{NoInit};
     BYTE SitMood;
     BYTE SpecialMove;
     BYTE ReplicatedSpecialMove;
@@ -1638,15 +1894,15 @@ public:
     BYTE NeedsRevivedGUDSEvent;
     BYTE WentDownGUDSEvent;
     BYTE LastTeamNum;
-    TArray<BYTE> ActionSpecialMoves;
-    TArray<BYTE> CoverActionSpecialMoves;
+    TArray<BYTE> ActionSpecialMoves{NoInit};
+    TArray<BYTE> CoverActionSpecialMoves{NoInit};
     class AActor* HeadLookAtActor;
-    FName HeadLookAtBoneName;
+    FName HeadLookAtBoneName{NoInit};
     class AHeadTrackTarget* CurrentHeadTrackTargetActor;
     INT EffectCount;
     FVector SpecialMoveLocation;
-    TArray<class UClass*> SpecialMoveClasses;
-    TArray<class UWarSpecialMove*> SpecialMoves;
+    TArray<class UClass*> SpecialMoveClasses{NoInit};
+    TArray<class UWarSpecialMove*> SpecialMoves{NoInit};
     INT SpecialMoveStatus;
     FLOAT LastBumpTime;
     FCovPosInfo AcquiredCoverInfo;
@@ -1724,14 +1980,14 @@ public:
     FLOAT NextCoverActionTime;
     FLOAT LastHODDamageTime;
     FLOAT MovementPct;
-    TArray<FLOAT> CoverMovementPct;
-    TArray<class UClass*> DefaultInventory;
+    TArray<FLOAT> CoverMovementPct{NoInit};
+    TArray<class UClass*> DefaultInventory{NoInit};
     INT DefaultHealth;
     FLOAT DefaultGroundSpeed;
     class USoundCue* HealthRechargeStartSound;
     class USoundCue* DeadBodyImpactSound;
     FLOAT DeadBodyImpactThreshold;
-    FName TorsoBoneName;
+    FName TorsoBoneName{NoInit};
     FLOAT RechargingHealthAmount;
     FLOAT HealthRechargeDelay;
     FLOAT HealthRechargePercentPerSecond;
@@ -1742,23 +1998,23 @@ public:
     FLOAT InterruptMeleeDamageThreshold;
     FLOAT CurrentInterruptMeleeDamage;
     FLOAT AI_MeleeDamageScale;
-    TArray<FLocDmgStruct> LocDmgArray;
+    TArray<FLocDmgStruct> LocDmgArray{NoInit};
     class UStaticMeshComponent* HeadShotNeckGoreAttachment;
-    TArray<class UStaticMesh*> HeadChunks;
-    TArray<FName> ForwardDeathAnimationList;
-    TArray<FName> BackwardDeathAnimationList;
-    TArray<FName> DangleBones;
-    TArray<FName> PhysicsBodyImpactBoneList;
+    TArray<class UStaticMesh*> HeadChunks{NoInit};
+    TArray<FName> ForwardDeathAnimationList{NoInit};
+    TArray<FName> BackwardDeathAnimationList{NoInit};
+    TArray<FName> DangleBones{NoInit};
+    TArray<FName> PhysicsBodyImpactBoneList{NoInit};
     FLOAT PhysicsImpactBlendTimeToGo;
     FLOAT PhysicsHitReactionImpulseScale;
     FLOAT PhysicsImpactBlendOutTime;
     FLOAT PhysicsImpactMassEffectScale;
     FVector2D PhysHRMotorStrength;
     FVector2D PhysHRSpringStrength;
-    TArray<FPhysicsImpactRBRemap> PhysicsImpactRBRemapTable;
-    TArray<FName> PhysicsImpactSpringList;
-    TArray<FName> GoreBreakableJoints;
-    TArray<FDeadRagdollLimitScale> RagdollLimitScaleTable;
+    TArray<FPhysicsImpactRBRemap> PhysicsImpactRBRemapTable{NoInit};
+    TArray<FName> PhysicsImpactSpringList{NoInit};
+    TArray<FName> GoreBreakableJoints{NoInit};
+    TArray<FDeadRagdollLimitScale> RagdollLimitScaleTable{NoInit};
     FLOAT TimeToScaleLimits;
     FLOAT ScaleLimitTimeToGo;
     class USkeletalMesh* GoreSkeletalMesh;
@@ -1775,38 +2031,38 @@ public:
     BYTE CoverDirection;
     BYTE ReplicatedCoverDirection;
     BYTE CurrentSpeechPriority;
-    FName NeckBoneName;
-    FName PelvisBoneName;
-    FName MeleeDamageBoneName;
-    FName LeftFootBoneName;
-    FName RightFootBoneName;
-    FName RightHandSocketName;
-    FName LeftHandSocketName;
-    FName HeadSocketName;
+    FName NeckBoneName{NoInit};
+    FName PelvisBoneName{NoInit};
+    FName MeleeDamageBoneName{NoInit};
+    FName LeftFootBoneName{NoInit};
+    FName RightFootBoneName{NoInit};
+    FName RightHandSocketName{NoInit};
+    FName LeftHandSocketName{NoInit};
+    FName HeadSocketName{NoInit};
     class UClass* AttachClass_RightHand;
     class UClass* AttachSlotClass_Holster;
     class UClass* AttachSlotClass_Belt;
     class UClass* AttachSlotClass_LeftShoulder;
     class UClass* AttachSlotClass_RightShoulder;
-    TArray<FSAttachSlot> AttachSlots;
+    TArray<FSAttachSlot> AttachSlots{NoInit};
     FLOAT BlindFirePct;
     INT NumFireTickets;
-    TArray<class AController*> FireTickets;
-    FName SightBoneName;
-    TArray<class UAnimNodeAimOffset*> AimOffsetNodes;
-    TArray<class UWarAnim_Slot*> BodyStanceNodes;
+    TArray<class AController*> FireTickets{NoInit};
+    FName SightBoneName{NoInit};
+    TArray<class UAnimNodeAimOffset*> AimOffsetNodes{NoInit};
+    TArray<class UWarAnim_Slot*> BodyStanceNodes{NoInit};
     class UWarAnim_Slot* CustomCameraAnimNode;
     FCustomCameraAnimPropertiesStruct CustomCameraAnimProperties;
     FLOAT CameraBoneMotionScale;
-    FBodyStance KismetBodyStance;
-    FBodyStance BS_StartValveTurnMove;
-    FBodyStance BS_StopValveTurnMove;
-    FBodyStance BS_LoopValveTurnMove;
-    FBodyStance BS_IdleLoopValveTurnMove;
-    FBodyStance BS_Junker_Driving_Idle;
-    FBodyStance BS_Junker_Passenger_A_Idle;
-    FBodyStance BS_Junker_Passenger_B_Idle;
-    TArray<class UAnimSet*> MATAnimSets;
+    FBodyStance KismetBodyStance{NoInit};
+    FBodyStance BS_StartValveTurnMove{NoInit};
+    FBodyStance BS_StopValveTurnMove{NoInit};
+    FBodyStance BS_LoopValveTurnMove{NoInit};
+    FBodyStance BS_IdleLoopValveTurnMove{NoInit};
+    FBodyStance BS_Junker_Driving_Idle{NoInit};
+    FBodyStance BS_Junker_Passenger_A_Idle{NoInit};
+    FBodyStance BS_Junker_Passenger_B_Idle{NoInit};
+    TArray<class UAnimSet*> MATAnimSets{NoInit};
     FLOAT LastCoverActionAnimUpdateTime;
     FLOAT PlayingTransitionAnimationsUpdateTime;
     FVector2D AimOffsetPct;
@@ -1828,7 +2084,7 @@ public:
     INT RightSlotIdx;
     FLOAT CurrentSlotPct;
     FLOAT FreshCoverDirectionTime;
-    TArray<class USequenceEvent*> DialogueEvents;
+    TArray<class USequenceEvent*> DialogueEvents{NoInit};
     class UStaticMeshComponent* HeadSlotStaticMesh;
     FLOAT UnarmedMeleeRange;
     INT NumRainDropsToFireAtOnceSelf;
@@ -1850,7 +2106,7 @@ public:
     FLOAT BackwardMovementSpeedPercentage;
     FLOAT LastMeleeAttackTime;
     FLOAT LastMeleeInterruptTime;
-    TArray<class UWarSkelCtrl_Recoil*> RecoilNodes;
+    TArray<class UWarSkelCtrl_Recoil*> RecoilNodes{NoInit};
     class USkelControlLookAt* HeadControl;
     class UWarAnim_BlendList* TroikaBlendNode;
     class UWarAnim_Mirror_Master* MirrorNode;
@@ -1863,17 +2119,17 @@ public:
     class USkelControlSingleBone* IKRotCtrl_LeftHand;
     class USkelControlSingleBone* IKBoneRotCtrl_RightHand;
     class USkelControlSingleBone* IKBoneRotCtrl_LeftHand;
-    TArray<FAimAttractor> AimAttractors;
-    FScreenShakeStruct Run2CoverCameraShake;
+    TArray<FAimAttractor> AimAttractors{NoInit};
+    FScreenShakeStruct Run2CoverCameraShake{NoInit};
     FLOAT Run2CoverMinCameraShakeDistSqThreshold;
     FLOAT Run2CoverMaxCameraShakeDistSqThreshold;
     class UClass* GUDDataClass;
-    FDelayedSpeakLineParamStruct DelayedSpeakLineParams;
+    FDelayedSpeakLineParamStruct DelayedSpeakLineParams{NoInit};
     class UAudioComponent* CurrentlySpeakingLine;
     class UAudioComponent* FacialAudioComp;
     FLOAT PawnRotationInterpolationTime;
     FLOAT PawnRotationBlendTimeToGo;
-    FTakeHitInfo LastTakeHitInfo;
+    FTakeHitInfo LastTakeHitInfo{NoInit};
     FCanvasIcon HeadIcon;
     class UAudioComponent* ReviveBreathSound;
     class UAudioComponent* FlatLiningSound;
@@ -1888,8 +2144,8 @@ public:
     class UClass* Fatal_DamageType;
     FVector Fatal_Momentumm;
     FVector Fatal_HitLocation;
-    FName PickupFocusBoneName;
-    FName PickupFocusBoneNameKickup;
+    FName PickupFocusBoneName{NoInit};
+    FName PickupFocusBoneNameKickup{NoInit};
     class AWarPointOfInterest* POI;
     class ATrigger_WheelInteraction* WheelTrigger;
     class ATrigger_LadderInteraction* LadderTrigger;
@@ -1901,7 +2157,7 @@ public:
     FLOAT SuperDamageMultiplier;
     FLOAT TimeOfRevival;
     class ULightEnvironmentComponent* LightEnvironment;
-    FBodyStance BS_HeadCoverLoop;
+    FBodyStance BS_HeadCoverLoop{NoInit};
     class USoundCue* LastGUDLinePlayed;
     FLOAT LastGUDLinePlayedTime;
     FLOAT GUDLineRepeatMin;
@@ -1923,7 +2179,7 @@ public:
     FCylinder CrouchedFrictionCylinder;
     FLOAT ShootingThroughWallTraceDistance;
     class AWarPawn* DeathCamLookatPawn;
-    FName DeathCamLookatBoneName;
+    FName DeathCamLookatBoneName{NoInit};
     FVector LocationOfEholeEmergedFrom;
     FLOAT SafeDistanceFromEholeToSpawnBloodPool;
 
@@ -1955,7 +2211,8 @@ public:
 
 class APawn_Infantry : public AWarPawn
 {
-public:
+    DECLARE_CLASS(APawn_Infantry, AWarPawn, UObject, 0x805, "WarfareGame", "Pawn")
+
     BYTE RemoveHelmet;
     BYTE RemoveHelmet2;
     class UStaticMeshComponent* HeadSlotStaticMesh2;
@@ -1964,24 +2221,28 @@ public:
 
 class APawn_COGGear : public APawn_Infantry
 {
-public:
+    DECLARE_CLASS(APawn_COGGear, APawn_Infantry, UObject, 0x4, "WarfareGame", "Pawn")
+
 };
 
 class APawn_COGDom : public APawn_COGGear
 {
-public:
+    DECLARE_CLASS(APawn_COGDom, APawn_COGGear, UObject, 0x4, "WarfareGame", "Pawn")
+
     FLOAT DomAIHitPoints;
     FLOAT RatioOfDefaultToSimulatedHP;
 };
 
 class APawn_COGMarcus : public APawn_COGGear
 {
-public:
+    DECLARE_CLASS(APawn_COGMarcus, APawn_COGGear, UObject, 0x4, "WarfareGame", "Pawn")
+
 };
 
 class APawn_GeistCorpser : public AWarPawn
 {
-public:
+    DECLARE_CLASS(APawn_GeistCorpser, AWarPawn, UObject, 0x4, "WarfareGame", "Pawn")
+
     INT StompAttackDamage;
     FLOAT StompAttackRadius;
     INT StabAttackDamage;
@@ -1999,36 +2260,36 @@ public:
     FLegAttack AttackingLegs[6];
     FLegAttack LastAttackingLegs[6];
     BYTE StopStabAttackCount;
-    TArray<FLegIKInfo> LegsIKInfo;
-    FName AnimStabIntro_Start;
-    FName AnimStabIntro_Loop;
-    FName AnimStabIntro_End;
-    FName AnimStab_Loop;
-    FName AnimStabOutro_Start;
-    FName AnimStabOutro_Loop;
-    FName AnimStabOutro_End;
-    FName AnimStabBody_Intro;
-    FName AnimStabBody_Hold;
-    FName AnimStabBody_Outro;
-    TArray<class AWarAI_Corpser_Encroacher*> Encroachers;
+    TArray<FLegIKInfo> LegsIKInfo{NoInit};
+    FName AnimStabIntro_Start{NoInit};
+    FName AnimStabIntro_Loop{NoInit};
+    FName AnimStabIntro_End{NoInit};
+    FName AnimStab_Loop{NoInit};
+    FName AnimStabOutro_Start{NoInit};
+    FName AnimStabOutro_Loop{NoInit};
+    FName AnimStabOutro_End{NoInit};
+    FName AnimStabBody_Intro{NoInit};
+    FName AnimStabBody_Hold{NoInit};
+    FName AnimStabBody_Outro{NoInit};
+    TArray<class AWarAI_Corpser_Encroacher*> Encroachers{NoInit};
     INT MouthDamageThreshold;
     INT MouthDamageTaken;
     INT BellyDamageThreshold;
     INT BellyDamageTaken;
     FVector2D BellyResetTime;
-    FBodyStance BS_MouthOpen;
+    FBodyStance BS_MouthOpen{NoInit};
     class AWarPointOfInterest* MouthPOI;
     class AWarPointOfInterest* BellyPOI;
     FLOAT TimeUntilPOIHelpStarts;
-    FScreenShakeStruct ScreamCamShake;
-    FScreenShakeStruct StabCamShake;
-    FScreenShakeStruct StompCamShake;
-    TArray<FLegAttackPattern> Patterns;
+    FScreenShakeStruct ScreamCamShake{NoInit};
+    FScreenShakeStruct StabCamShake{NoInit};
+    FScreenShakeStruct StompCamShake{NoInit};
+    TArray<FLegAttackPattern> Patterns{NoInit};
     INT PatternIdx;
     INT PatternLegIdx;
-    TArray<FCorpserStageInfo> Stages;
+    TArray<FCorpserStageInfo> Stages{NoInit};
     BYTE CurrentStageIndex;
-    TArray<FAttackZoneInfo> AttackZones;
+    TArray<FAttackZoneInfo> AttackZones{NoInit};
     FVector TrailStart;
     FVector TrailEnd;
     FVector TrailSegment;
@@ -2042,18 +2303,20 @@ public:
 
 class APawn_GeistReaver : public AWarPawn
 {
-public:
+    DECLARE_CLASS(APawn_GeistReaver, AWarPawn, UObject, 0x5, "WarfareGame", "Pawn")
+
     class AWarPawn* Driver;
     class UClass* DriverClass;
-    FName DriverSocket;
+    FName DriverSocket{NoInit};
     class UClass* GunnerClass;
     class AWarPawn* Gunner;
-    FName GunnerSocket;
+    FName GunnerSocket{NoInit};
 };
 
 class APawn_GeistWretch : public AWarPawn
 {
-public:
+    DECLARE_CLASS(APawn_GeistWretch, AWarPawn, UObject, 0x5, "WarfareGame", "Pawn")
+
     BITFIELD bWaitForKnockOff : 1;
     BITFIELD bSuicidal : 1;
     BITFIELD bFleshTimer : 1;
@@ -2064,7 +2327,8 @@ public:
 
 class AWarProjectile : public AProjectile
 {
-public:
+    DECLARE_CLASS(AWarProjectile, AProjectile, UObject, 0x4, "WarfareGame", "Weapon")
+
     INT InnerCoreDamage;
     INT InnerCoreDamageAI;
     INT InnerCoreDamageRadius;
@@ -2077,7 +2341,8 @@ public:
 
 class AProj_Grenade : public AWarProjectile
 {
-public:
+    DECLARE_CLASS(AProj_Grenade, AWarProjectile, UObject, 0x5, "WarfareGame", "Weapon")
+
     BITFIELD bPerformGravity : 1;
     BITFIELD bIsSimulating : 1;
     BITFIELD bHitPhysicsVolume : 1;
@@ -2088,7 +2353,7 @@ public:
     INT MaxBounceCount;
     class UPrimitiveComponent* Mesh;
     class UParticleSystemComponent* PSC_SmokeTrail;
-    FScreenShakeStruct ExploShake;
+    FScreenShakeStruct ExploShake{NoInit};
     FLOAT ExploShakeInnerRadius;
     FLOAT ExploShakeOuterRadius;
     INT BounceCount;
@@ -2101,17 +2366,18 @@ public:
     class USoundCue* BeepBeepAboutToExplodeSound;
     FLOAT TimeBeforeBeep;
     FLOAT TimeAfterBeep;
-    FMeleeVictimInfo MeleeVictim;
+    FMeleeVictimInfo MeleeVictim{NoInit};
 
     void execRunPhysicsSimulationTilEnd(FFrame& Stack, RESULT_DECL);
 };
 
 class AWarRemoteSpeaker : public AReplicationInfo
 {
-public:
+    DECLARE_CLASS(AWarRemoteSpeaker, AReplicationInfo, UObject, 0x1, "WarfareGame", "Engine")
+
     class UClass* GUDDataClass;
     BITFIELD bSpeaking : 1;
-    FRemoteSpeakerDelayedLine DelayedLineParams;
+    FRemoteSpeakerDelayedLine DelayedLineParams{NoInit};
     class UAudioComponent* CurrentlySpeakingLine;
     INT TeamIndex;
     BITFIELD bEnabled : 1;
@@ -2119,38 +2385,44 @@ public:
 
 class ARemoteSpeaker_COGAnya : public AWarRemoteSpeaker
 {
-public:
+    DECLARE_CLASS(ARemoteSpeaker_COGAnya, AWarRemoteSpeaker, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class ARemoteSpeaker_Generic : public AWarRemoteSpeaker
 {
-public:
+    DECLARE_CLASS(ARemoteSpeaker_Generic, AWarRemoteSpeaker, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_AddObjective : public USequenceAction
 {
-public:
-    FName ObjectiveName;
-    FString ObjectiveDesc;
+    DECLARE_CLASS(USeqAct_AddObjective, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FName ObjectiveName{NoInit};
+    FString ObjectiveDesc{NoInit};
     BITFIELD bNotifyPlayer : 1;
 };
 
 class USeqAct_AIAssignRoute : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_AIAssignRoute, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bMoveImmediately : 1;
     BITFIELD bForceClearTether : 1;
+    BITFIELD : 0;
     BYTE RouteDirection;
 };
 
 class USeqAct_AIFactory : public USequenceAction
 {
-public:
-    TArray<FName> InventoryTypeNames;
-    TArray<FAISpawnInfo> SpawnSets;
-    TArray<FAITypeInfo> SpawnInfo;
-    TArray<FAISpawnInfo> PresetSpawnSets;
-    TArray<class AActor*> SpawnPoints;
+    DECLARE_CLASS(USeqAct_AIFactory, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<FName> InventoryTypeNames{NoInit};
+    TArray<FAISpawnInfo> SpawnSets{NoInit};
+    TArray<FAITypeInfo> SpawnInfo{NoInit};
+    TArray<FAISpawnInfo> PresetSpawnSets{NoInit};
+    TArray<class AActor*> SpawnPoints{NoInit};
     BITFIELD bAllSpawned : 1;
     BITFIELD bAllDead : 1;
     BITFIELD bAbortSpawns : 1;
@@ -2165,9 +2437,9 @@ public:
     BYTE MoveAssignment;
     BYTE CoverAssignment;
     BYTE SpawnPointSelectionMethod;
-    TArray<class AActor*> MoveTargets;
+    TArray<class AActor*> MoveTargets{NoInit};
     INT MoveTargetIdx;
-    TArray<class ACoverGroup*> CoverGroups;
+    TArray<class ACoverGroup*> CoverGroups{NoInit};
     INT CoverGroupIdx;
     FLOAT TeleportDistance;
     FLOAT TeleportZDistance;
@@ -2177,33 +2449,37 @@ public:
 
 class USeqAct_AIMove : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_AIMove, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT TetherDistance;
     BYTE RouteDirection;
-    TArray<class AActor*> MoveTargets;
-    TArray<class AActor*> FocusTarget;
+    TArray<class AActor*> MoveTargets{NoInit};
+    TArray<class AActor*> FocusTarget{NoInit};
     BITFIELD bInterruptable : 1;
     BITFIELD bClearTetherOnArrival : 1;
-    TArray<class AWarAI_Drone*> AITargets;
+    TArray<class AWarAI_Drone*> AITargets{NoInit};
 
     void execReachedGoal(FFrame& Stack, RESULT_DECL);
 };
 
 class USeqAct_AISetTetherDist : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_AISetTetherDist, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT TetherDistance;
     class AActor* TetherActor;
 };
 
 class USeqAct_AIShootAtTarget : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_AIShootAtTarget, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AWarPlayerCamera : public ACamera
 {
-public:
+    DECLARE_CLASS(AWarPlayerCamera, ACamera, UObject, 0x0, "WarfareGame", "Camera")
+
     BITFIELD bResetCameraInterpolation : 1;
     BITFIELD bUseForcedCamFOV : 1;
     BITFIELD bFocusPointSet : 1;
@@ -2252,7 +2528,7 @@ public:
     FLOAT Focus_FastAdjustKickInTime;
     FLOAT LastFocusChangeTime;
     FVector LastFocusPointLoc;
-    FCamFocusPoint FocusPoint;
+    FCamFocusPoint FocusPoint{NoInit};
     FLOAT TurnCurTime;
     INT TurnStartAngle;
     INT TurnEndAngle;
@@ -2266,7 +2542,7 @@ public:
     FVector LastWorstLocationLocal;
     FRotator LastPreModifierCameraRot;
     FLOAT SpectatorCameraRotInterpSpeed;
-    TArray<FPenetrationAvoidanceFeeler> PenetrationAvoidanceFeelers;
+    TArray<FPenetrationAvoidanceFeeler> PenetrationAvoidanceFeelers{NoInit};
     class AEmit_CameraBlood* CameraBloodEmitter;
 
     void execPreventCameraPenetration(FFrame& Stack, RESULT_DECL);
@@ -2281,50 +2557,58 @@ public:
 
 class USeqAct_ChapterComplete : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ChapterComplete, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE ChapterCompleted;
 };
 
 class UWarTypes : public UObject
 {
-public:
+    DECLARE_CLASS(UWarTypes, UObject, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_ClearObjectives : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ClearObjectives, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_CompleteObjective : public USequenceAction
 {
-public:
-    FName ObjectiveName;
+    DECLARE_CLASS(USeqAct_CompleteObjective, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FName ObjectiveName{NoInit};
     BITFIELD bAborted : 1;
     BITFIELD bNotifyPlayer : 1;
 };
 
 class USeqAct_CompleteWave : public USequenceAction
 {
-public:
-    FName WaveName;
+    DECLARE_CLASS(USeqAct_CompleteWave, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FName WaveName{NoInit};
     BITFIELD bAborted : 1;
 };
 
 class USeqAct_ControlBackupLoadingMovie : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ControlBackupLoadingMovie, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bPauseAfterDisable : 1;
 };
 
 class USeqAct_ControlGearsMovie : public USequenceAction
 {
-public:
-    FString MovieName;
+    DECLARE_CLASS(USeqAct_ControlGearsMovie, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString MovieName{NoInit};
 };
 
 class UUIScene_BaseHudScene : public UUIScene
 {
-public:
+    DECLARE_CLASS(UUIScene_BaseHudScene, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT PriorityLevel;
     FLOAT FadeInTime;
     FLOAT FadeOutTime;
@@ -2342,18 +2626,20 @@ public:
 
 class UUIScene_PathChoice : public UUIScene_BaseHudScene
 {
-public:
-    FScriptDelegate __OnResults__Delegate;
-    FScriptDelegate __OnSceneClose__Delegate;
-    FScriptDelegate __OnFadeOutCompleted__Delegate;
+    DECLARE_CLASS(UUIScene_PathChoice, UUIScene_BaseHudScene, UObject, 0x0, "WarfareGame", "Engine")
+
+    FScriptDelegate __OnResults__Delegate{NoInit};
+    FScriptDelegate __OnSceneClose__Delegate{NoInit};
+    FScriptDelegate __OnFadeOutCompleted__Delegate{NoInit};
 };
 
 class USeqAct_DisplayPathChoice : public USequenceAction
 {
-public:
-    FString TitleMarkup;
-    FString LeftDescMarkup;
-    FString RightDescMarkup;
+    DECLARE_CLASS(USeqAct_DisplayPathChoice, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString TitleMarkup{NoInit};
+    FString LeftDescMarkup{NoInit};
+    FString RightDescMarkup{NoInit};
     BITFIELD bIsDone : 1;
     BITFIELD bIsLeftChoiceResult : 1;
     class UUIScene* PathChoiceScene;
@@ -2361,7 +2647,8 @@ public:
 
 class USeqAct_DummyWeaponFire : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_DummyWeaponFire, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
+
     INT ShotsToFire;
     BITFIELD bShootUntilStopped : 1;
     BITFIELD bStopped : 1;
@@ -2384,26 +2671,30 @@ public:
 
 class USeqAct_FailObjective : public USequenceAction
 {
-public:
-    FName ObjectiveName;
+    DECLARE_CLASS(USeqAct_FailObjective, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FName ObjectiveName{NoInit};
     BITFIELD bAborted : 1;
     BITFIELD bNotifyPlayer : 1;
 };
 
 class USeqAct_GetPlayerTeam : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_GetPlayerTeam, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_GetTeammate : public USequenceAction
 {
-public:
-    TArray<class UClass*> RequiredInventory;
+    DECLARE_CLASS(USeqAct_GetTeammate, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<class UClass*> RequiredInventory{NoInit};
 };
 
 class USeqAct_KillPlayers : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_KillPlayers, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bShouldGib : 1;
     BITFIELD bKillPlayers : 1;
     BITFIELD bKillEnemies : 1;
@@ -2412,10 +2703,11 @@ public:
 
 class USeqAct_ModifyDifficulty : public USequenceAction
 {
-public:
-    FAttributeRatingStruct AcurracyMultiplierValues;
-    FAttributeRatingStruct HealthMultiplierValues;
-    FAttributeRatingStruct AcquisitionTimeMultiplierValues;
+    DECLARE_CLASS(USeqAct_ModifyDifficulty, USequenceAction, UObject, 0x4, "WarfareGame", "Game")
+
+    FAttributeRatingStruct AcurracyMultiplierValues{NoInit};
+    FAttributeRatingStruct HealthMultiplierValues{NoInit};
+    FAttributeRatingStruct AcquisitionTimeMultiplierValues{NoInit};
     INT HealthRating;
     INT AccuracyRating;
     INT AcquisitionTimeRating;
@@ -2423,43 +2715,51 @@ public:
 
 class USeqAct_NotifyCoopSplit : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_NotifyCoopSplit, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_PlayCinematic : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_PlayCinematic, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_PrecacheResources : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_PrecacheResources, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_RainCloudTurnOnOff : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_RainCloudTurnOnOff, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_RainDropsGroundTurnOnOff : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_RainDropsGroundTurnOnOff, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_RainDropsSelfTurnOnOff : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_RainDropsSelfTurnOnOff, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_SetGUDSFrequency : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_SetGUDSFrequency, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT GlobalFrequencyMultiplier;
 };
 
 class AWarAI_Drone : public AAIController
 {
-public:
+    DECLARE_CLASS(AWarAI_Drone, AAIController, UObject, 0x4, "WarfareGame", "AI")
+
     FLOAT AdjustToSlotTime;
     BYTE PerceptionMood;
     BYTE CombatMood;
@@ -2468,9 +2768,9 @@ public:
     BYTE RouteDirection;
     BYTE EmergeSpecialMove;
     BYTE QueuedSpecialmove;
-    TArray<FPlayerInfo> EnemyList;
-    TArray<FDelayUpdateInfo> DelayUpdateList;
-    TArray<class AActor*> TargetList;
+    TArray<FPlayerInfo> EnemyList{NoInit};
+    TArray<FDelayUpdateInfo> DelayUpdateList{NoInit};
+    TArray<class AActor*> TargetList{NoInit};
     class ATurret* CurrentTurret;
     BITFIELD bIgnoreFlank : 1;
     BITFIELD bWantsLedgeCheck : 1;
@@ -2514,7 +2814,7 @@ public:
     FLOAT LastGrenadeTime;
     FLOAT GrenadeChanceScale;
     FLOAT WeaponAimDelay;
-    TArray<FName> WaitEvents;
+    TArray<FName> WaitEvents{NoInit};
     FLOAT EnemyDistance_Short;
     FLOAT EnemyDistance_Medium;
     FLOAT EnemyDistance_Long;
@@ -2529,12 +2829,12 @@ public:
     FCoverInfo Cover;
     FCoverInfo CoverGoal;
     FCoverInfo LastCover;
-    TArray<class ACoverGroup*> CoverGroupList;
+    TArray<class ACoverGroup*> CoverGroupList{NoInit};
     FLOAT MaxCoverSearchDist;
     class AActor* FearActor;
     FVector FearLocation;
     class AActor* FireTarget;
-    TArray<FCommandInfo> ActiveSquadAction;
+    TArray<FCommandInfo> ActiveSquadAction{NoInit};
     class AWarSquadFormation* SquadFormation;
     class AActor* CommandActor;
     FLOAT ActiveReloadAttemptPct;
@@ -2551,7 +2851,7 @@ public:
     FLOAT ExtraPathCost;
     class AFileLog* AILogFile;
     class UClass* CombatAction;
-    TArray<class UClass*> CombatSpectrum;
+    TArray<class UClass*> CombatSpectrum{NoInit};
     class UClass* DefaultAction;
     FLOAT LastActionTransitionTime;
     FLOAT NextFlankAllowedTime;
@@ -2603,7 +2903,7 @@ public:
     FVector Debug_StepLoc;
     FLOAT DebugSearchRadius;
     FVector DebugSearchLocation;
-    TArray<FName> AILogFilter;
+    TArray<FName> AILogFilter{NoInit};
     class APawn* TargetedEnemy;
     FLOAT StumbleDownFromCloseRangeShotDistance;
     class AActor* SearchGoalActor;
@@ -2639,19 +2939,22 @@ public:
 
 class USeqAct_Speak : public USeqAct_PlaySound
 {
-public:
+    DECLARE_CLASS(USeqAct_Speak, USeqAct_PlaySound, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bTurnHeadTowardsAddressee : 1;
 };
 
 class USeqAct_StreamByURL : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_StreamByURL, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
+
     INT Stage;
 };
 
 class USeqAct_ToggleCountdown : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ToggleCountdown, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT TotalCountdownInSeconds;
     BITFIELD bKillPlayersAtExpiration : 1;
     class AWarCountdownObj* CountdownObj;
@@ -2659,63 +2962,73 @@ public:
 
 class USeqAct_ToggleHammerOfDawn : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_ToggleHammerOfDawn, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bSuppressAlert : 1;
 };
 
 class USeqAct_TravelMap : public USequenceAction
 {
-public:
-    FString MapName;
-    FString Parameters;
+    DECLARE_CLASS(USeqAct_TravelMap, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString MapName{NoInit};
+    FString Parameters{NoInit};
 };
 
 class USeqAct_TriggerGUDSEvent : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_TriggerGUDSEvent, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE EventID;
     FLOAT DelaySeconds;
 };
 
 class USeqAct_Tutorial : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_Tutorial, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bIsCompleted : 1;
+    BITFIELD : 0;
     BYTE TutorialType;
     class UUIScene* Scene;
-    FName ObjectiveName;
-    FString ObjectiveDesc;
+    FName ObjectiveName{NoInit};
+    FString ObjectiveDesc{NoInit};
     FLOAT DialogDuration;
 };
 
 class USeqAct_TutorialManual : public USeqAct_Tutorial
 {
-public:
+    DECLARE_CLASS(USeqAct_TutorialManual, USeqAct_Tutorial, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqAct_VinceTag : public USequenceAction
 {
-public:
-    FString VinceTagID;
-    FString VinceTagSummary;
+    DECLARE_CLASS(USeqAct_VinceTag, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString VinceTagID{NoInit};
+    FString VinceTagSummary{NoInit};
     BYTE VinceTagType;
 };
 
 class USeqAct_WaitForGearsMovieComplete : public USeqAct_Latent
 {
-public:
-    FString MovieName;
+    DECLARE_CLASS(USeqAct_WaitForGearsMovieComplete, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString MovieName{NoInit};
 };
 
 class UUIScene_CheckDevice : public UUIScene
 {
-public:
-    FScriptDelegate __OnSceneClose__Delegate;
+    DECLARE_CLASS(UUIScene_CheckDevice, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
+
+    FScriptDelegate __OnSceneClose__Delegate{NoInit};
 };
 
 class USeqAct_WarCheckPoint : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_WarCheckPoint, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUIScene* CheckDeviceScene;
     BITFIELD bDisplayCheckpointingText : 1;
     BITFIELD bFireCheckPointActivedEvent : 1;
@@ -2725,7 +3038,8 @@ public:
 
 class USeqAct_WarChoosePath : public USequenceAction
 {
-public:
+    DECLARE_CLASS(USeqAct_WarChoosePath, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUIScene* ChoosePathUIScene;
     BITFIELD bChooseLeftPath : 1;
     BITFIELD bChooseRightPath : 1;
@@ -2733,7 +3047,8 @@ public:
 
 class USeqAct_WarUseCommLink : public USeqAct_Latent
 {
-public:
+    DECLARE_CLASS(USeqAct_WarUseCommLink, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bStopped : 1;
     BITFIELD bStarted : 1;
     BITFIELD bFinished : 1;
@@ -2744,81 +3059,94 @@ public:
 
 class USeqCond_GetDifficulty : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_GetDifficulty, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqCond_HasCOGTag : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_HasCOGTag, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqCond_HasInventory : public USequenceCondition
 {
-public:
-    TArray<class UObject*> Players;
-    TArray<class UClass*> InventoryTypes;
+    DECLARE_CLASS(USeqCond_HasInventory, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<class UObject*> Players{NoInit};
+    TArray<class UClass*> InventoryTypes{NoInit};
 };
 
 class USeqCond_IsCoop : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IsCoop, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqCond_IsInKryllFlock : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IsInKryllFlock, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
     class UObject* Flock;
     class UObject* TestObj;
 };
 
 class USeqCond_IsStunned : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_IsStunned, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqCond_PawnType : public USequenceCondition
 {
-public:
+    DECLARE_CLASS(USeqCond_PawnType, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
+
     class UObject* CheckPawn;
-    TArray<FArrayHack> PawnTypes;
+    TArray<FArrayHack> PawnTypes{NoInit};
 };
 
 class USeqEvent_ReaverGunnerDied : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvent_ReaverGunnerDied, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqEvt_Interaction : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvt_Interaction, USequenceEvent, UObject, 0x1, "WarfareGame", "Engine")
+
     BITFIELD bCheckInteractDistance : 1;
     BITFIELD bCheckInteractFOV : 1;
     FLOAT InteractDistance;
     FLOAT InteractFOV;
-    FActionInfo InteractAction;
+    FActionInfo InteractAction{NoInit};
 };
 
 class USeqEvt_CheckpointActivated : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvt_CheckpointActivated, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqEvt_CoopTouch : public USeqEvent_Touch
 {
-public:
+    DECLARE_CLASS(USeqEvt_CoopTouch, USeqEvent_Touch, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqEvt_EnteredRevivalState : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvt_EnteredRevivalState, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqEvt_Input : public USequenceEvent
 {
-public:
+    DECLARE_CLASS(USeqEvt_Input, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE ButtonAction;
-    TArray<FString> ButtonNames;
-    FName ButtonName;
+    TArray<FString> ButtonNames{NoInit};
+    FName ButtonName{NoInit};
     BITFIELD bTrapInput : 1;
 
     void execCheckInputActivate(FFrame& Stack, RESULT_DECL);
@@ -2826,47 +3154,55 @@ public:
 
 class USeqEvt_WDODamageModApplied : public USequenceEvent
 {
-public:
-    FName SubObjectName;
-    FName DamageModName;
+    DECLARE_CLASS(USeqEvt_WDODamageModApplied, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
+
+    FName SubObjectName{NoInit};
+    FName DamageModName{NoInit};
 };
 
 class USeqVar_Anya : public USeqVar_Object
 {
-public:
+    DECLARE_CLASS(USeqVar_Anya, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqVar_Dom : public USeqVar_Object
 {
-public:
+    DECLARE_CLASS(USeqVar_Dom, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqVar_GenericRemoteSpeaker : public USeqVar_Object
 {
-public:
+    DECLARE_CLASS(USeqVar_GenericRemoteSpeaker, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqVar_Marcus : public USeqVar_Object
 {
-public:
+    DECLARE_CLASS(USeqVar_Marcus, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class USeqVar_WarCheckpoint : public USequenceVariable
 {
-public:
+    DECLARE_CLASS(USeqVar_WarCheckpoint, USequenceVariable, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarCheckpoint* Checkpoint;
     BITFIELD bToggleSequence : 1;
 };
 
 class UWarSoundGroup : public UObject
 {
-public:
+    DECLARE_CLASS(UWarSoundGroup, UObject, UObject, 0x1, "WarfareGame", "Engine")
+
     FWarSoundGroupEntry Sounds[51];
 };
 
 class ATrigger_LadderInteraction : public ATrigger
 {
-public:
+    DECLARE_CLASS(ATrigger_LadderInteraction, ATrigger, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bIsTopOfLadder : 1;
     class AStaticMeshActor* LadderSMActor;
     FVector BottomLocOffset;
@@ -2877,7 +3213,8 @@ public:
 
 class ATrigger_WheelInteraction : public ATrigger
 {
-public:
+    DECLARE_CLASS(ATrigger_WheelInteraction, ATrigger, UObject, 0x0, "WarfareGame", "Engine")
+
     class AActor* WheelActor;
     INT TurnsToComplete;
     INT OriginalTurnsToComplete;
@@ -2887,93 +3224,106 @@ public:
 
 class ATurret : public AVehicle
 {
-public:
+    DECLARE_CLASS(ATurret, AVehicle, UObject, 0x5, "WarfareGame", "Game")
+
     class AController* Claim;
-    TArray<class UClass*> DefaultInventory;
+    TArray<class UClass*> DefaultInventory{NoInit};
     FRotator AimDir;
     FRotator DesiredAimDir;
     FVector2D YawLimit;
     FLOAT TurretTurnRateScale;
     FVector CannonFireOffset;
-    FName PitchBone;
-    FName BaseBone;
+    FName PitchBone{NoInit};
+    FName BaseBone{NoInit};
     FVector EntryPosition;
     BITFIELD bRelativeExitPos : 1;
     BITFIELD bSpottedSomething : 1;
     BITFIELD bDebugTurret : 1;
     FsPointOfView POV;
-    FActionInfo InteractAction;
+    FActionInfo InteractAction{NoInit};
     class AWeapon* MyWeapon;
-    FName LeftHandBoneHandleName;
-    FName RightHandBoneHandleName;
+    FName LeftHandBoneHandleName{NoInit};
+    FName RightHandBoneHandleName{NoInit};
 
     void execUpdateDriver(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIAction_ActEnabled : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ActEnabled, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT ActNum;
 };
 
 class UUIAction_AddMapToCycle : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_AddMapToCycle, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_AllowedToCheckpoint : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_AllowedToCheckpoint, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_AreWeaponsSwapped : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_AreWeaponsSwapped, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_CheckDeviceSpace : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_CheckDeviceSpace, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT RequiredSpace;
 };
 
 class UUIAction_CheckPermission : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_CheckPermission, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT NumPlayersRequired;
     INT MaxPlayersPossible;
     BYTE RequiredLoginStatus;
+    BITFIELD : 0;
     BITFIELD bRequireOnlinePriviledge : 1;
     BITFIELD bRequireLinkConnection : 1;
 };
 
 class UUIAction_CheckStorageDevice : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_CheckStorageDevice, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_CycleLeaderboardType : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_CycleLeaderboardType, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE FilterType;
+    BITFIELD : 0;
     BITFIELD bCycleBackward : 1;
 };
 
 class UUIScene_Confirmation : public UUIScene_BaseHudScene
 {
-public:
+    DECLARE_CLASS(UUIScene_Confirmation, UUIScene_BaseHudScene, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bSimpleMode : 1;
-    FScriptDelegate __OnResults__Delegate;
-    FScriptDelegate __OnSceneClose__Delegate;
-    FScriptDelegate __OnFadeOutCompleted__Delegate;
+    FScriptDelegate __OnResults__Delegate{NoInit};
+    FScriptDelegate __OnSceneClose__Delegate{NoInit};
+    FScriptDelegate __OnFadeOutCompleted__Delegate{NoInit};
 };
 
 class UUIAction_DisplayMessageBox : public UUIAction
 {
-public:
-    FString TitleMarkup;
-    FString MessageMarkup;
-    FString ButtonMarkup;
+    DECLARE_CLASS(UUIAction_DisplayMessageBox, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString TitleMarkup{NoInit};
+    FString MessageMarkup{NoInit};
+    FString ButtonMarkup{NoInit};
     BITFIELD bSimpleDialog : 1;
     BITFIELD bIsDone : 1;
     BITFIELD bMessageResult : 1;
@@ -2984,261 +3334,305 @@ public:
 
 class UUIAction_EnableOnFocus : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_EnableOnFocus, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_FilterPlayerIndex : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_FilterPlayerIndex, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT PlayerIndexToMatch;
 };
 
 class UUIAction_FlashButton : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_FlashButton, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT WaitTime;
     FLOAT FlashTime;
 };
 
 class UUIAction_GetCharacterImage : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetCharacterImage, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT CharacterIndex;
     BITFIELD bCogCharacter : 1;
-    FString ImageMarkup;
-    FString DescriptionMarkup;
+    FString ImageMarkup{NoInit};
+    FString DescriptionMarkup{NoInit};
 };
 
 class UUIAction_GetFirstMap : public UUIAction
 {
-public:
-    FString MapName;
+    DECLARE_CLASS(UUIAction_GetFirstMap, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString MapName{NoInit};
 };
 
 class UUIAction_GetLoginStatus : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GetLoginStatus, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT PlayerID;
 };
 
 class UUIAction_GetNextValue : public UUIAction
 {
-public:
-    FString NextValue;
+    DECLARE_CLASS(UUIAction_GetNextValue, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString NextValue{NoInit};
 };
 
 class UUIAction_GetOptionIndex : public UUIAction_GetValue
 {
-public:
+    DECLARE_CLASS(UUIAction_GetOptionIndex, UUIAction_GetValue, UObject, 0x0, "WarfareGame", "Engine")
+
     INT CurrentIndex;
 };
 
 class UUIAction_GoToHostMenu : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_GoToHostMenu, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUIScene* HostScene;
 };
 
 class UUIAction_IsActuallyCoop : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_IsActuallyCoop, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_IsInsaneUnlocked : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_IsInsaneUnlocked, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_LoadSaveGame : public UUIAction
 {
-public:
-    FString Filename;
+    DECLARE_CLASS(UUIAction_LoadSaveGame, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString Filename{NoInit};
 };
 
 class UUIAction_LoadSettings : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_LoadSettings, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_MoveCycleMap : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_MoveCycleMap, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT MoveAmount;
 };
 
 class UUIAction_PlayTestSound : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_PlayTestSound, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     class USoundCue* PlaySound;
     BITFIELD bCreateComponent : 1;
 };
 
 class UUIAction_RefreshSaveGames : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_RefreshSaveGames, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT DeviceID;
 };
 
 class UUIAction_RemoveMapFromCycle : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_RemoveMapFromCycle, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bRemoveAll : 1;
 };
 
 class UUIAction_ResetToDefault : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ResetToDefault, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE OptionGroup;
 };
 
 class UUIAction_SaveCheckpoint : public UUIAction
 {
-public:
-    FString Parameters;
+    DECLARE_CLASS(UUIAction_SaveCheckpoint, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString Parameters{NoInit};
 };
 
 class UUIAction_SaveGameExists : public UUIAction
 {
-public:
-    FString Filename;
+    DECLARE_CLASS(UUIAction_SaveGameExists, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString Filename{NoInit};
     INT bIsDone;
     INT bExists;
 };
 
 class UUIAction_SaveSettings : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SaveSettings, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_SelectLeaderboardItem : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SelectLeaderboardItem, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_SelectNextMatchResult : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SelectNextMatchResult, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT MaxResults;
 };
 
 class UUIAction_ServerTravel : public UUIAction
 {
-public:
-    FString MapName;
+    DECLARE_CLASS(UUIAction_ServerTravel, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString MapName{NoInit};
 };
 
 class UUIAction_SetAct : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetAct, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT Act;
 };
 
 class UUIAction_SetButtonBar : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetButtonBar, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bSetDirectly : 1;
-    FString Title;
-    FString ButtonString[4];
+    FString Title{NoInit};
+    FString ButtonString[4]{NoInit, NoInit, NoInit, NoInit};
 };
 
 class UUIAction_SetConnectionTypes : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetConnectionTypes, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT NumPrivateConnections;
 };
 
 class UUIAction_SetCustomized : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetCustomized, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bCustomized : 1;
 };
 
 class UUIAction_SetDescription : public UUIAction
 {
-public:
-    FString DescriptionLocation;
+    DECLARE_CLASS(UUIAction_SetDescription, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString DescriptionLocation{NoInit};
 };
 
 class UUIAction_SetDifficultyProperty : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetDifficultyProperty, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT DifficultyLevel;
 };
 
 class UUIAction_SetFriendlyFire : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetFriendlyFire, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bFriendlyFire : 1;
 };
 
 class UUIAction_SetPauseTitles : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetPauseTitles, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUILabel* ActLabel;
     class UUILabel* ChapterLabel;
 };
 
 class UUIAction_SetQuickmatchLabels : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetQuickmatchLabels, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_SetStatDetailLabels : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetStatDetailLabels, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_SetWarPCControllerId : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_SetWarPCControllerId, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_ShowCoopGamerCard : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ShowCoopGamerCard, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_ShowLeaderboardGamerCard : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ShowLeaderboardGamerCard, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_StreamMap : public USeqAct_TravelMap
 {
-public:
+    DECLARE_CLASS(UUIAction_StreamMap, USeqAct_TravelMap, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_ToggleAutoDedicated : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ToggleAutoDedicated, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bClearAuto : 1;
 };
 
 class UUIAction_ToggleVersusMapEnable : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_ToggleVersusMapEnable, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_TransferMapCycle : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_TransferMapCycle, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bTransferToProfile : 1;
 };
 
 class UUIAction_TransferVersusMap : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_TransferVersusMap, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bTransferToProfile : 1;
 };
 
 class UUIAction_UpdateContentButton : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_UpdateContentButton, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIAction_UpdatePlayers : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_UpdatePlayers, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bResetControllerId : 1;
     BITFIELD bCreateSecondPC : 1;
     BITFIELD bRemovePrimaryPC : 1;
@@ -3247,107 +3641,121 @@ public:
 
 class UUIAction_UpdateUnlockedChapters : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_UpdateUnlockedChapters, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     class USurface* CompletedImages[3];
 };
 
 class UUIAction_VersusSettingsTransfer : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUIAction_VersusSettingsTransfer, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bTransferToProfile : 1;
     BITFIELD bAutostartDedicated : 1;
 };
 
 class UUIAction_WarfareCreateOnlineGame : public UUIAction
 {
-public:
-    FName DataStoreName;
-    FString MapName;
-    FString Parameters;
+    DECLARE_CLASS(UUIAction_WarfareCreateOnlineGame, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
+    FName DataStoreName{NoInit};
+    FString MapName{NoInit};
+    FString Parameters{NoInit};
     BITFIELD bCoopGame : 1;
     BITFIELD bIsDone : 1;
     BITFIELD bSuccess : 1;
-    TArray<FString> WeaponAliases;
-    FString ExecCmd;
+    TArray<FString> WeaponAliases{NoInit};
+    FString ExecCmd{NoInit};
 };
 
 class UUIAction_WarJoinOnlineGame : public UUIAction_JoinOnlineGame
 {
-public:
+    DECLARE_CLASS(UUIAction_WarJoinOnlineGame, UUIAction_JoinOnlineGame, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUICond_CompareInt : public UUIAction
 {
-public:
+    DECLARE_CLASS(UUICond_CompareInt, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
+
     INT ValueA;
     INT ValueB;
 };
 
 class UUIDataProvider_WarfareResource : public UUIResourceDataProvider
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_WarfareResource, UUIResourceDataProvider, UObject, 0xc, "WarfareGame", "Game")
+
     INT Filter;
 };
 
 class UUIDataProvider_VersusCharacters : public UUIDataProvider_WarfareResource
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_VersusCharacters, UUIDataProvider_WarfareResource, UObject, 0xc, "WarfareGame", "Game")
+
     INT CharacterIndex;
     BITFIELD bCogCharacter : 1;
-    FString ImageMarkup;
-    FString DescriptionMarkup;
+    FString ImageMarkup{NoInit};
+    FString DescriptionMarkup{NoInit};
 };
 
 class UUIDataProvider_WarfareSearchResult : public UUIDataProvider_Settings
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_WarfareSearchResult, UUIDataProvider_Settings, UObject, 0xc, "WarfareGame", "Game")
+
     class USurface* LatencyImages[3];
     INT LatencyThresholds[2];
 };
 
 class UUIDataProvider_WarCoopSearchResult : public UUIDataProvider_WarfareSearchResult
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_WarCoopSearchResult, UUIDataProvider_WarfareSearchResult, UObject, 0xc, "WarfareGame", "Game")
+
 };
 
 class UUIDataProvider_WarfareMaps : public UUIDataProvider_WarfareResource
 {
-public:
-    FString MapName;
-    FString FriendlyName;
-    FString Description;
-    FString LevelPreviewImageMarkup;
+    DECLARE_CLASS(UUIDataProvider_WarfareMaps, UUIDataProvider_WarfareResource, UObject, 0xc, "WarfareGame", "Game")
+
+    FString MapName{NoInit};
+    FString FriendlyName{NoInit};
+    FString Description{NoInit};
+    FString LevelPreviewImageMarkup{NoInit};
     BITFIELD bUnlocked : 1;
-    FString ChapterPointID;
+    FString ChapterPointID{NoInit};
     class USurface* CompleteImage;
 };
 
 class UUIDataProvider_WarfareVersusMaps : public UUIDataProvider_WarfareResource
 {
-public:
-    FString MapName;
-    FString FriendlyName;
-    FString Description;
-    FString LevelPreviewImageMarkup;
+    DECLARE_CLASS(UUIDataProvider_WarfareVersusMaps, UUIDataProvider_WarfareResource, UObject, 0xc, "WarfareGame", "Game")
+
+    FString MapName{NoInit};
+    FString FriendlyName{NoInit};
+    FString Description{NoInit};
+    FString LevelPreviewImageMarkup{NoInit};
     BITFIELD bIncludedInMapCycle : 1;
 };
 
 class UUIDataProvider_WarGameSaves : public UUIDataProvider_OnlinePlayerDataBase
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_WarGameSaves, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "WarfareGame", "Engine")
+
     void* VfTable_IUIListElementCellProvider;
-    TArray<FWarGameSave> SaveGameList;
+    TArray<FWarGameSave> SaveGameList{NoInit};
     INT DeviceID;
 };
 
 class UUIDataProvider_WarTDMSearchResult : public UUIDataProvider_WarfareSearchResult
 {
-public:
+    DECLARE_CLASS(UUIDataProvider_WarTDMSearchResult, UUIDataProvider_WarfareSearchResult, UObject, 0xc, "WarfareGame", "Game")
+
 };
 
 class UUIDataStore_Warfare : public UUIDataStore
 {
-public:
+    DECLARE_CLASS(UUIDataStore_Warfare, UUIDataStore, UObject, 0x8, "WarfareGame", "Engine")
+
     void* VfTable_IUIListElementProvider;
     class UUIDataProvider_WarGameSaves* SaveGamesProvider;
     class ULocalPlayer* Player;
@@ -3355,26 +3763,27 @@ public:
 
 class UUIDataStore_WarfareGameResource : public UUIDataStore_GameResource
 {
-public:
+    DECLARE_CLASS(UUIDataStore_WarfareGameResource, UUIDataStore_GameResource, UObject, 0xc, "WarfareGame", "Game")
+
     void* VfTable_IUIListElementCellProvider;
-    TArray<FSceneButtons> ButtonsArray;
-    FScriptMap ButtonsMap;
+    TArray<FSceneButtons> ButtonsArray{NoInit};
+    FScriptMap ButtonsMap{NoInit};
     INT CurrentFilter;
-    FString HostingGame;
-    FString LoadGame;
-    FString ConnectionType;
-    FString CurrentMap;
-    FString CurrentChapterPoint;
-    FString Splitscreen;
-    FString GameSettingsDatastore;
+    FString HostingGame{NoInit};
+    FString LoadGame{NoInit};
+    FString ConnectionType{NoInit};
+    FString CurrentMap{NoInit};
+    FString CurrentChapterPoint{NoInit};
+    FString Splitscreen{NoInit};
+    FString GameSettingsDatastore{NoInit};
     INT EnabledButton;
-    TArray<INT> MapCycle;
-    FString GlobalMessage_TitleMarkup;
-    FString GlobalMessage_MessageMarkup;
+    TArray<INT> MapCycle{NoInit};
+    FString GlobalMessage_TitleMarkup{NoInit};
+    FString GlobalMessage_MessageMarkup{NoInit};
     BITFIELD DisplayGlobalMessage : 1;
-    FString RefreshMessage;
-    FString SearchingMessage;
-    FString NoMatchesFoundMessage;
+    FString RefreshMessage{NoInit};
+    FString SearchingMessage{NoInit};
+    FString NoMatchesFoundMessage{NoInit};
     INT AllowPublicSlots;
     INT CurrentVersusMap;
     INT DisplayedStorageDeviceError;
@@ -3385,25 +3794,29 @@ public:
 
 class UUIEvent_LoginChanged : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_LoginChanged, UUIEvent, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIEvent_MatchSearchComplete : public UUIEvent
 {
-public:
+    DECLARE_CLASS(UUIEvent_MatchSearchComplete, UUIEvent, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bHasMatches : 1;
 };
 
 class UUIEvent_OptionChanged : public UUIEvent_ValueChanged
 {
-public:
+    DECLARE_CLASS(UUIEvent_OptionChanged, UUIEvent_ValueChanged, UObject, 0x0, "WarfareGame", "Engine")
+
     INT CurrentIndex;
     INT PreviousIndex;
 };
 
 class UUIFadeImage : public UUIImage
 {
-public:
+    DECLARE_CLASS(UUIFadeImage, UUIImage, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUITexture* OldImage;
     FLOAT FadeTime;
     FLOAT StartFadeTime;
@@ -3412,37 +3825,41 @@ public:
 
 class UUIHackyAutosizeContainer : public UUIContainer
 {
-public:
+    DECLARE_CLASS(UUIHackyAutosizeContainer, UUIContainer, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE Justification;
     FLOAT MinimumWidth;
 };
 
 class UUIOptionButton : public UUILabelButton
 {
-public:
-    FUIDataStoreBinding OptionDataSource;
+    DECLARE_CLASS(UUIOptionButton, UUILabelButton, UObject, 0x0, "WarfareGame", "Engine")
+
+    FUIDataStoreBinding OptionDataSource{NoInit};
     FScriptInterface DataProvider;
-    FName FieldName;
+    FName FieldName{NoInit};
     INT CurrentIndex;
-    FUIStyleReference LeftArrowStyle;
-    FUIStyleReference RightArrowStyle;
+    FUIStyleReference LeftArrowStyle{NoInit};
+    FUIStyleReference RightArrowStyle{NoInit};
     class UClass* LeftArrowState;
     class UClass* RightArrowState;
     class UUITexture* LeftArrowTexture;
     class UUITexture* RightArrowTexture;
-    FName IncrementCue;
-    FName DecrementCue;
+    FName IncrementCue{NoInit};
+    FName DecrementCue{NoInit};
     BITFIELD bWrapOptions : 1;
 };
 
 class UUIPlayerObjectives : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIPlayerObjectives, UUIObject, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UUIPulseLabel : public UUILabel
 {
-public:
+    DECLARE_CLASS(UUIPulseLabel, UUILabel, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bPulse : 1;
     FLOAT PulseBase;
     FLOAT PulseScale;
@@ -3452,17 +3869,19 @@ public:
 
 class UUIScene_AttractLauncher : public UUIScene
 {
-public:
+    DECLARE_CLASS(UUIScene_AttractLauncher, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bMoviePlaying : 1;
     BITFIELD bPaused : 1;
     FLOAT LastInput;
     class AWorldInfo* WorldInfoCache;
-    FString AttractMovieName;
+    FString AttractMovieName{NoInit};
 };
 
 class UUIScene_CoopLobby : public UUIScene_BaseHudScene
 {
-public:
+    DECLARE_CLASS(UUIScene_CoopLobby, UUIScene_BaseHudScene, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUILabel* wMapName;
     class APlayerReplicationInfo* CoopPRI[2];
     FCoopPlayerWidgets PlayerWidgets[2];
@@ -3470,13 +3889,14 @@ public:
 
 class UUIScene_Credits : public UUIScene
 {
-public:
+    DECLARE_CLASS(UUIScene_Credits, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT SceneTimeInSec;
     FLOAT ScrollAmount;
     FLOAT DelayBeforePictures;
     FLOAT DelayAfterPictures;
     FLOAT StartTime;
-    TArray<FCreditsImageSet> ImageSets;
+    TArray<FCreditsImageSet> ImageSets{NoInit};
     INT CurrentObjectOffset;
     INT CurrentImageSet;
     class UUILabel* QuoteLabels[6];
@@ -3484,28 +3904,30 @@ public:
     class UUILabel* TextLabels[3];
     INT CurrentTextSet;
     FLOAT StartOffset[3];
-    TArray<FString> TextSets;
+    TArray<FString> TextSets{NoInit};
 };
 
 class UUIScene_MPRoot : public UUIScene_BaseHudScene
 {
-public:
-    FString GoalScoreStr;
-    FString RoundClockStr;
-    FString MatchStatusStr;
-    FString MatchClockStr;
-    FString RoundCountStr;
-    FString NextRoundInStr;
-    FString NextMatchInStr;
-    FString MatchBeginsInStr;
+    DECLARE_CLASS(UUIScene_MPRoot, UUIScene_BaseHudScene, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString GoalScoreStr{NoInit};
+    FString RoundClockStr{NoInit};
+    FString MatchStatusStr{NoInit};
+    FString MatchClockStr{NoInit};
+    FString RoundCountStr{NoInit};
+    FString NextRoundInStr{NoInit};
+    FString NextMatchInStr{NoInit};
+    FString MatchBeginsInStr{NoInit};
     BITFIELD bTrackingChat : 1;
 };
 
 class UUITextSlider : public UUISlider
 {
-public:
-    FUIStyleReference LeftArrowStyle;
-    FUIStyleReference RightArrowStyle;
+    DECLARE_CLASS(UUITextSlider, UUISlider, UObject, 0x0, "WarfareGame", "Engine")
+
+    FUIStyleReference LeftArrowStyle{NoInit};
+    FUIStyleReference RightArrowStyle{NoInit};
     class UClass* LeftArrowState;
     class UClass* RightArrowState;
     class UUITexture* LeftArrowTexture;
@@ -3514,7 +3936,8 @@ public:
 
 class UUIWarfareBorder : public UUIObject
 {
-public:
+    DECLARE_CLASS(UUIWarfareBorder, UUIObject, UObject, 0x0, "WarfareGame", "Engine")
+
     class UUITexture* CornerImage;
     FTextureCoordinates CornerCoords[4];
     class UUITexture* TileImages[4];
@@ -3524,13 +3947,15 @@ public:
 
 class UUIWarLabelButton : public UUILabelButton
 {
-public:
-    FString DescriptionLocation;
+    DECLARE_CLASS(UUIWarLabelButton, UUILabelButton, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString DescriptionLocation{NoInit};
 };
 
 class UUIWarSafeRegionPanel : public UUISafeRegionPanel
 {
-public:
+    DECLARE_CLASS(UUIWarSafeRegionPanel, UUISafeRegionPanel, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bForce4x3AspectRatio : 1;
     BITFIELD bUseFullRegionIn4x3 : 1;
     BITFIELD bShowBounds : 1;
@@ -3538,13 +3963,15 @@ public:
 
 class UVince : public UObject
 {
-public:
+    DECLARE_CLASS(UVince, UObject, UObject, 0x4, "WarfareGame", "Game")
+
     BITFIELD bVinceEvents : 1;
 };
 
 class UVinceEvents : public UObject
 {
-public:
+    DECLARE_CLASS(UVinceEvents, UObject, UObject, 0x0, "WarfareGame", "Engine")
+
     class UObject* mission_info;
 
     void execPlayersScore(FFrame& Stack, RESULT_DECL);
@@ -3570,13 +3997,15 @@ public:
 
 class AWalkVolume : public APhysicsVolume
 {
-public:
+    DECLARE_CLASS(AWalkVolume, APhysicsVolume, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bActive : 1;
 };
 
 class AWarAI_Berzerker : public AWarAI_Drone
 {
-public:
+    DECLARE_CLASS(AWarAI_Berzerker, AWarAI_Drone, UObject, 0x4, "WarfareGame", "AI")
+
     BITFIELD bPreparingCharge : 1;
     BITFIELD bDirectCharge : 1;
     BITFIELD bChargeAgain : 1;
@@ -3585,7 +4014,7 @@ public:
     FVector ChargePivot;
     FLOAT ChargeUpdateTime;
     BYTE ChargeBreakCount;
-    TArray<class AActor*> ChargeHitList;
+    TArray<class AActor*> ChargeHitList{NoInit};
     FLOAT MaxSearchTime;
     FLOAT ChargeAdjustFOV;
     FLOAT ChargeAdjustDist;
@@ -3596,7 +4025,8 @@ public:
 
 class AWarAI_Corpser : public AWarAI_Drone
 {
-public:
+    DECLARE_CLASS(AWarAI_Corpser, AWarAI_Drone, UObject, 0x4, "WarfareGame", "AI")
+
     class AActor* StabVictim;
     FLOAT WretchTurtleTime;
     FLOAT InitialAttackDelay;
@@ -3607,13 +4037,15 @@ public:
 
 class AWarAI_Corpser_Encroacher : public AActor
 {
-public:
+    DECLARE_CLASS(AWarAI_Corpser_Encroacher, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     INT LegIdx;
 };
 
 class AWarAI_Wretch : public AWarAI_Drone
 {
-public:
+    DECLARE_CLASS(AWarAI_Wretch, AWarAI_Drone, UObject, 0x4, "WarfareGame", "AI")
+
     FVector2D CircleDistance;
     FVector CirclePoint;
     FLOAT LastScreamTime;
@@ -3621,20 +4053,23 @@ public:
 
 class AWarAirPathNode : public APathNode
 {
-public:
+    DECLARE_CLASS(AWarAirPathNode, APathNode, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AWarPickupFactory : public APickupFactory
 {
-public:
-    FActionInfo PickupAction;
+    DECLARE_CLASS(AWarPickupFactory, APickupFactory, UObject, 0x1, "WarfareGame", "Engine")
+
+    FActionInfo PickupAction{NoInit};
     FCanvasIcon NoSymbolIcon;
     BITFIELD bDrawNoSymbolIfNeeded : 1;
 };
 
 class UWarAnim_AimOffset : public UAnimNodeAimOffset
 {
-public:
+    DECLARE_CLASS(UWarAnim_AimOffset, UAnimNodeAimOffset, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     class UWarAnim_Mirror_Master* MirrorNode;
     FLOAT TurnInPlaceOffset;
@@ -3647,40 +4082,44 @@ public:
 
 class UWarAnim_BlendList : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendList, UAnimNodeBlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT SliderPosition;
-    TArray<FLOAT> ChildBlendInTime;
+    TArray<FLOAT> ChildBlendInTime{NoInit};
 };
 
 class UWarAnim_BaseBlendNode : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BaseBlendNode, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bInitialized : 1;
     class AWarPawn* WarPawnOwner;
 };
 
 class UWarAnim_BlendAnimsByAim : public UAnimNodeSequenceBlendBase
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendAnimsByAim, UAnimNodeSequenceBlendBase, UObject, 0x0, "WarfareGame", "Engine")
+
     FVector2D Aim;
     FVector2D HorizontalRange;
     FVector2D VerticalRange;
     FVector2D AngleOffset;
-    FName AnimName_LU;
-    FName AnimName_LC;
-    FName AnimName_LD;
-    FName AnimName_CU;
-    FName AnimName_CC;
-    FName AnimName_CD;
-    FName AnimName_RU;
-    FName AnimName_RC;
-    FName AnimName_RD;
+    FName AnimName_LU{NoInit};
+    FName AnimName_LC{NoInit};
+    FName AnimName_LD{NoInit};
+    FName AnimName_CU{NoInit};
+    FName AnimName_CC{NoInit};
+    FName AnimName_CD{NoInit};
+    FName AnimName_RU{NoInit};
+    FName AnimName_RC{NoInit};
+    FName AnimName_RD{NoInit};
     class AWarPawn* WarPawnOwner;
 };
 
 class UWarAnim_BlendAnimsByDirection : public UAnimNodeSequenceBlendBase
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendAnimsByDirection, UAnimNodeSequenceBlendBase, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT BlendSpeed;
     FLOAT DirAngle;
     FLOAT LastRelevantTime;
@@ -3689,44 +4128,50 @@ public:
 
 class UWarAnim_BlendByBlindUpStance : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByBlindUpStance, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     class AWarWeapon* Weapon;
 };
 
 class UWarAnim_BlendByCoverDirection : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByCoverDirection, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
 };
 
 class UWarAnim_BlendByCoverType : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByCoverType, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
 };
 
 class UWarAnim_BlendBySpeed : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendBySpeed, UAnimNodeBlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT Speed;
     INT LastChannel;
     FLOAT BlendUpTime;
     FLOAT BlendDownTime;
     FLOAT BlendDownPerc;
-    TArray<FLOAT> Constraints;
+    TArray<FLOAT> Constraints{NoInit};
 };
 
 class UWarAnim_BlendBySpeedDirection : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendBySpeedDirection, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     INT LastChildIndex;
 };
 
 class UWarAnim_BlendByTargetingMode : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByTargetingMode, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     class AWarWeapon* Weapon;
     BITFIELD bMergeAimFiringIntoIdle : 1;
@@ -3738,7 +4183,8 @@ public:
 
 class UWarAnim_BlendByTransition : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByTransition, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     BITFIELD bPlayingIntro : 1;
     BITFIELD bPlayingOutro : 1;
@@ -3747,7 +4193,8 @@ public:
 
 class UWarAnim_BlendByWeaponFire : public UAnimNodeBlend
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByWeaponFire, UAnimNodeBlend, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     FLOAT MaxFireBlendWeight;
     FLOAT BlendInTime;
@@ -3756,51 +4203,58 @@ public:
 
 class UWarAnim_BlendByWeaponType : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendByWeaponType, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
 };
 
 class UWarAnim_BlendPerBone : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UWarAnim_BlendPerBone, UAnimNodeBlendBase, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
-    TArray<FPerBoneMaskInfo> MaskList;
+    TArray<FPerBoneMaskInfo> MaskList{NoInit};
     BYTE RotationBlendType;
-    TArray<FBoneAtom> SourceAtoms;
-    TArray<FMatrix> SourceMeshSpaceTM;
-    TArray<FMatrix> ResultMeshSpaceTM;
+    TArray<FBoneAtom> SourceAtoms{NoInit};
+    TArray<FMatrix> SourceMeshSpaceTM{NoInit};
+    TArray<FMatrix> ResultMeshSpaceTM{NoInit};
 
     void execSetMaskWeight(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarAnim_Corpser_BlendClaw : public UAnimNodeBlendMultiBone
 {
-public:
-    TArray<FLOAT> TargetWeight;
-    TArray<FLOAT> BlendTimeToGo;
-    TArray<FLOAT> ChildBlendInTime;
-    TArray<FLOAT> ChildBlendOutTime;
+    DECLARE_CLASS(UWarAnim_Corpser_BlendClaw, UAnimNodeBlendMultiBone, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<FLOAT> TargetWeight{NoInit};
+    TArray<FLOAT> BlendTimeToGo{NoInit};
+    TArray<FLOAT> ChildBlendInTime{NoInit};
+    TArray<FLOAT> ChildBlendOutTime{NoInit};
 
     void execPlayAttackAnim(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarAnim_CoverBlend : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_CoverBlend, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     BITFIELD bUpdatePawnActionFiringFlag : 1;
+    BITFIELD : 0;
     BYTE AnimCoverAction;
 };
 
 class UWarAnim_DirectionalMove2Idle : public UWarAnim_BlendAnimsByDirection
 {
-public:
-    TArray<FDTransInfo> DTransList;
+    DECLARE_CLASS(UWarAnim_DirectionalMove2Idle, UWarAnim_BlendAnimsByDirection, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<FDTransInfo> DTransList{NoInit};
 };
 
 class UWarAnim_Mirror_Master : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UWarAnim_Mirror_Master, UAnimNodeBlendBase, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT BlendInTime;
     FLOAT BlendOutTime;
     FLOAT BlendOutTimeToGo;
@@ -3815,26 +4269,29 @@ public:
     BITFIELD bPendingIsMirrored : 1;
     BITFIELD bIsMirrored : 1;
     BITFIELD bToggledMirrorStatus : 1;
-    TArray<class UWarAnim_Mirror_TransitionBlend*> TransitionNodes;
+    TArray<class UWarAnim_Mirror_TransitionBlend*> TransitionNodes{NoInit};
     class UAnimNodeSynch* SynchNode;
-    FName GroupName;
-    TArray<class UWarAnim_Slot*> BodyStanceNodes;
-    TArray<FName> Drive_SkelControlNames;
-    TArray<class USkelControlBase*> Drive_SkelControls;
+    FName GroupName{NoInit};
+    TArray<class UWarAnim_Slot*> BodyStanceNodes{NoInit};
+    TArray<FName> Drive_SkelControlNames{NoInit};
+    TArray<class USkelControlBase*> Drive_SkelControls{NoInit};
 
     void execMirrorBodyStanceNode(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarAnim_Mirror_TransitionBlend : public UAnimNodeBlend
 {
-public:
-    TArray<class UAnimNodeSequence*> SeqNodes;
+    DECLARE_CLASS(UWarAnim_Mirror_TransitionBlend, UAnimNodeBlend, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<class UAnimNodeSequence*> SeqNodes{NoInit};
 };
 
 class UWarAnim_MovementNode : public UAnimNodeBlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_MovementNode, UAnimNodeBlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE SpeedType;
+    BITFIELD : 0;
     BITFIELD bScaleAnimationsPlayRateBySpeed : 1;
     BITFIELD bScaleConstraintsByBaseSpeed : 1;
     BITFIELD bShouldHandleTransitions : 1;
@@ -3847,20 +4304,21 @@ public:
     FLOAT BlendDownPerc;
     FLOAT MoveCycleFirstStepStartPosition;
     class UAnimNodeSynch* SynchNode;
-    FName Name_SynchNode;
-    FName Name_SynchGroupName;
+    FName Name_SynchNode{NoInit};
+    FName Name_SynchGroupName{NoInit};
     FLOAT TransitionBlendOutTime;
-    TArray<class UWarAnim_DirectionalMove2Idle*> TransitionNodes;
+    TArray<class UWarAnim_DirectionalMove2Idle*> TransitionNodes{NoInit};
     FLOAT PrevGroupRelPos;
     FLOAT GroupRelPos;
-    TArray<FMovementDef> Movements;
+    TArray<FMovementDef> Movements{NoInit};
     void* LastTransInfo;
     FLOAT TransWeightResumeTheshold;
 };
 
 class UWarAnim_ReverseByDirection : public UAnimNodeSequence
 {
-public:
+    DECLARE_CLASS(UWarAnim_ReverseByDirection, UAnimNodeSequence, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bInvertDirection : 1;
     BITFIELD bReversed : 1;
     FLOAT SliderPosition;
@@ -3869,12 +4327,13 @@ public:
 
 class UWarAnim_Slot : public UAnimNodeSlot
 {
-public:
+    DECLARE_CLASS(UWarAnim_Slot, UAnimNodeSlot, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bIsPlayingCustomAnim : 1;
     FLOAT PendingBlendOutTime;
     INT CustomChildIndex;
     INT TargetChildIndex;
-    TArray<FLOAT> TargetWeight;
+    TArray<FLOAT> TargetWeight{NoInit};
     FLOAT BlendTimeToGo;
     class UAnimNodeSynch* SynchNode;
 
@@ -3891,7 +4350,8 @@ public:
 
 class UWarAnim_TurnInPlace : public UAnimNodeBlend
 {
-public:
+    DECLARE_CLASS(UWarAnim_TurnInPlace, UAnimNodeBlend, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bInitialized : 1;
     BITFIELD bRootRotInitialized : 1;
     INT LastPawnYaw;
@@ -3902,59 +4362,66 @@ public:
     BITFIELD bPlayingTurnTransition : 1;
     FLOAT RelativeOffset;
     class AWarPawn* WarPawnOwner;
-    TArray<class UWarAnim_AimOffset*> OffsetNodes;
-    TArray<FRotTransitionInfo> RotTransitions;
+    TArray<class UWarAnim_AimOffset*> OffsetNodes{NoInit};
+    TArray<FRotTransitionInfo> RotTransitions{NoInit};
     FLOAT TransitionBlendTime;
     INT CurrentTransitionIndex;
     FLOAT TransitionThresholdAngle;
-    TArray<class UWarAnim_TurnInPlace_Player*> PlayerNodes;
+    TArray<class UWarAnim_TurnInPlace_Player*> PlayerNodes{NoInit};
 };
 
 class UWarAnim_TurnInPlace_Player : public UAnimNodeSequence
 {
-public:
-    TArray<FTIP_Transition> TIP_Transitions;
+    DECLARE_CLASS(UWarAnim_TurnInPlace_Player, UAnimNodeSequence, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<FTIP_Transition> TIP_Transitions{NoInit};
 };
 
 class UWarAnim_TurnInPlace_Rotator : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UWarAnim_TurnInPlace_Rotator, UAnimNodeBlendBase, UObject, 0x0, "WarfareGame", "Engine")
+
     class UWarAnim_TurnInPlace* TurnInPlaceNode;
 };
 
 class UWarAnim_UpperBodyIKHack : public UAnimNodeBlendBase
 {
-public:
+    DECLARE_CLASS(UWarAnim_UpperBodyIKHack, UAnimNodeBlendBase, UObject, 0x0, "WarfareGame", "Engine")
+
     class UWarAnim_Mirror_Master* MirrorNode;
-    TArray<FBoneCopyInfo> BoneCopyArray;
-    TArray<FBoneCopyInfo> BoneCopyArrayMirrored;
-    TArray<BYTE> RequiredBones;
-    TArray<BYTE> RequiredBonesMirrored;
-    TArray<FMatrix> BoneTM;
+    TArray<FBoneCopyInfo> BoneCopyArray{NoInit};
+    TArray<FBoneCopyInfo> BoneCopyArrayMirrored{NoInit};
+    TArray<BYTE> RequiredBones{NoInit};
+    TArray<BYTE> RequiredBonesMirrored{NoInit};
+    TArray<FMatrix> BoneTM{NoInit};
 };
 
 class UWarAnim_Wretch_BaseBlendNode : public UWarAnim_BaseBlendNode
 {
-public:
+    DECLARE_CLASS(UWarAnim_Wretch_BaseBlendNode, UWarAnim_BaseBlendNode, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UWarAnim_Wretch_JumpAttack : public UWarAnim_BlendList
 {
-public:
+    DECLARE_CLASS(UWarAnim_Wretch_JumpAttack, UWarAnim_BlendList, UObject, 0x0, "WarfareGame", "Engine")
+
     BYTE AttackState;
 };
 
 class UWarAnimNotify_ToggleSkelControl : public UAnimNotify
 {
-public:
+    DECLARE_CLASS(UWarAnimNotify_ToggleSkelControl, UAnimNotify, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bTurnOn : 1;
     FLOAT BlendTime;
-    TArray<FCtrlInfo> Controls;
+    TArray<FCtrlInfo> Controls{NoInit};
 };
 
 class UWarCameraMode : public UCameraMode
 {
-public:
+    DECLARE_CLASS(UWarCameraMode, UCameraMode, UObject, 0x4, "WarfareGame", "Camera")
+
     FVector PawnRelativeOffset;
     FLOAT FOVAngle;
     FLOAT BlendTime;
@@ -3990,7 +4457,8 @@ public:
 
 class UWarCam_Cover : public UWarCameraMode
 {
-public:
+    DECLARE_CLASS(UWarCam_Cover, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
+
     FVector PawnRel_Posture_Standing;
     FVector PawnRel_Posture_MidLevel;
     FVector PawnRel_Mod_MidLvlBlindUp;
@@ -4015,26 +4483,30 @@ public:
 
 class UWarCam_CoverTargeting : public UWarCam_Cover
 {
-public:
+    DECLARE_CLASS(UWarCam_CoverTargeting, UWarCam_Cover, UObject, 0x4, "WarfareGame", "Camera")
+
     FVector LeanOriginOffset;
     FVector LeanOriginOffsetLow;
 };
 
 class UWarCam_Turret : public UWarCameraMode
 {
-public:
+    DECLARE_CLASS(UWarCam_Turret, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
+
 
     void execGetBaseViewOffsets(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarCam_TurretTargeting : public UWarCam_Turret
 {
-public:
+    DECLARE_CLASS(UWarCam_TurretTargeting, UWarCam_Turret, UObject, 0x4, "WarfareGame", "Camera")
+
 };
 
 class UWarCam_Vehicle : public UWarCameraMode
 {
-public:
+    DECLARE_CLASS(UWarCam_Vehicle, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
+
 
     void execShouldFollowTarget(FFrame& Stack, RESULT_DECL);
     void execUseDirectLookMode(FFrame& Stack, RESULT_DECL);
@@ -4042,19 +4514,22 @@ public:
 
 class UWarCam_VehicleTurret : public UWarCameraMode
 {
-public:
+    DECLARE_CLASS(UWarCam_VehicleTurret, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
+
 };
 
 class UWarCam_VehicleTurretTargeting : public UWarCam_VehicleTurret
 {
-public:
+    DECLARE_CLASS(UWarCam_VehicleTurretTargeting, UWarCam_VehicleTurret, UObject, 0x4, "WarfareGame", "Camera")
+
 };
 
 class UWarCamMod_CameraBone : public UWarCameraModifier
 {
-public:
-    FName CameraBoneName;
-    FName CameraBoneRootName;
+    DECLARE_CLASS(UWarCamMod_CameraBone, UWarCameraModifier, UObject, 0x4, "WarfareGame", "Camera")
+
+    FName CameraBoneName{NoInit};
+    FName CameraBoneRootName{NoInit};
     class AWarPawn* Pawn;
     BITFIELD bInitialized : 1;
     BITFIELD bDisableAmbientCameraMotion : 1;
@@ -4073,34 +4548,37 @@ public:
 
 class UWarCheatManager : public UCheatManager
 {
-public:
+    DECLARE_CLASS(UWarCheatManager, UCheatManager, AWarPC, 0x0, "WarfareGame", "Engine")
+
     class UOnlineProfileSettings* ReadSettingsRequest;
     class UOnlineProfileSettings* WriteSettingsRequest;
-    FScriptDelegate __OnReadProfileSettingsComplete__Delegate;
+    FScriptDelegate __OnReadProfileSettingsComplete__Delegate{NoInit};
 };
 
 class AWarCheckpoint : public APathNode
 {
-public:
-    FString MapName;
-    FString CheckpointName;
+    DECLARE_CLASS(AWarCheckpoint, APathNode, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString MapName{NoInit};
+    FString CheckpointName{NoInit};
     BITFIELD bIsLevelBeginning : 1;
     FLOAT TeleportDistance;
     FLOAT TeleportZDistance;
-    TArray<FCheckpointOverride> Overrides;
-    TArray<class ANavigationPoint*> MarcusTeleportSpots;
-    TArray<class ANavigationPoint*> DomTeleportSpots;
+    TArray<FCheckpointOverride> Overrides{NoInit};
+    TArray<class ANavigationPoint*> MarcusTeleportSpots{NoInit};
+    TArray<class ANavigationPoint*> DomTeleportSpots{NoInit};
     FLOAT ChapterLoadTextureWarmupPause;
     FLOAT CheckpointLoadTextureWarmupPause;
 };
 
 class AWarCheckpointManager : public AActor
 {
-public:
+    DECLARE_CLASS(AWarCheckpointManager, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarCheckpoint* CurrCheckpoint;
-    TArray<BYTE> CheckpointData;
+    TArray<BYTE> CheckpointData{NoInit};
     INT CheckpointVersion;
-    FString SaveGameFriendlyName;
+    FString SaveGameFriendlyName{NoInit};
 
     void execMEMDEBUG_StreamNextChapter(FFrame& Stack, RESULT_DECL);
     void execGetChapterNumberFromLinearOrder(FFrame& Stack, RESULT_DECL);
@@ -4114,22 +4592,26 @@ public:
 
 class UWarCoopGameSearch_DataStore : public UUIDataStore_OnlineGameSearch
 {
-public:
+    DECLARE_CLASS(UWarCoopGameSearch_DataStore, UUIDataStore_OnlineGameSearch, UObject, 0x8, "WarfareGame", "Game")
+
 };
 
 class UWarCoopGameSettings : public UOnlineGameSettings
 {
-public:
+    DECLARE_CLASS(UWarCoopGameSettings, UOnlineGameSettings, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AWarCountdownObj : public AActor
 {
-public:
+    DECLARE_CLASS(AWarCountdownObj, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UWarProfileSettings : public UOnlineProfileSettings
 {
-public:
+    DECLARE_CLASS(UWarProfileSettings, UOnlineProfileSettings, UObject, 0x0, "WarfareGame", "Engine")
+
 
     void execDumpAchievementProgress(FFrame& Stack, RESULT_DECL);
     void execUpdateCoopChapter(FFrame& Stack, RESULT_DECL);
@@ -4160,9 +4642,11 @@ public:
 
 class AWarCrimsonOmenPickupFactory : public AWarPickupFactory
 {
-public:
+    DECLARE_CLASS(AWarCrimsonOmenPickupFactory, AWarPickupFactory, UObject, 0x0, "WarfareGame", "Engine")
+
     class USoundCue* TagPickupSound;
     BYTE TagID;
+    BITFIELD : 0;
     BITFIELD bInitialTagStateSet : 1;
     BITFIELD bVisible : 1;
     BITFIELD bDidInitialReplication : 1;
@@ -4170,17 +4654,18 @@ public:
 
 class AWarDestructibleObject : public AActor
 {
-public:
+    DECLARE_CLASS(AWarDestructibleObject, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     class USoundCue* AmbientSoundCue;
     class UAudioComponent* AmbientSoundComponent;
     BITFIELD bComponentsSetUp : 1;
     BITFIELD bLimitDamageTypes : 1;
-    TArray<class UClass*> VulnerableToDamageType;
+    TArray<class UClass*> VulnerableToDamageType{NoInit};
     class ULightEnvironmentComponent* LightEnvironment;
-    TArray<FDestructibleSubobject> SubObjects;
-    TArray<FLOAT> SubObjectHealths;
-    TArray<FLOAT> TempDamageCache;
-    TArray<class ACoverLink*> AttachedCover;
+    TArray<FDestructibleSubobject> SubObjects{NoInit};
+    TArray<FLOAT> SubObjectHealths{NoInit};
+    TArray<FLOAT> TempDamageCache{NoInit};
+    TArray<class ACoverLink*> AttachedCover{NoInit};
     INT ResetCount;
     FReplicatedDamageModInfo ReplicatedDamageMods[32];
     BYTE ProcessedMods[32];
@@ -4193,8 +4678,9 @@ public:
 
 class AWarDroppedPickup : public ADroppedPickup
 {
-public:
-    FActionInfo PickupAction;
+    DECLARE_CLASS(AWarDroppedPickup, ADroppedPickup, UObject, 0x800, "WarfareGame", "Engine")
+
+    FActionInfo PickupAction{NoInit};
     class UMaterialInstanceConstant* MIC_WeaponSkin;
     FCanvasIcon NoSymbolIcon;
     FRigidBodyState RBState;
@@ -4203,11 +4689,12 @@ public:
 
 class AWarGame : public AGameInfo
 {
-public:
+    DECLARE_CLASS(AWarGame, AGameInfo, UObject, 0x5, "WarfareGame", "Game")
+
     INT MinPlayers;
     INT MinRankedPlayers;
     BYTE NumTeams;
-    TArray<class AWarTeamInfo*> Teams;
+    TArray<class AWarTeamInfo*> Teams{NoInit};
     class AGUDManager* UnscriptedDialogueManager;
     BITFIELD bAllowFriendlyFire : 1;
     BITFIELD bForceHeadShot : 1;
@@ -4215,10 +4702,10 @@ public:
     BITFIELD bIsDedicatedListenServer : 1;
     BITFIELD bHostTamperedWithMatch : 1;
     class UUIScene* LobbyScene;
-    TArray<class AKryllRepulsor*> KryllRepulsorCache;
+    TArray<class AKryllRepulsor*> KryllRepulsorCache{NoInit};
     class ARemoteSpeaker_Generic* GenericRemoteSpeaker;
     class ABattleStatusMonitor* BattleMonitor;
-    FTeamEncouragementData EncouragementData[7];
+    FTeamEncouragementData EncouragementData[7]{NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit};
     class USoundCue* MarcusIsDownCue;
     class USoundCue* DomIsDownCue;
 
@@ -4228,23 +4715,25 @@ public:
 
 class UWarGameSettings : public UObject
 {
-public:
-    FSettingInfo_Int Gore;
-    FSettingInfo_Bool LanguageFilter;
-    FSettingInfo_Int DisplayDevice;
-    FSettingInfo_Bool ClosedCaptioning;
-    FSettingInfo_Float Brightness;
-    FSettingInfo_Int Splitscreen;
-    FSettingInfo_Float MusicVolume;
-    FSettingInfo_Float EffectsVolume;
-    FSettingInfo_Bool InvertLook;
+    DECLARE_CLASS(UWarGameSettings, UObject, UObject, 0x4, "WarfareGame", "Game")
+
+    FSettingInfo_Int Gore{NoInit};
+    FSettingInfo_Bool LanguageFilter{NoInit};
+    FSettingInfo_Int DisplayDevice{NoInit};
+    FSettingInfo_Bool ClosedCaptioning{NoInit};
+    FSettingInfo_Float Brightness{NoInit};
+    FSettingInfo_Int Splitscreen{NoInit};
+    FSettingInfo_Float MusicVolume{NoInit};
+    FSettingInfo_Float EffectsVolume{NoInit};
+    FSettingInfo_Bool InvertLook{NoInit};
 
     void execSaveInvertLook(FFrame& Stack, RESULT_DECL);
 };
 
 class AWarGameSP : public AWarGame
 {
-public:
+    DECLARE_CLASS(AWarGameSP, AWarGame, UObject, 0x4, "WarfareGame", "Game")
+
     class ARemoteSpeaker_COGAnya* Anya;
     BITFIELD bHasHostAcceptedAnInvite : 1;
     class ACoverLink_Stationary* CartCover;
@@ -4255,9 +4744,10 @@ public:
 
 class AWarGRI : public AGameReplicationInfo
 {
-public:
+    DECLARE_CLASS(AWarGRI, AGameReplicationInfo, UObject, 0x804, "WarfareGame", "Game")
+
     BYTE GameStatus;
-    TArray<BYTE> MPTimerNotifcationFlags;
+    TArray<BYTE> MPTimerNotifcationFlags{NoInit};
     INT AutoStartDelay;
     INT HostStartDelay;
     INT EndOfRoundDelay;
@@ -4271,23 +4761,24 @@ public:
     BITFIELD bKillPlayersAtExpiration : 1;
     BITFIELD bFinalFriendlyKill : 1;
     BITFIELD bAllowFriendlyFire : 1;
-    TArray<FString> GameStatusText;
+    TArray<FString> GameStatusText{NoInit};
     class AActor* WOP;
     class AHammerOfDawnBeamManagerBase* HODBeamManager;
     INT InitialRevivalTime;
     class APlayerReplicationInfo* FinalKiller;
     FLOAT EndTimeForDeathCountdown;
     class AWarCountdownObj* CountdownObj;
-    TArray<class AHeadTrackTarget*> HeadTrackTargetCache;
+    TArray<class AHeadTrackTarget*> HeadTrackTargetCache{NoInit};
     INT NextHeadTrackTargetToUpdate;
-    FString LastCOGStandingOnTeam;
-    FString LastLocustStandingOnTeam;
+    FString LastCOGStandingOnTeam{NoInit};
+    FString LastLocustStandingOnTeam{NoInit};
     INT TheChapterPointToStartAt;
 };
 
 class AWarHUD : public AHUD
 {
-public:
+    DECLARE_CLASS(AWarHUD, AHUD, UObject, 0xc, "WarfareGame", "Game")
+
     BITFIELD bMinimalHUD : 1;
     BITFIELD bTaccomNoOrders : 1;
     BITFIELD bInMultiplayerMode : 1;
@@ -4304,7 +4795,7 @@ public:
     BITFIELD bDrawWeaponIndicator : 1;
     BITFIELD bIsFadingWeaponIn : 1;
     BITFIELD bCoopClientWasPaused : 1;
-    TArray<FScriptDelegate> DebugDrawList;
+    TArray<FScriptDelegate> DebugDrawList{NoInit};
     FColor FadeColor;
     FLOAT PreviousFadeAlpha;
     FLOAT DesiredFadeAlpha;
@@ -4314,16 +4805,16 @@ public:
     FLOAT DesiredFadeAlphaTime;
     FLOAT MaxRednessOfDeathScreen;
     FLOAT LastWeaponInfoTime;
-    FString AOrderAttack;
-    FString AOrderCeaseFire;
-    FString AOrderRegroup;
-    TArray<FOrderDisplayInfo> DisplayOrders;
+    FString AOrderAttack{NoInit};
+    FString AOrderCeaseFire{NoInit};
+    FString AOrderRegroup{NoInit};
+    TArray<FOrderDisplayInfo> DisplayOrders{NoInit};
     FAssessSquadData SquadDisplayData;
-    TArray<FAllAssessSquadCoord> AssessSquadCoords;
-    TArray<FCanvasIcon> SquadBackgrounds;
+    TArray<FAllAssessSquadCoord> AssessSquadCoords{NoInit};
+    TArray<FCanvasIcon> SquadBackgrounds{NoInit};
     FCanvasIcon SquadBackgroundNamePlate;
-    TArray<FCanvasIcon> SquadStatusIcons;
-    FString ObjectivesCompleteText;
+    TArray<FCanvasIcon> SquadStatusIcons{NoInit};
+    FString ObjectivesCompleteText{NoInit};
     FSquadLocatorDatum SquadLocator;
     class UMaterial* SquadLocatorMaterial;
     class UMaterialInstanceConstant* ActiveReloadPulseMaterialConstant;
@@ -4334,20 +4825,20 @@ public:
     class UMaterial* SniperOverlayMaterial;
     class UMaterial* HitLocatorMaterial;
     INT CurrHitLocatorDataIndex;
-    FHitLocatorDatum HitLocatorList[3];
-    FActionInfo ActiveAction;
-    FActionInfo PreviousAction;
+    FHitLocatorDatum HitLocatorList[3]{NoInit, NoInit, NoInit};
+    FActionInfo ActiveAction{NoInit};
+    FActionInfo PreviousAction{NoInit};
     FLOAT ActionFadeTime;
     FCanvasIcon WeaponInfoFrame;
-    TArray<FCanvasIcon> HealthIcons;
-    TArray<FLOAT> HealthIconsXOffset;
+    TArray<FCanvasIcon> HealthIcons{NoInit};
+    TArray<FLOAT> HealthIconsXOffset{NoInit};
     class UMaterialInstanceConstant* AssessModeMatInst;
     FLinearColor AssessModeFadeColor;
     FLOAT AssessModeFadeTime;
     class UAudioComponent* TacComLoop;
     FLOAT DeathDataTime;
     FLOAT DeathDataFadeTime;
-    TArray<FDeathData> DeathInfo;
+    TArray<FDeathData> DeathInfo{NoInit};
     FLOAT AmmoDataTime;
     FLOAT AmmoDataFadeTime;
     FLOAT CinematicTextDisplayStartTime;
@@ -4365,7 +4856,7 @@ public:
     FPostProcessSettings BleedOutPPSettings;
     FPostProcessSettings TaccomPPSettings;
     FWeaponSelectData WeaponSelect;
-    TArray<class UUIScene*> HudScenes;
+    TArray<class UUIScene*> HudScenes{NoInit};
     class UUIScene* OpenedPauseScene;
     class UUIScene* ActiveHudScene;
     class UUIScene* PauseSceneHost;
@@ -4373,7 +4864,7 @@ public:
     class UUIScene* PauseSceneNonHostSplit;
     FActionReloadBarData ARBarData;
     class AWarPC* MacAddressAdmin;
-    FString BuildNumber;
+    FString BuildNumber{NoInit};
     INT MGS_WaterMark_ReferenceID;
     FActionIconAnimData ActionIconAnimInfo;
     class UMaterial* DeadTaccomSplatMaterial;
@@ -4381,7 +4872,7 @@ public:
     FCanvasIcon ReviveTaccomIcon;
     FCanvasIcon VoiceTaccomIcon;
     FLOAT VoiceTaccomIconPos[2];
-    FString CheckpointReachedString;
+    FString CheckpointReachedString{NoInit};
     FLOAT StartCheckpointStringTime;
     FLOAT TotalCheckpointDrawTime;
     FLOAT CrosshairFadeStartTime;
@@ -4399,13 +4890,13 @@ public:
     FLOAT TotalTitleDrawTime;
     FLOAT TotalTitleFadeTime;
     FLOAT TitleDrawStartTime;
-    FString ChapterTitleString;
-    FString ActTitleString;
-    FString WeaponTakenString;
-    FString ServerMessageString;
-    FString ServerPauseString;
+    FString ChapterTitleString{NoInit};
+    FString ActTitleString{NoInit};
+    FString WeaponTakenString{NoInit};
+    FString ServerMessageString{NoInit};
+    FString ServerPauseString{NoInit};
     class APlayerReplicationInfo* ServerPausedByPRI;
-    FString LoadingString;
+    FString LoadingString{NoInit};
     FCanvasIcon VehicleHealthBarBG;
     FCanvasIcon VehicleHealthBar;
     FCanvasIcon VehicleHealthBarEnd;
@@ -4420,23 +4911,25 @@ public:
     FLOAT CountdownTotalFadeInTime;
     FLOAT CountdownTotalFadeOutTime;
     FLOAT CountdownTimeToDraw;
-    FScriptDelegate __DebugDraw__Delegate;
+    FScriptDelegate __DebugDraw__Delegate{NoInit};
 
     void execRetrieveObjectiveString(FFrame& Stack, RESULT_DECL);
 };
 
 class AWarTeamInfo : public ATeamInfo
 {
-public:
-    TArray<class AController*> TeamMembers;
-    TArray<FTeamInfoRequest> Requests;
-    TArray<class AWarSquadFormation*> Formations;
+    DECLARE_CLASS(AWarTeamInfo, ATeamInfo, UObject, 0x0, "WarfareGame", "Engine")
+
+    TArray<class AController*> TeamMembers{NoInit};
+    TArray<FTeamInfoRequest> Requests{NoInit};
+    TArray<class AWarSquadFormation*> Formations{NoInit};
     FLOAT LastWretchScreamTime;
 };
 
 class AWarWeapon : public AWeapon
 {
-public:
+    DECLARE_CLASS(AWarWeapon, AWeapon, UObject, 0x805, "WarfareGame", "Weapon")
+
     FLOAT Range_Melee;
     FLOAT Range_Short;
     FLOAT Range_Medium;
@@ -4458,6 +4951,7 @@ public:
     BYTE WeaponType;
     BYTE CharacterSlot;
     BYTE TracerType;
+    BITFIELD : 0;
     BITFIELD bInfiniteSpareAmmo : 1;
     BITFIELD bSlaveWeapon : 1;
     BITFIELD bBlindFirable : 1;
@@ -4498,13 +4992,13 @@ public:
     FLOAT TargetingFOV;
     FLOAT AimingFOVAdjustment;
     class UWarAnim_Slot* CustomAnimNode;
-    FName WeaponFireAnim;
-    FName WeaponReloadAnim;
-    FName WeaponReloadAnimFail;
-    FName WeaponReloadAnimSuccess;
-    FScreenShakeStruct FireCameraShake;
+    FName WeaponFireAnim{NoInit};
+    FName WeaponReloadAnim{NoInit};
+    FName WeaponReloadAnimFail{NoInit};
+    FName WeaponReloadAnimSuccess{NoInit};
+    FScreenShakeStruct FireCameraShake{NoInit};
     class UForceFeedbackWaveform* WeaponFireWaveForm;
-    FName FireCameraAnimName;
+    FName FireCameraAnimName{NoInit};
     class UParticleSystem* PS_DefaultImpactEffect;
     class UParticleSystem* PS_NonGoreHitImpactEffect;
     FLOAT ImpactRelevanceDistance;
@@ -4513,15 +5007,15 @@ public:
     class UParticleSystemComponent* PSC_ShellEject;
     class UParticleSystemComponent* PSC_ReloadBarrelSmoke;
     class UCylinderComponent* DebugFireOffset;
-    FTWeaponParam PRM_Damage;
-    FTWeaponParam PRM_DamageAI;
+    FTWeaponParam PRM_Damage{NoInit};
+    FTWeaponParam PRM_DamageAI{NoInit};
     FLOAT MagSize;
     FLOAT MaxSpareAmmo;
-    FTWeaponParam PRM_Recoil;
-    FTWeaponParam PRM_MinAimError;
-    FTWeaponParam PRM_MaxAimError;
-    FTWeaponParam PRM_Range;
-    FTWeaponParam PRM_RateOfFire;
+    FTWeaponParam PRM_Recoil{NoInit};
+    FTWeaponParam PRM_MinAimError{NoInit};
+    FTWeaponParam PRM_MaxAimError{NoInit};
+    FTWeaponParam PRM_Range{NoInit};
+    FTWeaponParam PRM_RateOfFire{NoInit};
     FAmmoDrawData HUDDrawData;
     FAmmoDrawData HUDDrawDataSuper;
     FVector2D AmmoFromDrop;
@@ -4531,7 +5025,7 @@ public:
     INT InitialMagazines;
     FLOAT ReloadDuration;
     FLOAT ReloadStartTime;
-    FName MuzzleSocketName;
+    FName MuzzleSocketName{NoInit};
     class UMeshComponent* MuzzleFlashMesh;
     class UPointLightComponent* MuzzleFlashLight;
     FLOAT MuzzleLightDuration;
@@ -4543,15 +5037,15 @@ public:
     FLOAT TimeToHideMuzzleFlashPS;
     class UParticleSystem* MuzFlashParticleSystem;
     class UParticleSystem* MuzFlashParticleSystemActiveReload;
-    TArray<class UAnimSet*> CustomAnimSets;
-    TArray<FName> AimOffsetProfileNames;
-    FBodyStance HolsterShoulderLeft;
-    FBodyStance HolsterShoulderRight;
-    FBodyStance EquipShoulderLeft;
-    FBodyStance EquipShoulderRight;
-    FBodyStance BS_PawnWeaponReload;
-    FBodyStance BS_PawnWeaponReloadSuccess;
-    FBodyStance BS_PawnWeaponReloadFail;
+    TArray<class UAnimSet*> CustomAnimSets{NoInit};
+    TArray<FName> AimOffsetProfileNames{NoInit};
+    FBodyStance HolsterShoulderLeft{NoInit};
+    FBodyStance HolsterShoulderRight{NoInit};
+    FBodyStance EquipShoulderLeft{NoInit};
+    FBodyStance EquipShoulderRight{NoInit};
+    FBodyStance BS_PawnWeaponReload{NoInit};
+    FBodyStance BS_PawnWeaponReloadSuccess{NoInit};
+    FBodyStance BS_PawnWeaponReloadFail{NoInit};
     class USoundCue* FireSound;
     class USoundCue* MeleeImpactSound;
     class USoundCue* FireNoAmmoSound;
@@ -4572,7 +5066,7 @@ public:
     FVector2D ActiveReload_ExploRadiusMultiplier;
     INT ActiveReload_NumBonusShots;
     INT ActiveReload_NumShotsTaken;
-    FTWeaponParam ActiveReload_SuperSweetSpotDurations;
+    FTWeaponParam ActiveReload_SuperSweetSpotDurations{NoInit};
     class UClass* ActiveReloadDamageType;
     FLOAT LastBulletStrongerPercent;
     class UDecalComponent* DefaultDecalProperties;
@@ -4596,13 +5090,13 @@ public:
     FLOAT MinAdhesionPlayerVelocity;
     FLOAT MeleeAttackCoolDownInSeconds;
     FLOAT MeleeAttackInterruptedRetryDelay;
-    TArray<FBodyStance> BS_MeleeAttack;
-    TArray<FCameraAnimation> MeleeAttackCameraAnims;
+    TArray<FBodyStance> BS_MeleeAttack{NoInit};
+    TArray<FCameraAnimation> MeleeAttackCameraAnims{NoInit};
     FLOAT MeleeAttackRange;
     FVector MeleeTraceExtent;
     FLOAT MeleeAttackDamageMin;
     FLOAT MeleeAttackDamageMax;
-    FScreenShakeStruct MeleeImpactCamShake;
+    FScreenShakeStruct MeleeImpactCamShake{NoInit};
     BITFIELD bHitWallThisAttack : 1;
     BITFIELD bTemporaryHolster : 1;
     INT NumMeleeAttackAttempts;
@@ -4636,9 +5130,10 @@ public:
 
 class AWarPC : public AGamePlayerController
 {
-public:
-    TArray<FPostProcessInfo> PostProcessPresets;
-    TArray<FObjectiveInfo> Objectives;
+    DECLARE_CLASS(AWarPC, AGamePlayerController, UObject, 0x804, "WarfareGame", "Pawn")
+
+    TArray<FPostProcessInfo> PostProcessPresets{NoInit};
+    TArray<FObjectiveInfo> Objectives{NoInit};
     class AActor* CameraLookAtFocusActor;
     BITFIELD bCameraLookAtIsFromKismet : 1;
     BITFIELD bShowFeedbackFXInGodMode : 1;
@@ -4697,7 +5192,7 @@ public:
     BITFIELD bWasFromMenu : 1;
     BITFIELD bIsPrivateSlot : 1;
     BITFIELD bHasLostContactWithServer : 1;
-    TArray<UBOOL> TutorialsToTrigger;
+    TArray<UBOOL> TutorialsToTrigger{NoInit};
     FLOAT DeadZoneThreshold;
     FLOAT LastForceViewTargetTime;
     FLOAT CoverEnterHoldTime;
@@ -4716,21 +5211,21 @@ public:
     FLOAT CoverTransitionTime;
     FLOAT CoverTransitionCountHold;
     FLOAT CoverTransitionCountDown;
-    TArray<class USeqEvt_Input*> InputEvents;
+    TArray<class USeqEvt_Input*> InputEvents{NoInit};
     class AWarPawn* LastFrictionTarget;
     FLOAT LastFrictionTargetTime;
     FLOAT VehicleGasPressedAmount;
     FLOAT VehicleReversePressedAmount;
     class UClass* DefaultPawnClass;
     FLOAT RoadieRunTimer;
-    FScreenShakeStruct ShakeTakeDamage;
+    FScreenShakeStruct ShakeTakeDamage{NoInit};
     FLOAT ShakeTakeDamageScale;
-    TArray<FScaleDamageInfo> ScaleDamageList;
+    TArray<FScaleDamageInfo> ScaleDamageList{NoInit};
     FLOAT MinMeleeAdhesionDotValue;
     class AWarPawn* ForcedAdhesionTarget;
     class AWarCheckpointManager* WCM;
-    FCheckpointLoadout CKP_Loadout;
-    FCheckpointLoadout DomTempLoadout;
+    FCheckpointLoadout CKP_Loadout{NoInit};
+    FCheckpointLoadout DomTempLoadout{NoInit};
     BYTE RefusedOrderCount;
     BYTE CurrentSoundMode;
     BYTE ByteMacAddress[6];
@@ -4746,27 +5241,27 @@ public:
     class AWarPawn* CurrentTooltipTargetWarPawn;
     INT InputIsDisabledCount;
     FLOAT LastCheckIsInCombatTime;
-    TArray<FTutorialDataConsts> SpawnableTutorialDatas;
-    TArray<FTutorialData> TutorialDatas;
-    FTutorialData ActiveSceneTutorialData;
+    TArray<FTutorialDataConsts> SpawnableTutorialDatas{NoInit};
+    TArray<FTutorialData> TutorialDatas{NoInit};
+    FTutorialData ActiveSceneTutorialData{NoInit};
     class UUIScene* OpenedUISceneTutorial;
-    TArray<class AWarPointOfInterest*> EnabledPointsOfInterest;
+    TArray<class AWarPointOfInterest*> EnabledPointsOfInterest{NoInit};
     class AWarPointOfInterest* CurrLookedAtPOI;
     FVector2D PointOfInterestLookatInterpSpeedRange;
     class AWarSpectatorPoint* CurrSpectatorPoint;
-    FScreenShakeStruct ARSuperSuccessScreenShake;
+    FScreenShakeStruct ARSuperSuccessScreenShake{NoInit};
     FDoorTriggerData DoorTriggerDatum;
     class AActor* ServerViewTarget;
-    TArray<FLocalEnemy> LocalEnemies;
+    TArray<FLocalEnemy> LocalEnemies{NoInit};
     INT NextLocalEnemyToCheckLOS;
     FLOAT DeathCameraEnemyMaxDistance;
     class AWarPawn* BiggestThreatWP;
-    FActionInfo ActionLookAt;
-    FActionInfo ActionValveTurn;
+    FActionInfo ActionLookAt{NoInit};
+    FActionInfo ActionValveTurn{NoInit};
     class APlayerReplicationInfo* WhoKilledMe;
-    FActionInfo ActionLookAtDownedTeammate;
-    FActionInfo ActionStandUpFromBeingKnockedDown;
-    FActionInfo ActionStayingAlive;
+    FActionInfo ActionLookAtDownedTeammate{NoInit};
+    FActionInfo ActionStandUpFromBeingKnockedDown{NoInit};
+    FActionInfo ActionStayingAlive{NoInit};
     INT RevivalState_NumButtonAPressed;
     INT PreviousButtonsPressedMilestone;
     INT TotalAddedSecondsToRevival;
@@ -4789,12 +5284,12 @@ public:
     FBurstDamageModConfig BurstDamageModConfigData;
     FLOAT PercentageofLifeLeftToTriggerBeep;
     FBurstDamageModState BDMState;
-    FString MacAddress;
-    FString MaskedMacAddress;
+    FString MacAddress{NoInit};
+    FString MaskedMacAddress{NoInit};
     class AWarPawn* LastUnFriendly;
     class AWarHUD* MyWarHud;
     class USeqEvt_Interaction* InteractEvent;
-    TArray<class AWarPawn*> DBNOTeammates;
+    TArray<class AWarPawn*> DBNOTeammates{NoInit};
     class UUIScene* CurrFadeInScene;
     FLOAT SceneStartFadeInTime;
     class UUIScene* CurrFadeOutScene;
@@ -4804,7 +5299,7 @@ public:
     FLOAT ExplosiveKillTimeStamp;
     FRotator ExtraRot;
     class AActor* SearchGoalActor;
-    TArray<FMapNameToContextMapping> MapNamesToContextValues;
+    TArray<FMapNameToContextMapping> MapNamesToContextValues{NoInit};
     FLOAT RotationSensitivityLow;
     FLOAT RotationSensitivityMedium;
     FLOAT RotationSensitivityHigh;
@@ -4856,7 +5351,8 @@ public:
 
 class UWarSkelCtrl_Recoil : public USkelControlBase
 {
-public:
+    DECLARE_CLASS(UWarSkelCtrl_Recoil, USkelControlBase, UObject, 0x0, "WarfareGame", "Engine")
+
     class AWarPawn* WarPawnOwner;
     FRecoilDef Recoil;
     FVector2D Aim;
@@ -4867,19 +5363,22 @@ public:
 
 class UWarLeaderboard_Settings : public USettings
 {
-public:
+    DECLARE_CLASS(UWarLeaderboard_Settings, USettings, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UWarLeaderboardWriteBase : public UOnlineStatsWrite
 {
-public:
+    DECLARE_CLASS(UWarLeaderboardWriteBase, UOnlineStatsWrite, UObject, 0x0, "WarfareGame", "Engine")
+
 
     void execUpdateFromPRI(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarLeaderboards_DataStore : public UUIDataStore_OnlineStats
 {
-public:
+    DECLARE_CLASS(UWarLeaderboards_DataStore, UUIDataStore_OnlineStats, UObject, 0x8, "WarfareGame", "Engine")
+
     class UClass* LeaderboardSettingsClass;
     class USettings* LeaderboardSettings;
     class UUIDataProvider_Settings* SettingsProvider;
@@ -4887,14 +5386,15 @@ public:
 
 class AWarPointOfInterest : public AKeypoint
 {
-public:
+    DECLARE_CLASS(AWarPointOfInterest, AKeypoint, UObject, 0x800, "WarfareGame", "Engine")
+
     BITFIELD bEnabled : 1;
     BITFIELD bForceLook : 1;
     BITFIELD bForceLookCheckLineOfSight : 1;
     BITFIELD bIsInitialized : 1;
     BITFIELD bDoTraceForFOV : 1;
     BITFIELD bDisableOtherPOIs : 1;
-    FString DisplayName;
+    FString DisplayName{NoInit};
     FLOAT IconDuration;
     FLOAT ForceLookDuration;
     INT LookAtPriority;
@@ -4915,12 +5415,14 @@ public:
 
 class AWarPRI : public APlayerReplicationInfo
 {
-public:
+    DECLARE_CLASS(AWarPRI, APlayerReplicationInfo, UObject, 0x804, "WarfareGame", "Pawn")
+
     BYTE PlayerStatus;
     BYTE EndOfRoundPlayerStatus;
     BYTE TrigConfig;
     BYTE StickConfig;
     BYTE ControllerSensitivityConfig;
+    BITFIELD : 0;
     BITFIELD bIsDead : 1;
     BITFIELD bIsLeader : 1;
     BITFIELD bSquadLeader : 1;
@@ -4953,7 +5455,7 @@ public:
     FLOAT PointsFor_Revives;
     FLOAT PointsFor_CurbStomps;
     FLOAT PointsFor_DamagePct;
-    FName SquadName;
+    FName SquadName{NoInit};
     class UClass* PawnClass;
     FLOAT ChatFadeValue;
     FLOAT ChatFadeTime;
@@ -4964,33 +5466,38 @@ public:
 
 class AWarScout : public AScout
 {
-public:
+    DECLARE_CLASS(AWarScout, AScout, UObject, 0x4, "WarfareGame", "Game")
+
 };
 
 class UWarSkelCtrl_CorpserIK : public USkelControlLimb
 {
-public:
+    DECLARE_CLASS(UWarSkelCtrl_CorpserIK, USkelControlLimb, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT ShoulderLengthStretchAllowance;
     FVector2D InterpDistRange;
 };
 
 class UWarSkelCtrl_Trail : public USkelControlBase
 {
-public:
+    DECLARE_CLASS(UWarSkelCtrl_Trail, USkelControlBase, UObject, 0x0, "WarfareGame", "Engine")
+
     INT ChainLength;
     BYTE ChainBoneAxis;
+    BITFIELD : 0;
     BITFIELD bInvertChainBoneAxis : 1;
     BITFIELD bLimitStretch : 1;
     BITFIELD bHadValidStrength : 1;
     FLOAT TrailRelaxation;
     FLOAT StretchLimit;
     FLOAT ThisTimstep;
-    TArray<FVector> TrailBoneLocations;
+    TArray<FVector> TrailBoneLocations{NoInit};
 };
 
 class UWarSkelCtrl_TurretConstrained : public USkelControlSingleBone
 {
-public:
+    DECLARE_CLASS(UWarSkelCtrl_TurretConstrained, USkelControlSingleBone, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bConstrainPitch : 1;
     BITFIELD bConstrainYaw : 1;
     BITFIELD bConstrainRoll : 1;
@@ -5010,17 +5517,19 @@ public:
 
 class AWarSpawner : public AActor
 {
-public:
+    DECLARE_CLASS(AWarSpawner, AActor, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bActive : 1;
     BITFIELD bAutoDeActivate : 1;
-    TArray<class USeqAct_AIFactory*> Factories;
-    TArray<FSpawnerSlot> SpawnSlots;
+    TArray<class USeqAct_AIFactory*> Factories{NoInit};
+    TArray<FSpawnerSlot> SpawnSlots{NoInit};
     class AActor* Killer;
 };
 
 class AWarSpawner_EmergenceHole : public AWarSpawner
 {
-public:
+    DECLARE_CLASS(AWarSpawner_EmergenceHole, AWarSpawner, UObject, 0x0, "WarfareGame", "Engine")
+
     BITFIELD bForceDirectLightMap : 1;
     BITFIELD bOverrideLightMapResolution : 1;
     BITFIELD bFastOpen : 1;
@@ -5040,35 +5549,36 @@ public:
     class UStaticMeshComponent* BrokenMesh;
     class UStaticMeshComponent* CoverMesh;
     class UStaticMeshComponent* BaseMesh;
-    TArray<class UStaticMeshComponent*> RubbleMeshes;
-    FName OpenAnimationName;
-    FScreenShakeStruct FirstShake;
-    FScreenShakeStruct SecondShake;
-    TArray<FSoundTrackKey> OpenSounds;
+    TArray<class UStaticMeshComponent*> RubbleMeshes{NoInit};
+    FName OpenAnimationName{NoInit};
+    FScreenShakeStruct FirstShake{NoInit};
+    FScreenShakeStruct SecondShake{NoInit};
+    TArray<FSoundTrackKey> OpenSounds{NoInit};
     class UMaterialInstanceConstant* MatInst;
-    FInterpCurveFloat RampInterpCurve;
+    FInterpCurveFloat RampInterpCurve{NoInit};
     FLOAT RampStartTime;
     FLOAT RampEndTime;
     class UTexture2D* SourceTexture;
     class UMaterial* SourceMaterial;
-    TArray<FTimedParticleStruct> OpenParticles;
-    TArray<FTimedParticleStruct> CloseParticles;
+    TArray<FTimedParticleStruct> OpenParticles{NoInit};
+    TArray<FTimedParticleStruct> CloseParticles{NoInit};
     FLOAT CurrentFXTime;
     class UPointLightComponent* ExplosionLight;
     class UPointLightComponent* ImulsionLight;
     BYTE HoleStatus;
     BYTE LastHoleStatus;
-    TArray<FTimedDelegate> OpenDelegates;
-    TArray<class AWarPawn*> Spawns;
+    TArray<FTimedDelegate> OpenDelegates{NoInit};
+    TArray<class AWarPawn*> Spawns{NoInit};
     FLOAT LastReminderTime;
-    FScriptDelegate __TemplateDelegate__Delegate;
+    FScriptDelegate __TemplateDelegate__Delegate{NoInit};
 
     void execApplySourceMaterial(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarSpecialMove : public UObject
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove, UObject, UObject, 0x5, "WarfareGame", "Pawn")
+
     class AWarPawn* PawnOwner;
     FLOAT SpeedModifier;
     BITFIELD bCanFireWeapon : 1;
@@ -5090,9 +5600,9 @@ public:
     BITFIELD bReachedPreciseRotation : 1;
     BITFIELD bForcePrecisePosition : 1;
     FLOAT MotionBlurAmount;
-    FActionInfo Action;
+    FActionInfo Action{NoInit};
     FLOAT LastCanDoSpecialMoveTime;
-    TArray<FCameraAnimation> SpecialMoveCameraAnims;
+    TArray<FCameraAnimation> SpecialMoveCameraAnims{NoInit};
     FVector PreciseDestination;
     FLOAT PreciseRotationInterpolationTime;
     FRotator PreciseRotation;
@@ -5104,10 +5614,11 @@ public:
 
 class UWarSpecialMove_BaseVariableFall : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_Jump;
-    FBodyStance BS_Fall;
-    FBodyStance BS_Land;
+    DECLARE_CLASS(UWarSpecialMove_BaseVariableFall, UWarSpecialMove, UObject, 0x5, "WarfareGame", "Pawn")
+
+    FBodyStance BS_Jump{NoInit};
+    FBodyStance BS_Fall{NoInit};
+    FBodyStance BS_Land{NoInit};
     BYTE JumpingPhysics;
     BYTE FallingPhysics;
     BYTE MoveType;
@@ -5116,21 +5627,23 @@ public:
 
 class UWarSpecialMove_Berzerker_Charge : public UWarSpecialMove
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_Berzerker_Charge, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
     FRotator DesiredChargeRot;
     BITFIELD bInterpolateRotation : 1;
     FLOAT RotationInterpolationTime;
-    FBodyStance BS_PlayedStance;
-    FBodyStance BS_Idle2ChargeFd;
-    FBodyStance BS_Idle2ChargeBd;
-    FBodyStance BS_Idle2ChargeLt;
-    FBodyStance BS_Idle2ChargeRt;
+    FBodyStance BS_PlayedStance{NoInit};
+    FBodyStance BS_Idle2ChargeFd{NoInit};
+    FBodyStance BS_Idle2ChargeBd{NoInit};
+    FBodyStance BS_Idle2ChargeLt{NoInit};
+    FBodyStance BS_Idle2ChargeRt{NoInit};
 };
 
 class UWarSpecialMove_Berzerker_Smash : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_Animation;
+    DECLARE_CLASS(UWarSpecialMove_Berzerker_Smash, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
+    FBodyStance BS_Animation{NoInit};
     FVector RHand_OldLocation;
     FVector LHand_OldLocation;
     BITFIELD bDamageActive : 1;
@@ -5139,8 +5652,9 @@ public:
 
 class UWarSpecialMove_SpecialMeleeAttack_Victim : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_HitAnimation;
+    DECLARE_CLASS(UWarSpecialMove_SpecialMeleeAttack_Victim, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
+    FBodyStance BS_HitAnimation{NoInit};
     FLOAT InBetweenDistance;
     FLOAT TurnTowardSpeed;
     INT LastHealth;
@@ -5149,24 +5663,27 @@ public:
 
 class UWarSpecialMove_ChainsawVictim : public UWarSpecialMove_SpecialMeleeAttack_Victim
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_ChainsawVictim, UWarSpecialMove_SpecialMeleeAttack_Victim, UObject, 0x4, "WarfareGame", "Pawn")
+
 };
 
 class UWarSpecialMove_DeathAnim : public UWarSpecialMove
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_DeathAnim, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
 };
 
 class UWarSpecialMove_MidLvlJumpOver : public UWarSpecialMove_BaseVariableFall
 {
-public:
-    TArray<FBodyStance> BSList_Jump;
-    TArray<FBodyStance> BSList_Fall;
-    TArray<FBodyStance> BSList_Land;
-    TArray<FBodyStance> BSList_MirroredJump;
-    TArray<FBodyStance> BSList_MirroredFall;
-    TArray<FBodyStance> BSList_MirroredLand;
-    FBodyStance BS_PlayedStance;
+    DECLARE_CLASS(UWarSpecialMove_MidLvlJumpOver, UWarSpecialMove_BaseVariableFall, UObject, 0x4, "WarfareGame", "Pawn")
+
+    TArray<FBodyStance> BSList_Jump{NoInit};
+    TArray<FBodyStance> BSList_Fall{NoInit};
+    TArray<FBodyStance> BSList_Land{NoInit};
+    TArray<FBodyStance> BSList_MirroredJump{NoInit};
+    TArray<FBodyStance> BSList_MirroredFall{NoInit};
+    TArray<FBodyStance> BSList_MirroredLand{NoInit};
+    FBodyStance BS_PlayedStance{NoInit};
     INT VariationIndex;
     BITFIELD bCheckForMirrorTransition : 1;
     BITFIELD bUsingMirroredVersion : 1;
@@ -5181,9 +5698,9 @@ public:
     class ACoverLink* DestLink;
     class ACoverLink* RightLink;
     class ACoverLink* LeftLink;
-    FCoverSlot CurrentSlot;
-    FCoverSlot RightSlot;
-    FCoverSlot LeftSlot;
+    FCoverSlot CurrentSlot{NoInit};
+    FCoverSlot RightSlot{NoInit};
+    FCoverSlot LeftSlot{NoInit};
     INT CurrentSlotIdx;
     INT RightSlotIdx;
     INT LeftSlotIdx;
@@ -5192,7 +5709,8 @@ public:
 
 class UWarSpecialMove_MantleOverGears : public UWarSpecialMove_MidLvlJumpOver
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_MantleOverGears, UWarSpecialMove_MidLvlJumpOver, UObject, 0x4, "WarfareGame", "Pawn")
+
     FLOAT LastRollTime;
     FLOAT SecondsBetweenRolls;
     FLOAT RollChance;
@@ -5204,14 +5722,16 @@ public:
 
 class UWarSpecialMove_MantleOverLocust : public UWarSpecialMove_MidLvlJumpOver
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_MantleOverLocust, UWarSpecialMove_MidLvlJumpOver, UObject, 0x4, "WarfareGame", "Pawn")
+
     BITFIELD bForceMantleVariation : 1;
 };
 
 class UWarSpecialMove_PushButton : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_ButtonPush;
+    DECLARE_CLASS(UWarSpecialMove_PushButton, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
+    FBodyStance BS_ButtonPush{NoInit};
     FLOAT ReachTime;
     FLOAT ReachPullBack;
     FLOAT StandPullBack;
@@ -5219,8 +5739,9 @@ public:
 
 class UWarSpecialMove_PushObject : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_PushObject;
+    DECLARE_CLASS(UWarSpecialMove_PushObject, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
+    FBodyStance BS_PushObject{NoInit};
     FLOAT ContinuePercent;
     BITFIELD bCanCheckForContinueMove : 1;
     BITFIELD bContinueMove : 1;
@@ -5229,17 +5750,19 @@ public:
 
 class UWarSpecialMove_RoadieRun : public UWarSpecialMove
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_RoadieRun, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
     FLOAT RunAbortTimer;
-    TArray<class UAudioComponent*> LoopingSounds;
+    TArray<class UAudioComponent*> LoopingSounds{NoInit};
 };
 
 class UWarSpecialMove_Run2Cover : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_TravelAnimation;
-    FBodyStance BS_TravelAnimationMirrored;
-    FBodyStance BS_ImpactAnimation;
+    DECLARE_CLASS(UWarSpecialMove_Run2Cover, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
+    FBodyStance BS_TravelAnimation{NoInit};
+    FBodyStance BS_TravelAnimationMirrored{NoInit};
+    FBodyStance BS_ImpactAnimation{NoInit};
     FLOAT MinTravelAnimDuration;
     BITFIELD bEnableJoystickMonitoring : 1;
     FLOAT HoldingRight;
@@ -5252,12 +5775,13 @@ public:
 
 class UWarSpecialMove_StdLvlSwatTurn : public UWarSpecialMove
 {
-public:
-    FBodyStance BS_Std_Start;
-    FBodyStance BS_Std_End;
-    FBodyStance BS_Mid_Start;
-    FBodyStance BS_Mid_End;
-    FBodyStance BS_PlayedStance;
+    DECLARE_CLASS(UWarSpecialMove_StdLvlSwatTurn, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
+    FBodyStance BS_Std_Start{NoInit};
+    FBodyStance BS_Std_End{NoInit};
+    FBodyStance BS_Mid_Start{NoInit};
+    FBodyStance BS_Mid_End{NoInit};
+    FBodyStance BS_PlayedStance{NoInit};
     FLOAT EndTurnAnimDist;
     BITFIELD bPlayedEndAnim : 1;
     FCovPosInfo SWATTurnTargetCovInfo;
@@ -5266,54 +5790,62 @@ public:
 
 class UWarSpecialMove_Valve : public UWarSpecialMove
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_Valve, UWarSpecialMove, UObject, 0x4, "WarfareGame", "Pawn")
+
     FVector OffsetFromWheel;
     FLOAT TurnTowardSpeed;
 };
 
 class UWarSpecialMove_ValveGrab : public UWarSpecialMove_Valve
 {
-public:
+    DECLARE_CLASS(UWarSpecialMove_ValveGrab, UWarSpecialMove_Valve, UObject, 0x4, "WarfareGame", "Pawn")
+
     BITFIELD bHasReachedDestination : 1;
 };
 
 class AWarSpectatorPoint : public ACameraActor
 {
-public:
-    FString DisplayText;
+    DECLARE_CLASS(AWarSpectatorPoint, ACameraActor, UObject, 0x0, "WarfareGame", "Engine")
+
+    FString DisplayText{NoInit};
     INT OrderIndex;
 };
 
 class AWarSquadFormation : public AInfo
 {
-public:
+    DECLARE_CLASS(AWarSquadFormation, AInfo, UObject, 0x0, "WarfareGame", "Engine")
+
     class AController* Leader;
-    FName SquadName;
-    TArray<FFormationPosition> Positions;
-    TArray<class AWarAI_Drone*> MovingAIList;
-    TArray<class AWarAI_Drone*> PendingMovingAIList;
+    FName SquadName{NoInit};
+    TArray<FFormationPosition> Positions{NoInit};
+    TArray<class AWarAI_Drone*> MovingAIList{NoInit};
+    TArray<class AWarAI_Drone*> PendingMovingAIList{NoInit};
 
     void execGetSquadLeaderPosition(FFrame& Stack, RESULT_DECL);
 };
 
 class UWarTDMGameSearch : public UOnlineGameSearch
 {
-public:
+    DECLARE_CLASS(UWarTDMGameSearch, UOnlineGameSearch, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class UWarTDMSearch_DataStore : public UUIDataStore_OnlineGameSearch
 {
-public:
+    DECLARE_CLASS(UWarTDMSearch_DataStore, UUIDataStore_OnlineGameSearch, UObject, 0x8, "WarfareGame", "Game")
+
 };
 
 class UWarTDMSettings : public UOnlineGameSettings
 {
-public:
+    DECLARE_CLASS(UWarTDMSettings, UOnlineGameSettings, UObject, 0x0, "WarfareGame", "Engine")
+
 };
 
 class AWarTurret : public ATurret
 {
-public:
+    DECLARE_CLASS(AWarTurret, ATurret, UObject, 0x5, "WarfareGame", "Pawn")
+
     FVector CameraViewOffsetHigh;
     FVector CameraViewOffsetMid;
     FVector CameraViewOffsetLow;
@@ -5324,26 +5856,29 @@ public:
     FVector CameraTargetingViewOffsetLow;
     FLOAT CameraFOV;
     FLOAT CameraTargetingFOV;
-    FName WorstCamLocSocketName;
+    FName WorstCamLocSocketName{NoInit};
     FVector ViewRotVel;
     FLOAT ViewRotInterpSpeed;
 };
 
 class UWarUIInteraction : public UUIInteraction
 {
-public:
+    DECLARE_CLASS(UWarUIInteraction, UUIInteraction, UGameViewportClient, 0xc, "WarfareGame", "Engine")
+
     INT BlockUIInputSemaphore;
     INT bAlreadyAcceptedInput[4];
 };
 
 class AWarVehicleBase : public ASVehicle
 {
-public:
+    DECLARE_CLASS(AWarVehicleBase, ASVehicle, UObject, 0x5, "WarfareGame", "Game")
+
 };
 
 class AWarVehicle : public AWarVehicleBase
 {
-public:
+    DECLARE_CLASS(AWarVehicle, AWarVehicleBase, UObject, 0x805, "WarfareGame", "Game")
+
     BITFIELD bDriverHoldsFlag : 1;
     BITFIELD bCanCarryFlag : 1;
     BITFIELD bTeamLocked : 1;
@@ -5384,7 +5919,7 @@ public:
     FLOAT LinkHealMult;
     FLOAT MaxDesireability;
     FLOAT ObjectiveGetOutDist;
-    TArray<class USoundCue*> HornSounds;
+    TArray<class USoundCue*> HornSounds{NoInit};
     FLOAT LastHornTime;
     class USoundCue* LockedOnSound;
     class UClass* RanOverDamageType;
@@ -5395,23 +5930,23 @@ public:
     FLOAT LastRunOverWarningTime;
     FLOAT MinRunOverWarningAim;
     FLOAT ResetTime;
-    FString VehiclePositionString;
-    FString VehicleNameString;
+    FString VehiclePositionString{NoInit};
+    FString VehicleNameString{NoInit};
     FLOAT TeamBeaconMaxDist;
     FLOAT TeamBeaconPlayerInfoMaxDist;
     FLOAT WaterDamage;
     FLOAT AccumulatedWaterDamage;
     class UClass* VehicleDrowningDamType;
     FRotator WeaponRotation;
-    TArray<FVehicleSeat> Seats;
-    TArray<FVehicleEffect> VehicleEffects;
-    TArray<FVehicleAnim> VehicleAnims;
-    TArray<FFDamageMorphTargets> DamageMorphTargets;
+    TArray<FVehicleSeat> Seats{NoInit};
+    TArray<FVehicleEffect> VehicleEffects{NoInit};
+    TArray<FVehicleAnim> VehicleAnims{NoInit};
+    TArray<FFDamageMorphTargets> DamageMorphTargets{NoInit};
     INT OldVehicleHealth;
     class UMaterialInstanceConstant* DamageMaterialInstance;
     FLOAT UpsideDownDamage;
     class UClass* ExplosionDamageType;
-    FScreenShakeStruct ProximityShake;
+    FScreenShakeStruct ProximityShake{NoInit};
     FLOAT ProximityShakeRadius;
     FLOAT DamageSmokeThreshhold;
     FLOAT DamageFireThreshhold;
@@ -5423,19 +5958,19 @@ public:
     FLOAT LastJumpOutCheck;
     class UParticleSystem* ExplosionTemplate;
     class UParticleSystem* BigExplosionTemplate;
-    TArray<class UMaterialInstanceConstant*> BurnOutMaterialInstances;
+    TArray<class UMaterialInstanceConstant*> BurnOutMaterialInstances{NoInit};
     FLOAT BurnOutTime;
     FLOAT RagdollLifespan;
     FLOAT ExplosionDamage;
     FLOAT ExplosionRadius;
     FLOAT ExplosionMomentum;
     FLOAT RemainingBurn;
-    FName BurnTimeParameterName;
-    FName BurnValueParameterName;
+    FName BurnTimeParameterName{NoInit};
+    FName BurnValueParameterName{NoInit};
     class UAudioComponent* ScrapeSound;
     FVector TeamBeaconOffset;
     FLOAT SpawnRadius;
-    FName DrivingAnim;
+    FName DrivingAnim{NoInit};
     class UTexture2D* LockedTexture;
     class UMaterialInstanceConstant* HUDMaterialInstance;
     FVector HUDLocation;
@@ -5456,10 +5991,10 @@ public:
     FLOAT OldCamPosZ;
     FLOAT CameraSmoothingFactor;
     FLOAT DefaultFOV;
-    TArray<FTimePosition> OldPositions;
+    TArray<FTimePosition> OldPositions{NoInit};
     FLOAT CameraLag;
     FVector CameraOffset;
-    FActionInfo InteractAction;
+    FActionInfo InteractAction{NoInit};
 
     void execApplyMorphDamage(FFrame& Stack, RESULT_DECL);
     void execUpdateDamageMaterial(FFrame& Stack, RESULT_DECL);
@@ -5474,9 +6009,10 @@ public:
 
 class UWarVehicleSimCar : public USVehicleSimCar
 {
-public:
-    FInterpCurveFloat TorqueVSpeedCurve;
-    FInterpCurveFloat EngineRPMCurve;
+    DECLARE_CLASS(UWarVehicleSimCar, USVehicleSimCar, UObject, 0x0, "WarfareGame", "Engine")
+
+    FInterpCurveFloat TorqueVSpeedCurve{NoInit};
+    FInterpCurveFloat EngineRPMCurve{NoInit};
     FLOAT LSDFactor;
     FLOAT ThrottleSpeed;
     BITFIELD bForceStop : 1;
@@ -5488,11 +6024,12 @@ public:
 
 class AWarVehicleWeapon : public AWarWeapon
 {
-public:
+    DECLARE_CLASS(AWarVehicleWeapon, AWarWeapon, UObject, 0x805, "WarfareGame", "Weapon")
+
     INT SeatIndex;
     class AWarVehicle* MyVehicle;
-    TArray<FName> FireTriggerTags;
-    TArray<FName> AltFireTriggerTags;
+    TArray<FName> FireTriggerTags{NoInit};
+    TArray<FName> AltFireTriggerTags{NoInit};
     class USoundCue* BulletWhip;
     FColor GoodAimColor;
     FColor BadAimColor;
@@ -5501,13 +6038,15 @@ public:
 
 class AWarWallPathNode : public APathNode
 {
-public:
+    DECLARE_CLASS(AWarWallPathNode, APathNode, UObject, 0x0, "WarfareGame", "Engine")
+
     FLOAT MaxJumpDist;
 };
 
 class AWarWeaponPawn : public AWarVehicleBase
 {
-public:
+    DECLARE_CLASS(AWarWeaponPawn, AWarVehicleBase, UObject, 0x804, "WarfareGame", "Game")
+
     class AWarVehicleWeapon* MyVehicleWeapon;
     class AWarVehicle* MyVehicle;
     INT MySeatIndex;
@@ -5515,9 +6054,10 @@ public:
 
 class AWarWeaponPickupFactory : public AWarPickupFactory
 {
-public:
+    DECLARE_CLASS(AWarWeaponPickupFactory, AWarPickupFactory, UObject, 0x0, "WarfareGame", "Engine")
+
     class UMaterialInstanceConstant* MIC_WeaponSkin;
     class UClass* WeaponPickupClass;
     BITFIELD bWeaponStay : 1;
-    FActionInfo CantPickupAction;
+    FActionInfo CantPickupAction{NoInit};
 };

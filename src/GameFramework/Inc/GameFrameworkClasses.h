@@ -8,10 +8,12 @@ class AGamePlayerController;
 
 class AGamePawn : public APawn
 {
-public:
+    DECLARE_CLASS(AGamePawn, APawn, UObject, 0x5, "GameFramework", "Game")
+
 };
 
 class AGamePlayerController : public APlayerController
 {
-public:
+    DECLARE_CLASS(AGamePlayerController, APlayerController, UObject, 0x4, "GameFramework", "Game")
+
 };
