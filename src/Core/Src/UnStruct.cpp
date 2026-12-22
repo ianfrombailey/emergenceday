@@ -30,9 +30,6 @@ private:
 // 822ee7b0
 static UScriptStruct* SuperStruct(const UScriptStruct* s) { return Cast<UScriptStruct>(s->SuperField); }
 
-// the default values a struct starts from, and how many bytes there are
-static INT Align(INT value, INT alignment) { return (value + alignment - 1) & ~(alignment - 1); }
-
 // 822e9218
 void UStruct::Link(FArchive& ar, UBOOL relinkExistingProperties)
 {
@@ -184,7 +181,7 @@ public:
     explicit FArchiveCountSize(FArchive& saver) : Size(0)
     {
         ArIsSaving = saver.ArIsSaving;
-        Field1C = saver.Field1C;
+        ArIsPersistent = saver.ArIsPersistent;
         ArSerializingDefaults = saver.ArSerializingDefaults > 0;
     }
     void Serialize(void*, INT length) override { Size += length; } // 822e89e0
@@ -1020,7 +1017,7 @@ UComponent* FObjectInstancingGraph::GetInstancedComponent(UComponent* source, UC
         // the owner has its own, which only gets its template again
         if (current->TemplateName == NAME_None)
             return current;
-        current->ResetLoaders(1);
+        current->MarkPackageDirty();
         current->SetArchetype(source);
         current->TemplateOwnerClass
             = source->Outer->HasAnyFlags(RF_ClassDefaultObject) ? source->Outer->Class : source->TemplateOwnerClass;

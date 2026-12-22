@@ -109,9 +109,10 @@ void ReadResidue(s8* block, BINKBITS* bits, s32 count)
     }
 }
 
+// the product wraps: a damaged stream can make it too large
 constexpr s32 Scale(s32 value, s32 factor)
 {
-    return value * factor >> 11;
+    return static_cast<s32>(static_cast<u32>(value) * static_cast<u32>(factor)) >> 11;
 }
 
 // the eight point inverse transform; store gets the output number and the value

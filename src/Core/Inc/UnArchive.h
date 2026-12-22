@@ -22,6 +22,15 @@ public:
     virtual void CountBytes(DWORD num, DWORD max) {}      // 0x14
     virtual FArchive& operator<<(UObject*& object) { return *this; } // 0x18
     virtual FArchive& operator<<(FName& name) { return *this; }      // 0x1c
+    virtual FString GetArchiveName() const;               // 0x28, 8242ec60
+    virtual INT Tell() { return -1; }                     // 0x30
+    virtual INT TotalSize() { return -1; }                // 0x34
+    virtual UBOOL AtEnd();                                // 0x38, 821b5af8
+    virtual void Seek(INT position) {}                    // 0x3c
+    // starts reading ahead. 0 when that is not done yet.
+    virtual UBOOL Precache(INT offset, INT size) { return 1; } // 0x48
+    virtual void Flush() {}                               // 0x50
+    virtual UBOOL Close() { return !ArIsError; }          // 0x54, 821b5b68
 
     INT ArVer;              // 0x04
     INT ArNetVer;           // 0x08
@@ -29,11 +38,11 @@ public:
     UBOOL ArIsLoading;      // 0x10
     UBOOL ArIsSaving;       // 0x14
     UBOOL ArIsTransacting;  // 0x18
-    UBOOL Field1C;
+    UBOOL ArIsPersistent;   // 0x1c
     UBOOL Field20;
     UBOOL Field24;
     UBOOL Field28;
-    UBOOL Field2C;
+    UBOOL ArIsError;        // 0x2c
     UBOOL Field30;
     UBOOL Field34;
     UBOOL Field38;

@@ -294,6 +294,8 @@ class UComponent : public UObject
     DECLARE_CLASS(UComponent, UObject, UObject, 0x1, "Core", "Engine")
 
     virtual UBOOL AreNativePropertiesIdenticalTo(const UComponent* other) const { return 1; } // 0xc8, 823e2388
+    void PreSerialize(FArchive& ar);
+    UComponent* ResolveSourceDefaultObject();
     class UClass* TemplateOwnerClass;
     FName TemplateName{NoInit};
 };
@@ -315,6 +317,7 @@ class UCommandlet : public UObject
 {
     DECLARE_CLASS(UCommandlet, UObject, UObject, 0x9, "Core", "Engine")
 
+    virtual INT Main(const FString& params); // 0xc8, 824105f8
     FString HelpDescription{NoInit};
     FString HelpUsage{NoInit};
     FString HelpWebLink{NoInit};
@@ -351,4 +354,7 @@ class UHelpCommandlet : public UCommandlet
 {
     DECLARE_CLASS(UHelpCommandlet, UCommandlet, UObject, 0x8, "Core", "Engine")
 
+    INT Main(const FString& params) override; // 82586a70
+
+    void execMain(FFrame& Stack, RESULT_DECL);
 };

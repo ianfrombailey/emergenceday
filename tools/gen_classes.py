@@ -7,10 +7,12 @@ in link order, from the output of tools/layout-dump.
     gen_classes.py <layouts.json> --check <Package>...  also writes size and offset asserts to stdout
 
 native functions in symbols/natives.csv are declared in their class, and symbols/native_classes.csv gives the arguments of
-DECLARE_CLASS. symbols/overrides.csv has the c++ virtuals of a class, as they are to be declared. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
+DECLARE_CLASS. symbols/methods/*.csv have the c++ methods of a class, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
+hand-written types is included first. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
 UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
 """
 import csv
+import glob
 import os
 import re
 import sys
@@ -26,6 +28,16 @@ FIXED = {"Pointer": "void*", "QWord": "QWORD", "Double": "DOUBLE"}
 KEYWORDS = {"class", "struct", "enum", "template", "default", "operator", "new", "delete", "this", "union", "register"}
 
 
+def write_file(path, text):
+    """leaves an unchanged file alone, so nothing is built again for it, and never shows half a file to a build"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.exists(path) and open(path).read() == text:
+        return
+    with open(path + ".new", "w") as f:
+        f.write(text)
+    os.replace(path + ".new", path)
+
+
 class Generator:
     def __init__(self, path, packages):
         self.db = Layouts(path)
@@ -35,9 +47,13 @@ class Generator:
             for row in csv.DictReader(f):
                 self.natives.setdefault(row["class"], []).append(row["name"])
         self.virtuals = {}
-        with open(os.path.join(ROOT, "symbols", "overrides.csv")) as f:
-            for row in csv.DictReader(f):
-                self.virtuals.setdefault(row["class"], []).append(row["declaration"])
+        for path in sorted(glob.glob(os.path.join(ROOT, "symbols", "methods", "*.csv"))):
+            with open(path) as f:
+                for row in csv.DictReader(f):
+                    known = self.virtuals.setdefault(row["class"], [])
+                    code = lambda d: d.split("//")[0].split("{")[0].strip().rstrip(";")
+                    if not any(code(row["declaration"]) == code(d) for d in known):
+                        known.append(row["declaration"])
         self.args = {}
         with open(os.path.join(ROOT, "symbols", "native_classes.csv")) as f:
             for row in csv.DictReader(f):
@@ -203,20 +219,17 @@ class Generator:
             out = [f"// script structs and native classes of {package}. written by tools/gen_classes.py, do not edit.",
                    "#pragma once", ""]
             out += [f'#include "{p}Classes.h"' for p in before[-1:]] or ['#include "UnObjBase.h"']
+            if os.path.exists(os.path.join(ROOT, "src", package, "Inc", f"{package}Types.h")):
+                out.append(f'#include "{package}Types.h"')
             body = "\n".join(self.text(s)[0] for s in mine)
             own = {self.text(s)[1] for s in mine if s["kind"] == "class"}
             fwd = sorted(set(re.findall(r"\bclass (\w+)\*", body)) | own)
             out += [""] + [f"class {n};" for n in fwd] + ["", body]
             path = os.path.join(ROOT, "src", package, "Inc", f"{package}Classes.h")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as f:
-                f.write("\n".join(out))
+            write_file(path, "\n".join(out))
             path = os.path.join(ROOT, "src", package, "Src", f"{package}Classes.cpp")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as f:
-                f.write(f"// the class objects of {package}. written by tools/gen_classes.py, do not edit.\n"
-                        f'#include "{package}Classes.h"\n#include "UnClass.h"\n\n')
-                f.write("".join(f"IMPLEMENT_CLASS({self.text(s)[1]})\n" for s in mine if s["kind"] == "class"))
+            text = f'// the class objects of {package}. written by tools/gen_classes.py, do not edit.\n#include "{package}Classes.h"\n#include "UnClass.h"\n\n'
+            write_file(path, text + "".join(f"IMPLEMENT_CLASS({self.text(s)[1]})\n" for s in mine if s["kind"] == "class"))
             print(f"{package}: {len(own)} classes, {len(mine) - len(own)} structs", file=sys.stderr)
         if check:
             for s in order:

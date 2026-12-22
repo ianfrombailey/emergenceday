@@ -103,7 +103,7 @@ FName UProperty::GetID() const { return Class->GetFName(); }
 UBOOL UProperty::ShouldSerializeValue(const FArchive& ar) const
 {
     return !(PropertyFlags & CPF_Native)
-        && !(PropertyFlags & CPF_Transient && ar.Field1C && ar.ArSerializingDefaults <= 0)
+        && !(PropertyFlags & CPF_Transient && ar.ArIsPersistent && ar.ArSerializingDefaults <= 0)
         && !(PropertyFlags & CPF_NotForSave && ar.ArIsSaving)
         && !(PropertyFlags & CPF_DuplicateTransient && ar.ArPortFlags & PPF_Duplicate);
 }
@@ -378,15 +378,16 @@ UBOOL UBoolProperty::NetSerializeItem(FArchive& ar, UPackageMap*, void* data) co
     return 1;
 }
 
-static const TCHAR* const LocalizedTrue = TEXT("True");   // 82bb82c0
-static const TCHAR* const LocalizedFalse = TEXT("False"); // 82bb8340
+const TCHAR* const GTrueText = TEXT("True");   // 82bb82c0
+const TCHAR* const GYesText = TEXT("Yes");     // 82bb81c0
+const TCHAR* const GFalseText = TEXT("False"); // 82bb8340
 
 // 82432530
 void UBoolProperty::ExportTextItem(FString& text, const BYTE* value, const BYTE*, UObject*, DWORD portFlags) const
 {
     const bool set = (As<DWORD>(value) & BitMask) != 0;
     if (portFlags & PPF_Localized)
-        text += set ? LocalizedTrue : LocalizedFalse;
+        text += set ? GTrueText : GFalseText;
     else
         text += set ? TEXT("True") : TEXT("False");
 }
@@ -400,9 +401,9 @@ const TCHAR* UBoolProperty::ImportText(const TCHAR* text, BYTE* data, DWORD port
     text = ReadToken(text, token);
     if (!text)
         return nullptr;
-    if (!appStricmp(*token, TEXT("1")) || !appStricmp(*token, TEXT("True")) || !appStricmp(*token, LocalizedTrue))
+    if (!appStricmp(*token, TEXT("1")) || !appStricmp(*token, TEXT("True")) || !appStricmp(*token, GTrueText))
         SetBit(data, 1);
-    else if (!appStricmp(*token, TEXT("0")) || !appStricmp(*token, TEXT("False")) || !appStricmp(*token, LocalizedFalse))
+    else if (!appStricmp(*token, TEXT("0")) || !appStricmp(*token, TEXT("False")) || !appStricmp(*token, GFalseText))
         SetBit(data, 0);
     else
         return nullptr;

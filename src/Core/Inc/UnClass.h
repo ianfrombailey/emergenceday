@@ -21,7 +21,9 @@ constexpr DWORD CLASS_IsAUBoolProperty = 0x00020000;
 constexpr DWORD CLASS_IsAUState = 0x00040000;
 constexpr DWORD CLASS_IsAUFunction = 0x00080000;
 constexpr DWORD CLASS_IsAUStructProperty = 0x00100000;
+constexpr DWORD CLASS_HasInstancedProps = 0x00200000;
 constexpr DWORD CLASS_HasComponents = 0x00800000;
+constexpr DWORD CLASS_Deprecated = 0x20000000;
 constexpr DWORD CLASS_Intrinsic = 0x10000000;
 constexpr DWORD CLASS_Inherit = 0x12bf866c;
 constexpr BYTE CLASSPLATFORM_Inherit = 0x3c;
@@ -39,6 +41,7 @@ constexpr QWORD CPF_Native = 0x1000;
 constexpr QWORD CPF_Transient = 0x2000;
 constexpr QWORD CPF_Config = 0x4000;
 constexpr QWORD CPF_Localized = 0x8000;
+constexpr QWORD CPF_GlobalConfig = 0x40000;
 constexpr QWORD CPF_Component = 0x80000;
 constexpr QWORD CPF_DuplicateTransient = 0x200000;
 constexpr QWORD CPF_NeedCtorLink = 0x400000;
@@ -94,6 +97,7 @@ class UField : public UObject {
 
     void Serialize(FArchive& ar) override;
     void PostLoad() override;
+    virtual void AddCppProperty(UProperty* property);                    // 0xc8
     virtual void Bind() {}          // 0xd0
     // the class this field was declared in
     virtual UClass* GetOwnerClass(); // 0xd4
@@ -136,6 +140,7 @@ class UStruct : public UField {
     // forgets the text the struct was compiled from
     virtual void ClearText();                                          // 0x78
     INT GetPropertiesSize() const override { return PropertiesSize; }  // 0xd8
+    void AddCppProperty(UProperty* property) override; // 822e9208
     virtual UStruct* GetInheritanceSuper() const { return static_cast<UStruct*>(SuperField); } // 0xdc
     // gives the properties their offsets and rebuilds the lists
     virtual void Link(FArchive& ar, UBOOL relinkExistingProperties);   // 0xe0
@@ -154,6 +159,8 @@ class UStruct : public UField {
     static UBOOL CompareValues(UStruct* type, const BYTE* a, const BYTE* b, DWORD portFlags);
     // the field of a kind with this name, looked for in the supers too
     template <class T, DWORD Flag> T* FindField(FName name);
+    // 821e90a8 for properties: null when there is no such name at all
+    template <class T, DWORD Flag> T* FindField(const TCHAR* name);
     void StaticConstructor();
     UBOOL IsChildOf(const UStruct* base) const;
 };
@@ -184,6 +191,7 @@ class UClass : public UState {
     BYTE ClassPlatformFlags;     // 0xc0
     UClass* ClassWithin;         // 0xc4
     FName ClassConfigName{NoInit}; // 0xc8
+    FString GetConfigName() const; // 822b95a0, the file with the settings of the class
     // one element of a value that is sent over the network
     struct FRepRecord {
         UProperty* Property;
@@ -334,6 +342,24 @@ class UPackage : public UObject {
     static TArray<UPackage*> NetPackages; // 82c0ca98
 };
 
+// left where an object was before it was renamed (0x40 bytes)
+class UObjectRedirector : public UObject {
+    DECLARE_CLASS(UObjectRedirector, UObject, UObject, 0x10000000, "Core", "Engine")
+
+    UObject* DestinationObject; // 0x3c
+
+    void StaticConstructor();
+    void Serialize(FArchive& ar) override;
+};
+
+// told about changes to objects. this one ignores them, 820d36fc. only the slot used so far is named.
+class FObjectPropagator {
+public:
+    virtual ~FObjectPropagator() = default;
+    virtual void OnObjectRename(UObject* object, const TCHAR* name) {} // 0x10
+};
+extern FObjectPropagator* GObjectPropagator; // 82bbdeb0 is the object itself
+
 // told when objects gain and lose their network index
 class FNetObjectNotify {
 public:
@@ -375,11 +401,46 @@ struct FObjectInstancingGraph {
     UComponent* GetInstancedComponent(UComponent* source, UComponent* current, UObject* owner);
 };
 
+// finds the components in and under an object (0x88 bytes, 820d35f8)
+class FComponentCollector : public FArchive {
+public:
+    // 822b76c0
+    FComponentCollector(TArray<UComponent*>& components, UObject* limitOuter, UBOOL directOnly, UBOOL recursive);
+    using FArchive::operator<<;
+    FArchive& operator<<(UObject*& object) override; // 822b7740
+
+private:
+    TArray<UComponent*>& Components; // 0x6c
+    TArray<UObject*> Visited;        // 0x70
+    UObject* LimitOuter;             // 0x7c
+    UBOOL DirectOnly;                // 0x80
+    UBOOL Recursive;                 // 0x84
+};
+
+// keeps the values of objects while the object they take their defaults from changes
+class FReloadObjectArc {
+public:
+    void SerializeObject(UObject* object); // 8242f450
+};
+extern FReloadObjectArc* GReloadObjectArc; // 82bf5260
+
+// told about events by their number. 0x20 is a changed object.
+class FCallbackEvent {
+public:
+    virtual ~FCallbackEvent() = default;
+    virtual void Send(DWORD type, UObject* object) = 0; // 0x0c
+};
+extern FCallbackEvent* GCallbackEvent; // 82bed200
+
 // told what script does, for a debugger
 class FScriptDebugger {
 public:
     virtual ~FScriptDebugger() = default;
     virtual void DebugInfo(const UObject* object, const FFrame* frame, BYTE opcode, INT line, INT position) = 0; // 0x04
+    virtual void NotifyBeginTick() = 0;                    // 0x08
+    virtual void NotifyGC() = 0;                           // 0x0c
+    virtual void NotifyAccessedNone() = 0;                 // 0x10
+    virtual UBOOL NotifyAssertionFailed(INT line) = 0;     // 0x14, 1 when it needs no message
 };
 extern FScriptDebugger* GDebugger; // 82bf5264
 enum EDebugInfo : BYTE { DI_NewStack = 0x23, DI_PrevStack = 0x33 };
@@ -459,15 +520,25 @@ T* UStruct::FindField(FName name)
     return nullptr;
 }
 
+template <class T, DWORD Flag>
+T* UStruct::FindField(const TCHAR* name)
+{
+    const FName found(name, FNAME_Find);
+    return found == NAME_None ? nullptr : FindField<T, Flag>(found);
+}
+
 class USystem;
 extern USystem* GSys;            // 82bed208
 extern DWORD GUglyHackFlags;     // 82bf5228
 extern UBOOL GIsReplacingObject; // 82bf5248
-extern UBOOL GExitPurge;         // 82bf5234
+extern UBOOL GIsCriticalError;   // 82bf5234, the game stops with an error
 extern UBOOL GIsAffectingClassDefaultObject; // 82bf5254
 extern UBOOL GIsAsyncLoading;    // 82bf7a88
+extern UBOOL GKeepActorComponents; // 82bf7a94, set where packages are written
+extern const TCHAR* const GTrueText;  // 82bb82c0, in the language of the game
+extern const TCHAR* const GYesText;   // 82bb81c0
+extern const TCHAR* const GFalseText; // 82bb8340
 extern UBOOL GIsUCCMake;         // 82bf7aa4
 extern UBOOL GIsClient;          // 82bf522c
 extern UBOOL GIsServer;          // 82bf5230
 extern UProperty* GSerializedProperty; // 82bed210
-extern FOutputDevice* GError;    // 82bed1e8

@@ -284,9 +284,9 @@ void NpRevoluteJoint::setSpring(const NxSpringDesc& spring)
 NxReal NpRevoluteJoint::getVelocity()
 {
     NxVec3 velocity;
-    if (const Body* body = Actor[0] ? Actor[0]->GetBody() : nullptr)
+    if (const BodyCore* body = Actor[0] ? Actor[0]->GetBody() : nullptr)
         velocity = body->GetAngularVelocity();
-    if (const Body* body = Actor[1] ? Actor[1]->GetBody() : nullptr)
+    if (const BodyCore* body = Actor[1] ? Actor[1]->GetBody() : nullptr)
         velocity = velocity - body->GetAngularVelocity();
     return GetGlobalAxis().Dot(velocity);
 }

@@ -8,7 +8,7 @@ TArray<INT> UObject::GObjAvailable;
 UObject* UObject::GObjHash[ObjectHashBins];
 UObject* UObject::GObjHashOuter[ObjectHashBins];
 UBOOL UObject::GObjInitialized;
-UBOOL UObject::GObjNoRegister;
+INT UObject::GObjRegisterCount;
 UClass* UObject::GObjAutoRegister;
 UPackage* UObject::GObjTransientPkg;
 TArray<ULinkerLoad*> UObject::GObjLoaders;
@@ -19,17 +19,12 @@ BYTE* UObject::PermanentObjectPoolTail;
 INT UObject::GObjFirstGCIndex;
 INT UObject::GObjLastNonGCIndex = -1;
 
-FConfigCache* GConfig;
-TCHAR GEngineIni[1024];
-TCHAR GEditorIni[1024];
-TCHAR GInputIni[1024];
-TCHAR GGameIni[1024];
 FTransactionBase* GUndo;
 FNetObjectNotify* GNetObjectNotify;
 USystem* GSys;
 DWORD GUglyHackFlags;
 UBOOL GIsReplacingObject;
-UBOOL GExitPurge;
+UBOOL GIsCriticalError;
 UBOOL GIsAffectingClassDefaultObject;
 UBOOL GIsAsyncLoading;
 FOutputDevice* GError;
@@ -55,7 +50,7 @@ static DWORD ObjectOuterHash(const FName& name, const UObject* outer)
 // 822a7c88, 822a8e90
 UObject::~UObject()
 {
-    if (Index != -1 && GObjInitialized && !GExitPurge) {
+    if (Index != -1 && GObjInitialized && !GIsCriticalError) {
         ConditionalDestroy();
         GObjObjects(Index) = nullptr;
         GObjAvailable.AddItem(Index);
@@ -484,7 +479,7 @@ UObject* UObject::StaticAllocateObject(UClass* c, UObject* outer, FName name, QW
         error->Logf(TEXT("Empty class for object %s"), *name.ToString());
         return nullptr;
     }
-    if (c->Index == -1 && !GObjNoRegister) {
+    if (c->Index == -1 && !GObjRegisterCount) {
         error->Logf(TEXT("Unregistered class for %s"), *name.ToString());
         return nullptr;
     }
@@ -761,9 +756,42 @@ void* UObject::GetInterfaceAddress(const UClass* interface)
     return nullptr;
 }
 
-void UObject::ResetLoaders(UBOOL dynamicOnly) { NOT_DECOMPILED(0x822b6e30); }
+FReloadObjectArc* GReloadObjectArc;
+FCallbackEvent* GCallbackEvent;
 
-void UObject::Serialize(FArchive& ar) { NOT_DECOMPILED(0x822a9148); }
-void UObject::ConditionalPostLoadSubobjects(FObjectInstancingGraph* graph) { NOT_DECOMPILED(0x822a8ac0); }
-void UObject::LoadConfig(UClass* c, const TCHAR* file, DWORD propagation, UProperty* only) { NOT_DECOMPILED(0x822aad68); }
-void UObject::LoadLocalized(UObject* locBase, UBOOL loadHierarchy) { NOT_DECOMPILED(0x822ac8c0); }
+void FReloadObjectArc::SerializeObject(UObject* object) { NOT_DECOMPILED(0x8242f450); }
+
+// stores or restores the own values of the objects that take theirs from object
+void UObject::ReloadDependentObjects()
+{
+    TArray<UObject*> dependent;
+    for (FObjectIterator it; it; ++it) {
+        it->ObjectFlags &= ~(RF_TagImp | RF_TagExp);
+        if (*it != this && it->IsA(Class) && (!HasAnyFlags(RF_ArchetypeObject) || it->ObjectArchetype == this))
+            dependent.AddItem(*it);
+    }
+    for (INT i = 0; i < dependent.Num(); i++) {
+        UObject* object = dependent(i);
+        object->ObjectFlags |= RF_Transactional;
+        object->PreEditChange(nullptr);
+        GReloadObjectArc->SerializeObject(object);
+        object->PostEditChange(nullptr);
+    }
+}
+
+void UObject::PreEditChange(UProperty* property)
+{
+    if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)) {
+        ObjectFlags |= RF_Transactional;
+        if (GReloadObjectArc && property)
+            ReloadDependentObjects();
+    }
+    Modify();
+}
+
+void UObject::PostEditChange(UProperty* property)
+{
+    GCallbackEvent->Send(0x20, this);
+    if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && GReloadObjectArc && property)
+        ReloadDependentObjects();
+}

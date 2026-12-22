@@ -42,6 +42,14 @@ public:
         *Last++ = copy;
     }
 
+    void Append(const T* values, u32 count)
+    {
+        if (Capacity() < Size() + count)
+            Reserve((Size() + count) * 2);
+        for (u32 i = 0; i < count; ++i)
+            *Last++ = values[i];
+    }
+
     // the last element takes the place of the removed one.
     void ReplaceWithLast(u32 index)
     {

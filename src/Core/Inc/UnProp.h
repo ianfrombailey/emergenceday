@@ -85,6 +85,20 @@ class UProperty : public UField {
     // reads a word or a quoted text into token and returns the text after it, or null
     static const TCHAR* ReadToken(const TCHAR* text, FString& token, UBOOL dottedNames = 0);
 
+    // 824309c0: makes a property of a native class and adds it to the class
+    template <class T>
+    static T* NewNative(UStruct* outer, const TCHAR* name, INT offset, QWORD flags, const TCHAR* category = TEXT("Options"))
+    {
+        void* memory = StaticAllocateObject(T::StaticClass(), outer, FName(name), RF_Public, nullptr, GError, nullptr, nullptr, nullptr);
+        T* property = new (memory) T;
+        property->Offset = offset;
+        property->PropertyFlags = flags;
+        property->Category = FName(category);
+        property->ObjectFlags |= RF_Transient | RF_Native;
+        outer->AddCppProperty(property);
+        return property;
+    }
+
 protected:
     // places the property at the end of the struct so far
     void PlaceValue(INT elementSize);

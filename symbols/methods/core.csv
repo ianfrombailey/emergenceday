@@ -1,0 +1,6 @@
+class,declaration
+Component,"virtual UBOOL AreNativePropertiesIdenticalTo(const UComponent* other) const { return 1; } // 0xc8, 823e2388"
+Component,"void PreSerialize(FArchive& ar);"
+Component,"UComponent* ResolveSourceDefaultObject();"
+Commandlet,"virtual INT Main(const FString& params); // 0xc8, 824105f8"
+HelpCommandlet,"INT Main(const FString& params) override; // 82586a70"

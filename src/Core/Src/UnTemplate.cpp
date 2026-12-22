@@ -278,3 +278,32 @@ FString FString::ReplaceQuotesWithEscapedQuotes() const
     }
     return result;
 }
+
+// 821707c0
+UBOOL FString::operator==(const FString& other) const { return !appStricmp(**this, *other); }
+
+// 8232b250
+FString FString::Replace(const TCHAR* from, const TCHAR* to) const
+{
+    FString result;
+    const TCHAR* rest = **this;
+    while (const TCHAR* found = Len() ? appStrstr(rest, from) : nullptr) {
+        result += *FString(static_cast<INT>(found - rest), rest);
+        result += to;
+        rest = found + appStrlen(from);
+    }
+    result += rest;
+    return result;
+}
+
+FString FString::TrimQuotes() const
+{
+    const INT length = Len();
+    INT count = length;
+    const UBOOL first = length > 0 && GetData()[0] == '"';
+    if (first)
+        count--;
+    if (length > 1 && GetData()[length - 1] == '"')
+        count--;
+    return Mid(first, count);
+}

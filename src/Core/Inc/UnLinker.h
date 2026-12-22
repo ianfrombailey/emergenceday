@@ -7,13 +7,18 @@
 struct FObjectExport {
     INT SerialOffset;   // 0x24
     UObject* Object;    // 0x28, once it is made
+    // the components of the object by name, as numbers of their exports
+    TMap<FName, INT> ComponentMap{NoInit}; // 0x30
     DWORD ExportFlags;  // 0x44
 };
+
+constexpr DWORD EF_ForcedExport = 1; // stored here though it belongs to an other package
 
 // an object in an other file (0x28 bytes)
 struct FObjectImport {
     UObject* Object;      // 0x1c
     ULinkerLoad* SourceLinker; // 0x20
+    INT SourceIndex;           // 0x24, the export there
 };
 
 class ULinker : public UObject {
@@ -31,4 +36,9 @@ class ULinkerLoad : public ULinker, public FArchive {
     using UObject::Serialize;
     using FArchive::Serialize;
     using UObject::operator delete;
+
+    // makes the object of an export, or returns the one there is
+    UObject* CreateExport(INT index); // 82498aa0
+    // gives up the objects of the file and closes it
+    virtual void Detach(UBOOL ensureAllBulkDataIsLoaded); // 0xcc
 };

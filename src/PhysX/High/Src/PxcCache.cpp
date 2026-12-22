@@ -9,5 +9,5 @@ PxcCache::PxcCache(u32 count) : Lines(static_cast<PxcCacheLine*>(PXC_ALLOC(count
 void PxcCache::Clear()
 {
     for (u32 i = 0; i < Count; ++i)
-        Lines[i].Key = 0;
+        Lines[i].Key = nullptr;
 }

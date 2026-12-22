@@ -68,6 +68,8 @@ FRotator operator*(const FRotator& r, FLOAT scale);
 INT NormalizeAxis(INT angle);
 FRotator Normalize(const FRotator& r);
 
+// the direction as pitch and yaw
+FRotator VectorRotation(const FVector& v);
 // 8218fcc8
 FMatrix MakeRotationMatrix(const FRotator& rotation);
 

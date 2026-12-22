@@ -1,0 +1,62 @@
+class,declaration
+Controller,"virtual UBOOL Tick(FLOAT deltaSeconds, INT tickType); // 0x10c, 823cb2d8"
+Controller,"virtual void RouteCache_InsertItem(ANavigationPoint* nav, INT idx); // 0x294"
+Controller,"virtual void RouteCache_RemoveIndex(INT idx, INT count); // 0x29c"
+Pawn,virtual UBOOL IsValidTargetFor(const AController* controller) const; // 0x28c
+CoverLink,FVector GetSlotLocation(INT slotIdx); // 823a7848
+CoverLink,FRotator GetSlotRotation(INT slotIdx); // 823a7968
+CoverLink,"void GetSlotActions(INT slotIdx, TArray<BYTE>& actions); // 823ac3e0"
+WarAI_Drone,"UBOOL Tick(FLOAT deltaSeconds, INT tickType) override; // 0x10c, 821aa970"
+WarAI_Drone,"void RouteCache_Empty() override; // 0x28c, 821abeb0"
+WarAI_Drone,"void RouteCache_AddItem(ANavigationPoint* nav) override; // 0x290, 821abb40"
+WarAI_Drone,"void RouteCache_InsertItem(ANavigationPoint* nav, INT idx) override; // 0x294, 821abba8"
+WarAI_Drone,"void RouteCache_RemoveIndex(INT idx, INT count) override; // 0x29c, 821abc98"
+WarAI_Drone,"UBOOL CanSee(APawn* other, UBOOL bMaySkipChecks) override; // 821acb50"
+WarAI_Drone,"UBOOL WantsLedgeCheck() override; // 0x2d8, 821a8968"
+WarAI_Drone,"void UpdatePawnRotation() override; // 0x2f0, 821ac040"
+WarAI_Drone,"void ClearCrossLevelPaths(ULevel* level) override; // 0x31c, 821ab7c0"
+WarAI_Drone,"virtual void AddNoiseError(FVector& location); // 0x324, 821a9e90"
+WarAI_Drone,"void rePollMoveToward() override; // 0x320, 821abf88"
+WarAI_Drone,void InterpEnemyLocation(INT idx); // 821aaa18
+WarAI_Drone,"void SetKnownEnemyInfo(INT enemyIdx, AWarPawn* enemy, FVector enemyLocation); // 821aa740"
+WarAI_Drone,"FVector GetEnemyLocationByIndex(INT idx, BYTE locationType); // 821aaec8"
+WarAI_Drone,FVector GetFireTargetLocation(BYTE locationType); // 821aad08
+WarAI_Drone,"FVector GetEnemyLocation(APawn* testPawn, BYTE locationType); // 821aae08"
+WarAI_Drone,"UBOOL HasEnemyWithinDistance(FLOAT distance, INT& outIdx, UBOOL exact); // 821aba20"
+WarAI_Drone,UBOOL IsEnemyVisibleByIndex(INT idx); // 821aa908
+WarAI_Drone,"UBOOL UpdateEnemyInfo(INT idx, BYTE type, FName eventName); // 821aa150"
+WarAI_Drone,UBOOL CheckToSeeEnemy(AWarPawn* enemy); // 821accf8
+WarAI_Berzerker,"void AddNoiseError(FVector& location) override; // 0x324, 821a9f28"
+WarAI_Wretch,"void UpdatePawnRotation() override; // 0x2f0, 821ac310"
+Pawn,// the best navigation point to start from or go to at a place
+Pawn,"virtual ANavigationPoint* GetBestAnchor(AActor* testActor, FVector testLocation, UBOOL bStartPoint, UBOOL bOnlyCheckVisible, FLOAT& distance); // 0x298, 8238d260"
+SkeletalMeshComponent,"FVector GetBoneAxis(FName boneName, BYTE axis); // 823f4068"
+CoverLink,"virtual UBOOL HasFireLinkTo(INT slotIdx, const FCoverInfo& chkCover); // 0x2cc, 823ac208"
+CoverLink,"UBOOL IsExposedTo(INT slotIdx, FCoverInfo chkSlot); // 823ac358"
+CoverLink,"UBOOL IsValidClaim(AController* chkClaim, INT slotIdx, UBOOL bSkipTeamCheck, UBOOL bSkipOverlapCheck); // 823ac4a8"
+WarAI_Drone,"void RouteCache_RemoveItem(ANavigationPoint* nav) override; // 0x298, 821abc30"
+WarAI_Drone,"// whether the slot is there, enabled and usable for the ai"
+WarAI_Drone,static UBOOL IsValidCover(const FCoverInfo& testCover); // 821ac2b0
+WarAI_Drone,UBOOL HasValidCover(); // 821ac240
+WarAI_Drone,UBOOL IsWithinCoverGroup(FCoverInfo testCover); // 821a98e0
+WarAI_Drone,"UBOOL GetNavigationPointsNear(FVector chkLocation, FLOAT chkDistance, TArray<ANavigationPoint*>& nodes); // 821ac4a8"
+WarAI_Drone,"// where the player is in cover, as far as the drone knows"
+WarAI_Drone,"UBOOL GetPlayerCover(AWarPawn* chkPlayer, FCoverInfo& outCover, UBOOL bCanGuess); // 821ab8b0"
+WarAI_Drone,"UBOOL IsCoverExposedToAnEnemy(FCoverInfo testCover, APawn* testEnemy, UBOOL bActualLocation); // 821ad360"
+WarAI_Drone,"void AdjustMarkerRating(ACoverSlotMarker* marker, FLOAT bestRating, FLOAT& rating); // 821a9968"
+WarAI_Drone,"FLOAT ReduceCoverRating(FLOAT rating, FCoverInfo testCover, ACoverGroup* group); // 821ad6a0"
+WarAI_Drone,"UBOOL FindCover(BYTE type, AActor* goalActor, FCoverInfo& outCover); // 821ab058"
+WarAI_Drone,"void FindSquadPosition(AController* leader, INT posIdx); // 821ab438"
+WarSquadFormation,AActor* GetSquadLeaderPosition(); // 821ab688
+WarPawn,UBOOL GuessAtCover(FCoverInfo& outCover); // 821f4548
+Pawn,FVector eventGetPawnViewLocation();
+WarAI_Drone,"UBOOL eventAddEnemy(class APawn* NewEnemy, FName BroadcastSquad, UBOOL bForceNotice, UBOOL bSkipBroadcast);"
+WarAI_Drone,UBOOL eventCanRun2Cover();
+WarAI_Drone,"UBOOL eventGetCoverAction(const FCoverInfo& ChkCover, class AActor* ChkTarget, BYTE Type, UBOOL bAnyAction, UBOOL bTest, FName DebugTag);"
+WarAI_Drone,FLOAT eventGetDistanceFromSquadLeader(const FVector& TestLocation);
+WarAI_Drone,"void eventNotifyEnemyBecameVisible(INT EnemyIdx, FLOAT TimeSinceSeen);"
+WarAI_Drone,"void eventNotifyEnemyHeard(INT EnemyIdx, FName NoiseType);"
+WarAI_Drone,void eventNotifyEnemySeen(INT EnemyIdx);
+WarAI_Drone,void eventNotifyLostEnemyVisibility(INT EnemyIdx);
+WarPawn,FVector eventGetPhysicalFireStartLoc(const FVector& FireOffset);
+WarPawn,void eventSetMirroredSide(UBOOL bDesiredMirrored);

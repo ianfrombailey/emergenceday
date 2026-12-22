@@ -1,0 +1,77 @@
+// the devices that log lines and errors end up in.
+#pragma once
+
+#include <mutex>
+#include <thread>
+
+#include "UnArchive.h"
+#include "UnOutputDevice.h"
+
+// "..\WarGame\Logs\"
+FString appGameLogDir(); // 82331ad8
+// the date and the time as text
+const TCHAR* appTimestamp(); // 823e1a10
+
+// passes lines on to other devices. lines from other threads wait until the main one logs or flushes. (8210e544)
+class FOutputDeviceRedirector : public FOutputDevice {
+public:
+    void Serialize(const TCHAR* text, DWORD event) override;
+    void Flush() override;
+    void TearDown() override;
+    void AddOutputDevice(FOutputDevice* device);
+    void RemoveOutputDevice(FOutputDevice* device);
+    UBOOL IsRedirectingTo(const FOutputDevice* device);
+    void FlushThreadedLogs();
+    void SetCurrentThreadAsMasterThread();
+
+private:
+    struct FBufferedLine {
+        FString Text;
+        DWORD Event;
+    };
+    void PassOnBufferedLines();
+
+    TArray<FBufferedLine> BufferedLines;                      // 0x04
+    TArray<FOutputDevice*> OutputDevices;                     // 0x10
+    std::thread::id MasterThread = std::this_thread::get_id(); // 0x1c
+    std::recursive_mutex Mutex;                               // 0x20
+};
+
+// a log file (0x810 bytes, 8210e568). it opens with the first line.
+class FOutputDeviceFile : public FOutputDevice {
+public:
+    explicit FOutputDeviceFile(const TCHAR* name = nullptr);
+    void Serialize(const TCHAR* text, DWORD event) override;
+    void Flush() override;
+    void TearDown() override;
+
+private:
+    void Open();
+    FArchive* CreateWriter() const;
+
+    FArchive* LogAr;      // 0x004
+    TCHAR Filename[1024]; // 0x008
+    UBOOL Opened;         // 0x808, once before: go on at the end
+    UBOOL Dead;           // 0x80c, could not be opened
+};
+
+// the output window of a debugger
+class FOutputDeviceDebug : public FOutputDevice {
+public:
+    void Serialize(const TCHAR* text, DWORD event) override; // 82486d90
+};
+
+// stops the game with a message (8210e578)
+class FOutputDeviceError : public FOutputDevice {
+public:
+    void Serialize(const TCHAR* text, DWORD event) override;
+    virtual void HandleError(); // 0x10
+
+private:
+    INT ErrorPos = 0;    // 0x04
+    DWORD ErrorType = 0; // 0x08
+};
+
+extern UBOOL GIsGuarded;           // 82bf523c
+extern UBOOL GIsRunning;           // 82bf5240
+extern TCHAR GErrorHist[16384];    // 82bed220

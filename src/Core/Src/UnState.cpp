@@ -350,6 +350,3 @@ void UObject::execPathName(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     *static_cast<FString*>(Result) = CheckObject ? CheckObject->GetPathName() : FString(TEXT("None"));
 }
-
-void UObject::ProcessEvent(UFunction* function, void* parms, void* result) { NOT_DECOMPILED(0x82317b68); }
-void UObject::ProcessInternal(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82317970); }

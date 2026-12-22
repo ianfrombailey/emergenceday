@@ -1,8 +1,15 @@
 #include "PxsContext.h"
 
-// the members of 82a659f0 that are written so far. broad phase, contact managers, tasks and profiler are missing.
-PxsContext::PxsContext(u32 index) : Index(index), Shapes(this, 0x100, 0x800), Atoms(this, 0x100, 0x800), Dynamics(this)
+// the members of 82a659f0 that are written so far. the broad phase is missing.
+PxsContext::PxsContext(u32 index) : Index(index), Shapes(this, 0x100, 0x800), Atoms(this, 0x100, 0x800), ContactManagers(this, 0x100, 0x1000), Dynamics(this)
 {
+    for (u32 i = 0; i < 3; ++i)
+        Tasks[i].Handle = PxdMakeHandle(Index, PXD_HANDLE_TASK, i);
+    Profiler.SetZoneCount(4);
+    Profiler.SetZone(PXS_ZONE_BROAD_PHASE, "PXS_PROFILE_ZONE_BP", -1);
+    Profiler.SetZone(PXS_ZONE_CONTACTS, "PXS_PROFILE_ZONE_CM", -1);
+    Profiler.SetZone(PXS_ZONE_DYNAMICS, "PXS_PROFILE_ZONE_DYNAMICS", -1);
+    Profiler.SetZone(PXS_ZONE_ISLANDS, "PXS_PROFILE_ZONE_ISLANDGEN", PXS_ZONE_DYNAMICS);
 }
 
 // 82a63d30

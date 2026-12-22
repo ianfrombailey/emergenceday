@@ -112,6 +112,10 @@ public:
     ~FxArchiveStoreMemory() override { Close(); }
     u32 GetClassSize() override { return sizeof(FxArchiveStoreMemory); }
 
+    // 828f8ad8 and 828f8ae0 (shared): the bytes, and how many were written
+    const u8* GetMemory() const { return Memory; }
+    u32 GetUsedSize() const { return Size; }
+
     u32 Capacity;          // 0x04
     u32 Size;              // 0x08
     u8* Memory = nullptr;  // 0x0c

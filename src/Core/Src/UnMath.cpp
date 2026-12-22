@@ -289,3 +289,13 @@ void GetAngularFromDotDist(FVector2D& angularDist, FVector2D& dotDist)
     angularDist.X = static_cast<FLOAT>(std::acos(static_cast<DOUBLE>(ClampCosine(dotDist.X)))) * side;
     angularDist.Y = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(ClampCosine(dotDist.Y))));
 }
+
+// 8238a1d8
+FRotator VectorRotation(const FVector& v)
+{
+    const auto units = [](FLOAT radians) {
+        const FLOAT angle = static_cast<FLOAT>(static_cast<double>(radians * 65535.f) * 0.15915494309189535);
+        return appTrunc(floorf(angle + 0.5f));
+    };
+    return MakeRotator(units(static_cast<FLOAT>(atan2(v.Z, sqrtf(v.Y * v.Y + v.X * v.X)))), units(static_cast<FLOAT>(atan2(v.Y, v.X))), 0);
+}

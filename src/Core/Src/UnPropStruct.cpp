@@ -403,7 +403,7 @@ void UStructProperty::SerializeItem(FArchive& ar, void* value, INT maxReadBytes,
         return;
     }
     ar.Preload(Struct);
-    if (!ar.Field1C && ar.ArPortFlags)
+    if (!ar.ArIsPersistent && ar.ArPortFlags)
         Struct->SerializeBinEx(ar, data, static_cast<BYTE*>(defaults), Struct->GetPropertiesSize());
     else
         Struct->SerializeBin(ar, data, maxReadBytes);

@@ -3,15 +3,16 @@
 
 #include "PxcArray.h"
 #include "PxcHeightField.h"
+#include "PxsConstraint.h"
+#include "PxsSolver.h"
+#include "PxsTask.h"
+#include "PxsWorkUnit.h"
 
 class PxsContext;
 class PxsDynamicsContext;
 class PxsBody;
 class PxsAtom;
 class PxsContactManager;
-
-// context << 26 | type << 20 | index.
-using PxdHandle = u32;
 
 enum PxdHandleType : u32
 {
@@ -21,6 +22,7 @@ enum PxdHandleType : u32
     PXD_HANDLE_ATOM = 4,
     PXD_HANDLE_CONTACT_MANAGER = 5,
     PXD_HANDLE_VOLUME = 8,
+    PXD_HANDLE_CONTACT = 12,
     PXD_HANDLE_TASK = 14,
 };
 
@@ -62,6 +64,7 @@ public:
     float GetHalfHeight() const { return Extents.y; }
     void SetHalfExtents(const PxcVec3& extents);
     const PxcVec3& GetHalfExtents() const { return Extents; }
+    PxcGeometry GetGeometry() const { return {Extents, Mesh, HeightField, MeshFlag}; }
     void SetMesh(const void* mesh);
     const void* GetMesh() const { return Mesh; }
     void SetMeshFlag(u8 flag);
@@ -171,6 +174,12 @@ struct PxsSolverBody
     void Load(PxsBody& body);
     void LoadWorld();
     void Store() const;
+    // 82a75e28
+    void SaveMotion()
+    {
+        MotionLinearVelocity = LinearVelocity;
+        MotionAngularVelocity = AngularVelocity;
+    }
 };
 
 struct PxsBodyDesc
@@ -218,6 +227,8 @@ public:
     void Release();
     u32 GetIndex() const { return Index; }
     u32 GetMovedStamp() const { return MovedStamp; }
+    PxsSolverBody* GetSolverBody() const { return Solver; }
+    PxcListLink<PxsConstraint>& GetConstraints() { return Constraints; }
     PxcListLink<PxsContactManager>& GetContactManagers() { return ContactManagers; }
 
 private:
@@ -245,39 +256,187 @@ private:
     u8 LimitRotation = 0;                // a2
     u32 MovedStamp = 1;                  // a4
     u32 SolverIterations = 4;            // a8
+    PxcListLink<PxsConstraint> Constraints;          // ac
     PxcListLink<PxsContactManager> ContactManagers;  // b8
 };
 
-// the part of the dynamics context the bodies need. the solver and the island builder are not written yet.
+struct PxsContactManagerDesc
+{
+    u32 UserData = 0;               // 4
+    PxdHandle AtomA = 0;            // 8
+    PxdHandle AtomB = 0;            // c
+    float StaticFriction = 0.0f;   // 10
+    float DynamicFriction = 0.0f;    // 14
+    float Restitution = 0.0f;       // 18
+    s32 ReportTouch = 0;            // 20
+    s32 ReportForce = 0;            // 24
+    s32 ModifyContacts = 0;         // 28
+    float RestOffset = 0.2f;        // 2c
+    float MatchDistance = 0.1f;     // 30
+    s32 NoResponse = 0;             // 34
+};
+
+enum PxsContactManagerFlags : u32
+{
+    PXS_CM_REPORT_TOUCH = 1,
+    PXS_CM_REPORT_FORCE = 2,
+    PXS_CM_MODIFY_CONTACTS = 4,
+    PXS_CM_PATCH_FRICTION = 8,
+    PXS_CM_TOUCHING = 0x10,
+    PXS_CM_WAS_TOUCHING = 0x20,
+    PXS_CM_ACTIVE = 0x40,
+    PXS_CM_SWAPPED = 0x80,
+    PXS_CM_NO_RESPONSE = 0x100,
+    PXS_CM_HAS_FORCES = 0x200,
+};
+
+// a pair of atoms that are near each other.
+class PxsContactManager
+{
+public:
+    PxsContactManager(PxsContext* context, u32 index);
+
+    void Initialize(const PxsContactManagerDesc& desc);
+    void Release();
+    PxdHandle GetHandle() const;
+    void SetDynamicFriction(float friction) { DynamicFriction = friction; }    // 82a74770
+    float GetDynamicFriction() const { return DynamicFriction; }
+    void SetStaticFriction(float friction) { StaticFriction = friction; }  // 82a74778
+    float GetStaticFriction() const { return StaticFriction; }
+    void SetRestitution(float restitution) { Restitution = restitution; }    // 82a74780
+    float GetRestitution() const { return Restitution; }                     // 82a74788
+    void SetRestOffset(float offset) { RestOffset = offset; }                // 82a74828
+    float GetRestOffset() const { return RestOffset; }                       // 82a74820
+    void SetMatchDistance(float distance) { MatchDistance = distance; }      // 82a74838
+    float GetMatchDistance() const { return MatchDistance; }                 // 82a74830
+    bool ReportsTouch() const { return (Flags & PXS_CM_REPORT_TOUCH) != 0; }          // 82a74790
+    bool ReportsForce() const { return (Flags & PXS_CM_REPORT_FORCE) != 0; }          // 82a747a0
+    bool ModifiesContacts() const { return (Flags & PXS_CM_MODIFY_CONTACTS) != 0; }   // 82a747b0
+    bool IsTouching() const { return (Flags & PXS_CM_TOUCHING) != 0; }                // 82a747c8
+    bool IsActive() const { return (Flags & PXS_CM_ACTIVE) != 0; }                    // 82a748b0
+    bool HasNoResponse() const { return (Flags & PXS_CM_NO_RESPONSE) != 0; }          // 82a748d0
+    static u32 GetMaxContacts() { return 0x40000000; }                                // 82a747c0
+    void GetAtoms(PxsAtom*& a, PxsAtom*& b) const;
+    u32 GetContactCount() const { return Unit->GetContactCount(); }                   // 82a747d8
+    void GetContacts(PxdHandle* handles) { Unit->GetContacts(handles); }              // 82a747f0
+    PxsContactView* GetContact(u32 index) { return Unit->GetContact(index); }         // 82a748e0
+    void Activate();
+    void Deactivate();
+    bool UpdateTouch(PxsThreadContext& thread, bool& touching);
+    void PrepareRows(PxsSolverRows& rows, float dt, PxsThreadContext& thread);
+    u32 GetUserData() const { return UserData; }                                      // 82a748c0
+    void SetUserData(u32 data) { UserData = data; }                                   // 82a748c8
+
+    PxsContext* GetContext() const { return Context; }
+    u32 GetIndex() const { return Index; }
+    u32 GetFlags() const { return Flags; }
+    void SetFlag(u32 flag) { Flags |= flag; }
+    PxsWorkUnit* GetUnit() const { return Unit; }
+    PxcContactMethod GetMethod() const { return Method; }
+    PxcPairCache& GetPairCache() { return PairCache; }
+
+private:
+    PxsContext* Context;                  // 4
+    u32 Index;                            // 8
+    PxsAtom* AtomA = nullptr;             // c
+    PxsAtom* AtomB = nullptr;             // 10
+    u32 TestStamp = 0;                    // 14, stamp of the context at the last test
+    u32 DynamicsStamp = 0;                // 18
+    float DynamicFriction = 0.0f;          // 1c
+    float StaticFriction = 0.0f;         // 20
+    float Restitution = 0.0f;             // 24
+    float RestOffset = 0.2f;              // 28
+    float MatchDistance = 0.1f;           // 2c
+    PxcListLink<PxsContactManager> Link;  // 30
+    PxcContactMethod Method = nullptr;    // 3c
+    PxsWorkUnit* Unit = nullptr;          // 40
+    u32 Flags = PXS_CM_PATCH_FRICTION;    // 44
+    u32 UserData = 0;                     // 48
+    PxcPairCache PairCache;               // 4c
+};
+
+// a contact of an island, the index is its place in the contact manager.
+struct PxsIslandContact
+{
+    PxsContactManager* Manager;  // 0
+    u32 Index;                   // 4
+};
+
+// moves the bodies: finds the islands, solves each and integrates. the pools of the constraints are missing.
 class PxsDynamicsContext
 {
 public:
-    explicit PxsDynamicsContext(PxsContext* context) : Context(context), Bodies(this, 0x80, 0x800) {}
+    explicit PxsDynamicsContext(PxsContext* context) : Context(context), Bodies(this, 0x80, 0x800), Solver(PxsCreateSolverCore()) {}
+    ~PxsDynamicsContext() { delete Solver; }
 
     PxsBody* CreateBody(const PxsBodyDesc& desc);
     PxsBody* FindBody(PxdHandle handle);
     void ReleaseBody(PxsBody* body);
     void BodyActivated(PxsBody* body);
     void BodyDeactivated(PxsBody* body);
-    void SetTimeStep(float dt);
+    // sets the length of the step and does it.
+    bool SetTimeStep(float dt);
     void IntegrateVelocity(PxsBody& body) const;
     void IntegratePose(PxsBody& body) const;
-    void ClearIslands() { IslandPairCount = 0; }  // 82a6e4a0
+    void ClearIslands() { Contacts.Clear(); }  // 82a6e4a0
+    PxdHandle AddContact(PxsContactManager* manager, u32 index);
+    float GetBounceThreshold() const { return BounceThreshold; }
     PxsContext* GetContext() const { return Context; }
 
 private:
+    void BuildIslands(PxcSet<PxsBody*>& islands);
+    void SolveIslands();
+    void SolveIsland(PxsBody* island, PxsThreadContext& thread);
+    static void RunIslandTask(void* data);
+
     PxsContext* Context;                         // 0
     PxcPool<PxsBody, PxsDynamicsContext> Bodies; // 4
     PxcBitMap ActiveBodies;                      // 2c
+    PxcUnionFind IslandRoots;                    // 34
     float TimeStep = 0.0f;                       // 3c
     float InvTimeStep = 0.0f;                    // 40
-    u32 IslandPairCount = 0;                     // c4
+    PxsSolverCore* Solver;                       // 44
+    PxsTaskPool<PxsIslandTask> Tasks;            // cc
+    PxcArray<PxsIslandContact> Contacts;         // c0
+    float BounceThreshold = -2.0f;               // f8
+
+    friend class PxsContext;
+};
+
+// zones of the profile.
+enum PxsZone : u32
+{
+    PXS_ZONE_BROAD_PHASE = 0,
+    PXS_ZONE_CONTACTS = 1,
+    PXS_ZONE_DYNAMICS = 2,
+    PXS_ZONE_ISLANDS = 3,
+};
+
+// a pair that began or stopped to touch.
+struct PxsTouchChange
+{
+    PxdHandle Manager;  // 0
+    u32 UserData;       // 4
 };
 
 class PxsContext
 {
 public:
     explicit PxsContext(u32 index);
+    ~PxsContext() { DestroyThreads(); }
+
+    u32 UpdateContacts(float dt);
+    u32 UpdateDynamics(float dt);
+    bool GetTouchChanges(PxsTouchChange* found, PxsTouchChange* lost);
+    void SetTaskCallback(PxdTaskCallback callback, void* user)  // 82a63fa0
+    {
+        TaskCallback = callback;
+        TaskUser = user;
+    }
+    void GetProfile(PxcProfileResult* results) { Profiler.GetResults(results, true); }  // 82a63fc8
+    PxsTaskHandle* FindTask(PxdHandle handle) { return &Tasks[handle & 0xfffff]; }      // 82a63e28
+    PxsThreadContext* GetThread();
+    void PutThread(PxsThreadContext* thread) { Threads.Push(&thread->Entry); }
 
     PxsShape* CreateShape(const PxsShapeDesc& desc);
     PxsAtom* CreateAtom(const PxsAtomDesc& desc);
@@ -286,6 +445,15 @@ public:
     PxdHandle GetHandle() const;
     void ReleaseShape(PxsShape* shape);
     void ReleaseAtom(PxsAtom* atom);
+    PxsContactManager* CreateContactManager(const PxsContactManagerDesc& desc);
+    PxsContactManager* FindContactManager(PxdHandle handle);
+    void ReleaseContactManager(PxsContactManager* manager);
+    void ContactManagerActivated(PxsContactManager* manager);
+    void ContactManagerDeactivated(PxsContactManager* manager);
+    PxsWorkUnit* CreateWorkUnit(PxsContactManager* manager);
+    void DestroyWorkUnit(PxsWorkUnit* unit, bool patchUnit);
+    float GetBounceThreshold() const { return Dynamics.BounceThreshold; }                  // 82a64098
+    void SetBounceThreshold(float threshold) { Dynamics.BounceThreshold = threshold; }     // 82a640a8
     void ClearChanged();
     void GetTouchCounts(u32* found, u32* lost) const;
 
@@ -299,14 +467,32 @@ public:
     PxcBitMap& GetChangedShapes() { return ChangedShapes; }
 
 private:
+    friend class PxsDynamicsContext;
+
+    void DestroyThreads();
+    void PrepareThreads();
+    void StartContactTasks(float dt);
+    static void RunContactTask(void* data);
+
+    PxcProfiler Profiler;                   // 8
     u32 Index;                              // 30
+    PxdTaskCallback TaskCallback = PxdRunTaskNow;  // 3c
+    void* TaskUser = nullptr;               // 40
+    PxsTaskPool<PxsContactTask> ContactTasks;  // 44
+    PxcSList Threads;                       // 70
     PxcPool<PxsShape, PxsContext> Shapes;   // 74
     PxcPool<PxsAtom, PxsContext> Atoms;     // 9c
+    PxcPool<PxsContactManager, PxsContext> ContactManagers;  // c4
+    PxcBitMap ActiveManagers;               // ec
+    PxcBitMap TouchChanges;                 // f4
     u32 TouchFoundCount = 0;                // fc
     u32 TouchLostCount = 0;                 // 100
+    PxcFreePool<PxsPatchUnit, 0x20> PatchUnits;  // 104
+    PxcFreePool<PxsPointUnit, 0x20> PointUnits;  // 11c
     PxcBitMap ChangedAtoms;                 // 134
     PxcBitMap ChangedShapes;                // 13c
     u32 Stamp = 1;                          // 144
     u32 DynamicsStamp = 1;                  // 148
+    PxsTaskHandle Tasks[3];                 // 14c, broad phase, contacts, dynamics
     PxsDynamicsContext Dynamics;            // 38, its own allocation on the console
 };

@@ -68,6 +68,14 @@ public:
         FxArray empty;
         SwapIn(empty);
     }
+    // an element taken out, the ones after it moved down
+    void RemoveAt(u32 index)
+    {
+        for (; index + 1 < Size; index++)
+            Data[index] = Data[index + 1];
+        Size--;
+        Data[Size].~T();
+    }
     // the index of the first element equal to a value, -1 for none
     template <class U>
     u32 Find(const U& value) const

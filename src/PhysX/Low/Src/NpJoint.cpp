@@ -107,7 +107,8 @@ void NpJoint::LoadBase(const NxJointDesc& desc, JointCoreDesc& core)
     for (int i = 0; i < 2; ++i)
     {
         SetActor(i, desc.actor[i]);
-        core.body[i] = Actor[i] ? Actor[i]->GetBody() : nullptr;
+        BodyCore* body = Actor[i] ? Actor[i]->GetBody() : nullptr;
+        core.body[i] = body ? body->GetSimulationBody() : nullptr;
         core.localAnchor[i] = desc.localAnchor[i];
         core.localFrame[i] = MakeJointFrame(desc.localNormal[i], desc.localAxis[i]);
     }

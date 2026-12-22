@@ -120,12 +120,12 @@ void ReadCoefficients(float* coefficients, u32 size, AudioBits& bits, const floa
     }
 }
 
+// rounds towards zero; what is not a number becomes the lowest sample
 s16 ClampSample(float value)
 {
-    const s32 sample = static_cast<s32>(value);
-    if (sample >= 0x7fff)
+    if (value >= 32767.0f)
         return 0x7fff;
-    return sample < -0x7fff ? static_cast<s16>(-0x8000) : static_cast<s16>(sample);
+    return value > -32768.0f ? static_cast<s16>(value) : static_cast<s16>(-0x8000);
 }
 
 // 82aec228: decodes one block; the result is the size of its data
@@ -219,9 +219,13 @@ void BinkAudioDecompress(BINKAUDIODECOMP* decomp, u8** output, u32* outputBytes,
     }
     else
     {
-        const s32 count = static_cast<s32>(decomp->WindowBytes / sizeof(s16));
-        for (s32 i = 0; i < count; ++i)
-            decomp->Output[i] = static_cast<s16>((decomp->Window[i] * (count - i) + decomp->Output[i] * i) / count);
+        // an unsigned division: negative sums round down
+        const u32 count = decomp->WindowBytes / static_cast<u32>(sizeof(s16));
+        for (u32 i = 0; i < count; ++i)
+        {
+            const s32 sum = decomp->Window[i] * static_cast<s32>(count - i) + decomp->Output[i] * static_cast<s32>(i);
+            decomp->Output[i] = static_cast<s16>(static_cast<u32>(sum) / count);
+        }
     }
     u8* samples = reinterpret_cast<u8*>(decomp->Output);
     const u32 bytes = decomp->BufferBytes - decomp->WindowBytes;

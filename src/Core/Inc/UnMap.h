@@ -2,7 +2,10 @@
 #pragma once
 
 #include "UnNames.h"
+#include "UnArchive.h"
+#include "UnOutputDevice.h"
 
+inline DWORD GetTypeHash(const FString& text) { return appStrihash(*text); }
 inline DWORD GetTypeHash(const FName& name) { return static_cast<DWORD>(name.Index); }
 
 template <class K, class V>
@@ -60,6 +63,59 @@ struct TMap {
         const V* found = Find(key);
         return found ? *found : V{};
     }
+
+    // adds a pair even when the key is there
+    V& AddPair(const K& key, const V& value)
+    {
+        if (!Hash)
+            Rehash();
+        return Add(key, value);
+    }
+    // all values of a key, the last added first
+    void MultiFind(const K& key, TArray<V>& values) const
+    {
+        if (!Hash || Pairs.Num() <= 0)
+            return;
+        for (INT i = Hash[Bucket(key)]; i != -1; i = Pairs(i).HashNext)
+            if (Pairs(i).Key == key)
+                values.AddItem(Pairs(i).Value);
+    }
+    // adds the pair unless there is one like it
+    V& AddUnique(const K& key, const V& value)
+    {
+        if (!Hash)
+            Rehash();
+        for (INT i = Hash[Bucket(key)]; i != -1; i = Pairs(i).HashNext)
+            if (Pairs(i).Key == key && Pairs(i).Value == value)
+                return Pairs(i).Value;
+        return Add(key, value);
+    }
+    // these return how many pairs they removed
+    INT Remove(const K& key)
+    {
+        return RemoveIf([&](const FPair& pair) { return pair.Key == key; });
+    }
+    INT RemovePair(const K& key, const V& value)
+    {
+        return RemoveIf([&](const FPair& pair) { return pair.Key == key && pair.Value == value; });
+    }
+    template <class Test> INT RemoveIf(Test test)
+    {
+        INT removed = 0;
+        for (INT i = Pairs.Num() - 1; i >= 0; i--)
+            if (test(Pairs(i))) {
+                Pairs.Remove(i);
+                removed++;
+            }
+        if (removed) {
+            while ((Pairs.Num() + 4) * 2 < HashCount)
+                HashCount /= 2;
+            Rehash();
+        }
+        return removed;
+    }
+
+    void Dump(FOutputDevice& out);
 
     void Empty(INT slack = 0)
     {
@@ -133,4 +189,18 @@ FArchive& operator<<(FArchive& ar, TMap<K, V>& map)
 {
     map.Serialize(ar);
     return ar;
+}
+
+template <class K, class V>
+void TMap<K, V>::Dump(FOutputDevice& out)
+{
+    if (!Hash)
+        Rehash();
+    out.Logf(TEXT("TMapBase: %i items, %i hash slots"), Pairs.Num(), HashCount);
+    for (INT i = 0; i < HashCount; i++) {
+        INT length = 0;
+        for (INT j = Hash[i]; j != -1; j = Pairs(j).HashNext)
+            length++;
+        out.Logf(TEXT("   Hash[%i] = %i"), i, length);
+    }
 }

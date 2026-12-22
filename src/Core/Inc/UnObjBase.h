@@ -6,6 +6,7 @@
 class FArchive;
 class ULinkerLoad;
 class UClass;
+class UComponent;
 class UFunction;
 class UPackage;
 class UProperty;
@@ -44,6 +45,7 @@ constexpr QWORD RF_DisregardForGC = 1ull << 39;
 constexpr QWORD RF_PerObjectLocalized = 1ull << 40;
 constexpr QWORD RF_NeedLoad = 1ull << 41;
 constexpr QWORD RF_AsyncLoading = 1ull << 42;
+constexpr QWORD RF_NeedPostLoadSubobjects = 1ull << 43;
 constexpr QWORD RF_InEndState = 1ull << 45;
 constexpr QWORD RF_Transient = 1ull << 46;
 constexpr QWORD RF_Cooked = 1ull << 47;
@@ -54,11 +56,11 @@ constexpr QWORD RF_Standalone = 1ull << 51;
 constexpr QWORD RF_NotForClient = 1ull << 52;
 constexpr QWORD RF_NotForServer = 1ull << 53;
 constexpr QWORD RF_NotForEdit = 1ull << 54;
+constexpr QWORD RF_ErrorShutdown = 1ull << 60;
 constexpr QWORD RF_NeedPostLoad = 1ull << 56;
 constexpr QWORD RF_HasStack = 1ull << 57;
 constexpr QWORD RF_Native = 1ull << 58;
 constexpr QWORD RF_Marked = 1ull << 59;
-constexpr QWORD RF_ErrorShutdown = 1ull << 60;
 constexpr QWORD RF_PendingKill = 1ull << 61;
 // the flags of a class made by native code
 constexpr QWORD RF_NativeClass = RF_Native | RF_Standalone | RF_Transient | RF_DisregardForGC | RF_Public | RF_RootSet;
@@ -103,11 +105,18 @@ UClass* NewNativeClass(DWORD size, DWORD flags, const TCHAR* name, const TCHAR* 
     void (*constructor)(void*), void (UObject::*staticConstructor)(), void (UObject::*initializeValues)());
 void InitializeNativeClass(UClass* c, UClass* (*super)(), UClass* (*within)());
 
+// how to rename an object
+constexpr DWORD REN_ForceNoResetLoaders = 1;
+constexpr DWORD REN_Test = 2; // only tells whether the name is free
+
 enum EGotoState {
     GOTOSTATE_NotFound,
     GOTOSTATE_Success,
     GOTOSTATE_Preempted, // an event of the change went to an other state
 };
+
+class FOutputDevice;
+extern FOutputDevice* GError; // 82bed1e8, stops the game
 
 class UObject {
     DECLARE_CLASS(UObject, UObject, UObject, 0x101, "Core", "Engine")
@@ -126,6 +135,7 @@ class UObject {
     UObject* ObjectArchetype; // 0x38
 
     // the offsets are those in the vtable, 820d3530
+    virtual UBOOL Slot00() const { return 1; }               // 0x00, 1 keeps an object from having a config file of its own
     virtual ~UObject();                                      // 0x08
     static void operator delete(void* memory) { appFree(memory); }
     virtual void Modify(UBOOL alwaysMarkDirty = 0);          // 0x18
@@ -135,6 +145,10 @@ class UObject {
     virtual void FinishDestroy();                            // 0x28
     virtual void Serialize(FArchive& ar);                    // 0x2c
     virtual UBOOL IsPendingKill() const { return (ObjectFlags & RF_PendingKill) != 0; } // 0x30
+    virtual void ShutdownAfterError() {}                     // 0x34, lets go of the hardware
+    // before and after a change of its properties in the editor, or by a loader
+    virtual void PreEditChange(UProperty* property);         // 0x3c, 822a80b0
+    virtual void PostEditChange(UProperty* property);        // 0x44, 822a82b0
     virtual void PostRename() {}                             // 0x48
     virtual void Register();                                 // 0x50
     virtual void LanguageChange();                           // 0x54
@@ -149,6 +163,14 @@ class UObject {
     // runs the code of a script function whose parameters are read already
     void ProcessInternal(FFrame& Stack, RESULT_DECL); // 82317970
     virtual void ProcessEvent(UFunction* function, void* parms, void* result = nullptr); // 0xa4
+    // calls the function of a delegate, or name when it has none
+    virtual void ProcessDelegate(FName name, FScriptDelegate* delegate, void* parms, void* result = nullptr); // 0xa8
+    // sends a function call to the other side of a network game. 1 when it is not to run here.
+    virtual UBOOL ProcessRemoteFunction(UFunction* function, void* parms, FFrame* stack) { return 0; } // 0xb0
+    // reads the parameters of a call out of the caller's code and runs the function, or only passes over them
+    void CallFunction(FFrame& Stack, RESULT_DECL, UFunction* function);
+    void SkipFunction(FFrame& Stack, RESULT_DECL, UFunction* function);
+    virtual void ProcessUndefinedNative(FFrame& Stack, void* result); // 0xc4
     virtual void InitExecution();                            // 0xb4
     virtual UBOOL GotoLabel(FName label);                    // 0xb8
     virtual EGotoState GotoState(FName state, UBOOL forceEvents = 0, UBOOL keepStack = 0); // 0xbc
@@ -169,6 +191,15 @@ class UObject {
     UBOOL IsA(const UClass* c) const;
 
     void MarkPackageDirty();
+    static void ResetLoaders(UObject* outer);
+    static void FlushAsyncLoading();
+    static void EndLoad();
+    static void StaticInit();
+    // registers the native classes made since the last call
+    static void ProcessRegistrants();
+    // sets a property of a class and of all its objects from text, and stores it in the settings
+    static void GlobalSetProperty(const TCHAR* value, UClass* c, UProperty* property, INT offset, UBOOL notify);
+    void ReloadDependentObjects(); // in both 822a80b0 and 822a82b0
     // the package version of the file this came from
     INT GetLinkerVersion() const;
     void SetNetIndex(INT index);
@@ -183,8 +214,6 @@ class UObject {
     void ConditionalPostLoad();
     void ConditionalPostLoadSubobjects(FObjectInstancingGraph* graph = nullptr);
     void* GetInterfaceAddress(const UClass* interface);
-    // lets go of the file the object comes from
-    void ResetLoaders(UBOOL dynamicOnly);
     // the state of this name in the class of the object
     UState* FindState(FName name) const;
 
@@ -197,6 +226,22 @@ class UObject {
     void PopState(UBOOL popAll = 0);
     void eventEndState(FName nextState);
 
+    // reads the net index of an object, for the package it is in
+    void SerializeNetIndex(FArchive& ar); // 822a90b8
+    // the settings file for an object: that of its class, or its own when each object of the class has one
+    static FString GetConfigFile(const UObject* object); // 822aab58
+    // writes the config properties, then loads the default object again
+    void SaveConfig(QWORD flags = 0x4000, const TCHAR* file = nullptr); // 822ad268
+    // where the texts of an object are. 0 when it has none.
+    static UBOOL GetLocalizationNames(UObject* object, FString& package, FString& section, FString& prefix); // 822ac9d0
+    // the component made from the template of this name, in or under the object
+    virtual UBOOL Rename(const TCHAR* newName = nullptr, UObject* newOuter = nullptr, DWORD flags = 0); // 0x68
+    virtual UComponent* FindComponent(FName name, UBOOL recursive = 0); // 0x6c, 822a9618
+    // one line about the object, for lists in the editor
+    virtual FString GetDesc();                               // 0x7c, 8236a258
+    void CollectComponents(TArray<UComponent*>& components, UBOOL directOnly = 0); // 822a98f0
+    // told when its config has been read again
+    virtual void PostReloadConfig(UProperty* property) {} // 0x70
     void LoadConfig(UClass* c = nullptr, const TCHAR* file = nullptr, DWORD propagation = 0, UProperty* only = nullptr);
     void LoadLocalized(UObject* locBase = nullptr, UBOOL loadHierarchy = 0);
 
@@ -210,7 +255,7 @@ class UObject {
     static UObject* StaticAllocateObject(UClass* c, UObject* outer, FName name, QWORD flags, UObject* archetype,
         FOutputDevice* error, void* memory, UObject* subobjectRoot, FObjectInstancingGraph* graph);
     static UObject* StaticConstructObject(UClass* c, UObject* outer, FName name = NAME_None, QWORD flags = 0,
-        UObject* archetype = nullptr, FOutputDevice* error = nullptr, UObject* subobjectRoot = nullptr,
+        UObject* archetype = nullptr, FOutputDevice* error = GError, UObject* subobjectRoot = nullptr,
         FObjectInstancingGraph* graph = nullptr);
 
     // enters the object in the table and the hashes. -1 takes the next free index.
@@ -219,6 +264,7 @@ class UObject {
     void UnhashObject();
 
     static constexpr INT ObjectHashBins = 8192;
+    static void StaticShutdownAfterError();           // in 82487008
     static TArray<UObject*> GObjObjects;              // 82bfc5a4
     static TArray<INT> GObjAvailable;                 // 82bfc5b0
     static UObject* GObjHash[ObjectHashBins];         // 82bdbd98
@@ -227,14 +273,119 @@ class UObject {
     static UClass* GObjAutoRegister;                  // 82bed170
     static UPackage* GObjTransientPkg;                // 82bed174
     static TArray<ULinkerLoad*> GObjLoaders;          // 82bfc5bc
+    static TArray<UObject*> GObjLoaded;               // 82bfc58c, made but maybe not read yet
+    static INT GObjBeginLoadCount;                    // 82bed160
+    static INT GObjImportCount;                       // 82bed168
+    static INT GObjForcedExportCount;                 // 82bed16c
     static TArray<UObject*> GObjConstructedDuringAsyncLoading; // 82bfc598
-    static UBOOL GObjNoRegister;                      // 82bed164
+    static INT GObjRegisterCount;                     // 82bed164, above 0 while classes are being registered
     // memory for objects that are never collected
-    static BYTE* PermanentObjectPool;                 // 82bed1cc
-    static INT PermanentObjectPoolSize;               // 82bed1d0
+    static BYTE* PermanentObjectPool;                 // 82bed1d0
+    static INT PermanentObjectPoolSize;               // 82bed1cc
     static BYTE* PermanentObjectPoolTail;             // 82bed1d4
     static INT GObjFirstGCIndex;                      // 82bed1c8
     static INT GObjLastNonGCIndex;                    // 82bb8550
+
+    // the interpreter's functions, one for each token (UnVM.cpp)
+    void execUndefined(FFrame& Stack, RESULT_DECL);
+    void execNothing(FFrame& Stack, RESULT_DECL);
+    void execLocalVariable(FFrame& Stack, RESULT_DECL);
+    void execInstanceVariable(FFrame& Stack, RESULT_DECL);
+    void execDefaultVariable(FFrame& Stack, RESULT_DECL);
+    void execLocalOutVariable(FFrame& Stack, RESULT_DECL);
+    void execDefaultParmValue(FFrame& Stack, RESULT_DECL);
+    void execInterfaceContext(FFrame& Stack, RESULT_DECL);
+    void execClassContext(FFrame& Stack, RESULT_DECL);
+    void execContext(FFrame& Stack, RESULT_DECL);
+    void execArrayElement(FFrame& Stack, RESULT_DECL);
+    void execDynArrayElement(FFrame& Stack, RESULT_DECL);
+    void execDynArrayLength(FFrame& Stack, RESULT_DECL);
+    void execDynArrayInsert(FFrame& Stack, RESULT_DECL);
+    void execDynArrayRemove(FFrame& Stack, RESULT_DECL);
+    void execDynArrayFind(FFrame& Stack, RESULT_DECL);
+    void execDynArrayFindStruct(FFrame& Stack, RESULT_DECL);
+    void execBoolVariable(FFrame& Stack, RESULT_DECL);
+    void execStructMember(FFrame& Stack, RESULT_DECL);
+    void execReturnNothing(FFrame& Stack, RESULT_DECL);
+    void execEmptyParmValue(FFrame& Stack, RESULT_DECL);
+    void execNativeParm(FFrame& Stack, RESULT_DECL);
+    void execEndFunctionParms(FFrame& Stack, RESULT_DECL);
+    void execStop(FFrame& Stack, RESULT_DECL);
+    void execSwitch(FFrame& Stack, RESULT_DECL);
+    void execCase(FFrame& Stack, RESULT_DECL);
+    void execJump(FFrame& Stack, RESULT_DECL);
+    void execJumpIfNot(FFrame& Stack, RESULT_DECL);
+    void execConditional(FFrame& Stack, RESULT_DECL);
+    void execAssert(FFrame& Stack, RESULT_DECL);
+    void execGotoLabel(FFrame& Stack, RESULT_DECL);
+    void execLet(FFrame& Stack, RESULT_DECL);
+    void execLetBool(FFrame& Stack, RESULT_DECL);
+    void execSelf(FFrame& Stack, RESULT_DECL);
+    void execVirtualFunction(FFrame& Stack, RESULT_DECL);
+    void execFinalFunction(FFrame& Stack, RESULT_DECL);
+    void execGlobalFunction(FFrame& Stack, RESULT_DECL);
+    void execDelegateFunction(FFrame& Stack, RESULT_DECL);
+    void execDelegateProperty(FFrame& Stack, RESULT_DECL);
+    void execLetDelegate(FFrame& Stack, RESULT_DECL);
+    void execStructCmpEq(FFrame& Stack, RESULT_DECL);
+    void execStructCmpNe(FFrame& Stack, RESULT_DECL);
+    void execIntConst(FFrame& Stack, RESULT_DECL);
+    void execFloatConst(FFrame& Stack, RESULT_DECL);
+    void execObjectConst(FFrame& Stack, RESULT_DECL);
+    void execStringConst(FFrame& Stack, RESULT_DECL);
+    void execUnicodeStringConst(FFrame& Stack, RESULT_DECL);
+    void execNameConst(FFrame& Stack, RESULT_DECL);
+    void execRotationConst(FFrame& Stack, RESULT_DECL);
+    void execVectorConst(FFrame& Stack, RESULT_DECL);
+    void execByteConst(FFrame& Stack, RESULT_DECL);
+    void execIntZero(FFrame& Stack, RESULT_DECL);
+    void execIntOne(FFrame& Stack, RESULT_DECL);
+    void execNoObject(FFrame& Stack, RESULT_DECL);
+    void execIntConstByte(FFrame& Stack, RESULT_DECL);
+    void execDynamicCast(FFrame& Stack, RESULT_DECL);
+    void execMetaCast(FFrame& Stack, RESULT_DECL);
+    void execPrimitiveCast(FFrame& Stack, RESULT_DECL);
+    void execInterfaceCast(FFrame& Stack, RESULT_DECL);
+    void execEatReturnValue(FFrame& Stack, RESULT_DECL);
+    void execNew(FFrame& Stack, RESULT_DECL);
+    void execDebugInfo(FFrame& Stack, RESULT_DECL);
+    void execByteToInt(FFrame& Stack, RESULT_DECL);
+    void execByteToBool(FFrame& Stack, RESULT_DECL);
+    void execByteToFloat(FFrame& Stack, RESULT_DECL);
+    void execByteToString(FFrame& Stack, RESULT_DECL);
+    void execIntToByte(FFrame& Stack, RESULT_DECL);
+    void execIntToFloat(FFrame& Stack, RESULT_DECL);
+    void execIntToString(FFrame& Stack, RESULT_DECL);
+    void execBoolToByte(FFrame& Stack, RESULT_DECL);
+    void execBoolToInt(FFrame& Stack, RESULT_DECL);
+    void execBoolToFloat(FFrame& Stack, RESULT_DECL);
+    void execBoolToString(FFrame& Stack, RESULT_DECL);
+    void execFloatToByte(FFrame& Stack, RESULT_DECL);
+    void execFloatToInt(FFrame& Stack, RESULT_DECL);
+    void execFloatToBool(FFrame& Stack, RESULT_DECL);
+    void execFloatToString(FFrame& Stack, RESULT_DECL);
+    void execObjectToBool(FFrame& Stack, RESULT_DECL);
+    void execIntToBool(FFrame& Stack, RESULT_DECL);
+    void execObjectToInterface(FFrame& Stack, RESULT_DECL);
+    void execObjectToString(FFrame& Stack, RESULT_DECL);
+    void execInterfaceToString(FFrame& Stack, RESULT_DECL);
+    void execInterfaceToBool(FFrame& Stack, RESULT_DECL);
+    void execNameToBool(FFrame& Stack, RESULT_DECL);
+    void execNameToString(FFrame& Stack, RESULT_DECL);
+    void execStringToName(FFrame& Stack, RESULT_DECL);
+    void execStringToByte(FFrame& Stack, RESULT_DECL);
+    void execStringToInt(FFrame& Stack, RESULT_DECL);
+    void execStringToBool(FFrame& Stack, RESULT_DECL);
+    void execStringToFloat(FFrame& Stack, RESULT_DECL);
+    void execStringToVector(FFrame& Stack, RESULT_DECL);
+    void execStringToRotator(FFrame& Stack, RESULT_DECL);
+    void execVectorToBool(FFrame& Stack, RESULT_DECL);
+    void execVectorToString(FFrame& Stack, RESULT_DECL);
+    void execVectorToRotator(FFrame& Stack, RESULT_DECL);
+    void execRotatorToBool(FFrame& Stack, RESULT_DECL);
+    void execRotatorToVector(FFrame& Stack, RESULT_DECL);
+    void execRotatorToString(FFrame& Stack, RESULT_DECL);
+    template <INT High> void execHighNative(FFrame& Stack, RESULT_DECL);
 
     void execIsPendingKill(FFrame& Stack, RESULT_DECL);
     void execGetAngularFromDotDist(FFrame& Stack, RESULT_DECL);
@@ -403,6 +554,8 @@ class UObject {
     void execSubtractSubtract_PreInt(FFrame& Stack, RESULT_DECL);
     void execAddAdd_PreInt(FFrame& Stack, RESULT_DECL);
     void execSubtractEqual_IntInt(FFrame& Stack, RESULT_DECL);
+    void execNotEqual_IntInt(FFrame& Stack, RESULT_DECL);
+    void execEqualEqual_IntInt(FFrame& Stack, RESULT_DECL);
     void execAddEqual_IntInt(FFrame& Stack, RESULT_DECL);
     void execDivideEqual_IntFloat(FFrame& Stack, RESULT_DECL);
     void execMultiplyEqual_IntFloat(FFrame& Stack, RESULT_DECL);
@@ -440,6 +593,7 @@ class UObject {
 };
 
 inline UObject* const ANY_PACKAGE = reinterpret_cast<UObject*>(static_cast<intptr_t>(-1));
+inline UObject* const INVALID_OBJECT = ANY_PACKAGE;
 
 template <class T>
 T* Cast(UObject* object)

@@ -101,3 +101,31 @@ void PxcHeightField::SetHoleMaterial(u16 material)
     if ((material & 0x7f) != material)
         InternalError("PxcHeightField::setHoleMaterial: Only the lower seven bits may be set!");
 }
+
+// 82a86550
+void PxcHeightField::GetVertexEdges(u32 vertex, u32* edges, u32& count) const
+{
+    const u32 row = vertex / Columns;
+    const u32 column = vertex - row * Columns;
+    count = 0;
+    if (row > 0)
+        edges[count++] = (vertex - Columns) * 3 + 2;
+    if (column < Columns - 1)
+    {
+        if (row > 0 && !IsFirstDiagonal(vertex - Columns))
+            edges[count++] = (vertex - Columns) * 3 + 1;
+        edges[count++] = vertex * 3;
+        if (row < Rows - 1 && IsFirstDiagonal(vertex))
+            edges[count++] = vertex * 3 + 1;
+    }
+    if (row < Rows - 1)
+        edges[count++] = vertex * 3 + 2;
+    if (column > 0)
+    {
+        if (row < Rows - 1 && !IsFirstDiagonal(vertex - 1))
+            edges[count++] = (vertex - 1) * 3 + 1;
+        edges[count++] = (vertex - 1) * 3;
+        if (row > 0 && IsFirstDiagonal(vertex - Columns - 1))
+            edges[count++] = (vertex - Columns - 1) * 3 + 1;
+    }
+}

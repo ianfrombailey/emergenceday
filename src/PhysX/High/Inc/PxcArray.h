@@ -2,8 +2,11 @@
 #pragma once
 
 #include "PxcBitMap.h"
+#include "PxcMath.h"
 
-// plain data only: elements are moved with memcpy.
+#include <type_traits>
+
+// elements are moved with memcpy and never destroyed.
 template <class T> class PxcArray
 {
 public:
@@ -18,10 +21,16 @@ public:
             return;
         T* data = static_cast<T*>(PXC_ALLOC(capacity * sizeof(T)));
         if (Size)
-            std::memcpy(data, Data, Size * sizeof(T));
+            std::memcpy(static_cast<void*>(data), static_cast<const void*>(Data), Size * sizeof(T));
         PXC_FREE(Data);
         Data = data;
         Capacity = capacity;
+        // elements with a constructor are made for the whole capacity.
+        if constexpr (!std::is_trivially_default_constructible_v<T>)
+        {
+            for (u32 i = Size; i < capacity; ++i)
+                new (&Data[i]) T();
+        }
     }
     // the pointer arrays at 82a70e80: reserves and clears the unused part.
     void ReserveCleared(u32 capacity)
@@ -41,6 +50,20 @@ public:
     }
     void Clear() { Size = 0; }
     void SetSize(u32 size) { Size = size; }
+    // new elements have their first values, or those they had when the array was this long before.
+    void Resize(u32 size)
+    {
+        Size = 0;
+        Reserve(size);
+        Size = size;
+    }
+    // the last element takes the place of the removed one.
+    void RemoveSwap(u32 index)
+    {
+        --Size;
+        if (index != Size)
+            Data[index] = Data[Size];
+    }
     T& operator[](u32 i) { return Data[i]; }
     const T& operator[](u32 i) const { return Data[i]; }
     u32 GetSize() const { return Size; }
@@ -57,7 +80,7 @@ private:
 template <class T> class PxcSet
 {
 public:
-    PxcSet() : Data(static_cast<T*>(PXC_ALLOC(4 * sizeof(T)))), Capacity(4) {}
+    explicit PxcSet(u32 capacity = 4) : Data(static_cast<T*>(PXC_ALLOC(capacity * sizeof(T)))), Capacity(capacity) {}
     ~PxcSet() { PXC_FREE(Data); }
     PxcSet(const PxcSet&) = delete;
     PxcSet& operator=(const PxcSet&) = delete;
@@ -306,11 +329,19 @@ private:
     PxcBitMap Used;          // 20
 };
 
-// direct mapped cache with 128 byte lines. a line is empty when its key is 0.
+// world poses of an atom. Body is the frame the solver works in, the body's pose or the identity.
+struct PxcCachedPose
+{
+    PxcTransform World;    // 0
+    PxcMat34 WorldMatrix;  // 1c
+    PxcMat34 Body;         // 4c
+};
+
+// direct mapped, 128 bytes a line on the console. a line is empty when its key is null.
 struct PxcCacheLine
 {
-    u32 Key;
-    u8 Data[0x7c];
+    const void* Key;     // 0
+    PxcCachedPose Pose;  // 4
 };
 
 class PxcCache
@@ -322,6 +353,8 @@ public:
     PxcCache& operator=(const PxcCache&) = delete;
     void Clear();
     PxcCacheLine& operator[](u32 i) { return Lines[i]; }
+    // count is a power of two. index 0 does not go to line 0.
+    u32 GetLine(u32 index) const { return (index + 1) & (Count - 1); }
 
 private:
     PxcCacheLine* Lines;  // 0

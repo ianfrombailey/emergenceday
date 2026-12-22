@@ -1,4 +1,4 @@
-// height field of the low level library. the triangle queries are not written yet.
+// height field of the low level library. most of the triangle queries are not written yet.
 #pragma once
 
 #include "PxcFoundation.h"
@@ -27,6 +27,9 @@ public:
     void SetColumnScale(float scale);
     void SetHoleMaterial(u16 material);
 
+    // the edges that meet in a vertex, at most 8. a sample owns three: 0 along the column, 1 its diagonal and 2 along the row.
+    void GetVertexEdges(u32 vertex, u32* edges, u32& count) const;
+
     u32 GetRows() const { return Rows; }
     u32 GetColumns() const { return Columns; }
     u32 GetSampleStride() const { return SampleStride; }
@@ -40,6 +43,9 @@ public:
     u16 GetHoleMaterial() const { return HoleMaterial; }
 
 private:
+    // which way the cell of a sample is cut in two.
+    bool IsFirstDiagonal(u32 sample) const { return (static_cast<const u8*>(Samples)[sample * SampleStride + 2] & 1) != 0; }
+
     float HeightScale = 1.0f;             // 4
     float RowScale = 1.0f;                // 8
     float ColumnScale = 1.0f;             // c

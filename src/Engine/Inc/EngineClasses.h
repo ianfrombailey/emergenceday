@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreClasses.h"
+#include "EngineTypes.h"
 
 class AAIController;
 class AActor;
@@ -2994,6 +2995,38 @@ class AActor : public UObject
 {
     DECLARE_CLASS(AActor, UObject, UObject, 0x801, "Engine", "Engine")
 
+    virtual APlayerController* GetAPlayerController() { return nullptr; } // 0x23c
+    virtual AController* GetAController() { return nullptr; } // 0x240
+    virtual APawn* GetAPawn() { return nullptr; } // 0x248
+    UBOOL IsOverlapping(AActor* other, struct FCheckResult* hit = nullptr); // 823214f0
+    UBOOL SuggestTossVelocity(FVector* tossVelocity, const FVector& destination, const FVector& start, FLOAT tossSpeed, FLOAT baseTossZ, FLOAT desiredZPct, const FVector& collisionSize, FLOAT terminalVelocity); // 82392878
+    virtual void GetBoundingCylinder(FLOAT& collisionRadius, FLOAT& collisionHeight); // 0xd4
+    virtual void PostBeginPlay(); // 0x17c, 823a1cc8
+    virtual void SetPhysics(BYTE newPhysics, AActor* newFloor = nullptr, FVector newFloorNormal = FVector{0.f, 0.f, 1.f}); // 0x180, 823be648
+    virtual FLOAT GetGravityZ(); // 0xdc, 823bded8
+    // where a controller goes to reach this actor
+    virtual FVector GetDestination(AController* c); // 0xd8, 82399a60
+    virtual FVector GetCylinderExtent() const; // 0x134, 82320918
+    virtual UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest); // 0x210, 82390900
+    virtual UBOOL TouchReachSucceeded(APawn* p, const FVector& testPosition); // 0x214, 823909e0
+    FBox GetComponentsBoundingBox(UBOOL bNonColliding = 0); // 82321240
+    void eventTouch(AActor* Other, FVector HitLocation, FVector HitNormal); // 82324548
+    APhysicsVolume* GetAPhysicsVolume(); // 823a24a8
+    UBOOL IsOwnedBy(const AActor* other) const { for (const AActor* a = this; a; a = a->Owner) if (a == other) return 1; return 0; }
+    virtual void SetBase(AActor* newBase, FVector newFloor = FVector{0.f, 0.f, 1.f}, UBOOL bNotifyActor = 1, USkeletalMeshComponent* skelComp = nullptr, FName boneName = FName()); // 0x14c, 82321c38
+    virtual void PostScriptDestroyed() {} // 0x138
+    virtual APlayerController* GetTopPlayerController() { return nullptr; } // 0xec, 82790788
+    virtual UBOOL IsPlayerOwned() { return 0; } // 0xf0, 82790788
+    virtual UBOOL IgnoreBlockingBy(const AActor* other) const; // 0xf4, 82322590
+    virtual UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags); // 0x13c, 82322e88
+    virtual UBOOL IgnoresPlayersOnly() { return 0; } // 0x15c, 82790788
+    virtual UBOOL DelayScriptReplication(FLOAT lastFullUpdateTime) { return 0; } // 0x164, 82790788
+    virtual AActor* AssociatedLevelGeometry(); // 0x208, 823a3ee0
+    virtual UBOOL IsBrush() const { return 0; } // 0x234, 82790788
+    UBOOL IsBlockedBy(const AActor* other, const UPrimitiveComponent* primitive) const; // 82322418
+    UBOOL IsEncroacher() const;
+    void SetCollisionSize(FLOAT radius, FLOAT height); // 82320f68
+    UBOOL TestCanSeeMe(APlayerController* viewer); // 8238d2a8
     TArray<class UActorComponent*> Components{NoInit};
     TArray<class UActorComponent*> AllComponents{NoInit};
     BYTE Physics;
@@ -3187,12 +3220,45 @@ class AActor : public UObject
     void execFinishAnim(FFrame& Stack, RESULT_DECL);
     void execSleep(FFrame& Stack, RESULT_DECL);
     void execConsoleCommand(FFrame& Stack, RESULT_DECL);
+    void execPollSleep(FFrame& Stack, RESULT_DECL);
+    void execPollFinishAnim(FFrame& Stack, RESULT_DECL);
 };
 
 class UAnimNode : public UObject
 {
     DECLARE_CLASS(UAnimNode, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent); // 0xd0, 823d5f40
+    // the anim sets of the component changed: looks the sequences up again
+    virtual void AnimSetsUpdated(); // 0xd4, 823d5f90
+    virtual void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) {} // 0xd8
+    virtual UBOOL CanBlendTo() { return 1; } // 0xdc
+    virtual UBOOL CanBlendOutFrom() { return 1; } // 0xe0
+    virtual void BuildTickArray(TArray<UAnimNode*>& outTickArray) {} // 0xe4
+    virtual void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion); // 0xe8, 823d6108
+    virtual void OnBecomeRelevant(); // 0xec, 823d5ea0
+    virtual void OnCeaseRelevant(); // 0xf0, 823d5ef0
+    virtual void SetAnim(FName sequence) {} // 0xf4
+    virtual void SetPosition(FLOAT newTime, UBOOL bFireNotifies) {} // 0xf8
+    virtual FIntPoint GetConnectionLocation(INT connType, INT connIndex); // 0x100, 823d3580
+    virtual INT GetNumSliders() const { return 0; } // 0x104
+    virtual INT GetSliderType(INT sliderIndex) const { return 0; } // 0x108
+    virtual FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) { return 0.f; } // 0x10c
+    virtual void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) {} // 0x110
+    virtual FString GetSliderDrawValue(INT sliderIndex) { return FString(); } // 0x114
+    virtual void GetNodesInternal(TArray<UAnimNode*>& nodes); // 0x118, 823d62e0
+    virtual void PlayAnim(UBOOL bLoop, FLOAT rate, FLOAT startTime) {} // 0xc8
+    virtual void StopAnim() {} // 0xcc
+    void GetNodes(TArray<UAnimNode*>& nodes);
+    void GetNodesByClass(TArray<UAnimNode*>& nodes, UClass* baseClass);
+    void GetAnimSeqNodes(TArray<UAnimNodeSequence*>& nodes, FName synchGroup = NAME_None);
+    UAnimNode* FindAnimNode(FName nodeName);
+    UBOOL IsChildOf(UAnimNode* node);
+    UBOOL GetCachedResults(TArray<FBoneAtom>& outAtoms, FBoneAtom& outRootMotionDelta, INT& bOutHasRootMotion);
+    void SaveCachedResults(const TArray<FBoneAtom>& newAtoms, const FBoneAtom& newRootMotionDelta, INT bNewHasRootMotion);
+    static INT CurrentSearchTag; // 82bfa1bc
+    static UBOOL bNodeSearching; // 82bfa1b8
+    static constexpr INT ConnectorOffset = 10;
     class USkeletalMeshComponent* SkelComponent;
     TArray<class UAnimNodeBlendBase*> ParentNodes{NoInit};
     FName NodeName{NoInit};
@@ -3239,6 +3305,8 @@ class UPrimitiveComponent : public UActorComponent
 {
     DECLARE_CLASS(UPrimitiveComponent, UActorComponent, UObject, 0x101, "Engine", "Engine")
 
+    // true when nothing of the component is on the way from start to end
+    virtual UBOOL LineCheck(FCheckResult& result, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags); // 0x12c
     void* SceneInfo;
     INT DetachFence;
     FLOAT LocalToWorldDeterminant;
@@ -3395,6 +3463,9 @@ class USurface : public UObject
 {
     DECLARE_CLASS(USurface, UObject, UObject, 0x1, "Engine", "Engine")
 
+
+    void execGetSurfaceHeight(FFrame& Stack, RESULT_DECL);
+    void execGetSurfaceWidth(FFrame& Stack, RESULT_DECL);
 };
 
 class UTexture : public USurface
@@ -3629,6 +3700,51 @@ class AController : public AActor
 {
     DECLARE_CLASS(AController, AActor, UObject, 0x801, "Engine", "Engine")
 
+    virtual UBOOL LocalPlayerController(); // 0x288, 82396238
+    virtual void RouteCache_Empty(); // 0x28c, 8239b580
+    virtual void RouteCache_AddItem(ANavigationPoint* nav); // 0x290, 8239b5b0
+    virtual void RouteCache_RemoveItem(ANavigationPoint* nav); // 0x298, 8239b640
+    virtual void EndClimbLadder(); // 0x2a0, 82398b90
+    virtual UBOOL CanSee(APawn* other, UBOOL bMaySkipChecks = 0); // 0x2b4, 8239a150
+    virtual UBOOL LineOfSightTo(AActor* other, INT useLOSFlag = 0, FVector* location = nullptr); // 0x2b8, 8239a958
+    virtual UReachSpec* GetNextRoutePath(ANavigationPoint* navTarget); // 0x2c4, 823999d0
+    virtual UBOOL IsLocalPlayerController() { return 0; } // 0x2d4
+    virtual UBOOL WantsLedgeCheck(); // 0x2d8, 82396358
+    virtual UBOOL StopAtLedge(); // 0x2dc, 82396548
+    virtual void PostPollMove() {} // 0x2e0
+    virtual AActor* GetViewTarget(); // 0x2e4, 8239a4a0
+    virtual void NotifyJumpApex(); // 0x318, 8239bcb8
+    // forgets the paths that lead through a level that goes away
+    virtual void ClearCrossLevelPaths(ULevel* level); // 0x31c, 82396058
+    UBOOL CanSeeByPoints(FVector viewLocation, FVector testLocation, FRotator viewRotation); // 82397178
+    APawn* PickTarget(UClass* targetClass, FLOAT& bestAim, FLOAT& bestDist, FVector fireDir, FVector projStart, FLOAT maxRange); // 823973d0
+    UBOOL ActorReachable(AActor* actor); // 823981e0
+    AActor* FindPath(const FVector& point, AActor* goal, UBOOL bWeightDetours, FLOAT maxPathLength, UBOOL bReturnPartial); // 823982e0
+    AActor* FindPathToIntercept(APawn* target, AActor* routeGoal, UBOOL bWeightDetours, FLOAT maxPathLength, UBOOL bReturnPartial); // 823983a8
+    AActor* SetPath(UBOOL bInitialPath = 1); // 8239b328
+    void SetPathLane(FLOAT pathOffset); // 82398c60
+    void eventLongFall();
+    AController* GetAController() override { return this; } // 82482408
+    virtual UBOOL CanHear(const FVector& noiseLocation, FLOAT loudness, AActor* other, FName noiseType); // 0x2ac, 8239aee0
+    virtual UBOOL ShouldCheckVisibilityOf(AController* other); // 0x2b0, 8239b220
+    virtual void UpdateEnemyInfo(APawn* enemy) {} // 0x2e8
+    virtual void AdjustFromWall(FVector hitNormal, AActor* hitActor) {} // 0x2c8
+    void ShowSelf(); // 8239b0d8
+    AActor* HandleSpecial(AActor* bestPath); // 8239b6a0
+    virtual UReachSpec* PrepareForMove(ANavigationPoint* navTarget, UReachSpec* path); // 0x2c0, 82399988
+    virtual FVector DesiredDirection(); // 0x2fc, 821a8978
+    virtual void JumpOverWall(FVector wallNormal); // 0x2ec, 8239b8a8
+    virtual void UpdatePawnRotation(); // 0x2f0, 8239bee8
+    virtual FRotator SetRotationRate(FLOAT deltaTime); // 0x2f8, 8239c0b8
+    virtual void rePollMoveToward(); // 0x320, 82399a80
+    void PostBeginPlay() override; // 8239be20
+    void eventNotifyMissedJump();
+    void eventMoveUnreachable(FVector AttemptedDest, AActor* AttemptedTarget);
+    virtual void SetAdjustLocation(FVector location) {} // 0x2d0, 82482408
+    void eventHearNoise(FLOAT Loudness, AActor* NoiseMaker, FName NoiseType);
+    virtual UBOOL Tick(FLOAT deltaSeconds, INT tickType); // 0x10c, 823cb2d8
+    virtual void RouteCache_InsertItem(ANavigationPoint* nav, INT idx); // 0x294
+    virtual void RouteCache_RemoveIndex(INT idx, INT count); // 0x29c
     class APawn* Pawn;
     class APlayerReplicationInfo* PlayerReplicationInfo;
     INT PlayerNum;
@@ -3711,6 +3827,10 @@ class AController : public AActor
     void execRouteCache_AddItem(FFrame& Stack, RESULT_DECL);
     void execRouteCache_Empty(FFrame& Stack, RESULT_DECL);
     void execIsLocalPlayerController(FFrame& Stack, RESULT_DECL);
+    void execPollMoveTo(FFrame& Stack, RESULT_DECL);
+    void execPollMoveToward(FFrame& Stack, RESULT_DECL);
+    void execPollFinishRotation(FFrame& Stack, RESULT_DECL);
+    void execPollWaitForLanding(FFrame& Stack, RESULT_DECL);
 };
 
 class UCylinderComponent : public UPrimitiveComponent
@@ -3727,6 +3847,13 @@ class APlayerController : public AController
 {
     DECLARE_CLASS(APlayerController, AController, UObject, 0x804, "Engine", "Game")
 
+    APlayerController* GetAPlayerController() override { return this; } // 82482408
+    UBOOL IsLocalPlayerController() override; // 823962d0
+    UBOOL WantsLedgeCheck() override; // 82396510
+    // tells the old and the new view target, and the client
+    void ChangeViewTarget(AActor* newViewTarget); // 8239a4b8
+    INT FindStairRotation(FLOAT deltaTime); // 823979a0
+    void eventClientSetViewTarget(AActor* A, FLOAT TransitionTime); // 8239c7f0
     class UPlayer* Player;
     class ACamera* PlayerCamera;
     class UClass* CameraClass;
@@ -3848,6 +3975,7 @@ class APlayerController : public AController
     void execGetServerNetworkAddress(FFrame& Stack, RESULT_DECL);
     void execGetPlayerNetworkAddress(FFrame& Stack, RESULT_DECL);
     void execSetNetSpeed(FFrame& Stack, RESULT_DECL);
+    void execConsoleCommand(FFrame& Stack, RESULT_DECL);
 };
 
 class UMusicTrackDataStructures : public UObject
@@ -3860,6 +3988,11 @@ class UReachSpec : public UObject
 {
     DECLARE_CLASS(UReachSpec, UObject, UObject, 0x0, "Engine", "Engine")
 
+    virtual INT CostFor(APawn* p); // 0xc8, 823b3920
+    virtual void PrepareForMove(AController* c); // 0xd0, 823b43d0
+    UBOOL IsOnPath(const FVector& testLocation, FLOAT collisionRadius); // 823b5730
+    // false when the box reaches into the cylinder of the path
+    UBOOL NavigationOverlapCheck(const FBox& box); // 823b53f0
     void* NavOctreeObject;
     INT Distance;
     class ANavigationPoint* Start;
@@ -3876,6 +4009,9 @@ class UReachSpec : public UObject
     BITFIELD bSkipPrune : 1;
     FName ForcedPathSizeName{NoInit};
     class AActor* BlockedBy;
+
+    void execAdjustedCostFor(FFrame& Stack, RESULT_DECL);
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UAdvancedReachSpec : public UReachSpec
@@ -3890,6 +4026,8 @@ class AAIController : public AController
 {
     DECLARE_CLASS(AAIController, AController, UObject, 0x0, "Engine", "Engine")
 
+    void AdjustFromWall(FVector hitNormal, AActor* hitActor) override; // 8239bd08
+    void SetAdjustLocation(FVector location) override; // 8239bdd8
     BITFIELD bHunting : 1;
     BITFIELD bAdjustFromWalls : 1;
     BITFIELD bReverseScriptedRoute : 1;
@@ -4087,6 +4225,7 @@ class UAnimSequence : public UObject
 {
     DECLARE_CLASS(UAnimSequence, UObject, UObject, 0x0, "Engine", "Engine")
 
+    void GetBoneAtom(FBoneAtom& outAtom, INT trackIndex, UBOOL bLooping, UBOOL bUseRawData, FLOAT time) const;
     FName SequenceName{NoInit};
     TArray<FAnimNotifyEvent> Notifies{NoInit};
     FLOAT SequenceLength;
@@ -4145,14 +4284,57 @@ class UAnimNodeBlendBase : public UAnimNode
 {
     DECLARE_CLASS(UAnimNodeBlendBase, UAnimNode, UObject, 0x1, "Engine", "Engine")
 
+    void PlayAnim(UBOOL bLoop, FLOAT rate, FLOAT startTime) override;
+    void StopAnim() override;
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void AnimSetsUpdated() override;
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    void BuildTickArray(TArray<UAnimNode*>& outTickArray) override;
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
+    FIntPoint GetConnectionLocation(INT connType, INT connIndex) override;
+    void GetNodesInternal(TArray<UAnimNode*>& nodes) override;
+    virtual void SetChildTotalWeight(INT childIndex, FLOAT totalWeight); // 0x11c, 823d6a88
+    virtual void OnChildAnimEnd(UAnimNodeSequence* child, FLOAT playedTime, FLOAT excessTime); // 0x120, 823d7d68
+    virtual void OnAddChild(INT childIndex); // 0x124, 823d8020
+    virtual void OnRemoveChild(INT childIndex); // 0x128, 823d8020
+    virtual void RenameChildConnectors(); // 0x12c, 823d7ec0
+    // the pose of a child with the left and right bones swapped
+    void GetMirroredBoneAtoms(TArray<FBoneAtom>& atoms, INT childIndex, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion);
     TArray<FAnimBlendChild> Children{NoInit};
     BITFIELD bFixNumChildren : 1;
+
+    void execStopAnim(FFrame& Stack, RESULT_DECL);
+    void execPlayAnim(FFrame& Stack, RESULT_DECL);
 };
 
 class UAnimNodeAimOffset : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeAimOffset, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void PostLoad() override;
+    void PostEditChange(UProperty* property) override;
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
+    INT GetNumSliders() const override { return 1; }
+    INT GetSliderType(INT sliderIndex) const override { return 1; }
+    FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override;
+    void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override;
+    FString GetSliderDrawValue(INT sliderIndex) override;
+    virtual void SetActiveProfileByName(FName profileName); // 0x130, 823df598
+    virtual void SetActiveProfileByIndex(INT profileIndex); // 0x134, 823df620
+    virtual FVector2D GetAim() { return Aim; } // 0x138, 823d55a0
+    virtual void PostAimProcessing(FVector2D& aim) {} // 0x13c
+    FAimOffsetProfile* GetCurrentProfile();
+    FAimTransform* GetAimTransform(INT componentIndex, INT aimDir);
+    FRotator* GetBoneAimRotation(INT componentIndex, INT aimDir);
+    FQuat* GetBoneAimQuaternion(INT componentIndex, INT aimDir);
+    FVector* GetBoneAimTranslation(INT componentIndex, INT aimDir);
+    void ConvertAimRotation(INT componentIndex, INT aimDir);
+    void UpdateListOfRequiredBones();
+    void BakeOffsetsFromAnimations();
+    void ExtractOffsets(const TArray<FBoneAtom>& refAtoms, const TArray<FBoneAtom>& atoms, INT aimDir);
+    INT GetComponentIdxFromBoneIdx(INT boneIndex);
+    UBOOL ExtractAnimationData(UAnimNodeSequence* sequence, TArray<FBoneAtom>& atoms);
     FVector2D Aim;
     FVector2D AngleOffset;
     BITFIELD bForceAimDir : 1;
@@ -4184,6 +4366,12 @@ class UAnimNodeBlend : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeBlend, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    INT GetNumSliders() const override { return 1; }
+    FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override;
+    void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override;
+    FString GetSliderDrawValue(INT sliderIndex) override;
+    void SetBlendTarget(FLOAT blendTarget, FLOAT blendTime);
     FLOAT Child2Weight;
     FLOAT Child2WeightTarget;
     FLOAT BlendTimeToGo;
@@ -4195,6 +4383,14 @@ class UAnimNodeBlendByAim : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeBlendByAim, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    INT GetNumSliders() const override { return 1; }
+    INT GetSliderType(INT sliderIndex) const override { return 1; }
+    FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override;
+    void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override;
+    FString GetSliderDrawValue(INT sliderIndex) override;
+    virtual FVector2D GetAim() { return Aim; } // 0x130, 823d55a0
+    void UpdateAim();
     FVector2D Aim;
     FVector2D HorizontalRange;
     FVector2D VerticalRange;
@@ -4220,6 +4416,12 @@ class UAnimNodeBlendList : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeBlendList, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    void OnAddChild(INT childIndex) override;
+    void OnRemoveChild(INT childIndex) override;
+    virtual void SetActiveChild(INT childIndex, FLOAT blendTime); // 0x130, 823da3c8
+    void InitTargetWeight();
     TArray<FLOAT> TargetWeight{NoInit};
     FLOAT BlendTimeToGo;
     INT ActiveChildIndex;
@@ -4232,6 +4434,7 @@ class UAnimNodeBlendByBase : public UAnimNodeBlendList
 {
     DECLARE_CLASS(UAnimNodeBlendByBase, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
     BYTE Type;
     FName ActorTag{NoInit};
     class UClass* ActorClass;
@@ -4241,18 +4444,23 @@ class UAnimNodeBlendByPhysics : public UAnimNodeBlendList
 {
     DECLARE_CLASS(UAnimNodeBlendByPhysics, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
 };
 
 class UAnimNodeBlendByPosture : public UAnimNodeBlendList
 {
     DECLARE_CLASS(UAnimNodeBlendByPosture, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
 };
 
 class UAnimNodeBlendBySpeed : public UAnimNodeBlendList
 {
     DECLARE_CLASS(UAnimNodeBlendBySpeed, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    void OnBecomeRelevant() override;
+    virtual FLOAT CalcSpeed(); // 0x134, 823da880
     FLOAT Speed;
     INT LastChannel;
     FLOAT BlendUpTime;
@@ -4266,6 +4474,7 @@ class UAnimNodeBlendDirectional : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeBlendDirectional, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
     FLOAT DirDegreesPerSecond;
     FLOAT DirAngle;
 };
@@ -4274,6 +4483,11 @@ class UAnimNodeBlendMultiBone : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeBlendMultiBone, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
+    void PostEditChange(UProperty* property) override;
+    void SetChildTotalWeight(INT childIndex, FLOAT totalWeight) override;
+    virtual void SetTargetStartBone(INT targetIndex, FName startBoneName, FLOAT perBoneIncrease = 1.f); // 0x130, 823dbe10
     TArray<FChildBoneBlendInfo> BlendTargetList{NoInit};
     TArray<BYTE> SourceRequiredBones{NoInit};
 
@@ -4284,6 +4498,11 @@ class UAnimNodeBlendPerBone : public UAnimNodeBlend
 {
     DECLARE_CLASS(UAnimNodeBlendPerBone, UAnimNodeBlend, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
+    void PostEditChange(UProperty* property) override;
+    void SetChildTotalWeight(INT childIndex, FLOAT totalWeight) override;
+    void BuildWeightList();
     BITFIELD bForceLocalSpaceBlend : 1;
     TArray<FName> BranchStartBoneName{NoInit};
     TArray<FLOAT> Child2PerBoneWeight{NoInit};
@@ -4297,6 +4516,10 @@ class UAnimNodeCrossfader : public UAnimNodeBlend
 {
     DECLARE_CLASS(UAnimNodeCrossfader, UAnimNodeBlend, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    // the child that is shown or blended to
+    UAnimNodeSequence* GetActiveChild();
     FName DefaultAnimSeqName{NoInit};
     BITFIELD bDontBlendOutOneShot : 1;
     FLOAT PendingBlendOutTimeOneShot;
@@ -4311,6 +4534,7 @@ class UAnimNodeMirror : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeMirror, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
     BITFIELD bEnableMirroring : 1;
 };
 
@@ -4318,6 +4542,9 @@ class UAnimNodePlayCustomAnim : public UAnimNodeBlend
 {
     DECLARE_CLASS(UAnimNodePlayCustomAnim, UAnimNodeBlend, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    INT GetNumSliders() const override { return 0; }
+    FLOAT PlayCustomAnim(FName animName, FLOAT rate, FLOAT blendInTime, FLOAT blendOutTime, UBOOL bLoop, UBOOL bOverride);
     BITFIELD bIsPlayingCustomAnim : 1;
     FLOAT CustomPendingBlendOutTime;
 
@@ -4330,6 +4557,28 @@ class UAnimNodeSequence : public UAnimNode
 {
     DECLARE_CLASS(UAnimNodeSequence, UAnimNode, UObject, 0x0, "Engine", "Engine")
 
+    void PlayAnim(UBOOL bLoop, FLOAT rate, FLOAT startTime) override;
+    void StopAnim() override;
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void AnimSetsUpdated() override;
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
+    void SetAnim(FName sequence) override;
+    void SetPosition(FLOAT newTime, UBOOL bFireNotifies) override;
+    INT GetNumSliders() const override { return 1; }
+    FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override;
+    void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override;
+    FString GetSliderDrawValue(INT sliderIndex) override;
+    virtual FLOAT GetNormalizedPosition(); // 0x11c, 823d2160
+    virtual FLOAT GetGlobalPlayRate(); // 0x120, 823d21a8
+    virtual FLOAT GetAnimPlaybackLength(); // 0x124, 823d21c8
+    virtual FLOAT GetTimeLeft(); // 0x128, 823d2238
+    virtual void OnAnimEnd(FLOAT playedTime, FLOAT excessTime); // 0x12c, 823d0a18
+    void AdvanceBy(FLOAT moveDelta, FLOAT deltaSeconds, UBOOL bFireNotifies);
+    void IssueNotifies(FLOAT deltaTime);
+    void GetAnimationPose(UAnimSequence* sequence, INT& linkupIndex, TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion);
+    // takes the movement of the root out of its atom, as the options per axis say
+    void ExtractRootMotion(UAnimSequence* sequence, const INT& trackIndex, FBoneAtom& rootAtom, FBoneAtom& rootMotionDelta, INT& bHasRootMotion);
     FName AnimSeqName{NoInit};
     FLOAT Rate;
     BITFIELD bPlaying : 1;
@@ -4359,12 +4608,17 @@ class UAnimNodeSequence : public UAnimNode
     void execGetNormalizedPosition(FFrame& Stack, RESULT_DECL);
     void execSetPosition(FFrame& Stack, RESULT_DECL);
     void execSetAnim(FFrame& Stack, RESULT_DECL);
+    void execStopAnim(FFrame& Stack, RESULT_DECL);
+    void execPlayAnim(FFrame& Stack, RESULT_DECL);
 };
 
 class UAnimNodeRandom : public UAnimNodeBlendList
 {
     DECLARE_CLASS(UAnimNodeRandom, UAnimNodeBlendList, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void OnChildAnimEnd(UAnimNodeSequence* child, FLOAT playedTime, FLOAT excessTime) override;
+    virtual void PlayPendingAnimation(UAnimNodeSequence* finishedChild); // 0x134, 823e07b8
     TArray<FRandomAnimInfo> RandomInfo{NoInit};
 };
 
@@ -4372,6 +4626,8 @@ class UAnimNodeScalePlayRate : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeScalePlayRate, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    virtual FLOAT GetScaleValue(); // 0x130, 823d4aa0
     FLOAT ScaleByValue;
 };
 
@@ -4379,6 +4635,7 @@ class UAnimNodeScaleRateBySpeed : public UAnimNodeScalePlayRate
 {
     DECLARE_CLASS(UAnimNodeScaleRateBySpeed, UAnimNodeScalePlayRate, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT GetScaleValue() override;
     FLOAT BaseSpeed;
 };
 
@@ -4386,6 +4643,10 @@ class UAnimNodeSequenceBlendBase : public UAnimNodeSequence
 {
     DECLARE_CLASS(UAnimNodeSequenceBlendBase, UAnimNodeSequence, UObject, 0x1, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void AnimSetsUpdated() override;
+    void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
+    void CheckAnimsUpToDate();
     TArray<FAnimBlendInfo> Anims{NoInit};
 };
 
@@ -4393,12 +4654,26 @@ class UAnimNodeSlot : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeSlot, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void RenameChildConnectors() override;
+    virtual void MAT_SetAnimPosition(INT channelIndex, FName sequence, FLOAT position, UBOOL bFireNotifies); // 0x130, 823e11c8
+    virtual void MAT_SetAnimWeights(const FAnimSlotInfo& slotInfo); // 0x134, 823e1278
 };
 
 class UAnimNodeSynch : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimNodeSynch, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void PostLoad() override;
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    void AddNodeToGroup(UAnimNodeSequence* node, FName groupName);
+    void RemoveNodeFromGroup(UAnimNodeSequence* node, FName groupName);
+    void ForceRelativePosition(FName groupName, FLOAT relativePosition);
+    FLOAT GetRelativePosition(FName groupName);
+    UAnimNodeSequence* GetMasterNodeOfGroup(FName groupName);
+    void RepopulateGroups();
+    void UpdateMasterNodeForGroup(FSynchGroup& group);
     TArray<FSynchGroup> Groups{NoInit};
 
     void execSetGroupRateScale(FFrame& Stack, RESULT_DECL);
@@ -4413,6 +4688,7 @@ class UAnimNotify : public UObject
 {
     DECLARE_CLASS(UAnimNotify, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual void Notify(UAnimNodeSequence* nodeSequence) {} // 0xc8
 };
 
 class UAnimNotify_Footstep : public UAnimNotify
@@ -4448,6 +4724,8 @@ class UAnimSet : public UObject
 {
     DECLARE_CLASS(UAnimSet, UObject, UObject, 0x0, "Engine", "Engine")
 
+    // the index of the bone to track table for the mesh. makes it when there is none.
+    INT GetMeshLinkupIndex(USkeletalMesh* mesh);
     BITFIELD bAnimRotationOnly : 1;
     TArray<FName> TrackBoneNames{NoInit};
     TArray<class UAnimSequence*> Sequences{NoInit};
@@ -4460,6 +4738,15 @@ class UAnimTree : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UAnimTree, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
+    void InitAnim(USkeletalMeshComponent* meshComp, UAnimNodeBlendBase* parent) override;
+    void PostEditChange(UProperty* property) override;
+    void GetSkelControls(TArray<class USkelControlBase*>& controls);
+    void GetMorphNodes(TArray<class UMorphNodeBase*>& nodes);
+    void InitTreeMorphNodes(USkeletalMeshComponent* component);
+    class USkelControlBase* FindSkelControl(FName controlName);
+    class UMorphNodeBase* FindMorphNode(FName nodeName);
+    // a new tree with copies of all nodes and controls
+    UAnimTree* CopyAnimTree(UObject* outer);
     TArray<class UMorphNodeBase*> RootMorphNodes{NoInit};
     TArray<FSkelControlListHead> SkelControlLists{NoInit};
     INT MorphConnDrawY;
@@ -4527,6 +4814,7 @@ class AVolume : public ABrush
 {
     DECLARE_CLASS(AVolume, ABrush, UObject, 0x800, "Engine", "Engine")
 
+    UBOOL Encompasses(FVector point); // 823c6730
     class AActor* AssociatedActor;
     INT LocationPriority;
     FString LocationName{NoInit};
@@ -4555,6 +4843,8 @@ class ANavigationPoint : public AActor
 {
     DECLARE_CLASS(ANavigationPoint, AActor, UObject, 0x0, "Engine", "Engine")
 
+    UReachSpec* GetReachSpecTo(ANavigationPoint* nav); // 823a3e88
+    UBOOL eventSuggestMovePreparation(APawn* Other); // 8239c858
     BITFIELD bEndPoint : 1;
     BITFIELD bTransientEndPoint : 1;
     BITFIELD bHideEditorPaths : 1;
@@ -4893,6 +5183,7 @@ class UCeilingReachSpec : public UReachSpec
 
 
     void execAdjustedCostFor(FFrame& Stack, RESULT_DECL);
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UCheatManager : public UObject
@@ -4936,6 +5227,7 @@ class UInteraction : public UUIRoot
     void execInputChar(FFrame& Stack, RESULT_DECL);
     void execInputAxis(FFrame& Stack, RESULT_DECL);
     void execInputKey(FFrame& Stack, RESULT_DECL);
+    void execInit(FFrame& Stack, RESULT_DECL);
 };
 
 class UConsole : public UInteraction
@@ -5036,6 +5328,7 @@ class UUIScreenObject : public UUIRoot
     void execRemovePlayerData(FFrame& Stack, RESULT_DECL);
     void execCreatePlayerData(FFrame& Stack, RESULT_DECL);
     void execIsInitialized(FFrame& Stack, RESULT_DECL);
+    void execCanAcceptFocus(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIComponent : public UComponent
@@ -5131,6 +5424,8 @@ class USequenceOp : public USequenceObject
     void execGetObjectVars(FFrame& Stack, RESULT_DECL);
     void execGetLinkedObjects(FFrame& Stack, RESULT_DECL);
     void execHasLinkedOps(FFrame& Stack, RESULT_DECL);
+    void execPublishLinkedVariableValues(FFrame& Stack, RESULT_DECL);
+    void execPopulateLinkedVariableValues(FFrame& Stack, RESULT_DECL);
 };
 
 class USequenceEvent : public USequenceOp
@@ -5167,6 +5462,8 @@ class UUIEvent : public USequenceEvent
     void execActivateUIEvent(FFrame& Stack, RESULT_DECL);
     void execConditionalActivateUIEvent(FFrame& Stack, RESULT_DECL);
     void execCanBeActivated(FFrame& Stack, RESULT_DECL);
+    void execGetOwnerScene(FFrame& Stack, RESULT_DECL);
+    void execGetOwner(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIEvent_State : public UUIEvent
@@ -5214,6 +5511,7 @@ class ACoverGroup : public AInfo
 
     void execToggleGroup(FFrame& Stack, RESULT_DECL);
     void execEnableGroup(FFrame& Stack, RESULT_DECL);
+    void execDisableGroup(FFrame& Stack, RESULT_DECL);
 };
 
 class UCoverMeshComponent : public UStaticMeshComponent
@@ -5231,6 +5529,12 @@ class ACoverLink : public ANavigationPoint
 {
     DECLARE_CLASS(ACoverLink, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    FVector GetSlotLocation(INT slotIdx); // 823a7848
+    FRotator GetSlotRotation(INT slotIdx); // 823a7968
+    void GetSlotActions(INT slotIdx, TArray<BYTE>& actions); // 823ac3e0
+    virtual UBOOL HasFireLinkTo(INT slotIdx, const FCoverInfo& chkCover); // 0x2cc, 823ac208
+    UBOOL IsExposedTo(INT slotIdx, FCoverInfo chkSlot); // 823ac358
+    UBOOL IsValidClaim(AController* chkClaim, INT slotIdx, UBOOL bSkipTeamCheck, UBOOL bSkipOverlapCheck); // 823ac4a8
     TArray<FCoverSlot> Slots{NoInit};
     TArray<class AController*> Claims{NoInit};
     BITFIELD bDisabled : 1;
@@ -5299,12 +5603,16 @@ class UForcedReachSpec : public UReachSpec
 {
     DECLARE_CLASS(UForcedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UCoverSlipReachSpec : public UForcedReachSpec
 {
     DECLARE_CLASS(UCoverSlipReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class ACoverSlotMarker : public ANavigationPoint
@@ -5330,6 +5638,8 @@ class UUIDataStore : public UUIDataProvider
     FName Tag{NoInit};
     TArray<FScriptDelegate> RefreshSubscriberNotifies{NoInit};
     FScriptDelegate __OnRefreshDataStore__Delegate{NoInit};
+
+    void execOnCommit(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIDataStore_GameState : public UUIDataStore
@@ -5610,6 +5920,8 @@ class APhysicsVolume : public AVolume
 {
     DECLARE_CLASS(APhysicsVolume, AVolume, UObject, 0x800, "Engine", "Engine")
 
+    virtual UBOOL WillHurt(APawn* p); // 0x294, 8238f3e0
+    FLOAT GetGravityZ() override; // 823bdeb0
     FVector ZoneVelocity;
     FLOAT GroundFriction;
     FLOAT TerminalVelocity;
@@ -5630,6 +5942,8 @@ class APhysicsVolume : public AVolume
     FLOAT MaxDampingForce;
     class AInfo* PainTimer;
     class APhysicsVolume* NextPhysicsVolume;
+
+    void execGetGravityZ(FFrame& Stack, RESULT_DECL);
 };
 
 class ADefaultPhysicsVolume : public APhysicsVolume
@@ -6171,6 +6485,13 @@ class UEngine : public USubsystem
     FLOAT DepthBias;
     INT MinShadowResolution;
     INT MaxShadowResolution;
+
+    void execGetAdditionalFont(FFrame& Stack, RESULT_DECL);
+    void execGetLargeFont(FFrame& Stack, RESULT_DECL);
+    void execGetMediumFont(FFrame& Stack, RESULT_DECL);
+    void execGetSmallFont(FFrame& Stack, RESULT_DECL);
+    void execGetTinyFont(FFrame& Stack, RESULT_DECL);
+    void execGetCurrentWorldInfo(FFrame& Stack, RESULT_DECL);
 };
 
 class UFaceFXAnimSet : public UObject
@@ -6212,6 +6533,7 @@ class AFileWriter : public AInfo
 
     void execLogf(FFrame& Stack, RESULT_DECL);
     void execOpenFile(FFrame& Stack, RESULT_DECL);
+    void execCloseFile(FFrame& Stack, RESULT_DECL);
 };
 
 class AFileLog : public AFileWriter
@@ -6224,6 +6546,9 @@ class UFloorToCeilingReachSpec : public UForcedReachSpec
 {
     DECLARE_CLASS(UFloorToCeilingReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execAdjustedCostFor(FFrame& Stack, RESULT_DECL);
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UForceFeedbackManager : public UObject
@@ -6265,6 +6590,8 @@ class UGameEngine : public UEngine
     TArray<FLevelStreamingStatus> PendingLevelStreamingStatusUpdates{NoInit};
     TArray<class UObjectReferencer*> ObjectReferencers{NoInit};
     TArray<FPerMapPackagesInfo> PerMapPackagesToLoad{NoInit};
+
+    void execGetOnlineSubsystem(FFrame& Stack, RESULT_DECL);
 };
 
 class AGameInfo : public AInfo
@@ -6401,6 +6728,12 @@ class UUISceneClient : public UUIRoot
     class UDataStoreClient* DataStoreManager;
     class UMaterialInstanceConstant* OpacityParameter;
     FName OpacityParameterName{NoInit};
+
+    void execChangeMouseCursor(FFrame& Stack, RESULT_DECL);
+    void execSetMousePosition(FFrame& Stack, RESULT_DECL);
+    void execCloseScene(FFrame& Stack, RESULT_DECL);
+    void execOpenScene(FFrame& Stack, RESULT_DECL);
+    void execInitializeScene(FFrame& Stack, RESULT_DECL);
 };
 
 class UGameUISceneClient : public UUISceneClient
@@ -6415,6 +6748,13 @@ class UGameUISceneClient : public UUISceneClient
     class UTexture* DefaultUITexture[3];
     BITFIELD bRenderDebugInfo : 1;
     FMap_Mirror InitialPressedKeys;
+
+    void execCanUnpauseInternalUI(FFrame& Stack, RESULT_DECL);
+    void execRequestInputProcessingUpdate(FFrame& Stack, RESULT_DECL);
+    void execFindSceneByTag(FFrame& Stack, RESULT_DECL);
+    void execCreateTransientWidget(FFrame& Stack, RESULT_DECL);
+    void execCreateScene(FFrame& Stack, RESULT_DECL);
+    void execGetTransientScene(FFrame& Stack, RESULT_DECL);
 };
 
 class UGameViewportClient : public UObject
@@ -6444,6 +6784,9 @@ class UGameViewportClient : public UObject
     BYTE Default3PSplitType;
     BITFIELD : 0;
     BITFIELD bDisableWorldRendering : 1;
+
+    void execGetViewportSize(FFrame& Stack, RESULT_DECL);
+    void execConsoleCommand(FFrame& Stack, RESULT_DECL);
 };
 
 class AGravityVolume : public APhysicsVolume
@@ -6924,12 +7267,22 @@ class AKActorSpawnable : public AKActor
 {
     DECLARE_CLASS(AKActorSpawnable, AKActor, UObject, 0x0, "Engine", "Engine")
 
+
+    void execResetComponents(FFrame& Stack, RESULT_DECL);
 };
 
 class USkeletalMeshComponent : public UMeshComponent
 {
     DECLARE_CLASS(USkeletalMeshComponent, UMeshComponent, UObject, 0x100, "Engine", "Engine")
 
+    UAnimSequence* FindAnimSequence(FName sequence);
+    // -1 when the mesh has no such bone
+    INT MatchRefBone(FName boneName) const; // 823f18f0
+    void BuildComposePriorityList(TArray<BYTE>& priorityList);
+    void InitSkelControls();
+    void InitAnimTree();
+    class UMorphTarget* FindMorphTarget(FName morphName);
+    FVector GetBoneAxis(FName boneName, BYTE axis); // 823f4068
     class USkeletalMesh* SkeletalMesh;
     class UAnimTree* AnimTreeTemplate;
     class UAnimNode* Animations;
@@ -7069,12 +7422,15 @@ class AKAsset : public AActor
     FRigidBodyState RigidBodyStates[16];
 
     void execSetAssetPhysicsState(FFrame& Stack, RESULT_DECL);
+    void execGetAssetPhysicsState(FFrame& Stack, RESULT_DECL);
 };
 
 class ULadderReachSpec : public UReachSpec
 {
     DECLARE_CLASS(ULadderReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class ALadderVolume : public APhysicsVolume
@@ -7244,12 +7600,18 @@ class ULocalPlayer : public UPlayer
     FPostProcessSettings PostProcessSettingsOverride;
     FLOAT PPSettingsOverrideStartBlend;
     BITFIELD bSentSplitJoin : 1;
+
+    void execGetActorVisibility(FFrame& Stack, RESULT_DECL);
+    void execSendSplitJoin(FFrame& Stack, RESULT_DECL);
+    void execSpawnPlayActor(FFrame& Stack, RESULT_DECL);
 };
 
 class UMantleReachSpec : public UForcedReachSpec
 {
     DECLARE_CLASS(UMantleReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UMaterialEffect : public UPostProcessEffect
@@ -7827,6 +8189,13 @@ class UMorphNodeBase : public UObject
 {
     DECLARE_CLASS(UMorphNodeBase, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual void GetActiveMorphs(TArray<FActiveMorph>& morphs) {} // 0xc8
+    virtual void InitMorphNode(USkeletalMeshComponent* component); // 0xcc, 824ee2f0
+    virtual void GetNodes(TArray<UMorphNodeBase*>& nodes); // 0xd0, 824ee2f8
+    virtual FIntPoint GetConnectionLocation(INT connType, INT connIndex); // 0xd8, 824ee328
+    virtual FLOAT GetSliderPosition() { return 0.f; } // 0xdc
+    virtual void HandleSliderMove(FLOAT newValue) {} // 0xe0
+    static constexpr INT ConnectorOffset = 10;
     FName NodeName{NoInit};
     BITFIELD bDrawSlider : 1;
     class USkeletalMeshComponent* SkelComponent;
@@ -7841,6 +8210,10 @@ class UMorphNodePose : public UMorphNodeBase
 {
     DECLARE_CLASS(UMorphNodePose, UMorphNodeBase, UObject, 0x0, "Engine", "Engine")
 
+    void GetActiveMorphs(TArray<FActiveMorph>& morphs) override;
+    void InitMorphNode(USkeletalMeshComponent* component) override;
+    void PostEditChange(UProperty* property) override;
+    void SetMorphTarget(FName morphName);
     class UMorphTarget* Target;
     FName MorphName{NoInit};
 
@@ -7851,6 +8224,8 @@ class UMorphNodeWeightBase : public UMorphNodeBase
 {
     DECLARE_CLASS(UMorphNodeWeightBase, UMorphNodeBase, UObject, 0x1, "Engine", "Engine")
 
+    void GetNodes(TArray<UMorphNodeBase*>& nodes) override;
+    FIntPoint GetConnectionLocation(INT connType, INT connIndex) override;
     TArray<FMorphNodeConn> NodeConns{NoInit};
 };
 
@@ -7858,6 +8233,10 @@ class UMorphNodeWeight : public UMorphNodeWeightBase
 {
     DECLARE_CLASS(UMorphNodeWeight, UMorphNodeWeightBase, UObject, 0x0, "Engine", "Engine")
 
+    void GetActiveMorphs(TArray<FActiveMorph>& morphs) override;
+    FLOAT GetSliderPosition() override;
+    void HandleSliderMove(FLOAT newValue) override;
+    virtual void SetNodeWeight(FLOAT newWeight); // 0xe4, 824eee98
     FLOAT NodeWeight;
 
     void execSetNodeWeight(FFrame& Stack, RESULT_DECL);
@@ -7874,6 +8253,8 @@ class UMorphTargetSet : public UObject
 {
     DECLARE_CLASS(UMorphTargetSet, UObject, UObject, 0x0, "Engine", "Engine")
 
+    class UMorphTarget* FindMorphTarget(FName morphName);
+    virtual FString GetDesc(); // 0x7c, 824ee1d8
     TArray<class UMorphTarget*> Targets{NoInit};
     class USkeletalMesh* BaseSkelMesh;
 
@@ -7997,6 +8378,7 @@ class USettings : public UObject
     void execSetSettingsDataInt(FFrame& Stack, RESULT_DECL);
     void execSetSettingsDataFloat(FFrame& Stack, RESULT_DECL);
     void execSetSettingsDataString(FFrame& Stack, RESULT_DECL);
+    void execGetStringSettingValueByName(FFrame& Stack, RESULT_DECL);
 };
 
 class UOnlineGameSearch : public USettings
@@ -8074,6 +8456,9 @@ class UOnlineStats : public UObject
     DECLARE_CLASS(UOnlineStats, UObject, UObject, 0x1, "Engine", "Engine")
 
     TArray<FStringIdToStringMapping> ViewIdMappings{NoInit};
+
+    void execGetViewName(FFrame& Stack, RESULT_DECL);
+    void execGetViewId(FFrame& Stack, RESULT_DECL);
 };
 
 class UOnlineStatsRead : public UOnlineStats
@@ -9078,6 +9463,72 @@ class APawn : public AActor
 {
     DECLARE_CLASS(APawn, AActor, UObject, 0x805, "Engine", "Game")
 
+    APawn* GetAPawn() override { return this; } // 82482408
+    virtual UBOOL SuggestJumpVelocity(FVector& jumpVelocity, FVector destination, FVector start); // 0x288, 82392e48
+    virtual void SetAnchor(ANavigationPoint* newAnchor); // 0x294, 8238d1f0
+    virtual AVehicle* GetVehicleBase(); // 0x2b8, 82397360
+    virtual void setMoveTimer(FVector moveDir); // 0x2c4, 8238d7a0
+    // one step of walking to dest, true when the pawn is there
+    virtual UBOOL moveToward(const FVector& dest, AActor* goalActor); // 0x2c8, 8238dae8
+    virtual UBOOL ReachedDesiredRotation(); // 0x2d4, 8238d138
+    virtual UBOOL pointReachable(FVector point, UBOOL bKnowVisible = 0); // 0x2e0, 8238fce8
+    virtual UBOOL actorReachable(AActor* other, UBOOL bKnowVisible = 0, UBOOL bNoAnchorCheck = 0); // 0x2e4, 8238f428
+    UBOOL ValidAnchor(); // 8241d8c0
+    UBOOL IsHumanControlled(); // 8238d030
+    FLOAT findPathToward(AActor* goal, FVector goalLocation, FLOAT (*nodeEval)(ANavigationPoint*, APawn*, FLOAT), FLOAT bestWeight, UBOOL bWeightDetours, FLOAT maxPathLength, UBOOL bReturnPartial); // 8241e678
+    UBOOL PickWallAdjust(FVector wallHitNormal, AActor* hitActor); // 823943a0
+    void eventSetWalking(UBOOL bNewIsWalking); // 8239c8b8
+    UBOOL IsLocallyControlled(); // 8238d080
+    virtual UBOOL IsInvisible() { return 0; } // 0x290, 82790788
+    virtual UBOOL ReachedDestination(const FVector& testPosition, const FVector& dest, AActor* goalActor); // 0x29c, 82390bc0
+    virtual UBOOL ReachedDestination(AActor* goal); // 0x2a0, 82390b40
+    virtual UBOOL ReachedPoint(FVector point, AActor* newAnchor); // 0x2a4, 82390c30
+    virtual UBOOL IsGlider(); // 0x2cc, 8238f0d8
+    virtual void rotateToward(FVector focalPoint); // 0x2d0, 8238f110
+    virtual void HandleSerpentineMovement(FVector& outDirection, FLOAT distance, const FVector& dest); // 0x2dc, 8238e860
+    virtual UBOOL Reachable(FVector point, AActor* goalActor); // 0x2e8, 82390310
+    virtual UBOOL PlayerJumpOutCheck(FVector acceleration, FVector dir, DWORD traceFlags, UBOOL bCheckHead); // 0x2ec, 823940d0
+    virtual UBOOL ReachThresholdTest(const FVector& testPosition, const FVector& dest, AActor* goalActor, FLOAT upThreshold, FLOAT downThreshold, FLOAT radius); // 0x2f0, 82390cc8
+    virtual INT calcMoveFlags(); // 0x308, 823b3700
+    void InitSerpentine(); // 8238e670
+    void StartNewSerpentine(const FVector& pathDir, const FVector& start); // 8238d8c8
+    UBOOL IsPastSerpentineEdge(const FVector& dest);
+    FVector GetDefaultCollisionSize(); // 82391f80
+    UBOOL walkReachable(const FVector& dest, const FVector& start, INT reachFlags, AActor* goalActor); // 82392040
+    UBOOL swimReachable(const FVector& dest, const FVector& start, INT reachFlags, AActor* goalActor); // 823914a8
+    UBOOL flyReachable(const FVector& dest, const FVector& start, INT reachFlags, AActor* goalActor); // 823911e8
+    UBOOL ladderReachable(const FVector& dest, const FVector& start, INT reachFlags, AActor* goalActor); // 823910f8
+    UBOOL spiderReachable(const FVector& dest, const FVector& start, INT reachFlags, AActor* goalActor); // 82391928
+    virtual UBOOL HasSpecialReach() { return 0; } // 0x2f4, 82790788
+    virtual INT FindJumpUp(FVector direction, FVector& currentPosition); // 0x2f8, 823926c0
+    virtual UBOOL HurtByVolume(AActor* volume) { return 0; } // 0x2fc
+    virtual void SetMaxLandingVelocity(FLOAT newLandingVelocity) {} // 0x300, 82482408
+    INT HitGoal(AActor* goalActor); // 82393740
+    void TestMove(const FVector& delta, FVector& currentPosition, FCheckResult& hit, const FVector& collisionExtent); // 823937b8
+    INT walkMove(FVector delta, FVector& currentPosition, const FVector& collisionExtent, FCheckResult& hit, AActor* goalActor, FLOAT threshold); // 823938a8
+    INT flyMove(FVector delta, FVector& currentPosition, AActor* goalActor, FLOAT threshold); // 82393c10
+    INT swimMove(FVector delta, FVector& currentPosition, AActor* goalActor, FLOAT threshold); // 82393e18
+    INT FindBestJump(FVector dest, FVector& currentPosition); // 82393008
+    FVector findWaterLine(FVector start, FVector end); // 823c6320
+    INT GroundReachable(const FVector& dest, const FVector& start, AActor* goalActor, UBOOL bSpider);
+    void PostBeginPlay() override; // 8238cf00
+    void PostScriptDestroyed() override; // 8238cf50
+    APlayerController* GetTopPlayerController() override { return Controller ? Controller->GetAPlayerController() : nullptr; } // 8238cfb0
+    UBOOL IsPlayerOwned() override { return Controller && Controller->bIsPlayer; } // 8238d008
+    UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 8238d188
+    UBOOL DelayScriptReplication(FLOAT lastFullUpdateTime) override; // 8238d1c0
+    UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 823906a8
+    virtual void ForceCrouch(); // 0x2a8, 8238d438
+    virtual void CheckNoiseHearing(AActor* noiseMaker, FLOAT loudness, FName noiseType); // 0x2bc, 8238d468
+    virtual FLOAT DampenNoise(AActor* noiseMaker, FLOAT loudness, FName noiseType); // 0x2c0, 8238d440
+    virtual UBOOL SharingVehicleWith(APawn* other) { return this == other; } // 0x330, 8238d298
+    void Crouch(UBOOL bClientSimulation = 0); // 8238fed0
+    void UnCrouch(UBOOL bClientSimulation = 0); // 823900b0
+    UBOOL PickWallAdjust3D(FVector wallHitNormal, AActor* hitActor); // 82394b50
+    UBOOL TryAdjustLocation(const FVector& position, const FVector& ahead, DWORD traceFlags);
+    virtual UBOOL IsValidTargetFor(const AController* controller) const; // 0x28c
+    virtual ANavigationPoint* GetBestAnchor(AActor* testActor, FVector testLocation, UBOOL bStartPoint, UBOOL bOnlyCheckVisible, FLOAT& distance); // 0x298, 8238d260
+    FVector eventGetPawnViewLocation();
     FLOAT MaxStepHeight;
     FLOAT MaxJumpHeight;
     FLOAT WalkableFloorZ;
@@ -9512,6 +9963,8 @@ class APortalMarker : public ANavigationPoint
     DECLARE_CLASS(APortalMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
     class APortalTeleporter* MyPortal;
+
+    void execCanTeleport(FFrame& Stack, RESULT_DECL);
 };
 
 class ASceneCaptureActor : public AActor
@@ -9660,6 +10113,8 @@ class UProscribedReachSpec : public UReachSpec
 {
     DECLARE_CLASS(UProscribedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class URB_BodyInstance : public UObject
@@ -9865,6 +10320,7 @@ class URB_Handle : public UActorComponent
     void execSetSmoothLocation(FFrame& Stack, RESULT_DECL);
     void execSetLocation(FFrame& Stack, RESULT_DECL);
     void execGrabComponent(FFrame& Stack, RESULT_DECL);
+    void execReleaseComponent(FFrame& Stack, RESULT_DECL);
 };
 
 class URB_HingeSetup : public URB_ConstraintSetup
@@ -9961,6 +10417,7 @@ class URB_Spring : public UActorComponent
     FLOAT DampMaxForce;
 
     void execSetComponents(FFrame& Stack, RESULT_DECL);
+    void execClear(FFrame& Stack, RESULT_DECL);
 };
 
 class URB_StayUprightSetup : public URB_ConstraintSetup
@@ -10165,6 +10622,17 @@ class UUIEditBox : public UUIObject
     INT MaxCharacters;
     BYTE CharacterSet;
     FScriptDelegate __OnSubmitText__Delegate{NoInit};
+
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execDeleteCharacter(FFrame& Stack, RESULT_DECL);
+    void execGetValue(FFrame& Stack, RESULT_DECL);
+    void execSetValue(FFrame& Stack, RESULT_DECL);
+    void execSetBackgroundImage(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIImage : public UUIObject
@@ -10175,6 +10643,14 @@ class UUIImage : public UUIObject
     FUIDataStoreBinding ImageDataSource{NoInit};
     class UUITexture* Image;
     FTextureCoordinates Coordinates;
+
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetValue(FFrame& Stack, RESULT_DECL);
 };
 
 class USequenceAction : public USequenceOp
@@ -11106,6 +11582,7 @@ class USkelControlBase : public UObject
 {
     DECLARE_CLASS(USkelControlBase, UObject, UObject, 0x1, "Engine", "Engine")
 
+    void SetSkelControlActive(UBOOL bActive);
     FName ControlName{NoInit};
     FLOAT ControlStrength;
     FLOAT BlendInTime;
@@ -11234,6 +11711,8 @@ class USkeletalMesh : public UObject
 {
     DECLARE_CLASS(USkeletalMesh, UObject, UObject, 0x140, "Engine", "Engine")
 
+    // -1 when there is no such bone
+    INT MatchRefBone(FName boneName) const; // 82473c70
     FBoxSphereBounds Bounds;
     TArray<class UMaterialInstance*> Materials{NoInit};
     FVector Origin;
@@ -11493,6 +11972,8 @@ class AVehicle : public APawn
     FLOAT AIMoveCheckTime;
     FLOAT VehicleMovingTime;
     FLOAT TurnTime;
+
+    void execGetTargetLocation(FFrame& Stack, RESULT_DECL);
 };
 
 class ASVehicle : public AVehicle
@@ -11670,6 +12151,8 @@ class USwatTurnReachSpec : public UForcedReachSpec
 {
     DECLARE_CLASS(USwatTurnReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class UTeamDataProvider : public UUIDynamicDataProvider
@@ -11704,12 +12187,16 @@ class ATeleporter : public ANavigationPoint
     BITFIELD bCanTeleportVehicles : 1;
     FVector TargetVelocity;
     FLOAT LastFired;
+
+    void execCanTeleport(FFrame& Stack, RESULT_DECL);
 };
 
 class UTeleportReachSpec : public UReachSpec
 {
     DECLARE_CLASS(UTeleportReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class ATerrain : public AInfo
@@ -11866,6 +12353,10 @@ class UTextureMovie : public UTexture
     TArray<BYTE> CurrentFrame{NoInit};
     FUntypedBulkData_Mirror Data;
     BYTE MovieStreamSource;
+
+    void execStop(FFrame& Stack, RESULT_DECL);
+    void execPause(FFrame& Stack, RESULT_DECL);
+    void execPlay(FFrame& Stack, RESULT_DECL);
 };
 
 class UTextureRenderTarget : public UTexture
@@ -12222,6 +12713,15 @@ class UUICheckbox : public UUIButton
     FTextureCoordinates CheckCoordinates;
     FUIStyleReference CheckStyle{NoInit};
     BITFIELD bIsChecked : 1;
+
+    void execSetValue(FFrame& Stack, RESULT_DECL);
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetCheckImage(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIComp_AutoAlignment : public UUIComponent
@@ -12242,6 +12742,9 @@ class UUIComp_DrawImage : public UUIComponent
     class UUITexture* ImageRef;
     FTextureCoordinates ImageCoordinates;
     FUIStyleReference ImageStyle{NoInit};
+
+    void execSetImage(FFrame& Stack, RESULT_DECL);
+    void execNotifyResolveStyle(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIComp_DrawStringSlider : public UUIComp_DrawString
@@ -12467,6 +12970,8 @@ class UUIDataStore_OnlineGameSearch : public UUIDataStore_Settings
     FName SearchResultsName{NoInit};
     class UOnlineSubsystem* OnlineSub;
     FScriptInterface GameInterface;
+
+    void execBuildSearchResults(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIDataStore_OnlineGameSettings : public UUIDataStore_Settings
@@ -12511,6 +13016,8 @@ class UUIDataStore_OnlineStats : public UUIDataStore
     BYTE CurrentReadType;
     FScriptInterface StatsInterface;
     FScriptInterface PlayerInterface;
+
+    void execSortResultsByRank(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIDataStore_PlayerSettings : public UUIDataStore_Settings
@@ -12725,6 +13232,14 @@ class UUIInteraction : public UInteraction
     FLOAT AxisRepeatDelay;
     FScriptMap AxisEmulationDefinitions{NoInit};
     FUIAxisEmulationData AxisInputEmulation[4]{NoInit, NoInit, NoInit, NoInit};
+
+    void execCreateScene(FFrame& Stack, RESULT_DECL);
+    void execCreateTransientWidget(FFrame& Stack, RESULT_DECL);
+    void execPlayUISound(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreClient(FFrame& Stack, RESULT_DECL);
+    void execGetPlayerControllerId(FFrame& Stack, RESULT_DECL);
+    void execGetPlayerIndex(FFrame& Stack, RESULT_DECL);
+    void execGetPlayerCount(FFrame& Stack, RESULT_DECL);
 };
 
 class UUILabel : public UUIObject
@@ -12736,6 +13251,14 @@ class UUILabel : public UUIObject
     FUIDataStoreBinding DataSource{NoInit};
     class UUIComp_DrawString* StringRenderComponent;
     class UUIComp_DrawImage* LabelBackground;
+
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetTextAlignment(FFrame& Stack, RESULT_DECL);
+    void execSetValue(FFrame& Stack, RESULT_DECL);
 };
 
 class UUILabelButton : public UUIButton
@@ -12745,6 +13268,15 @@ class UUILabelButton : public UUIButton
     void* VfTable_IUIDataStorePublisher;
     FUIDataStoreBinding CaptionDataSource{NoInit};
     class UUIComp_DrawString* StringRenderComponent;
+
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetTextAlignment(FFrame& Stack, RESULT_DECL);
+    void execSetCaption(FFrame& Stack, RESULT_DECL);
 };
 
 class UUILayerBase : public UUIRoot
@@ -12790,6 +13322,25 @@ class UUIList : public UUIObject
     FName DecrementIndexCue{NoInit};
     FName IncrementIndexCue{NoInit};
     FScriptDelegate __OnSubmitSelection__Delegate{NoInit};
+
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execCanSelectElement(FFrame& Stack, RESULT_DECL);
+    void execIsElementEnabled(FFrame& Stack, RESULT_DECL);
+    void execSetTopIndex(FFrame& Stack, RESULT_DECL);
+    void execSetIndex(FFrame& Stack, RESULT_DECL);
+    void execGetCurrentItem(FFrame& Stack, RESULT_DECL);
+    void execGetSelectedItems(FFrame& Stack, RESULT_DECL);
+    void execGetRowHeight(FFrame& Stack, RESULT_DECL);
+    void execGetColumnWidth(FFrame& Stack, RESULT_DECL);
+    void execGetColumnCount(FFrame& Stack, RESULT_DECL);
+    void execGetRowCount(FFrame& Stack, RESULT_DECL);
+    void execGetItemCount(FFrame& Stack, RESULT_DECL);
+    void execScrollVertical(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIListElementCellProvider : public UInterface
@@ -12822,6 +13373,14 @@ class UUINumericEditBox : public UUIEditBox
     INT DecimalPlaces;
     FUIScreenValue_Bounds IncButton_Position;
     FUIScreenValue_Bounds DecButton_Position;
+
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetNumericValue(FFrame& Stack, RESULT_DECL);
+    void execSetNumericValue(FFrame& Stack, RESULT_DECL);
+    void execDecrementValue(FFrame& Stack, RESULT_DECL);
+    void execIncrementValue(FFrame& Stack, RESULT_DECL);
 };
 
 class UUINumericEditBoxButton : public UUIButton
@@ -12850,6 +13409,18 @@ class UUIProgressBar : public UUIObject
     BYTE ProgressBarOrientation;
     FUIStyleReference FillStyle{NoInit};
     FUIStyleReference OverlayStyle{NoInit};
+
+    void execGetValue(FFrame& Stack, RESULT_DECL);
+    void execSetValue(FFrame& Stack, RESULT_DECL);
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetOverlayImage(FFrame& Stack, RESULT_DECL);
+    void execSetFillImage(FFrame& Stack, RESULT_DECL);
+    void execSetBackgroundImage(FFrame& Stack, RESULT_DECL);
 };
 
 class UUISafeRegionPanel : public UUIContainer
@@ -12894,6 +13465,17 @@ class UUIScene : public UUIScreenObject
     FScriptDelegate __GetSceneInputMode__Delegate{NoInit};
     FScriptDelegate __OnSceneActivated__Delegate{NoInit};
     FScriptDelegate __OnSceneDeactivated__Delegate{NoInit};
+
+    void execIsSceneActive(FFrame& Stack, RESULT_DECL);
+    void execGetWorldInfo(FFrame& Stack, RESULT_DECL);
+    void execSetSceneInputMode(FFrame& Stack, RESULT_DECL);
+    void execGetPreviousScene(FFrame& Stack, RESULT_DECL);
+    void execUnbindSubscribers(FFrame& Stack, RESULT_DECL);
+    void execSaveSceneDataValues(FFrame& Stack, RESULT_DECL);
+    void execLoadSceneDataValues(FFrame& Stack, RESULT_DECL);
+    void execGetSceneDataStore(FFrame& Stack, RESULT_DECL);
+    void execResolveScenePositions(FFrame& Stack, RESULT_DECL);
+    void execRebuildDockingStack(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIScrollbar : public UUIObject
@@ -12952,6 +13534,7 @@ class UUIScrollFrame : public UUIContainer
     void execScrollVertical(FFrame& Stack, RESULT_DECL);
     void execScrollHorizontal(FFrame& Stack, RESULT_DECL);
     void execOnChildRepositioned(FFrame& Stack, RESULT_DECL);
+    void execInsertChild(FFrame& Stack, RESULT_DECL);
 };
 
 class UUISequence : public USequence
@@ -12960,6 +13543,12 @@ class UUISequence : public USequence
 
     void* VfTable_IUIEventContainer;
     TArray<class UUIEvent*> UIEvents{NoInit};
+
+    void execRemoveSequenceObjects(FFrame& Stack, RESULT_DECL);
+    void execRemoveSequenceObject(FFrame& Stack, RESULT_DECL);
+    void execAddSequenceObject(FFrame& Stack, RESULT_DECL);
+    void execGetUIEvents(FFrame& Stack, RESULT_DECL);
+    void execGetOwner(FFrame& Stack, RESULT_DECL);
 };
 
 class UUISlider : public UUIObject
@@ -12992,6 +13581,18 @@ class UUISlider : public UUIObject
     FUIStyleReference CaptionStyle{NoInit};
     FName IncrementCue{NoInit};
     FName DecrementCue{NoInit};
+
+    void execGetValue(FFrame& Stack, RESULT_DECL);
+    void execSetValue(FFrame& Stack, RESULT_DECL);
+    void execSaveSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execClearBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execGetBoundDataStores(FFrame& Stack, RESULT_DECL);
+    void execRefreshSubscriberValue(FFrame& Stack, RESULT_DECL);
+    void execGetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetDataStoreBinding(FFrame& Stack, RESULT_DECL);
+    void execSetMarkerImage(FFrame& Stack, RESULT_DECL);
+    void execSetBarImage(FFrame& Stack, RESULT_DECL);
+    void execSetBackgroundImage(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIState : public UUIRoot
@@ -13004,6 +13605,12 @@ class UUIState : public UUIRoot
     TArray<FInputKeyAction> DisabledInputActions{NoInit};
     FName MouseCursorName{NoInit};
     BYTE PlayerIndexMask;
+
+    void execRemoveSequenceObjects(FFrame& Stack, RESULT_DECL);
+    void execRemoveSequenceObject(FFrame& Stack, RESULT_DECL);
+    void execAddSequenceObject(FFrame& Stack, RESULT_DECL);
+    void execGetUIEvents(FFrame& Stack, RESULT_DECL);
+    void execIsActiveForPlayer(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIState_Active : public UUIState
@@ -13040,6 +13647,8 @@ class UUIStateSequence : public UUISequence
 {
     DECLARE_CLASS(UUIStateSequence, UUISequence, UObject, 0x0, "Engine", "Engine")
 
+
+    void execGetOwnerState(FFrame& Stack, RESULT_DECL);
 };
 
 class UUIStringRenderer : public UInterface
@@ -13102,6 +13711,8 @@ class UWallTransReachSpec : public UForcedReachSpec
 {
     DECLARE_CLASS(UWallTransReachSpec, UForcedReachSpec, UObject, 0x0, "Engine", "Engine")
 
+
+    void execCostFor(FFrame& Stack, RESULT_DECL);
 };
 
 class AWeapon : public AInventory
@@ -13158,6 +13769,10 @@ class AWorldInfo : public AZoneInfo
 {
     DECLARE_CLASS(AWorldInfo, AZoneInfo, UObject, 0x804, "Engine", "Game")
 
+    FLOAT GetGravityZ() override; // 823bde30
+    // the volume with the highest priority at location, or the one that is everywhere
+    APhysicsVolume* GetPhysicsVolume(const FVector& location, AActor* actor, UBOOL bUseTouch); // 823a2030
+    APhysicsVolume* GetDefaultPhysicsVolume(); // 823a1f70
     FPostProcessSettings DefaultPostProcessSettings;
     class APostProcessVolume* HighestPriorityPostProcessVolume;
     FReverbSettings DefaultReverbSettings;
@@ -13242,4 +13857,8 @@ class AWorldInfo : public AZoneInfo
     void execIsConsoleBuild(FFrame& Stack, RESULT_DECL);
     void execSetLevelRBGravity(FFrame& Stack, RESULT_DECL);
     void execGetGameSequence(FFrame& Stack, RESULT_DECL);
+    void execVerifyNavList(FFrame& Stack, RESULT_DECL);
+    void execIsDemoBuild(FFrame& Stack, RESULT_DECL);
+    void execGetLocalURL(FFrame& Stack, RESULT_DECL);
+    void execGetGravityZ(FFrame& Stack, RESULT_DECL);
 };

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 #include "Bink.h"
@@ -44,7 +45,9 @@ struct VoiceOutput
 struct VoiceParameters
 {
     u8 Format;       // 0x0: 1 for 16 bit samples, 2 for 8 bit
+    u8 Unused3[3];
     u8 Channels;     // 0x4
+    u8 Unused4[3];
     u32 SampleRate;  // 0x8
     u32 Unused0[11];
     u8 Unused1[2];
@@ -52,6 +55,7 @@ struct VoiceParameters
     u8 PacketCount;           // 0x3b
     u32 Unused2[8];
 };
+static_assert(offsetof(VoiceParameters, SampleRate) == 0x8 && offsetof(VoiceParameters, PacketCount) == 0x3b);
 
 // 82aea1c8: gives the voice the volume, the pitch and the speaker routes of the track
 void UpdateVoice(BINKSND* sound)

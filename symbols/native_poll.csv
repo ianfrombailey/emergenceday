@@ -1,0 +1,8 @@
+class,name,token,address
+AActor,execPollSleep,384,8236b4c8
+AActor,execPollFinishAnim,385,823d22c0
+AController,execPollMoveTo,501,82398a90
+AController,execPollMoveToward,503,8239c7e0
+AController,execPollFinishRotation,509,8239a0f0
+AController,execPollWaitForLanding,528,82397900
+AWarAI_Drone,execPollAdjustToSlot,701,821ac6f0

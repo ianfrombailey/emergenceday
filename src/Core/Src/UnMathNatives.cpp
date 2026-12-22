@@ -13,13 +13,6 @@ INT ShiftRightSigned(INT value, INT count) { return value >> ((count & 0x20) ? 3
 
 }
 
-// 821d8710
-void UObject::execIsUTracing(FFrame& Stack, RESULT_DECL)
-{
-    P_FINISH;
-    *static_cast<UBOOL*>(Result) = 0;
-}
-
 // 82299000
 void UObject::execScriptTrace(FFrame& Stack, RESULT_DECL)
 {
@@ -238,6 +231,24 @@ void UObject::execGreaterGreater_IntInt(FFrame& Stack, RESULT_DECL)
     P_GET_INT(B);
     P_FINISH;
     *static_cast<INT*>(Result) = ShiftRightSigned(A, B);
+}
+
+// 823087f8
+void UObject::execNotEqual_IntInt(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(A);
+    P_GET_INT(B);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = A != B;
+}
+
+// 82313890
+void UObject::execEqualEqual_IntInt(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(A);
+    P_GET_INT(B);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = A == B;
 }
 
 // 82308458

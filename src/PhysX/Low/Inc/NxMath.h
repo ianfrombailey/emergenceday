@@ -10,6 +10,7 @@ using NxU8 = u8;
 using NxU32 = u32;
 
 constexpr NxReal NX_MAX_REAL = 3.402823466e+38f;
+constexpr NxReal NX_HALF_MAX_REAL = 1.7014117331926443e+38f;
 
 struct NxVec3
 {
@@ -41,6 +42,19 @@ struct NxVec3
     }
 };
 
+// value held inside -limit to limit.
+inline NxReal NxClampMagnitude(NxReal value, NxReal limit)
+{
+    if (value >= limit)
+        return limit;
+    return value >= -limit ? value : -limit;
+}
+
+inline NxVec3 NxClampMagnitude(const NxVec3& value, NxReal limit)
+{
+    return {NxClampMagnitude(value.x, limit), NxClampMagnitude(value.y, limit), NxClampMagnitude(value.z, limit)};
+}
+
 struct NxPlane
 {
     NxVec3 normal;
@@ -50,12 +64,44 @@ struct NxPlane
     NxPlane(const NxVec3& point, const NxVec3& inNormal) : normal(inNormal), d(-inNormal.Dot(point)) {}
 };
 
+struct NxBounds3
+{
+    NxVec3 min;
+    NxVec3 max;
+};
+
+struct NxSphere
+{
+    NxVec3 center;
+    NxReal radius = 0.0f;
+};
+
+struct NxCapsule
+{
+    NxVec3 p0;
+    NxVec3 p1;
+    NxReal radius = 0.0f;
+};
+
 struct NxQuat
 {
     NxReal x = 0.0f;
     NxReal y = 0.0f;
     NxReal z = 0.0f;
     NxReal w = 1.0f;
+
+    // a zero quaternion stays zero.
+    void Normalize()
+    {
+        const NxReal length = std::sqrt(x * x + y * y + z * z + w * w);
+        if (length == 0.0f)
+            return;
+        const NxReal scale = 1.0f / length;
+        x *= scale;
+        y *= scale;
+        z *= scale;
+        w *= scale;
+    }
 };
 
 // row major.
@@ -80,6 +126,46 @@ struct NxMat33
         return {m[0][0] * v.x + m[1][0] * v.y + m[2][0] * v.z, m[0][1] * v.x + m[1][1] * v.y + m[2][1] * v.z,
                 m[0][2] * v.x + m[1][2] * v.y + m[2][2] * v.z};
     }
+    // 82956438
+    NxMat33 operator*(const NxMat33& other) const
+    {
+        NxMat33 result;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                result.m[row][column] =
+                    m[row][0] * other.m[0][column] + m[row][1] * other.m[1][column] + m[row][2] * other.m[2][column];
+        return result;
+    }
+    // 829563a0
+    NxMat33 operator-(const NxMat33& other) const
+    {
+        NxMat33 result;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                result.m[row][column] = m[row][column] - other.m[row][column];
+        return result;
+    }
+    // 82956538
+    NxMat33 operator*(NxReal scale) const
+    {
+        NxMat33 result;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                result.m[row][column] = m[row][column] * scale;
+        return result;
+    }
+    NxMat33 Transposed() const
+    {
+        NxMat33 result;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 3; ++column)
+                result.m[row][column] = m[column][row];
+        return result;
+    }
+    NxReal Determinant() const
+    {
+        return GetColumn(0).Dot(GetColumn(1).Cross(GetColumn(2)));
+    }
     void FromQuat(const NxQuat& q);
     NxQuat ToQuat() const;
 };
@@ -91,6 +177,18 @@ struct NxMat34
 
     NxVec3 Multiply(const NxVec3& v) const { return M.Multiply(v) + t; }
     NxVec3 MultiplyByInverse(const NxVec3& v) const { return M.MultiplyByTranspose(v - t); }
+    // 8296aa68
+    NxMat34 operator*(const NxMat34& other) const { return {M * other.M, Multiply(other.t)}; }
+    // the other pose seen from this one.
+    NxMat34 InverseTimes(const NxMat34& other) const { return {M.Transposed() * other.M, MultiplyByInverse(other.t)}; }
+};
+
+// extents are half sides.
+struct NxBox
+{
+    NxVec3 center;
+    NxVec3 extents;
+    NxMat33 rot;
 };
 
 inline void NxMat33::FromQuat(const NxQuat& q)
@@ -157,3 +255,8 @@ inline NxQuat NxMat33::ToQuat() const
 
 // two unit vectors that are perpendicular to a unit normal and to each other.
 void NxNormalToTangents(const NxVec3& normal, NxVec3& tangent1, NxVec3& tangent2);
+
+struct NxTriangle
+{
+    NxVec3 verts[3];
+};

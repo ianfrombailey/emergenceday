@@ -1,5 +1,6 @@
 // the objects that describe script, and how native classes are made.
 #include "UnClass.h"
+#include "UnMisc.h"
 
 #include <initializer_list>
 
@@ -227,3 +228,23 @@ void UClass::PropagateDefaults()
     ClassDefaultObject->LoadLocalized();
 }
 
+
+// 822c8700: only what the class itself lists, not its supers
+UBOOL UClass::ImplementsInterface(const UClass* interface) const
+{
+    if (interface == UInterface::StaticClass())
+        return 0;
+    for (INT i = 0; i < Interfaces.Num(); i++)
+        for (const UClass* c = Interfaces.Pairs(i).Key; c; c = c->GetSuperClass())
+            if (c == interface)
+                return 1;
+    return 0;
+}
+
+void UField::AddCppProperty(UProperty* property) { appErrorf(TEXT("UField::AddCppProperty")); }
+
+void UStruct::AddCppProperty(UProperty* property)
+{
+    property->Next = Children;
+    Children = property;
+}

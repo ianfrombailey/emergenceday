@@ -1,23 +1,39 @@
 add_library(Core STATIC
     Src/CoreClasses.cpp
+    Src/CoreNativeStubs.cpp
+    Src/CoreRegistrants.cpp
+    Src/SystemPages.cpp
     Src/UnArchive.cpp
     Src/UnClass.cpp
+    Src/UnConfig.cpp
+    Src/SystemFiles.cpp
+    Src/UnFile.cpp
+    Src/UnFileManager.cpp
+    Src/UnSecureHash.cpp
     Src/UnMath.cpp
     Src/UnMathNatives.cpp
     Src/UnMemory.cpp
     Src/UnMisc.cpp
     Src/UnNames.cpp
     Src/UnObj.cpp
+    Src/UnObjConfig.cpp
+    Src/UnObjInit.cpp
+    Src/UnObjLoad.cpp
+    Src/UnObjSerialize.cpp
     Src/UnPackage.cpp
     Src/UnProp.cpp
     Src/UnPropStruct.cpp
     Src/UnStruct.cpp
+    Src/UnObjectNatives.cpp
     Src/UnOutputDevice.cpp
+    Src/UnOutputDevices.cpp
     Src/UnQuatNatives.cpp
     Src/UnScript.cpp
     Src/UnState.cpp
+    Src/UnSystem.cpp
     Src/UnStringNatives.cpp
     Src/UnTemplate.cpp
+    Src/UnVM.cpp
     Src/UnVectorNatives.cpp
 )
 target_include_directories(Core PUBLIC Inc)

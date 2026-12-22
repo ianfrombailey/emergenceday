@@ -11,6 +11,9 @@
 // asks a constructor to leave its memory alone, for members of objects that already hold their defaults
 enum ENoInit { NoInit };
 
+// the next multiple of alignment, a power of two
+inline INT Align(INT value, INT alignment) { return (value + alignment - 1) & ~(alignment - 1); }
+
 // an array of elements of a size given with each call
 struct FArray {
     void* Data;
@@ -67,6 +70,19 @@ struct TArray : FArray {
         const INT index = FArray::Add(1, sizeof(T), DEFAULT_ALIGNMENT);
         new (GetData() + index) T(std::move(copy));
         return index;
+    }
+    // -1 when it is not in the array
+    INT FindItem(const T& item) const
+    {
+        for (INT i = 0; i < ArrayNum; i++)
+            if ((*this)(i) == item)
+                return i;
+        return -1;
+    }
+    INT AddUniqueItem(const T& item)
+    {
+        const INT index = FindItem(item);
+        return index == -1 ? AddItem(item) : index;
     }
     void Remove(INT index, INT count = 1)
     {
@@ -140,6 +156,13 @@ struct FString : TArray<TCHAR> {
     // puts a backslash before each quote that has none
     FString ReplaceQuotesWithEscapedQuotes() const; // 8232b358
     FString operator+(const TCHAR* s) const;
+    FString operator+(const FString& s) const { return *this + *s; }
+    // ignores the case
+    UBOOL operator==(const FString& other) const;
+    UBOOL operator!=(const FString& other) const { return !(*this == other); }
+    FString Replace(const TCHAR* from, const TCHAR* to) const;
+    // takes one quote away at each end
+    FString TrimQuotes() const;
     FString Left(INT count) const;
     FString Right(INT count) const;
     FString Mid(INT start, INT count = INT32_MAX) const;
@@ -152,3 +175,58 @@ struct FString : TArray<TCHAR> {
 
 // 8232b480
 FString Printf(const TCHAR* format, ...);
+
+// sorts by compare(a, b), which is above 0 when b goes first. equal elements can change places.
+template <class T, class Compare>
+void Sort(T* first, INT count, Compare compare)
+{
+    struct FStack {
+        T* Min;
+        T* Max;
+    };
+    if (count < 2)
+        return;
+    FStack recursion[32] = { { first, first + count - 1 } };
+    for (FStack* top = recursion; top >= recursion; top--) {
+        FStack current = *top;
+        for (;;) {
+            const INT length = static_cast<INT>(current.Max - current.Min) + 1;
+            if (length <= 8) {
+                // the last few are picked out one by one
+                while (current.Max > current.Min) {
+                    T* max = current.Min;
+                    for (T* item = current.Min + 1; item <= current.Max; item++)
+                        if (compare(*item, *max) > 0)
+                            max = item;
+                    std::swap(*max, *current.Max--);
+                }
+                break;
+            }
+            std::swap(current.Min[length / 2], current.Min[0]);
+            T* low = current.Min;
+            T* high = current.Max + 1;
+            for (;;) {
+                while (++low <= current.Max && compare(*low, *current.Min) <= 0) {}
+                while (--high > current.Min && compare(*high, *current.Min) >= 0) {}
+                if (low > high)
+                    break;
+                std::swap(*low, *high);
+            }
+            std::swap(*current.Min, *high);
+            // the longer half waits
+            if (high - 1 - current.Min >= current.Max - low) {
+                if (current.Min + 1 < high)
+                    *top++ = { current.Min, high - 1 };
+                if (current.Max <= low)
+                    break;
+                current.Min = low;
+            } else {
+                if (current.Max > low)
+                    *top++ = { low, current.Max };
+                if (current.Min + 1 >= high)
+                    break;
+                current.Max = high - 1;
+            }
+        }
+    }
+}

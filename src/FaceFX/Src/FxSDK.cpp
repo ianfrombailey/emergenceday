@@ -1,11 +1,10 @@
 // FaceFX's start and end, and what it says about itself.
-#include "FxAnimSet.h"
+#include "FxActorInstance.h"
+#include "FxUnrealNodes.h"
 
 namespace OC3Ent {
 namespace Face {
 
-// 828f2828 also registers the bone, node, actor and unreal classes and starts the link functions and the actor list,
-// which are not written yet.
 void FxSDKStartup(const FxMemoryAllocationPolicy* policy)
 {
     FxMemoryStartup(policy);
@@ -15,16 +14,37 @@ void FxSDKStartup(const FxMemoryAllocationPolicy* policy)
     FxRefObject::StaticClass();
     FxRefString::StaticClass();
     FxNamedObject::StaticClass();
+    FxBone::StaticClass();
+    FxFaceGraphNode::StaticClass();
+    FxFaceGraphNodeUserProperty::StaticClass();
+    FxFaceGraphNodeLink::StaticClass();
+    FxBonePoseNode::StaticClass();
+    FxCombinerNode::StaticClass();
+    FxCurrentTimeNode::StaticClass();
+    FxDeltaNode::StaticClass();
+    FxGenericTargetProxy::StaticClass();
+    FxGenericTargetNode::StaticClass();
+    FxMorphTargetNode::StaticClass();
+    FxFaceGraph::StaticClass();
     FxAnimCurve::StaticClass();
     FxAnimGroup::StaticClass();
     FxAnimSet::StaticClass();
     FxAnim::StaticClass();
+    FxActor::StaticClass();
+    FxActorInstance::StaticClass();
+    FUnrealFaceFXNode::StaticClass();
+    FUnrealFaceFXMaterialParameterNode::StaticClass();
+    FUnrealFaceFXMorphNode::StaticClass();
+    FxLinkFn::Startup();
     FxArchive::Startup();
+    FxActor::Startup();
 }
 
 void FxSDKShutdown()
 {
+    FxActor::Shutdown();
     FxArchive::Shutdown();
+    FxLinkFn::Shutdown();
     FxName::Shutdown();
     FxClass::Shutdown();
     FxMemoryShutdown();

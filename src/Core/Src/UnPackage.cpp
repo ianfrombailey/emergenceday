@@ -1,4 +1,5 @@
 // packages and the objects they give a network index.
+#include "UnLinker.h"
 #include "UnClass.h"
 
 IMPLEMENT_CLASS(UPackage)
@@ -64,3 +65,6 @@ void UPackage::SetDirtyFlag(UBOOL dirty)
     }
     bDirty = 1;
 }
+
+UObject* ULinkerLoad::CreateExport(INT index) { NOT_DECOMPILED(0x82498aa0); }
+void ULinkerLoad::Detach(UBOOL) { NOT_DECOMPILED(0x824993a0); }

@@ -4,22 +4,120 @@
 #include <cstdlib>
 
 #include "Crt.h"
+#include "UnConfig.h"
+#include "UnSystem.h"
 
-TCHAR GErrorHist[0x1000];
+TCHAR GCmdLine[4096];
+UBOOL GIsStarted;
+
+static TCHAR GThrown[0x1000]; // 82c0f558
 
 void appErrorf(const TCHAR* format, ...)
 {
     va_list args;
     va_start(args, format);
-    CrtVsnwprintf(GErrorHist, 0x1000, format, args);
+    CrtVsnwprintf(GThrown, 0x1000, format, args);
     va_end(args);
     // the console writes to address 3 to stop here
     abort();
 }
 
+const TCHAR* appStrfind(const TCHAR* text, const TCHAR* find)
+{
+    if (!find || !text || !*text)
+        return nullptr;
+    const auto upper = [](TCHAR c) { return c >= 'a' && c <= 'z' ? static_cast<TCHAR>(c - 32) : c; };
+    const TCHAR first = upper(*find);
+    const INT rest = appStrlen(find) - 1;
+    UBOOL inWord = 0;
+    for (; *text; text++) {
+        const TCHAR c = upper(*text);
+        if (!inWord && c == first && !appStrnicmp(text + 1, find + 1, rest))
+            return text;
+        inWord = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    }
+    return nullptr;
+}
+
+UBOOL ParseParam(const TCHAR* stream, const TCHAR* name)
+{
+    if (!*stream)
+        return 0;
+    // the first character is never part of a match
+    for (const TCHAR* found = stream; (found = appStrfind(found + 1, name));)
+        if (found > stream && (found[-1] == '-' || found[-1] == '/')) {
+            const TCHAR end = found[appStrlen(name)];
+            if (!end || end == ' ' || end == '\t')
+                return 1;
+        }
+    return 0;
+}
+
+UBOOL Parse(const TCHAR* stream, const TCHAR* match, TCHAR* value, INT maxLength)
+{
+    const TCHAR* found = appStrfind(stream, match);
+    if (!found)
+        return 0;
+    found += appStrlen(match);
+    const UBOOL quoted = *found == '"';
+    found += quoted;
+    INT length = 0;
+    for (; found[length] && length < maxLength - 1; length++)
+        value[length] = found[length];
+    value[length] = 0;
+    for (TCHAR* c = value; *c; c++)
+        if (quoted ? *c == '"' : *c == ' ' || *c == '\r' || *c == '\n' || *c == '\t' || *c == ',')
+            *c = 0;
+    return 1;
+}
+
+UBOOL Parse(const TCHAR* stream, const TCHAR* match, FLOAT& value)
+{
+    const TCHAR* found = appStrfind(stream, match);
+    if (found)
+        value = static_cast<FLOAT>(CrtWtof(found + appStrlen(match)));
+    return found != nullptr;
+}
+
+UBOOL Parse(const TCHAR* stream, const TCHAR* match, INT& value)
+{
+    const TCHAR* found = appStrfind(stream, match);
+    if (found)
+        value = CrtWcstoi(found + appStrlen(match), nullptr, 10);
+    return found != nullptr;
+}
+
+FString LocalizationFile(INT path, const TCHAR* language, const TCHAR* package)
+{
+    return Printf(TEXT("%s\\%s\\%s.%s"), *GSys->LocalizationPaths(path), language, package, language);
+}
+
 FString Localize(const TCHAR* section, const TCHAR* key, const TCHAR* package, const TCHAR* language, UBOOL optional)
 {
-    NOT_DECOMPILED(0x8232e678);
+    if (!GIsStarted || !GConfig)
+        return key;
+    if (!language)
+        language = GLanguage;
+    FString text;
+    const auto find = [&](const TCHAR* from) {
+        for (INT i = 0; i < GSys->LocalizationPaths.Num(); i++)
+            if (GConfig->GetString(section, key, text, *LocalizationFile(i, from, package)))
+                return true;
+        return false;
+    };
+    if (!find(language)) {
+        UBOOL missing = !optional;
+        if (appStricmp(language, TEXT("INT"))) {
+            // a text that is only there in english, or empty when it is nowhere
+            static const UBOOL showMissing = ParseParam(GCmdLine, TEXT("SHOWMISSINGLOC"));
+            missing = find(TEXT("INT")) && showMissing;
+        }
+        if (missing)
+            text = Printf(TEXT("<?%s?%s.%s.%s?>"), language, package, section, key);
+    }
+    text = text.Replace(TEXT("\\n"), TEXT("\n")).Replace(TEXT("\\t"), TEXT("\t"));
+    const INT comment = text.InStr(TEXT("###"));
+    return comment == -1 ? text : text.Left(comment);
 }
 
 void appSleep(DWORD milliseconds) { NOT_PORTED(0x826128b8); }

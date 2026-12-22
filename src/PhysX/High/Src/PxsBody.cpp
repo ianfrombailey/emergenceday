@@ -134,13 +134,6 @@ void PxsDynamicsContext::ReleaseBody(PxsBody* body)
     Bodies.Put(body);
 }
 
-// 82a70788, without the island builder it goes on to.
-void PxsDynamicsContext::SetTimeStep(float dt)
-{
-    TimeStep = dt;
-    InvTimeStep = dt == 0.0f ? 0.0f : 1.0f / dt;
-}
-
 static void DampAndLimit(PxcVec3& velocity, float damping)
 {
     // written this way round because a nan stops the body too.
