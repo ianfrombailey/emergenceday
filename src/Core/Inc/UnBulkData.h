@@ -52,3 +52,10 @@ private:
     void LoadDataIntoMemory(void* dest);              // 8254bd30
     UBOOL IsKept() const { return !AttachedAr && !(BulkDataFlags & BULKDATA_SingleUse); }
 };
+
+struct FByteBulkData : FUntypedBulkData {
+    FByteBulkData() = default;
+    explicit FByteBulkData(ENoInit) : FUntypedBulkData(NoInit) {}
+    INT GetElementSize() const override { return sizeof(BYTE); }
+    void SerializeElement(FArchive& ar, void* data, INT element) override { ar << static_cast<BYTE*>(data)[element]; } // 8254bda8
+};

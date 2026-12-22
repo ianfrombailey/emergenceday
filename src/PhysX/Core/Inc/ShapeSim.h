@@ -5,6 +5,7 @@
 #include "BodyShape.h"
 #include "BroadPhaseVolume.h"
 #include "Pose.h"
+#include "PruningEngine.h"
 #include "PxdBroadPhase.h"
 
 class Body;
@@ -35,14 +36,6 @@ public:
 
     u32 Flags = 0;                                      // 20
     ShapeSim* Shapes[2] = {};                           // 24
-};
-
-// how the shape is known to the scene queries.
-struct ShapePrunable
-{
-    ShapeSim* Owner = nullptr;                          // 04
-    u32 Flags = 0;                                      // 08
-    u16 Handle = 0xffff;                                // 28: in the pruner, ffff when it is in none
 };
 
 class ShapeSim : public BodyShape
@@ -78,6 +71,8 @@ public:
     // the shapes in a compound.
     virtual u32 GetChildCount() const { return 0; }     // 1bc
     virtual ShapeSim* GetChild(u32 index) const { return nullptr; }
+    // the shape is about to be deleted, a wheel that rolls on it has no contact any more.
+    virtual void ForgetContactShape(const ShapeSim* shape) {}
     // questions about the mesh at 14c, the mesh shape answers them.
     virtual bool IsHeightField() const { return false; }
     virtual bool HasPenetrationMap() const { return false; }

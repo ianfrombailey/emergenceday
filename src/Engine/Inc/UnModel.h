@@ -1,0 +1,133 @@
+// the solid geometry of a level or a brush.
+#pragma once
+
+#include "EngineClasses.h"
+#include "UnRenderResource.h"
+#include "UnStaticMesh.h"
+
+// an array that tells the editor's undo about its owner
+template <class T>
+struct TTransArray : TArray<T> {
+    UObject* Owner = nullptr; // 0x0c
+
+    explicit TTransArray(UObject* owner) : Owner(owner) {}
+};
+
+struct FPoly {
+    FVector Base;                // 0x00
+    FVector Normal;              // 0x0c
+    FVector TextureU;            // 0x18
+    FVector TextureV;            // 0x24
+    TArray<FVector> Vertices;    // 0x30
+    DWORD PolyFlags;             // 0x3c
+    ABrush* Actor;               // 0x40
+    UMaterialInstance* Material; // 0x44
+    FName ItemName;              // 0x48
+    INT iLink;                   // 0x50
+    INT iBrushPoly;              // 0x54
+    FLOAT ShadowMapScale;        // 0x5c
+};
+
+class UPolys : public UObject {
+    DECLARE_CLASS(UPolys, UObject, UObject, 0x10000000, "Engine", "Engine")
+
+    TTransArray<FPoly> Element; // 0x3c
+
+    UPolys() : Element(this) {} // 8252ed58
+    void StaticConstructor();   // 82535478
+    void Serialize(FArchive& ar) override; // 8252ee90
+};
+
+// a plane that splits space, with the polygon that lies on it (0x44 bytes)
+struct FBspNode {
+    FPlane Plane;                // 0x00
+    QWORD ZoneMask;              // 0x10, the zones at or under the node
+    INT iVertPool;               // 0x18
+    INT iSurf;                   // 0x1c
+    INT iVertexIndex;            // 0x20, in the vertex buffer
+    WORD ComponentIndex;         // 0x24
+    WORD ComponentNodeIndex;     // 0x26
+    INT ComponentElementIndex;   // 0x28
+    INT iBack;                   // 0x2c
+    INT iFront;                  // 0x30
+    INT iPlane;                  // 0x34, the next node on the same plane
+    BYTE iZone[2];               // 0x38
+    BYTE NumVertices;            // 0x3a
+    BYTE NodeFlags;              // 0x3b
+    INT iLeaf[2];                // 0x3c
+};
+
+// a polygon of a brush (0x34 bytes)
+struct FBspSurf {
+    UMaterialInstance* Material; // 0x00
+    DWORD PolyFlags;             // 0x04
+    INT pBase;                   // 0x08
+    INT vNormal;                 // 0x0c
+    INT vTextureU;               // 0x10
+    INT vTextureV;               // 0x14
+    INT iBrushPoly;              // 0x18
+    ABrush* Actor;               // 0x1c
+    FPlane Plane;                // 0x20
+    FLOAT ShadowMapScale;        // 0x30
+};
+constexpr DWORD PF_TwoSided = 0x100;
+
+struct FVert {
+    INT pVertex;
+    INT iSide;
+    FVector2D ShadowTexCoord;
+    FVector2D BackfaceShadowTexCoord;
+};
+
+struct FZoneProperties {
+    AInfo* ZoneActor;
+    FLOAT LastRenderTime;
+    QWORD Connectivity;
+    QWORD Visibility;
+};
+
+// a vertex as the device reads it (0x28 bytes)
+struct FModelVertex {
+    FVector Position;
+    DWORD Tangents[3]; // packed
+    FVector2D TexCoord;
+    FVector2D ShadowTexCoord;
+};
+class FModelVertexBuffer : public FVertexBuffer {
+public:
+    TArray<FModelVertex> Vertices; // 0x1c
+
+    void InitRHI() override { NOT_DECOMPILED(0x825c4c20); }
+};
+
+class UModel : public UObject {
+    DECLARE_CLASS(UModel, UObject, UObject, 0x10000000, "Engine", "Engine")
+
+    static constexpr INT MaxZones = 64;
+
+    UPolys* Polys;                      // 0x3c
+    TTransArray<FBspNode> Nodes;        // 0x40
+    TTransArray<FVert> Verts;           // 0x50
+    TTransArray<FVector> Vectors;       // 0x60
+    TTransArray<FVector> Points;        // 0x70
+    TTransArray<FBspSurf> Surfs;        // 0x80
+    TArray<INT> LeafHulls;              // 0x90
+    TArray<INT> Leaves;                 // 0x9c
+    TArray<INT> PortalNodes;            // 0xa8
+    FModelVertexBuffer VertexBuffer;    // 0xd0
+    TArray<FMeshEdge> Edges;            // 0x1ec
+    INT ReleaseResourcesFence = 0;      // 0x2dc
+    INT NumVertices;                    // 0x2e4
+    UBOOL RootOutside = 1;              // 0x2e8
+    UBOOL Linked;                       // 0x2ec
+    INT NumSharedSides;                 // 0x2f4
+    INT NumZones;                       // 0x2f8
+    FZoneProperties Zones[MaxZones];    // 0x2fc
+    FBoxSphereBounds Bounds;            // 0x8fc
+
+    UModel();                              // 8252f210
+    void StaticConstructor();              // 8252d298
+    void Serialize(FArchive& ar) override; // 8252c930
+    // takes everything out. the surfaces, points and vectors can stay
+    void EmptyModel(INT emptySurfInfo, INT emptyPolys); // 8252cde8
+};

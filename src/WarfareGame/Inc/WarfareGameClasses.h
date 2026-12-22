@@ -1222,6 +1222,7 @@ struct FSettingInfo
 
 struct FSettingInfo_Bool : FSettingInfo
 {
+    alignas(FSettingInfo) BYTE AfterSuper[0];
     FString ValuesDesc[2];
     BITFIELD bValue : 1;
 
@@ -1231,6 +1232,7 @@ struct FSettingInfo_Bool : FSettingInfo
 
 struct FSettingInfo_Float : FSettingInfo
 {
+    alignas(FSettingInfo) BYTE AfterSuper[0];
     FLOAT MinValue;
     FLOAT MaxValue;
     FLOAT Value;
@@ -1241,6 +1243,7 @@ struct FSettingInfo_Float : FSettingInfo
 
 struct FSettingInfo_Int : FSettingInfo
 {
+    alignas(FSettingInfo) BYTE AfterSuper[0];
     TArray<INT> PotentialValues;
     TArray<FString> ValuesDesc;
     INT Value;

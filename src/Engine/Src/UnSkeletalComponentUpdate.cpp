@@ -1,0 +1,509 @@
+// the life of USkeletalMeshComponent in a scene: attach, tick, pose and place.
+#include <algorithm>
+
+#include "Decomp.h"
+#include "EngineNames.h"
+#include "FxActorInstance.h"
+#include "UnAnim.h"
+#include "UnAnimUnwritten.h"
+#include "UnClass.h"
+#include "UnScene.h"
+#include "UnWorld.h"
+
+using namespace OC3Ent::Face;
+
+constexpr FLOAT HALF_WORLD_MAX = 262144.f;
+
+static UBOOL HasBegunPlay()
+{
+    return GWorld->PersistentLevel->Actors.Num() && GWorld->GetWorldInfo()->bBegunPlay;
+}
+
+// 823ebcd8
+void USkeletalMeshComponent::Attach()
+{
+    if (SkeletalMesh)
+        MeshObject = CreateSkeletalMeshObject(this, SkeletalMeshIsCPUSkinned(SkeletalMesh));
+    Super::Attach();
+
+    if (HasBegunPlay() && !Animations && AnimTreeTemplate) {
+        AnimTickArray.Empty();
+        InstanceAnimTree(AnimTreeTemplate);
+    } else {
+        InitAnimTree();
+    }
+
+    if (!FaceFXActorInstance && SkeletalMesh && SkeletalMesh->FaceFXAsset) {
+        FxActorInstance* instance = new FxActorInstance(nullptr);
+        FaceFXActorInstance = instance;
+        instance->SetActor(static_cast<FxActor*>(SkeletalMesh->FaceFXAsset->FaceFXActor));
+        instance->Player.SetReportEnds(false);
+    }
+
+    bRequiredBonesUpToDate = 0;
+    UpdateParentBoneMap();
+    UpdateSkelPose(0.f, 1);
+    if (bAttached)
+        UpdateTransform();
+}
+
+// 823ec658
+void USkeletalMeshComponent::Detach()
+{
+    Super::Detach();
+    for (INT i = 0; i < Attachments.Num(); i++)
+        if (UActorComponent* component = Attachments(i).Component)
+            component->ConditionalDetach();
+    delete static_cast<FxActorInstance*>(FaceFXActorInstance);
+    FaceFXActorInstance = nullptr;
+    if (FSkeletalMeshObject* object = GetMeshObject(this)) {
+        object->ReleaseResources();
+        BeginCleanup(object);
+        MeshObject = nullptr;
+    }
+}
+
+// 823ebea0
+void USkeletalMeshComponent::BeginPlay()
+{
+    if (!Animations && AnimTreeTemplate) {
+        Animations = AnimTreeTemplate->CopyAnimTree(this);
+        InitAnimTree();
+        UpdateSkelPose(0.f, 1);
+        if (bAttached)
+            UpdateTransform();
+    }
+    for (INT i = 0; i < Attachments.Num(); i++)
+        if (UActorComponent* component = Attachments(i).Component)
+            if (component->bAttached)
+                component->BeginPlay();
+}
+
+// 823ecf10
+void USkeletalMeshComponent::SetParentToWorld(const FMatrix& parentToWorld)
+{
+    if (bTransformFromAnimParent && ParentAnimComponent)
+        return;
+    CachedParentToWorld = parentToWorld;
+    SetTransformedToWorld();
+}
+
+// 823ecf70
+void USkeletalMeshComponent::SetTransformedToWorld()
+{
+    LocalToWorld = CachedParentToWorld;
+    if (AbsoluteTranslation)
+        MatrixRow(LocalToWorld, 3) = FVector{};
+    if (AbsoluteRotation || AbsoluteScale) {
+        FVector columns[3] = {{LocalToWorld.XPlane.X, LocalToWorld.YPlane.X, LocalToWorld.ZPlane.X},
+                              {LocalToWorld.XPlane.Y, LocalToWorld.YPlane.Y, LocalToWorld.ZPlane.Y},
+                              {LocalToWorld.XPlane.Z, LocalToWorld.YPlane.Z, LocalToWorld.ZPlane.Z}};
+        if (AbsoluteScale)
+            for (FVector& column : columns)
+                if (Dot(column, column) > 1e-8f)
+                    column = SafeNormal(column);
+        if (AbsoluteRotation) {
+            columns[0] = {std::sqrt(Dot(columns[0], columns[0])), 0.f, 0.f};
+            columns[1] = {0.f, std::sqrt(Dot(columns[1], columns[1])), 0.f};
+            columns[2] = {0.f, 0.f, std::sqrt(Dot(columns[2], columns[2]))};
+        }
+        MatrixRow(LocalToWorld, 0) = {columns[0].X, columns[1].X, columns[2].X};
+        MatrixRow(LocalToWorld, 1) = {columns[0].Y, columns[1].Y, columns[2].Y};
+        MatrixRow(LocalToWorld, 2) = {columns[0].Z, columns[1].Z, columns[2].Z};
+    }
+
+    FMatrix offset = MatrixIdentity;
+    if (SkeletalMesh && !bForceRawOffset && !(ParentAnimComponent && bTransformFromAnimParent)) {
+        FMatrix translation = MatrixIdentity;
+        MatrixRow(translation, 3) = SkeletalMesh->Origin;
+        offset = translation * MakeRotationMatrix(SkeletalMesh->RotOrigin);
+    }
+    LocalToWorld = offset * MakeScaleRotationTranslationMatrix(Scale3D * Scale, Rotation, Translation) * LocalToWorld;
+    WorldToLocal = MatrixInverse(LocalToWorld);
+    LocalToWorldDeterminant = MatrixDeterminant(LocalToWorld);
+}
+
+// 823ebf78
+void USkeletalMeshComponent::UpdateTransform()
+{
+    if (ParentAnimComponent && bTransformFromAnimParent) {
+        CachedParentToWorld = ParentAnimComponent->LocalToWorld;
+        SetTransformedToWorld();
+    }
+
+    const UBOOL bAfterPhysics = GetWorldTickGroup() == TG_PostAsyncWork;
+    if (!bHasHadPhysicsBlendedIn && IsWorldInTick() && bAfterPhysics) {
+        BlendInPhysics();
+        bHasHadPhysicsBlendedIn = 1;
+    }
+    Super::UpdateTransform();
+
+    // the bodies move until the physics are done. the rest is made again then.
+    if (PhysicsAssetInstance && IsWorldInTick() && !bAfterPhysics) {
+        bDirty = 1;
+        return;
+    }
+
+    for (INT i = 0; i < Attachments.Num(); i++) {
+        const FAttachment& attachment = Attachments(i);
+        INT boneIndex = -1;
+        if (attachment.BoneName != NAME_None && SkeletalMesh)
+            boneIndex = SkeletalMesh->MatchRefBone(attachment.BoneName);
+        if (!attachment.Component || boneIndex == -1)
+            continue;
+        FVector scale = attachment.RelativeScale;
+        if (scale.X == 0.f && scale.Y == 0.f && scale.Z == 0.f)
+            scale = {1.f, 1.f, 1.f};
+        const FMatrix toWorld = MakeScaleRotationTranslationMatrix(scale, attachment.RelativeRotation, attachment.RelativeLocation)
+            * SpaceBases(boneIndex) * LocalToWorld;
+        if (attachment.Component->bAttached)
+            attachment.Component->ConditionalUpdateTransform(toWorld);
+        else
+            attachment.Component->ConditionalAttach(Scene, Owner, toWorld);
+    }
+
+    if (Owner && HasBegunPlay()) {
+        for (INT i = 0; i < Owner->Attached.Num(); i++) {
+            AActor* other = Owner->Attached(i);
+            if (!other || other->BaseSkelComponent != this || !other->Outer || IsLevelBusy(other->Outer))
+                continue;
+            const INT boneIndex = MatchRefBone(other->BaseBoneName);
+            if (boneIndex == -1)
+                continue;
+            FMatrix bone = GetBoneMatrix(boneIndex);
+            RemoveScaling(bone);
+            const FMatrix place = MakeRotationTranslationMatrix(other->RelativeRotation, other->RelativeLocation) * bone;
+            FCheckResult hit;
+            GWorld->MoveActor(other, MatrixRow(place, 3) - other->Location, MatrixRotator(place), 1, hit);
+        }
+    }
+
+    if (FSkeletalMeshObject* object = GetMeshObject(this))
+        object->Update(PredictedLODLevel, this, ActiveMorphs);
+}
+
+// 823ec728
+void USkeletalMeshComponent::TickAnimNodes(FLOAT deltaTime)
+{
+    TickTag++;
+    Animations->TotalWeightAccumulator = 1.f;
+    for (INT i = 0; i < AnimTickArray.Num(); i++) {
+        UAnimNode* node = AnimTickArray(i);
+        const FLOAT weight = node->TotalWeightAccumulator;
+        node->TotalWeightAccumulator = 0.f;
+        node->bJustBecameRelevant = 0;
+        node->NodeTotalWeight = weight >= 1.f ? 1.f : weight;
+
+        const UBOOL bHasWeight = node->NodeTotalWeight > ZERO_ANIMWEIGHT_THRESH;
+        if (!node->bRelevant && bHasWeight) {
+            node->OnBecomeRelevant();
+            node->bRelevant = 1;
+            node->bJustBecameRelevant = 1;
+        } else if (node->bRelevant && !bHasWeight) {
+            node->OnCeaseRelevant();
+            node->bRelevant = 0;
+        }
+
+        if (!node->bSkipTickWhenZeroWeight || node->NodeTotalWeight > ZERO_ANIMWEIGHT_THRESH) {
+            node->NodeTickTag = TickTag;
+            node->TickAnim(deltaTime, node->NodeTotalWeight);
+        }
+    }
+}
+
+// 823ec880
+void USkeletalMeshComponent::Tick(FLOAT deltaTime)
+{
+    const UBOOL bBegunPlay = HasBegunPlay();
+    if (MeshObject && Animations && bBegunPlay) {
+        TickAnimNodes(deltaTime);
+        if (UAnimTree* tree = Cast<UAnimTree>(Animations)) {
+            for (INT i = 0; i < tree->SkelControlLists.Num(); i++) {
+                for (USkelControlBase* control = tree->SkelControlLists(i).ControlHead; control; control = control->NextControl) {
+                    // the control has only one bit for the tag, so this skips a control just when the whole tag is 0 or 1
+                    if (static_cast<INT>(control->ControlTickTag) != TickTag) {
+                        control->ControlTickTag = TickTag;
+                        control->TickSkelControl(deltaTime, this);
+                    }
+                }
+            }
+        }
+    }
+
+    if (!bUpdateSkelWhenNotRendered && !(LastRenderTime > GWorld->GetTimeSeconds() - 1.f))
+        return;
+    UpdateSkelPose(deltaTime, 1);
+    if (bDirty && Owner)
+        ConditionalUpdateTransform(Owner->LocalToWorld());
+    else if (bAttached)
+        UpdateTransform();
+    if (!bUseSingleBodyPhysics && PhysicsAssetInstance && bUpdateKinematicBonesFromAnimation && !bNotUpdatingKinematicDueToDistance)
+        UpdateRBBonesFromSpaceBases(0, 0);
+}
+
+// 823ed5f0
+UBOOL USkeletalMeshComponent::IsValidComponent() const
+{
+    return SkeletalMesh && Super::IsValidComponent();
+}
+
+// 823eca90
+INT USkeletalMeshComponent::GetNumElements() const
+{
+    return SkeletalMesh ? SkeletalMesh->Materials.Num() : 0;
+}
+
+// 823ecab0
+UMaterialInstance* USkeletalMeshComponent::GetElementMaterial(INT index) const
+{
+    if (index < Materials.Num() && Materials(index))
+        return Materials(index);
+    return SkeletalMesh && index < SkeletalMesh->Materials.Num() ? SkeletalMesh->Materials(index) : nullptr;
+}
+
+// 823f0210: adds what is only in the second of two sorted lists
+static void MergeBoneIndices(TArray<BYTE>& target, const TArray<BYTE>& other)
+{
+    for (INT i = 0, next = 0; next < other.Num(); i++) {
+        const BYTE bone = other(next);
+        if (i == target.Num())
+            target.AddItem(bone);
+        else if (target(i) < bone)
+            continue;
+        else if (target(i) > bone)
+            InsertItem(target, i, bone);
+        next++;
+    }
+}
+
+static void SortBoneIndices(TArray<BYTE>& bones) // 823f6778
+{
+    std::sort(bones.GetData(), bones.GetData() + bones.Num());
+}
+
+// 823f02f8
+void USkeletalMeshComponent::RecalcRequiredBones(INT lodIndex)
+{
+    RequiredBones = GetLODRequiredBones(SkeletalMesh, lodIndex);
+
+    // a mirrored bone reads the pose of its other side
+    if (SkeletalMesh->SkelMirrorTable.Num() == LocalAtoms.Num()) {
+        TArray<BYTE> mirrored;
+        for (INT i = 0; i < RequiredBones.Num(); i++)
+            mirrored.AddItem(static_cast<BYTE>(SkeletalMesh->SkelMirrorTable(RequiredBones(i)).SourceIndex));
+        SortBoneIndices(mirrored);
+        MergeBoneIndices(RequiredBones, mirrored);
+    }
+
+    if (PhysicsAsset) {
+        TArray<BYTE> bodies;
+        for (INT i = 0; i < PhysicsAsset->BodySetup.Num(); i++) {
+            const INT boneIndex = SkeletalMesh->MatchRefBone(PhysicsAsset->BodySetup(i)->BoneName);
+            if (boneIndex != -1)
+                bodies.AddItem(static_cast<BYTE>(boneIndex));
+        }
+        SortBoneIndices(bodies);
+        MergeBoneIndices(RequiredBones, bodies);
+    }
+    EnsureParentsPresent(RequiredBones, SkeletalMesh);
+}
+
+// the part of 823f0520 that gives the motion of the root bone to the actor
+void USkeletalMeshComponent::ApplyRootMotion(FBoneAtom& motion, UBOOL bHasRootMotion, FLOAT deltaTime)
+{
+    if (PendingRMM != OldPendingRMM) {
+        if (RootMotionMode == PendingRMM) {
+            OldPendingRMM = PendingRMM;
+        } else if (PendingRMM == RMM_Ignore && bHasRootMotion && bRMMOneFrameDelay != 1) {
+            // the animation still moves the root this frame
+            bRMMOneFrameDelay = 1;
+        } else {
+            RootMotionMode = PendingRMM;
+            bRMMOneFrameDelay = 0;
+            OldPendingRMM = PendingRMM;
+        }
+    }
+
+    if (bHasRootMotion && RootMotionMode != RMM_Ignore) {
+        motion.Translation = TransformNormal(LocalToWorld, motion.Translation);
+        const FVector& scale = RootMotionAccelScale;
+        if (scale.X != 1.f || scale.Y != 1.f || scale.Z != 1.f)
+            motion.Translation = {scale.X * motion.Translation.X, scale.Y * motion.Translation.Y, scale.Z * motion.Translation.Z};
+        if (Owner && bRootMotionExtractedNotify) {
+            struct {
+                USkeletalMeshComponent* SkelComp;
+                FBoneAtom ExtractedRootMotionDelta;
+            } parms = {this, motion};
+            Owner->ProcessEvent(Owner->FindFunctionChecked(ENGINE_RootMotionExtracted), &parms);
+            motion = parms.ExtractedRootMotionDelta;
+        }
+        RootMotionDelta.Translation = motion.Translation + RootMotionDelta.Translation;
+        RootMotionVelocity = motion.Translation * (1.f / deltaTime);
+    } else {
+        RootMotionDelta.Translation = FVector{};
+        RootMotionVelocity = FVector{};
+    }
+
+    if (bHasRootMotion && RootMotionRotationMode != RMRM_Ignore) {
+        const FQuat toWorld = MatrixQuat(LocalToWorld);
+        RootMotionDelta.Rotation = toWorld * motion.Rotation * Inverse(toWorld);
+        NormalizeQuat(RootMotionDelta.Rotation);
+    } else {
+        RootMotionDelta.Rotation = QuatIdentity;
+    }
+
+    const UBOOL bRotate = RootMotionRotationMode == RMRM_RotateActor;
+    if (bHasRootMotion && Owner
+        && (RootMotionMode == RMM_Translate || bRotate || (RootMotionMode == RMM_Ignore && PreviousRMM == RMM_Translate))) {
+        // the first frame of a new mode does not move
+        const UBOOL bTranslate = RootMotionMode == RMM_Translate && PreviousRMM == RMM_Translate;
+        const FVector translation = bTranslate ? RootMotionDelta.Translation : FVector{};
+        const FRotator rotation = bRotate ? MatrixRotator(MakeQuatMatrix(RootMotionDelta.Rotation, FVector{})) : FRotator{};
+        if (!IsZero(rotation) || Dot(translation, translation) > 1e-8) {
+            FCheckResult hit;
+            GWorld->MoveActor(Owner, translation, Owner->Rotation + rotation, 0, hit);
+            if (bTranslate)
+                RootMotionDelta.Translation = FVector{};
+            if (bRotate) {
+                Owner->DesiredRotation = Owner->Rotation;
+                APawn* pawn = Cast<APawn>(Owner);
+                if (pawn && pawn->Controller && pawn->Controller->bForceDesiredRotation)
+                    pawn->Controller->DesiredRotation = Owner->Rotation;
+            }
+        }
+    }
+
+    if (RootMotionMode != PreviousRMM) {
+        if (bRootMotionModeChangeNotify && Owner) {
+            struct {
+                USkeletalMeshComponent* SkelComp;
+            } parms = {this};
+            Owner->ProcessEvent(Owner->FindFunctionChecked(ENGINE_RootMotionModeChanged), &parms);
+        }
+        PreviousRMM = RootMotionMode;
+    }
+}
+
+// 823f0520
+void USkeletalMeshComponent::UpdateSkelPose(FLOAT deltaTime, UBOOL bTickFaceFX)
+{
+    if (!SkeletalMesh)
+        return;
+    const INT bOldIgnoreControllers = bIgnoreControllers;
+    const INT numBones = RefSkeleton(SkeletalMesh).Num();
+    if (SpaceBases.Num() != numBones) {
+        // nothing is there yet that a controller could start from
+        SpaceBases.Empty();
+        SpaceBases.AddZeroed(numBones);
+        bIgnoreControllers = 1;
+    }
+    if (LocalAtoms.Num() != numBones) {
+        LocalAtoms.Empty();
+        LocalAtoms.AddZeroed(numBones);
+    }
+    if (!SpaceBases.Num()) {
+        bIgnoreControllers = bOldIgnoreControllers;
+        return;
+    }
+
+    const FSkeletalMeshObject* object = GetMeshObject(this);
+    const INT lastLOD = SkeletalMesh->LODModels.ArrayNum - 1;
+    if (ForcedLodModel > 0)
+        PredictedLODLevel = ForcedLodModel - 1;
+    else if (!object)
+        PredictedLODLevel = lastLOD;
+    else if (object->MinDesiredLODLevel < 0)
+        PredictedLODLevel = 0;
+    else
+        PredictedLODLevel = object->MinDesiredLODLevel < lastLOD ? object->MinDesiredLODLevel : lastLOD;
+    if (PredictedLODLevel != OldPredictedLODLevel)
+        bRequiredBonesUpToDate = 0;
+    OldPredictedLODLevel = PredictedLODLevel;
+    if (object)
+        MaxDistanceFactor = object->MaxDistanceFactor;
+
+    const UBOOL bRecentlyRendered = GWorld->GetTimeSeconds() - LastRenderTime < 1.f;
+    const UBOOL bTooFar = MinDistFactorForKinematicUpdate > 0.f
+        && (MaxDistanceFactor < MinDistFactorForKinematicUpdate || !bRecentlyRendered);
+    UBOOL bTeleportBodies = 0;
+    if (bNotUpdatingKinematicDueToDistance && !bTooFar) {
+        SetBlockRigidBody(1);
+        bTeleportBodies = 1;
+    } else if (!bNotUpdatingKinematicDueToDistance && bTooFar) {
+        SetBlockRigidBody(0);
+    }
+    bNotUpdatingKinematicDueToDistance = bTooFar;
+
+    if (!bRequiredBonesUpToDate) {
+        RecalcRequiredBones(PredictedLODLevel);
+        bRequiredBonesUpToDate = 1;
+    }
+
+    FBoneAtom motion = BoneAtomIdentity;
+    INT bHasRootMotion = 0;
+    if (Animations && !bForceRefpose) {
+        CachedAtomsTag++;
+        Animations->GetBoneAtoms(LocalAtoms, RequiredBones, motion, bHasRootMotion);
+    } else {
+        FillWithRefPose(LocalAtoms, RequiredBones, RefSkeleton(SkeletalMesh));
+    }
+    if (deltaTime > 0.f)
+        ApplyRootMotion(motion, bHasRootMotion, deltaTime);
+
+    FBoneAtom& root = LocalAtoms(0);
+    if (bForceDiscardRootMotion) {
+        root.Translation = FVector{};
+        root.Rotation = QuatIdentity;
+    }
+    RootBoneTranslation = root.Translation - RefSkeleton(SkeletalMesh)(0).BonePos.Position;
+
+    ActiveMorphs.Empty();
+    if (UAnimTree* tree = Cast<UAnimTree>(Animations))
+        for (INT i = 0; i < tree->RootMorphNodes.Num(); i++)
+            if (tree->RootMorphNodes(i))
+                tree->RootMorphNodes(i)->GetActiveMorphs(ActiveMorphs);
+
+    if (SkeletalMesh->FaceFXAsset)
+        UpdateFaceFX(LocalAtoms, bTickFaceFX);
+    ComposeSkeleton(LocalAtoms, RequiredBones);
+    if (bTeleportBodies)
+        UpdateRBBonesFromSpaceBases(1, 1);
+    if (PhysicsAssetInstance && bUpdateJointsFromAnimation)
+        UpdateRBJointMotors();
+    bHasHadPhysicsBlendedIn = 0;
+    bIgnoreControllers = bOldIgnoreControllers;
+}
+
+// 823f10b0
+UBOOL USkeletalMeshComponent::LegLineCheck(const FVector& start, const FVector& end, FVector& hitLocation, FVector& hitNormal)
+{
+    if (!Owner)
+        return 0;
+    FCheckResult hit;
+    if (GWorld->SingleLineCheck(hit, Owner, end, start, 0x20df))
+        return 0;
+    hitLocation = hit.Location;
+    hitNormal = hit.Normal;
+    return 1;
+}
+
+// 823f11b0: the bodies give the best box, then the box of the mesh
+void USkeletalMeshComponent::UpdateBounds()
+{
+    const UBOOL bCanUseBodies = IsUniform(TotalScale(this)) && SpaceBases.Num() > 0;
+    if (SkeletalMesh && SkeletalMesh->BoundsPreviewAsset && bCanUseBodies) {
+        Bounds = BoxBounds(SkeletalMesh->BoundsPreviewAsset->CalcAABB(this));
+    } else if (PhysicsAsset && bCanUseBodies) {
+        Bounds = BoxBounds(PhysicsAsset->CalcAABB(this));
+    } else if (ParentAnimComponent && ParentAnimComponent->PhysicsAsset && bCanUseBodies) {
+        Bounds = BoxBounds(ParentAnimComponent->PhysicsAsset->CalcAABB(this));
+    } else if (SkeletalMesh) {
+        FBoxSphereBounds bounds = SkeletalMesh->Bounds;
+        bounds.Origin = RootBoneTranslation + bounds.Origin;
+        Bounds = TransformBounds(bounds, LocalToWorld);
+    } else {
+        Bounds.Origin = FVector{};
+        Bounds.BoxExtent = {HALF_WORLD_MAX, HALF_WORLD_MAX, HALF_WORLD_MAX};
+        Bounds.SphereRadius = std::sqrt(3.f * HALF_WORLD_MAX * HALF_WORLD_MAX);
+    }
+}

@@ -1,0 +1,277 @@
+// materials: the values a shader gets that do not change over a draw call, and what the compiler found out.
+#pragma once
+
+#include "EngineClasses.h"
+
+class FMaterialInstance {
+public:
+    virtual ~FMaterialInstance() = default;
+    virtual UBOOL GetVectorValue(const FName& name, FLinearColor& value) const = 0;  // 0x04
+    virtual UBOOL GetScalarValue(const FName& name, FLOAT& value) const = 0;         // 0x08
+    virtual UBOOL GetTextureValue(const FName& name, const void*& value) const = 0;  // 0x0c
+};
+
+struct FMaterialRenderContext {
+    const FMaterialInstance* MaterialInstance; // 0x00
+    FLOAT CurrentTime;                         // 0x04
+    FLOAT CurrentRealTime;                     // 0x08
+};
+
+class FMaterialUniformExpression;
+// the kinds by name, so that a file can make them
+class FMaterialUniformExpressionType {
+public:
+    FMaterialUniformExpressionType(const TCHAR* name, FMaterialUniformExpression* (*construct)()); // 82501f3c
+    static FMaterialUniformExpressionType* Find(const FString& name);
+
+    const TCHAR* Name;
+    FMaterialUniformExpression* (*SerializationConstructor)();
+
+private:
+    FMaterialUniformExpressionType* Next;
+    static FMaterialUniformExpressionType* List; // 82c0ebb4
+};
+
+class FMaterialUniformExpression {
+public:
+    INT NumRefs = 0; // 0x04
+
+    virtual ~FMaterialUniformExpression() = default;
+    virtual FMaterialUniformExpressionType* GetType() const = 0;                                         // 0x04
+    virtual void Serialize(FArchive& ar) {}                                                              // 0x08
+    virtual void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const {}      // 0x0c
+    virtual void GetTextureValue(const FMaterialRenderContext& context, const void*& value) const {}      // 0x10
+    virtual void GetGameThreadTextureValue(UMaterialInstance* instance, UTexture*& value) const {}        // 0x14
+
+    void AddRef() { NumRefs++; }
+    void Release()
+    {
+        if (--NumRefs == 0)
+            delete this;
+    }
+};
+FArchive& operator<<(FArchive& ar, FMaterialUniformExpression*& expression);              // 82501f98
+FArchive& operator<<(FArchive& ar, TRefCountPtr<FMaterialUniformExpression>& expression); // 8250a2d0
+
+#define DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(Name)                                                                   \
+public:                                                                                                                \
+    static FMaterialUniformExpressionType StaticType;                                                                  \
+    static FMaterialUniformExpression* SerializationConstructor() { return new Name; }                                 \
+    FMaterialUniformExpressionType* GetType() const override { return &StaticType; }
+#define IMPLEMENT_MATERIALUNIFORMEXPRESSION_TYPE(Name)                                                                 \
+    FMaterialUniformExpressionType Name::StaticType(TEXT(#Name), Name::SerializationConstructor);
+
+class FMaterialUniformExpressionConstant : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionConstant)
+public:
+    FLinearColor Value{}; // 0x08
+    BYTE ValueType = 0;   // 0x18
+
+    void Serialize(FArchive& ar) override; // 82502828
+    void GetNumberValue(const FMaterialRenderContext&, FLinearColor& value) const override { value = Value; } // 82502878
+};
+
+class FMaterialUniformExpressionTexture : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTexture)
+public:
+    UTexture* Value = nullptr; // 0x08
+
+    void Serialize(FArchive& ar) override { SerializeObject(ar, Value); }                                       // 82502968
+    void GetTextureValue(const FMaterialRenderContext&, const void*& value) const override { value = Value ? Value->Resource : nullptr; } // 82502988
+    void GetGameThreadTextureValue(UMaterialInstance*, UTexture*& value) const override { value = Value; }      // 825029b0
+};
+
+class FMaterialUniformExpressionTime : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTime)
+public:
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override { value.R = context.CurrentTime; } // 82502a28
+};
+class FMaterialUniformExpressionRealTime : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionRealTime)
+public:
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override { value.R = context.CurrentRealTime; } // 82502aa0
+};
+
+// parameters have the value of the material when the instance does not change them
+class FMaterialUniformExpressionVectorParameter : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionVectorParameter)
+public:
+    FName ParameterName;         // 0x08
+    FLinearColor DefaultValue{}; // 0x10
+
+    void Serialize(FArchive& ar) override; // 82502b18
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82502b60
+};
+class FMaterialUniformExpressionScalarParameter : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionScalarParameter)
+public:
+    FName ParameterName;    // 0x08
+    FLOAT DefaultValue = 0; // 0x10
+
+    void Serialize(FArchive& ar) override; // 82502cc8
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82502d20
+};
+class FMaterialUniformExpressionTextureParameter : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTextureParameter)
+public:
+    FName ParameterName;              // 0x08
+    UTexture* DefaultValue = nullptr; // 0x10
+
+    void Serialize(FArchive& ar) override; // 82502e88
+    void GetTextureValue(const FMaterialRenderContext& context, const void*& value) const override; // 82502ee0
+    void GetGameThreadTextureValue(UMaterialInstance*, UTexture*&) const override { NOT_DECOMPILED(0x82502f58); }
+};
+
+class FMaterialUniformExpressionSine : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionSine)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+    UBOOL bIsCosine = 0;                        // 0x0c
+
+    void Serialize(FArchive& ar) override; // 82503070
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825030c0
+};
+
+class FMaterialUniformExpressionSquareRoot : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionSquareRoot)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+
+    void Serialize(FArchive& ar) override { ar << X; } // 825045e0
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825031e8
+};
+
+class FMaterialUniformExpressionPeriodic : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionPeriodic)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+
+    void Serialize(FArchive& ar) override { ar << X; } // 825045e0
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503670
+};
+
+class FMaterialUniformExpressionFloor : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionFloor)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+
+    void Serialize(FArchive& ar) override { ar << X; } // 825045e0
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825040b8
+};
+
+class FMaterialUniformExpressionCeil : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionCeil)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+
+    void Serialize(FArchive& ar) override { ar << X; } // 825045e0
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82504238
+};
+
+class FMaterialUniformExpressionFrac : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionFrac)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+
+    void Serialize(FArchive& ar) override { ar << X; } // 825045e0
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825043b8
+};
+
+class FMaterialUniformExpressionAbs : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionAbs)
+public:
+    TRefCountPtr<FMaterialUniformExpression> X; // 0x08
+
+    void Serialize(FArchive& ar) override { ar << X; } // 825045e0
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825045f0
+};
+
+class FMaterialUniformExpressionMin : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionMin)
+public:
+    TRefCountPtr<FMaterialUniformExpression> A; // 0x08
+    TRefCountPtr<FMaterialUniformExpression> B; // 0x0c
+
+    void Serialize(FArchive& ar) override; // 82503b40
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503a28
+};
+
+class FMaterialUniformExpressionMax : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionMax)
+public:
+    TRefCountPtr<FMaterialUniformExpression> A; // 0x08
+    TRefCountPtr<FMaterialUniformExpression> B; // 0x0c
+
+    void Serialize(FArchive& ar) override; // 82503b40, the same function
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503b80
+};
+
+class FMaterialUniformExpressionAppendVector : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionAppendVector)
+public:
+    TRefCountPtr<FMaterialUniformExpression> A; // 0x08
+    TRefCountPtr<FMaterialUniformExpression> B; // 0x0c
+    DWORD NumComponentsA = 0;                   // 0x10
+
+    void Serialize(FArchive& ar) override; // 82503820
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503878
+};
+
+enum EFoldedMathOperation {
+    FMO_Add,
+    FMO_Sub,
+    FMO_Mul,
+    FMO_Div,
+    FMO_Dot,
+};
+class FMaterialUniformExpressionFoldedMath : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionFoldedMath)
+public:
+    TRefCountPtr<FMaterialUniformExpression> A; // 0x08
+    TRefCountPtr<FMaterialUniformExpression> B; // 0x0c
+    BYTE Op = FMO_Add;                          // 0x10
+
+    void Serialize(FArchive& ar) override; // 825032a8
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503300
+};
+
+class FMaterialUniformExpressionClamp : public FMaterialUniformExpression {
+    DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionClamp)
+public:
+    TRefCountPtr<FMaterialUniformExpression> Input; // 0x08
+    TRefCountPtr<FMaterialUniformExpression> Min;   // 0x0c
+    TRefCountPtr<FMaterialUniformExpression> Max;   // 0x10
+
+    void Serialize(FArchive& ar) override; // 82503d88
+    void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503dd0
+};
+
+// what the shaders of a material need
+class FMaterial {
+public:
+    using FExpressions = TArray<TRefCountPtr<FMaterialUniformExpression>>;
+
+    TMap<UMaterialExpression*, FString> CompileErrors;            // 0x04
+    TMap<UMaterialExpression*, INT> TextureDependencyLengthMap;   // 0x18
+    INT MaxTextureDependencyLength = 0;                           // 0x2c
+    FGuid Id{};                                                   // 0x34
+    FExpressions UniformVectorExpressions;                        // 0x44
+    FExpressions UniformScalarExpressions;                        // 0x50
+    FExpressions Uniform2DTextureExpressions;                     // 0x5c
+    FExpressions UniformCubeTextureExpressions;                   // 0x68
+    INT NumUserTexCoords = 0;                                     // 0x74
+    INT Field78 = 0;                                              // 0x78, three flags of the compiler
+    INT Field7C = 0;
+    INT Field80 = 0;
+    UBOOL bValuesAreValid = 0;                                    // 0x84
+
+    virtual ~FMaterial() = default;
+    void Serialize(FArchive& ar); // 825022e0
+};
+class FMaterialResource : public FMaterial {
+public:
+    INT Field88 = 0;     // 0x88
+    UMaterial* Material; // 0x8c
+
+    explicit FMaterialResource(UMaterial* material) : Material(material) {}
+};

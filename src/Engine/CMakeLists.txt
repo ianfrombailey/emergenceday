@@ -16,8 +16,25 @@ add_library(Engine STATIC
     Src/UnActorTick.cpp
     Src/UnActorTouch.cpp
     Src/UnPhysics.cpp
+    Src/UnPhysicsModes.cpp
     Src/UnPawnPhysics.cpp
+    Src/UnPawnPhysicsModes.cpp
     Src/UnNavigationPoint.cpp
+    Src/UnLightMap.cpp
+    Src/UnClient.cpp
+    Src/UnLevel.cpp
+    Src/UnNetwork.cpp
+    Src/UnMaterial.cpp
+    Src/UnMeshComponents.cpp
+    Src/UnFaceFXAsset.cpp
+    Src/UnPostLoad.cpp
+    Src/UnTerrain.cpp
+    Src/UnModel.cpp
+    Src/UnRenderResource.cpp
+    Src/UnSerialize.cpp
+    Src/UnShader.cpp
+    Src/UnSkeletalMesh.cpp
+    Src/UnStaticMesh.cpp
     Src/UnTexture.cpp
     Src/EngineNames.cpp
     Src/UnMatrix.cpp
@@ -29,6 +46,8 @@ add_library(Engine STATIC
     Src/UnAnimTree.cpp
     Src/UnActorComponent.cpp
     Src/UnSkeletalComponentBones.cpp
+    Src/UnSkeletalComponentUpdate.cpp
+    Src/UnPrimitiveComponent.cpp
     Src/UnFaceFXSupport.cpp
     Src/UnAnimSequence.cpp
     Src/UnAnimNotify.cpp

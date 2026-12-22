@@ -177,7 +177,7 @@ class UState : public UStruct {
     static constexpr DWORD STATE_Auto = 0x2;
     static constexpr WORD NoLabelTable = 0xffff;
 
-    UState() = default;
+    UState(); // 822ef210
     UState(ENativeConstructor, INT size, const TCHAR* name, const TCHAR* package);
     void StaticConstructor() {}
     void Serialize(FArchive& ar) override;

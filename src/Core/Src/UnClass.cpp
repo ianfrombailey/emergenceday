@@ -84,6 +84,13 @@ UStruct::UStruct(ENativeConstructor, INT size, const TCHAR* name, const TCHAR* p
     ::new (&ScriptObjectReferences) TArray<UObject*>;
 }
 
+UState::UState()
+{
+    ::new (&Script) TArray<BYTE>;
+    ::new (&ScriptObjectReferences) TArray<UObject*>;
+    ::new (&FuncMap) TMap<FName, UFunction*>;
+}
+
 UState::UState(ENativeConstructor, INT size, const TCHAR* name, const TCHAR* package)
     : UStruct(EC_NativeConstructor, size, name, package), ProbeMask(0), IgnoreMask(0), StateFlags(0), LabelTableOffset(0),
       FuncMap()

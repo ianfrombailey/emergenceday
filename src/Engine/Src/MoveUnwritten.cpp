@@ -18,8 +18,6 @@ FCheckResult* UWorld::MultiLineCheck(FMemStack& mem, const FVector& end, const F
 UBOOL UWorld::FarMoveActor(AActor* actor, const FVector& dest, UBOOL bTest, UBOOL bNoCheck, UBOOL bAttachedMove) { NOT_DECOMPILED(0x8239e048); }
 AActor* UWorld::SpawnActor(UClass* actorClass, FName name, const FVector& location, const FRotator& rotation, AActor* templ, UBOOL bNoCollisionFail, UBOOL bRemoteOwned, AActor* owner, APawn* instigator, UBOOL bNoFail) { NOT_DECOMPILED(0x8239c928); }
 void AActor::physProjectile(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c72e0); }
-void AActor::physFalling(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c4c88); }
-void AActor::physWalking(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c6df8); }
 void AActor::physInterpolating(FLOAT deltaTime) { NOT_DECOMPILED(0x823c96c0); }
 void AActor::physRigidBody(FLOAT deltaTime) { NOT_DECOMPILED(0x823ba838); }
 UBOOL UWorld::MoveActor(AActor* actor, const FVector& delta, const FRotator& newRotation, DWORD moveFlags, FCheckResult& hit) { NOT_DECOMPILED(0x8239e3f8); }
@@ -30,9 +28,8 @@ void UPrimitiveComponent::SetRBFixed(UBOOL bFixed) { NOT_DECOMPILED(0x824161f8);
 void UPrimitiveComponent::WakeRigidBody(FName boneName) { NOT_DECOMPILED(0x824143b0); }
 void AActor::ProcessState(FLOAT deltaSeconds) { NOT_DECOMPILED(0x82370288); }
 UBOOL APortalTeleporter::TransformActor(AActor* actor) { NOT_DECOMPILED(0x8250c6c0); }
-void APawn::physFalling(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c3d48); }
-void APawn::physSwimming(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c6890); }
-void APawn::physFlying(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c5b88); }
-void APawn::physSpider(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c8dd8); }
-void APawn::physLadder(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c7840); }
 UBOOL UWorld::FindSpot(const FVector& extent, FVector& location) { NOT_DECOMPILED(0x8239dc90); }
+UBOOL ModelLineCheck(UModel* model, FCheckResult& hit, AActor* owner, const FMatrix* toWorld, FVector end, FVector start, FVector extent, DWORD flags) { NOT_DECOMPILED(0x82570220); }
+void AActor::CheckStillInWorld() { NOT_DECOMPILED(0x82321320); }
+UBOOL AProjectile::ShrinkCollision(AActor* hitActor, const FVector& startLocation) { NOT_DECOMPILED(0x823c3260); }
+void AProjectile::GrowCollision() { NOT_DECOMPILED(0x823c34e0); }

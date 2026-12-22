@@ -2,7 +2,7 @@
 #include "UnLinker.h"
 #include "UnMisc.h"
 
-static UBOOL IsTemplate(const UObject* object, QWORD flags)
+UBOOL IsTemplate(const UObject* object, QWORD flags)
 {
     for (; object; object = object->Outer)
         if (object->HasAnyFlags(flags))

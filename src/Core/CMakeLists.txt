@@ -7,6 +7,7 @@ add_library(Core STATIC
     Src/UnArchive.cpp
     Src/UnClass.cpp
     Src/UnConfig.cpp
+    Src/UnDistributions.cpp
     Src/SystemFiles.cpp
     Src/UnAsyncIO.cpp
     Src/UnBulkData.cpp

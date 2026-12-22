@@ -28,6 +28,8 @@ struct FArray {
     void Realloc(INT elementSize, DWORD alignment);
     // adds room for count elements and returns the index of the first
     INT Add(INT count, INT elementSize, DWORD alignment);
+    // makes room for count elements before the one at index
+    void Insert(INT index, INT count, INT elementSize, DWORD alignment); // 821946a0
     void Remove(INT index, INT count, INT elementSize, DWORD alignment);
 };
 
@@ -78,6 +80,11 @@ struct TArray : FArray {
             if ((*this)(i) == item)
                 return i;
         return -1;
+    }
+    void InsertItem(const T& item, INT index)
+    {
+        FArray::Insert(index, 1, sizeof(T), DEFAULT_ALIGNMENT);
+        new (GetData() + index) T(item);
     }
     INT AddUniqueItem(const T& item)
     {
@@ -230,3 +237,59 @@ void Sort(T* first, INT count, Compare compare)
         }
     }
 }
+
+// an array of pointers that owns what they point to
+template <class T>
+struct TIndirectArray {
+    TArray<T*> Items;
+
+    TIndirectArray() = default;
+    TIndirectArray(ENoInit) : Items(NoInit) {}
+    TIndirectArray(const TIndirectArray&) = delete;
+    TIndirectArray& operator=(const TIndirectArray&) = delete;
+    ~TIndirectArray() { Empty(); }
+
+    INT Num() const { return Items.Num(); }
+    T& operator()(INT index) { return *Items(index); }
+    const T& operator()(INT index) const { return *Items(index); }
+    T& Add() { return *Items(Items.AddItem(new T())); }
+    void Empty(INT slack = 0)
+    {
+        for (INT i = 0; i < Items.Num(); i++)
+            delete Items(i);
+        Items.Empty(slack);
+    }
+};
+
+// counts the references to an object with AddRef and Release
+template <class T>
+struct TRefCountPtr {
+    T* Reference;
+
+    TRefCountPtr() : Reference(nullptr) {}
+    TRefCountPtr(ENoInit) {}
+    TRefCountPtr(T* reference) : Reference(reference)
+    {
+        if (Reference)
+            Reference->AddRef();
+    }
+    TRefCountPtr(const TRefCountPtr& other) : TRefCountPtr(other.Reference) {}
+    ~TRefCountPtr()
+    {
+        if (Reference)
+            Reference->Release();
+    }
+    TRefCountPtr& operator=(const TRefCountPtr& other) { return *this = other.Reference; }
+    TRefCountPtr& operator=(T* reference) // 821e83c0
+    {
+        T* old = Reference;
+        Reference = reference;
+        if (Reference)
+            Reference->AddRef();
+        if (old)
+            old->Release();
+        return *this;
+    }
+    T* operator->() const { return Reference; }
+    operator T*() const { return Reference; }
+};

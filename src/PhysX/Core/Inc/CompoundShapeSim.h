@@ -11,6 +11,7 @@ public:
     Shape* const* GetShapes() const override { return const_cast<CompoundShapeSim*>(this)->Shapes.begin(); }
     u32 GetShapeCount() const override { return Children.Size(); }
     void AddShape(Shape* shape) override;
+    void AddChild(ShapeSim* shape);
     // false when the shape is not in here. its pairs and the prunable go.
     bool RemoveChild(ShapeSim* shape);
     bool HasSkeletonInside() const;
@@ -45,7 +46,6 @@ public:
 
 private:
     ~CompoundShapeSim() = default;
-    void AddChild(ShapeSim* shape);
 
     CoreArray<ShapeSim*> Children;                      // 14c
     CoreArray<Shape*> Shapes;                           // 160: the same ones for the api

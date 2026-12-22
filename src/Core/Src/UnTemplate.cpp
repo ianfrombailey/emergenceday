@@ -25,6 +25,14 @@ INT FArray::Add(INT count, INT elementSize, DWORD alignment)
 }
 
 // 8232ad68
+void FArray::Insert(INT index, INT count, INT elementSize, DWORD alignment)
+{
+    const INT old = Add(count, elementSize, alignment);
+    BYTE* data = static_cast<BYTE*>(Data);
+    memmove(data + static_cast<size_t>(index + count) * elementSize, data + static_cast<size_t>(index) * elementSize,
+            static_cast<size_t>(old - index) * elementSize);
+}
+
 void FArray::Remove(INT index, INT count, INT elementSize, DWORD alignment)
 {
     if (count) {

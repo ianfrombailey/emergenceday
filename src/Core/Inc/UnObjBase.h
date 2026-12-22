@@ -70,6 +70,10 @@ constexpr QWORD RF_NativeClass = RF_Native | RF_Standalone | RF_Transient | RF_D
 enum ENativeConstructor { EC_NativeConstructor };
 
 // declares the parts every native class has. the flags, package and config name are those of the binary.
+// UObject is its own super and not complete yet
+template <class TSuper, class TClass> constexpr size_t SuperAlignment = alignof(TSuper);
+template <class TClass> constexpr size_t SuperAlignment<TClass, TClass> = alignof(void*);
+// AfterSuper takes no room. it keeps the members out of the unused bytes at the end of the super, script puts them after those.
 #define DECLARE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                              \
 public:                                                                                                                \
     using Super = TSuper;                                                                                              \
@@ -85,7 +89,8 @@ public:                                                                         
 private:                                                                                                               \
     static UClass* PrivateStaticClass;                                                                                 \
                                                                                                                        \
-public:
+public:                                                                                                                \
+    alignas(SuperAlignment<TSuper, TClass>) BYTE AfterSuper[0];
 
 #define IMPLEMENT_CLASS(TClass)                                                                                        \
     UClass* TClass::PrivateStaticClass;                                                                                \
@@ -617,3 +622,6 @@ T* Cast(UObject* object)
 {
     return object && object->IsA(T::StaticClass()) ? static_cast<T*>(object) : nullptr;
 }
+
+// whether the object or one of its outers has one of the flags
+UBOOL IsTemplate(const UObject* object, QWORD flags);

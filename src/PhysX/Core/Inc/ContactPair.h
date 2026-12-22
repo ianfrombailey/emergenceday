@@ -197,6 +197,11 @@ public:
     // the contact functions report here.
     void AddContact(ShapeSim* a, ShapeSim* b, const NxVec3& point, const NxVec3& normal, u16 material0, u16 material1, NxReal separation,
                     u32 feature0, u32 feature1);
+    // 829c57e8: for shapes that have no triangles.
+    void AddContact(ShapeSim* a, ShapeSim* b, const NxVec3& point, const NxVec3& normal, u16 material0, u16 material1, NxReal separation)
+    {
+        AddContact(a, b, point, normal, material0, material1, separation, u32(-1), u32(-1));
+    }
     // the points that the last step did not use are released.
     void BeginContacts();
     // the contacts found in this step go on with the points of the last one, or all points are made again.

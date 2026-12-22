@@ -58,6 +58,8 @@ inline FVector RotatorVector(const FRotator& r) { return TransformNormal(MakeRot
 // FVector::Normalize 82194768: leaves a vector that is too short as it is
 inline FVector NormalizeOrKeep(const FVector& v) { return SizeSquared(v) < 1e-8f ? v : SafeNormal(v); }
 
+// a line or box against the bsp of a brush. false when it hits
+UBOOL ModelLineCheck(UModel* model, FCheckResult& hit, AActor* owner, const FMatrix* toWorld, FVector end, FVector start, FVector extent, DWORD flags); // 82570220
 INT fixedTurn(INT current, INT desired, INT rate); // 823beea8
 
 // the center of the collision of an actor

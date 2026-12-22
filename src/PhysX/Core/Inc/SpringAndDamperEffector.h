@@ -41,6 +41,8 @@ public:
     void Update() { Apply(Bodies[0], Bodies[1]); }
     void OnObservedEvent(int event, Observable* object) override;
 
+    Effector* Next = nullptr;                           // 20: in the scene
+
 protected:
     virtual void Apply(Body* body0, Body* body1) = 0;
 

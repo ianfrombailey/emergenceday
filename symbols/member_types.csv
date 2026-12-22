@@ -1,0 +1,34 @@
+owner,member,type
+SoundCue,EditorData,"TMap<class USoundNode*, FSoundNodeEditorData>"
+SoundNodeWave,RawData,FByteBulkData
+SoundNodeWave,CachedCookedXbox360Data,FByteBulkData
+PrefabInstance,ArchetypeToInstanceMap,"TMap<class UObject*, class UObject*>"
+PrefabInstance,PI_ObjectMap,"TMap<class UObject*, INT>"
+SeqAct_Interp,SavedActorTransforms,"TMap<class AActor*, FSavedTransform>"
+PhysicsAssetInstance,CollisionDisableTable,"TMap<FRigidBodyIndexPair, UBOOL>"
+Font,CharRemap,"TMap<WORD, WORD>"
+AudioComponent,SoundNodeOffsetMap,"TMap<class USoundNode*, DWORD>"
+AudioComponent,WaveInstances,TArray<struct FWaveInstance*>
+AudioComponent,SoundNodeWaveMap,"TMap<class USoundNode*, struct FWaveInstance*>"
+AudioComponent,SoundNodeResetWaveMap,"TMap<class USoundNode*, struct FWaveInstance*>"
+UIStyle,StateDataMap,"TMap<class UUIState*, class UUIStyle_Data*>"
+UISkin,CursorMap,"TMap<FName, FUIMouseCursor>"
+UIDataStore_GameResource,ListElementProviders,"TMap<FName, class UUIResourceDataProvider*>"
+UIEvent_ProcessInput,ActionMap,"TMap<FName, FInputKeyAction>"
+LightComponent,InclusionConvexVolumes,TArray<FConvexVolume>
+LightComponent,ExclusionConvexVolumes,TArray<FConvexVolume>
+Texture,SourceArt,FByteBulkData
+Texture2D,Mips,TIndirectArray<FTexture2DMipMap>
+Texture2DMipMap,Data,FByteBulkData
+TextureMovie,Data,FByteBulkData
+StaticMeshComponentLODInfo,LightMap,TRefCountPtr<FLightMap>
+TerrainComponent,LightMap,TRefCountPtr<FLightMap>
+TerrainComponent,PatchBounds,TArray<FVector>
+TerrainComponent,CollisionVertices,TArray<FVector>
+TerrainkDOPTree,Nodes,TArray<FkDOPNode>
+TerrainkDOPTree,Triangles,TArray<FkDOPCollisionTriangle>
+Material,MaterialResource,class FMaterialResource*
+Terrain,Heights,TArray<WORD>
+Terrain,InfoData,TArray<BYTE>
+Terrain,AlphaMaps,TArray<TArray<BYTE>>
+Terrain,CachedMaterials,class FTerrainMaterial**

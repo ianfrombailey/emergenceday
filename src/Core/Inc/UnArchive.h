@@ -131,3 +131,19 @@ FArchive& operator<<(FArchive& ar, TArray<T>& array)
     }
     return ar;
 }
+
+// 824416d8: an array of objects of any class
+template <class T>
+FArchive& operator<<(FArchive& ar, TArray<T*>& array)
+{
+    ar.CountBytes(array.ArrayNum * sizeof(T*), array.ArrayMax * sizeof(T*));
+    INT count = array.ArrayNum;
+    ar << count;
+    if (ar.ArIsLoading) {
+        array.Empty(count);
+        array.AddZeroed(count);
+    }
+    for (INT i = 0; i < count; i++)
+        SerializeObject(ar, array(i));
+    return ar;
+}

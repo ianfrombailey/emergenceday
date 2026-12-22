@@ -7,7 +7,7 @@ in link order, from the output of tools/layout-dump.
     gen_classes.py <layouts.json> --check <Package>...  also writes size and offset asserts to stdout
 
 native functions in symbols/natives.csv are declared in their class, and symbols/native_classes.csv gives the arguments of
-DECLARE_CLASS. symbols/methods/*.csv have the c++ methods of a class, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
+DECLARE_CLASS. symbols/member_types.csv has the c++ types of members, owner is the script name of the class or struct. symbols/methods/*.csv have the c++ methods of a class, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
 hand-written types is included first. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
 UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
 """
@@ -58,6 +58,11 @@ class Generator:
         with open(os.path.join(ROOT, "symbols", "native_classes.csv")) as f:
             for row in csv.DictReader(f):
                 self.args[row["name"]] = row
+        # the c++ types of members that script only knows as a mirror, a pointer or an array of numbers
+        self.cpp = {}
+        with open(os.path.join(ROOT, "symbols", "member_types.csv")) as f:
+            for row in csv.DictReader(f):
+                self.cpp[row["owner"], row["member"]] = row["type"]
         self.structs, self.classes = [], {}
         self.kept = {}
         names = {}
@@ -65,6 +70,9 @@ class Generator:
             for s in found:
                 if s["package"] not in packages:
                     continue
+                for p in s["properties"]:
+                    if (name, p["name"]) in self.cpp:
+                        p["cpp"] = self.cpp[name, p["name"]]
                 if kind == "class":
                     self.classes[name] = s
                 elif name not in FIXED:
@@ -95,6 +103,8 @@ class Generator:
         return s["name"] if s else None
 
     def type(self, p, used):
+        if "cpp" in p:
+            return p["cpp"]
         t = p["type"]
         if t in BASIC:
             return BASIC[t]
@@ -116,7 +126,7 @@ class Generator:
 
     def keeps(self, t):
         """a member type whose constructor clears it unless it is given NoInit"""
-        if t.startswith("TArray<") or t in ("FString", "FName", "FScriptDelegate", "FScriptMap"):
+        if t.startswith(("TArray<", "TIndirectArray<", "TMap<", "TRefCountPtr<")) or t.endswith("BulkData") or t in ("FString", "FName", "FScriptDelegate", "FScriptMap"):
             return True
         s = next((x for x in self.structs if self.names[id(x)] == t), None)
         return bool(s) and self.struct_keeps(s)
@@ -205,10 +215,13 @@ class Generator:
         else:
             name = self.names[id(s)]
             sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
-            align = "alignas(16) " if s["name"] in ALIGN16 else ""
+            align = "alignas(16) " if s["name"] in ALIGN16 else "alignas(4) " if s["name"] == "Color" else ""
             if self.struct_keeps(s):
                 rows = rows + self.no_init_constructor(s)
             head = [f"struct {align}{name}" + (f" : {self.names[id(sup)]}" if sup else ""), "{"]
+            # no member may go into the unused bytes at the end of the super. a super of plain numbers has none.
+            if sup and self.names[id(sup)] not in ("FVector", "FGuid"):
+                head.append(f"    alignas({self.names[id(sup)]}) BYTE AfterSuper[0];")
         return "\n".join(head + rows + ["};", ""]), name
 
     def write(self, check):

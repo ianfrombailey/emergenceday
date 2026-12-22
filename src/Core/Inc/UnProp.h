@@ -87,7 +87,7 @@ class UProperty : public UField {
 
     // 824309c0: makes a property of a native class and adds it to the class
     template <class T>
-    static T* NewNative(UStruct* outer, const TCHAR* name, INT offset, QWORD flags, const TCHAR* category = TEXT("Options"))
+    static T* NewNative(UField* outer, const TCHAR* name, INT offset, QWORD flags, const TCHAR* category = TEXT("Options"))
     {
         void* memory = StaticAllocateObject(T::StaticClass(), outer, FName(name), RF_Public, nullptr, GError, nullptr, nullptr, nullptr);
         T* property = new (memory) T;
@@ -96,6 +96,15 @@ class UProperty : public UField {
         property->Category = FName(category);
         property->ObjectFlags |= RF_Transient | RF_Native;
         outer->AddCppProperty(property);
+        return property;
+    }
+    // the property of the elements of an array. it belongs to the array and is in no list, the caller puts it in Inner.
+    template <class T>
+    static T* NewInner(UProperty* array, const TCHAR* name, QWORD flags = 0)
+    {
+        void* memory = StaticAllocateObject(T::StaticClass(), array, FName(name), RF_Public, nullptr, GError, nullptr, nullptr, nullptr);
+        T* property = new (memory) T;
+        property->PropertyFlags = flags;
         return property;
     }
 

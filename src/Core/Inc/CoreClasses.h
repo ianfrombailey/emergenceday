@@ -130,7 +130,7 @@ struct FTPOV
     FLOAT FOV;
 };
 
-struct FColor
+struct alignas(4) FColor
 {
     BYTE B;
     BYTE G;
@@ -275,6 +275,7 @@ struct FRawDistribution
 
 struct FRawDistributionFloat : FRawDistribution
 {
+    alignas(FRawDistribution) BYTE AfterSuper[0];
     class UDistributionFloat* Distribution;
 
     FRawDistributionFloat() = default;
@@ -283,6 +284,7 @@ struct FRawDistributionFloat : FRawDistribution
 
 struct FRawDistributionVector : FRawDistribution
 {
+    alignas(FRawDistribution) BYTE AfterSuper[0];
     class UDistributionVector* Distribution;
 
     FRawDistributionVector() = default;
@@ -336,6 +338,7 @@ class UDistributionFloat : public UComponent
 {
     DECLARE_CLASS(UDistributionFloat, UComponent, UObject, 0x1, "Core", "Engine")
 
+    void Serialize(FArchive& ar) override;
     void* VfTable_FCurveEdInterface;
     BITFIELD bCanBeBaked : 1;
     BITFIELD bIsDirty : 1;
@@ -345,6 +348,7 @@ class UDistributionVector : public UComponent
 {
     DECLARE_CLASS(UDistributionVector, UComponent, UObject, 0x1, "Core", "Engine")
 
+    void Serialize(FArchive& ar) override;
     void* VfTable_FCurveEdInterface;
     BITFIELD bCanBeBaked : 1;
     BITFIELD bIsDirty : 1;

@@ -2,8 +2,10 @@
 #pragma once
 
 #include "EngineClasses.h"
+#include "UnModel.h"
 
 class ULightComponent;
+class UNetDriver;
 
 // what a trace hit (0x44 bytes)
 struct FCheckResult {
@@ -37,15 +39,59 @@ enum ETraceFlags : DWORD {
     TRACE_ComplexCollision = 0x40000,
 };
 
-// only the members code of other classes reads
-class ULevel : public UObject {
-public:
-    TArray<AActor*> Actors{NoInit}; // 0x3c
+FURL DefaultURL(const TCHAR* filename = nullptr); // 8242d688
+
+class ULevelBase : public UObject {
+    DECLARE_CLASS(ULevelBase, UObject, UObject, 0x10000001, "Engine", "Engine")
+
+    TTransArray<AActor*> Actors; // 0x3c
+    FURL URL;                    // 0x4c
+
+    ULevelBase() : Actors(this), URL(DefaultURL()) {} // 82443548
+    void StaticConstructor();              // 8243ec98
+    void Serialize(FArchive& ar) override; // 8243ecd0
+};
+
+// a place where a streamed texture is seen
+struct FStreamableTextureInstance {
+    FVector Center;
+    FLOAT Radius;
+    FLOAT TexelFactor;
+};
+// where the cooked shape of a static mesh at a scale is
+struct FCachedPhysSMData {
+    FVector Scale3D;
+    INT CachedDataIndex;
+};
+struct FKCachedPerTriData {
+    TArray<BYTE> CachedPerTriData;
+};
+
+class ULevel : public ULevelBase {
+    DECLARE_CLASS(ULevel, ULevelBase, UObject, 0x10000000, "Engine", "Engine")
+
+    UModel* Model;                                                                   // 0x90
+    TArray<UModelComponent*> ModelComponents;                                        // 0x94
+    TArray<USequence*> GameSequences;                                                // 0xa0
+    TMap<UTexture2D*, TArray<FStreamableTextureInstance>> TextureToInstancesMap;     // 0xac
+    TMap<UTexture2D*, UBOOL> ForceStreamTextures;                                    // 0xc0
+    TArray<BYTE> CachedPhysBSPData;                                                  // 0xf0
+    INT CachedPhysBSPDataVersion;                                                    // 0xfc
+    TMap<UStaticMesh*, FCachedPhysSMData> CachedPhysSMDataMap;                       // 0x100, a mesh has one for each scale
+    INT CachedPhysSMDataVersion;                                                     // 0x114
+    TArray<FKCachedConvexData> CachedPhysSMDataStore;                                // 0x118
+    TMap<UStaticMesh*, FCachedPhysSMData> CachedPhysPerTriSMDataMap;                 // 0x124
+    TArray<FKCachedPerTriData> CachedPhysPerTriSMDataStore;                          // 0x138
     // the part of the world's lists that is in this level
     ANavigationPoint* NavListStart; // 0x144
     ANavigationPoint* NavListEnd;   // 0x148
     ACoverLink* CoverListStart;     // 0x14c
     ACoverLink* CoverListEnd;       // 0x150
+    TArray<AActor*> CrossLevelActors; // 0x154
+    UBOOL Field164; // attached actors of the level do not move while it is set
+
+    void StaticConstructor();              // 8243ee88
+    void Serialize(FArchive& ar) override; // 8243eff0
 
     void RemoveFromNavList(ANavigationPoint* nav); // 82440d78
 };
@@ -56,19 +102,51 @@ struct FMemStack;
 class FPrimitiveHashBase {
 public:
     virtual ~FPrimitiveHashBase() = default;
+    virtual void AddPrimitive(UPrimitiveComponent* primitive) = 0;    // 0x08
+    virtual void RemovePrimitive(UPrimitiveComponent* primitive) = 0; // 0x0c
     // the list of what a box at location is in, it lives in mem
     virtual FCheckResult* ActorPointCheck(FMemStack& mem, const FVector& location, const FVector& extent, DWORD traceFlags) = 0; // 0x14
     // what an actor would touch with its collision at location
     virtual FCheckResult* ActorEncroachmentCheck(FMemStack& mem, AActor* actor, FVector location, FRotator rotation, DWORD traceFlags) = 0; // 0x1c
 };
 
-class UWorld : public UObject {
+struct FLevelViewportInfo {
+    FVector CamPosition;
+    FRotator CamRotation;
+    FLOAT CamOrthoZoom;
+};
+
+// what the network code asks the world or a level that is on its way. the calls are not written yet.
+class FNetworkNotify {
 public:
-    TArray<ULevel*> Levels{NoInit}; // 0x44, the levels that are visible
-    ULevel* PersistentLevel; // 0x50
-    FPrimitiveHashBase* Hash; // 0x118
+    virtual ~FNetworkNotify() = default;
+};
+
+class UWorld : public UObject, public FNetworkNotify {
+    DECLARE_CLASS(UWorld, UObject, UObject, 0x10000000, "Engine", "Engine")
+
+    TArray<ULevel*> Levels;             // 0x44, the levels that are visible
+    ULevel* PersistentLevel;            // 0x50
+    ULevel* CurrentLevel;               // 0x54
+    ULevel* CurrentLevelPendingVisibility; // 0x58
+    FLevelViewportInfo EditorViews[4];  // 0x5c
+    UObject* SaveGameSummary;           // 0xcc
+    UNetDriver* NetDriver;              // 0xd0
+    FURL URL;                           // 0xd4
+    FPrimitiveHashBase* Hash;           // 0x118
     class FNavigationOctree* NavigationOctree; // 0x120
-    UBOOL Ticked; // 0x134, flips every frame, actors that were ticked have the same value
+    TArray<UObject*> ExtraReferencedObjects;   // 0x124
+    UBOOL InTick;                       // 0x130, while the actors are ticked
+    UBOOL Ticked;                       // 0x134, flips every frame, actors that were ticked have the same value
+    INT TickGroup;                      // 0x138, the group that is ticked now
+    ULineBatchComponent* LineBatcher;           // 0x144
+    ULineBatchComponent* PersistentLineBatcher; // 0x148
+    void* RBPhysScene;                  // 0x158, the scene of the rigid bodies
+    UObject* PersistentFaceFXAnimSet;   // 0x164
+
+    UWorld() : URL(DefaultURL()) {}        // 8237a5b0
+    void StaticConstructor();              // 82373030
+    void Serialize(FArchive& ar) override; // 82373150
 
     // the first actor of the level that always stays
     AWorldInfo* GetWorldInfo() const { return static_cast<AWorldInfo*>(PersistentLevel->Actors(0)); }

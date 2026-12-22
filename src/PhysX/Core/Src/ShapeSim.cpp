@@ -92,9 +92,9 @@ void ShapeSim::SetFlags(u32 flags)
     const bool wasDisabled = Flags & NX_SF_DISABLE_RAYCASTING;
     const bool disabled = flags & NX_SF_DISABLE_RAYCASTING;
     if (!wasDisabled && disabled)
-        OwnerScene->RemovePrunable(Prunable);
+        OwnerScene->Pruning.Remove(Prunable);
     else if (wasDisabled && !disabled)
-        OwnerScene->AddPrunable(Prunable);
+        OwnerScene->Pruning.Add(Prunable);
     const u16 before = Flags;
     Flags = static_cast<u16>(flags);
     if (before != Flags)
@@ -355,6 +355,6 @@ void ShapeSim::Dispose()
         OwnerScene->Cloths->OnShapeDeleted(this);
     if (StaticActor)
         StaticActor->Destroy();
-    if (Prunable.Handle != 0xffff)
-        OwnerScene->RemovePrunable(Prunable);
+    if (Prunable.Handle != NO_PRUNER_HANDLE)
+        OwnerScene->Pruning.Remove(Prunable);
 }

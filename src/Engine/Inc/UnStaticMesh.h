@@ -1,0 +1,119 @@
+// a mesh without bones: its levels of detail, collision tree and materials.
+#pragma once
+
+#include "EngineClasses.h"
+#include "UnRenderResource.h"
+
+constexpr INT MAX_TEXCOORDS = 4;
+constexpr INT STATICMESH_VERSION = 0xf;
+
+// a vertex as the device reads it. there are NumTexCoords pairs at the end.
+struct FStaticMeshVertex {
+    FVector Position;
+    FLOAT ShadowExtrusion; // 1 in the second half of the buffer
+    DWORD Tangents[3];     // packed
+    FVector2D UVs[MAX_TEXCOORDS];
+};
+
+class FStaticMeshVertexBuffer : public FVertexBuffer {
+public:
+    TArray<FStaticMeshVertex> Vertices; // 0x18, one of four classes on the console, by the number of pairs
+    INT NumTexCoords = 0;               // 0x1c
+    INT Stride = 0;                     // 0x24
+    INT NumVertices = 0;                // 0x28, both halves
+
+    void Serialize(FArchive& ar); // 824501d0
+    void InitRHI() override;      // 824502a0
+};
+
+class FRawStaticIndexBuffer : public FIndexBuffer {
+public:
+    TArray<WORD> Indices;
+
+    void InitRHI() override;
+};
+
+struct FStaticMeshElement {
+    UMaterialInstance* Material; // 0x00
+    INT FirstIndex;              // 0x10
+    INT NumTriangles;            // 0x14
+    INT MinVertexIndex;          // 0x18
+    INT MaxVertexIndex;          // 0x1c
+    INT MaterialIndex;           // 0x20
+    INT Field24;                 // 0x24
+};
+
+// an edge and the triangles at its sides
+struct FMeshEdge {
+    INT Vertices[2];
+    INT Faces[2];
+};
+
+// a triangle as it was imported (0xfc bytes)
+struct FStaticMeshTriangle {
+    FVector Vertices[3];
+    FVector2D UVs[3][8];
+    FColor Colors[3];
+    INT MaterialIndex;
+    DWORD SmoothingMask;
+    INT NumUVs;
+};
+struct FStaticMeshTriangleBulkData : FUntypedBulkData {
+    INT GetElementSize() const override { return sizeof(FStaticMeshTriangle); }            // 8244fc70
+    void SerializeElement(FArchive& ar, void* data, INT element) override;                 // 8244fc78
+};
+
+// one level of detail
+struct FStaticMeshRenderData {
+    FStaticMeshVertexBuffer VertexBuffer;       // 0x00
+    INT NumVertices = 0;                        // 0x2c, one half
+    FRawStaticIndexBuffer IndexBuffer;          // 0x30
+    FRawStaticIndexBuffer WireframeIndexBuffer; // 0x58
+    TArray<FStaticMeshElement> Elements;        // 0x7c
+    TArray<FMeshEdge> Edges;                    // 0x88
+    TArray<BYTE> ShadowTriangleDoubleSided;     // 0x94
+    FStaticMeshTriangleBulkData RawTriangles;   // 0xa0
+
+    void Serialize(FArchive& ar, UObject* owner); // 82450980
+};
+
+struct FStaticMeshLODElement {
+    UMaterialInstance* Material;
+    UBOOL bEnableCollision;
+};
+struct FStaticMeshLODInfo {
+    TArray<FStaticMeshLODElement> Elements;
+};
+
+class UStaticMesh : public UObject {
+    DECLARE_CLASS(UStaticMesh, UObject, UObject, 0x10002040, "Engine", "Engine")
+
+    TIndirectArray<FStaticMeshRenderData> LODModels{NoInit};  // 0x3c
+    TArray<FStaticMeshLODInfo> LODInfo{NoInit};               // 0x48
+    FLOAT LODDistanceRatio;                                   // 0x54
+    FLOAT LODMaxRange;                                        // 0x58
+    FRotator ThumbnailAngle;                                  // 0x5c
+    FLOAT ThumbnailDistance;                                  // 0x68
+    INT LightMapResolution;                                   // 0x6c
+    INT LightMapCoordinateIndex;                              // 0x70
+    TArray<FkDOPNode> CollisionNodes{NoInit};                 // 0x74
+    TArray<FkDOPCollisionTriangle> CollisionTriangles{NoInit}; // 0x80
+    URB_BodySetup* BodySetup;                                 // 0x8c
+    FBoxSphereBounds Bounds;                                  // 0x90
+    UBOOL UseSimpleLineCollision;                             // 0xd0
+    UBOOL UseSimpleBoxCollision;                              // 0xd4
+    UBOOL UseVertexColor;                                     // 0xd8
+    UBOOL UseSimpleRigidBodyCollision;                        // 0xdc
+    UBOOL ForceDoubleSidedShadowVolumes;                      // 0xe0
+    INT InternalVersion;                                      // 0xe4
+    INT ReleaseResourcesFence;                                // 0xe8, objects of the render thread that are still in use
+
+    UStaticMesh() : ReleaseResourcesFence(0) {}
+    void StaticConstructor();                  // 824511a0
+    void InitializeIntrinsicPropertyValues();  // 82451970
+    void Serialize(FArchive& ar) override;     // 82451ca0
+    FString GetDesc() override;                // 82452058
+};
+
+FArchive& operator<<(FArchive& ar, FKCachedConvexDataElement& element);
+FArchive& operator<<(FArchive& ar, FKCachedConvexData& data);

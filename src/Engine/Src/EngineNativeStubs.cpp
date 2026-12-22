@@ -311,15 +311,9 @@ void USkeletalMeshComponent::execSetClothExternalForce(FFrame& Stack, RESULT_DEC
 void USkeletalMeshComponent::execUpdateClothParams(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82417c38); }
 void USoundCue::execGetCueDuration(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82299b00); }
 void UStaticMeshComponent::execSetStaticMesh(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82452330); }
-void USurface::execGetSurfaceHeight(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822a5128); }
-void USurface::execGetSurfaceWidth(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82299b00); }
 void USwatTurnReachSpec::execCostFor(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822a46d8); }
 void ATeleporter::execCanTeleport(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822a07b8); }
 void UTeleportReachSpec::execCostFor(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822a46d8); }
-void UTextureFlipBook::execSetCurrentFrame(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82299a20); }
-void UTextureFlipBook::execStop(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822999a0); }
-void UTextureFlipBook::execPause(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82299920); }
-void UTextureFlipBook::execPlay(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822998a0); }
 void AVehicle::execGetTargetLocation(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822a78a0); }
 void AVolume::execEncompasses(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x82370f90); }
 void UWallTransReachSpec::execCostFor(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x822a46d8); }

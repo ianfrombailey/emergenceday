@@ -1,0 +1,155 @@
+#include "UnRenderingThread.h"
+#include "UnMisc.h"
+
+UBOOL GIsThreadedRendering;
+UBOOL GIsRHIInitialized;
+
+static FRenderResource* GResourceList; // 82c0eca4
+
+void FRenderResource::Init()
+{
+    if (bInitialized)
+        return;
+    if (GResourceList)
+        GResourceList->PrevLink = &Next;
+    Next = GResourceList;
+    PrevLink = &GResourceList;
+    GResourceList = this;
+    if (GIsRHIInitialized) {
+        InitDynamicRHI();
+        InitRHI();
+    }
+    bInitialized = 1;
+}
+
+void FRenderResource::Release()
+{
+    if (!bInitialized)
+        return;
+    if (GIsRHIInitialized) {
+        ReleaseDynamicRHI();
+        ReleaseRHI();
+    }
+    if (Next)
+        Next->PrevLink = PrevLink;
+    if (PrevLink)
+        *PrevLink = Next;
+    Next = nullptr;
+    PrevLink = nullptr;
+    bInitialized = 0;
+}
+
+FString FRenderResource::GetFriendlyName() const { return TEXT("undefined"); }
+
+// 8257a510: for a change that needs the device's objects again
+void FRenderResource::UpdateRHI()
+{
+    if (!bInitialized || !GIsRHIInitialized)
+        return;
+    ReleaseRHI();
+    ReleaseDynamicRHI();
+    InitDynamicRHI();
+    InitRHI();
+}
+
+template <void (FRenderResource::*Call)()>
+struct TResourceCommand : FRenderCommand {
+    FRenderResource* Resource;
+    explicit TResourceCommand(FRenderResource* resource) : Resource(resource) {}
+    DWORD Execute() override
+    {
+        (Resource->*Call)();
+        return sizeof(*this);
+    }
+    const TCHAR* DescribeCommand() const override { return TEXT("ResourceCommand"); }
+};
+template <void (FRenderResource::*Call)()>
+static void RunOnRenderThread(FRenderResource* resource)
+{
+    if (GIsThreadedRendering)
+        EnqueueRenderCommand<TResourceCommand<Call>>(resource);
+    else
+        (resource->*Call)();
+}
+void BeginInitResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::Init>(resource); }
+void BeginUpdateResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::UpdateRHI>(resource); }
+void BeginReleaseResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::Release>(resource); }
+void ReleaseResourceAndFlush(FRenderResource* resource)
+{
+    BeginReleaseResource(resource);
+    INT fence = 0;
+    BeginFence(fence);
+    WaitForFence(fence);
+}
+
+void FVertexBuffer::ReleaseRHI()
+{
+    if (VertexBufferRHI)
+        NOT_DECOMPILED(0x82456b10); // the reference of the device buffer
+}
+
+void FIndexBuffer::ReleaseRHI()
+{
+    if (IndexBufferRHI)
+        NOT_DECOMPILED(0x82456b10);
+}
+
+struct FFenceCommand : FRenderCommand {
+    INT* Fence;
+    explicit FFenceCommand(INT* fence) : Fence(fence) {}
+    DWORD Execute() override // 82445360
+    {
+        __atomic_fetch_sub(Fence, 1, __ATOMIC_SEQ_CST);
+        return sizeof(*this);
+    }
+    const TCHAR* DescribeCommand() const override { return TEXT("FenceCommand"); }
+};
+void BeginFence(INT& fence)
+{
+    __atomic_fetch_add(&fence, 1, __ATOMIC_SEQ_CST);
+    if (GIsThreadedRendering)
+        EnqueueRenderCommand<FFenceCommand>(&fence);
+    else
+        __atomic_fetch_sub(&fence, 1, __ATOMIC_SEQ_CST);
+}
+void WaitForFence(INT& fence, DWORD pending)
+{
+    while (static_cast<DWORD>(__atomic_load_n(&fence, __ATOMIC_SEQ_CST)) > pending)
+        appSleep(0);
+}
+
+FRingBuffer GRenderCommandBuffer(256 * 1024);
+
+FRingBuffer::FRingBuffer(INT size)
+    : Data(new BYTE[size]), DataEnd(Data + size), WritePointer(Data), EndPointer(DataEnd), bIsWriting(0), ReadPointer(Data)
+{
+}
+FRingBuffer::~FRingBuffer() { delete[] Data; }
+
+FRingBuffer::AllocationContext::AllocationContext(FRingBuffer& buffer, INT size) : Buffer(&buffer), Size(size)
+{
+    buffer.bIsWriting = 1;
+    for (;;) {
+        BYTE* read = buffer.ReadPointer;
+        BYTE* write = buffer.WritePointer;
+        // the writer may not catch up with the reader from behind
+        if (write < read && write + size >= read)
+            continue;
+        if (write + size <= buffer.DataEnd) {
+            Allocation = write;
+            return;
+        }
+        if (read != buffer.Data) {
+            buffer.EndPointer = write;
+            buffer.WritePointer = buffer.Data;
+        }
+    }
+}
+void FRingBuffer::AllocationContext::Commit()
+{
+    if (!Buffer)
+        return;
+    Buffer->WritePointer = Buffer->WritePointer + Size;
+    Buffer->bIsWriting = 0;
+    Buffer = nullptr;
+}

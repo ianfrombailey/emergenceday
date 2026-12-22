@@ -97,6 +97,7 @@ public:
     void BuildIslands(bool keepAwake);
     // makes the island of an actor that is not in one yet.
     void BuildIsland(PxActor* actor);
+    bool IsInIsland(const PxActor* actor) const { return actor->IslandStamp == IslandStamp && actor->IslandIndex != -1; }
     int GetIslandSize(u32 island) const;
 
     CoreArray<PxActor*> Actors;                                   // 00: the active ones first
@@ -115,5 +116,4 @@ private:
     void UpdateInteractionActivity(Interaction* interaction);
     void SwapActors(u32 a, u32 b);
     void SwapInteractions(int type, int a, int b);
-    bool IsInIsland(const PxActor* actor) const { return actor->IslandStamp == IslandStamp && actor->IslandIndex != -1; }
 };

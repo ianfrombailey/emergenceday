@@ -631,7 +631,7 @@ void USkeletalMeshComponent::execForceSkelUpdate(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     if (bUpdateSkelWhenNotRendered || !Owner || Owner->LastRenderTime > Owner->WorldInfo->TimeSeconds - 1.f)
         return;
-    UpdateSkelPose(1, 0.f);
+    UpdateSkelPose(0.f, 1);
     if (bAttached)
         UpdateTransform();
 }

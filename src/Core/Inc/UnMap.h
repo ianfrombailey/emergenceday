@@ -7,6 +7,7 @@
 
 inline DWORD GetTypeHash(const FString& text) { return appStrihash(*text); }
 inline DWORD GetTypeHash(const FName& name) { return static_cast<DWORD>(name.Index); }
+inline DWORD GetTypeHash(WORD value) { return value; }
 
 template <class K, class V>
 struct TMap {
@@ -141,6 +142,8 @@ struct TMap {
         }
         if (!ar.ArIsLoading)
             return;
+        if (!HashCount)
+            HashCount = MinHash; // a map in memory of zeros has no size yet
         while (HashCount * 2 + 8 < Pairs.Num())
             HashCount *= 2;
         if (Pairs.Num()) {
@@ -172,6 +175,8 @@ private:
 
     void Rehash()
     {
+        if (!HashCount)
+            HashCount = MinHash;
         appFree(Hash);
         Hash = static_cast<INT*>(appMalloc(HashCount * sizeof(INT)));
         for (INT i = 0; i < HashCount; i++)
