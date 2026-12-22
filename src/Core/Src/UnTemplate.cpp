@@ -1,0 +1,209 @@
+// the dynamic array and the string.
+#include "UnTemplate.h"
+
+#include <cstring>
+
+// 82170408
+void FArray::Realloc(INT elementSize, DWORD alignment)
+{
+    if (Data || ArrayMax)
+        Data = appRealloc(Data, ArrayMax * elementSize, alignment);
+}
+
+// 82170398
+INT FArray::Add(INT count, INT elementSize, DWORD alignment)
+{
+    const INT index = ArrayNum;
+    ArrayNum += count;
+    if (ArrayNum > ArrayMax) {
+        ArrayMax = ArrayNum + 3 * ArrayNum / 8 + 32;
+        Realloc(elementSize, alignment);
+    }
+    return index;
+}
+
+// 8232ad68
+void FArray::Remove(INT index, INT count, INT elementSize, DWORD alignment)
+{
+    if (count) {
+        BYTE* data = static_cast<BYTE*>(Data);
+        memmove(data + static_cast<size_t>(index) * elementSize, data + static_cast<size_t>(index + count) * elementSize,
+                static_cast<size_t>(ArrayNum - index - count) * elementSize);
+    }
+    ArrayNum -= count;
+    // gives memory back once there is a lot of slack
+    const INT slack = ArrayMax - ArrayNum;
+    if ((3 * ArrayNum < 2 * ArrayMax || slack * elementSize >= 0x4000) && (slack > 64 || ArrayNum == 0)) {
+        ArrayMax = ArrayNum;
+        Realloc(elementSize, alignment);
+    }
+}
+
+// 82213ea0: windows latin characters
+TCHAR appToUpper(TCHAR c)
+{
+    if (c == 0xff)
+        return 0x9f;
+    if (c == 0x9c)
+        return 0x8c;
+    if (c == 0xf0 || c == 0xf7)
+        return c;
+    return (c >= 'a' && c <= 'z') || (c >= 0xe0 && c <= 0xfe) ? c - 0x20 : c;
+}
+
+// 82318230
+TCHAR appToLower(TCHAR c)
+{
+    if (c == 0x9f)
+        return 0xff;
+    if (c == 0x8c)
+        return 0x9c;
+    if (c == 0xd0)
+        return c;
+    return (c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xde) ? c + 0x20 : c;
+}
+
+// 828d05e0
+INT appStrlen(const TCHAR* s)
+{
+    INT length = 0;
+    while (s[length])
+        length++;
+    return length;
+}
+
+// 828d1c58
+INT appStrcmp(const TCHAR* a, const TCHAR* b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a < *b ? -1 : *a > *b;
+}
+
+// 828d0320
+INT appStricmp(const TCHAR* a, const TCHAR* b)
+{
+    const auto lower = [](TCHAR c) { return c >= 'A' && c <= 'Z' ? c + 0x20 : c; };
+    while (*a && lower(*a) == lower(*b))
+        a++, b++;
+    return lower(*a) - lower(*b);
+}
+
+// 828d1ca0
+const TCHAR* appStrstr(const TCHAR* s, const TCHAR* find)
+{
+    if (!*find)
+        return s;
+    for (; *s; s++) {
+        INT i = 0;
+        while (find[i] && s[i] == find[i])
+            i++;
+        if (!find[i])
+            return s;
+    }
+    return nullptr;
+}
+
+// 821704f8
+FString::FString(const TCHAR* s)
+{
+    ArrayNum = ArrayMax = *s ? appStrlen(s) + 1 : 0;
+    Realloc(sizeof(TCHAR), DEFAULT_ALIGNMENT);
+    if (ArrayNum)
+        memcpy(Data, s, ArrayNum * sizeof(TCHAR));
+}
+
+// 821beee8
+FString::FString(INT count, const TCHAR* s)
+{
+    ArrayNum = ArrayMax = count ? count + 1 : 0;
+    Realloc(sizeof(TCHAR), DEFAULT_ALIGNMENT);
+    if (!ArrayNum)
+        return;
+    INT i = 0;
+    for (; i < count && s[i]; i++)
+        GetData()[i] = s[i];
+    memset(GetData() + i, 0, (ArrayNum - i) * sizeof(TCHAR));
+}
+
+// 821708a0
+FString& FString::operator=(const TCHAR* s)
+{
+    if (GetData() == s)
+        return *this;
+    ArrayNum = ArrayMax = *s ? appStrlen(s) + 1 : 0;
+    Realloc(sizeof(TCHAR), DEFAULT_ALIGNMENT);
+    if (ArrayNum)
+        memcpy(Data, s, ArrayNum * sizeof(TCHAR));
+    return *this;
+}
+
+// 82170720
+FString& FString::operator+=(const TCHAR* s)
+{
+    if (!*s)
+        return *this;
+    // the new text goes over the old terminator
+    const INT length = appStrlen(s), end = Len();
+    Add(ArrayNum ? length : length + 1, sizeof(TCHAR), DEFAULT_ALIGNMENT);
+    memcpy(GetData() + end, s, (length + 1) * sizeof(TCHAR));
+    return *this;
+}
+
+// 821b8270
+FString FString::operator+(const TCHAR* s) const
+{
+    FString result(*this);
+    result += s;
+    return result;
+}
+
+// 822b9280
+FString FString::Left(INT count) const { return FString(count < 0 ? 0 : count < Len() ? count : Len(), **this); }
+
+// 82214118
+FString FString::Right(INT count) const { return FString(**this + Len() - (count < 0 ? 0 : count < Len() ? count : Len())); }
+
+// 821bed20: start and count are unsigned here, so negative ones run to the end
+FString FString::Mid(INT start, INT count) const
+{
+    const DWORD length = Len(), first = static_cast<DWORD>(start), end = first + static_cast<DWORD>(count);
+    const DWORD from = first < length ? first : length;
+    const DWORD to = end < from ? from : end < length ? end : length;
+    return FString(static_cast<INT>(to - from), **this + from);
+}
+
+// 82318448
+FString FString::Caps() const
+{
+    FString result(**this);
+    for (INT i = 0; i < result.ArrayNum; i++)
+        result(i) = appToUpper(result(i));
+    return result;
+}
+
+// 823181b0
+FString FString::Locs() const
+{
+    FString result(**this);
+    for (INT i = 0; i < result.ArrayNum; i++)
+        result(i) = appToLower(result(i));
+    return result;
+}
+
+// 82334d40
+FString FString::Reverse() const
+{
+    FString result;
+    for (INT i = Len() - 1; i >= 0; i--)
+        result += *Mid(i, 1);
+    return result;
+}
+
+INT FString::InStr(const TCHAR* find, UBOOL ignoreCase) const
+{
+    if (ignoreCase)
+        return Caps().InStr(*FString(find).Caps());
+    const TCHAR* found = appStrstr(**this, find);
+    return found ? static_cast<INT>(found - **this) : -1;
+}

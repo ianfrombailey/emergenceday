@@ -1,0 +1,173 @@
+// the name table.
+#include "UnNames.h"
+
+TArray<FNameEntry*> FName::Names;
+FNameEntry* FName::NameHash[4096];
+UBOOL FName::Initialized;
+DWORD GCRCTable[256];
+
+// 82369e40
+FNameEntry* FNameEntry::Allocate(const TCHAR* name, INT index, QWORD flags, FNameEntry* hashNext)
+{
+    const DWORD textSize = (appStrlen(name) + 1) * sizeof(TCHAR);
+    auto* entry = static_cast<FNameEntry*>(appMalloc(offsetof(FNameEntry, Name) + textSize));
+    entry->Index = index;
+    entry->Flags = flags;
+    entry->HashNext = hashNext;
+    memcpy(entry->Name, name, textSize);
+    return entry;
+}
+
+FName::FName(const TCHAR* name, EFindName findType) : FName(name, 0, findType, 1) {}
+
+// 82364678
+FName::FName(const TCHAR* name, INT number, EFindName findType, UBOOL split)
+{
+    if (!Initialized)
+        StaticInit();
+    TCHAR stem[128];
+    INT stemNumber;
+    if (number == 0 && split == 1 && SplitNameWithNumber(name, stem, 128, stemNumber)) {
+        name = stem;
+        number = stemNumber + 1;
+    }
+    if (!*name)
+        return;
+    FNameEntry*& bucket = NameHash[appStrihash(name) & 4095];
+    for (FNameEntry* entry = bucket; entry; entry = entry->HashNext) {
+        if (appStricmp(name, entry->Name) == 0) {
+            Index = entry->Index;
+            Number = number;
+            if (findType == FNAME_Replace)
+                memcpy(entry->Name, name, (appStrlen(name) + 1) * sizeof(TCHAR));
+            return;
+        }
+    }
+    if (findType == FNAME_Find)
+        return;
+    Index = Names.AddZeroed();
+    Number = number;
+    bucket = Names(Index) = FNameEntry::Allocate(name, Index, 0, bucket);
+}
+
+// 823647f0
+FString FName::ToString() const
+{
+    const FString text(Names(Index)->Name);
+    return Number ? text + TEXT("_") + *appItoa(Number - 1) : text;
+}
+
+// 82369f00
+FString FName::SafeString(INT index)
+{
+    if (!Initialized)
+        return TEXT("Uninitialized");
+    if (index < 0 || index >= Names.Num() || !Names(index))
+        return TEXT("Invalid");
+    return FName(static_cast<EName>(index)).ToString();
+}
+
+// 82369c70
+UBOOL FName::SplitNameWithNumber(const TCHAR* name, TCHAR* newName, INT newNameLength, INT& number)
+{
+    const auto digit = [](TCHAR c) { return c >= '0' && c <= '9'; };
+    const TCHAR* last = name + appStrlen(name) - 1;
+    if (last < name || !digit(*last))
+        return 0;
+    const TCHAR* p = last;
+    while (digit(*p) && p > name)
+        p--;
+    // a number that starts with zero is part of the name, unless it is zero
+    if (*p != '_' || (p[1] == '0' && last - p != 1))
+        return 0;
+    number = appAtoi(p + 1);
+    INT length = static_cast<INT>(p - name) + 1;
+    if (length > newNameLength)
+        length = newNameLength;
+    memcpy(newName, name, (length - 1) * sizeof(TCHAR));
+    newName[length - 1] = 0;
+    return 1;
+}
+
+// 82364598
+void FName::Hardcode(FNameEntry* entry)
+{
+    FNameEntry*& bucket = NameHash[appStrihash(entry->Name) & 4095];
+    entry->HashNext = bucket;
+    bucket = entry;
+    if (Names.Num() <= entry->Index)
+        Names.AddZeroed(entry->Index + 1 - Names.Num());
+    Names(entry->Index) = entry;
+}
+
+// 823648e0
+void FName::StaticInit()
+{
+    for (DWORD i = 0; i < 256; i++) {
+        DWORD crc = i << 24;
+        for (INT bit = 0; bit < 8; bit++)
+            crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+        GCRCTable[i] = crc;
+    }
+    Initialized = 1;
+    for (FNameEntry*& bucket : NameHash)
+        bucket = nullptr;
+#define NAME(number, name) Hardcode(FNameEntry::Allocate(TEXT(#name), number, 0, nullptr));
+#include "UnNameTable.h"
+#undef NAME
+}
+
+// 82369ae8
+void FName::StaticExit()
+{
+    for (INT i = 0; i < Names.Num(); i++)
+        if (Names(i))
+            appFree(Names(i));
+    Names.Empty();
+    Initialized = 0;
+}
+
+// 82214098
+DWORD appStrihash(const TCHAR* text)
+{
+    DWORD hash = 0;
+    while (*text) {
+        const TCHAR c = appToUpper(*text++);
+        hash = (hash >> 8) ^ GCRCTable[(hash ^ c) & 255];
+        hash = (hash >> 8) ^ GCRCTable[(hash ^ (c >> 8)) & 255];
+    }
+    return hash;
+}
+
+// 8232bd48
+FString appItoa(INT value)
+{
+    TCHAR digits[12];
+    INT i = 11;
+    digits[i] = 0;
+    s64 rest = value < 0 ? -static_cast<s64>(value) : value;
+    do {
+        digits[--i] = static_cast<TCHAR>('0' + rest % 10);
+        rest /= 10;
+    } while (rest);
+    if (value < 0)
+        digits[--i] = '-';
+    return digits + i;
+}
+
+// 828d0508
+INT appAtoi(const TCHAR* text)
+{
+    while (*text == ' ' || (*text >= 9 && *text <= 13))
+        text++;
+    const bool negative = *text == '-';
+    if (*text == '-' || *text == '+')
+        text++;
+    s64 value = 0;
+    for (; *text >= '0' && *text <= '9'; text++) {
+        value = value * 10 + *text - '0';
+        if (value > 0x80000000ll)
+            value = 0x80000000ll;
+    }
+    return static_cast<INT>(negative ? -value : value > INT32_MAX ? INT32_MAX : value);
+}

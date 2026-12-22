@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""
+writes src/<Package>/Inc/<Package>Classes.h: the C++ structs and native classes of a script package with their members
+in link order, from the output of tools/layout-dump.
+
+    gen_classes.py <layouts.json> <Package>...          packages in dependency order
+    gen_classes.py <layouts.json> --check <Package>...  also writes size and offset asserts to stdout
+
+native functions in symbols/natives.csv are declared in their class. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
+"""
+import csv
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from class_layout import Layouts, ALIGN16
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+BASIC = {"UIntProperty": "INT", "UFloatProperty": "FLOAT", "UByteProperty": "BYTE", "UNameProperty": "FName",
+         "UStrProperty": "FString", "UDelegateProperty": "FScriptDelegate", "UInterfaceProperty": "FScriptInterface",
+         "UMapProperty": "FScriptMap", "UBoolProperty": "UBOOL"}
+FIXED = {"Pointer": "void*", "QWord": "QWORD", "Double": "DOUBLE"}
+KEYWORDS = {"class", "struct", "enum", "template", "default", "operator", "new", "delete", "this", "union", "register"}
+
+
+class Generator:
+    def __init__(self, path, packages):
+        self.db = Layouts(path)
+        self.packages = packages
+        self.natives = {}
+        with open(os.path.join(ROOT, "symbols", "natives.csv")) as f:
+            for row in csv.DictReader(f):
+                self.natives.setdefault(row["class"], []).append(row["name"])
+        self.structs, self.classes = [], {}
+        names = {}
+        for (kind, name), found in self.db.items.items():
+            for s in found:
+                if s["package"] not in packages:
+                    continue
+                if kind == "class":
+                    self.classes[name] = s
+                elif name not in FIXED:
+                    self.structs.append(s)
+                    names.setdefault(name, []).append(s)
+        # a struct name used in two classes gets the owner's name in front
+        self.names = {}
+        for name, found in names.items():
+            for s in found:
+                self.names[id(s)] = "F" + (s["outer"] if len(found) > 1 else "") + name
+
+    def is_actor(self, s):
+        while s:
+            if s["name"] == "Actor":
+                return True
+            s = self.db.find("class", s["super"]) if s["super"] else None
+        return False
+
+    def class_name(self, name):
+        s = self.db.find("class", name) if name else None
+        return "UObject" if s is None else ("A" if self.is_actor(s) else "U") + name
+
+    def native(self, name):
+        """the nearest native class: a script class has no C++ type"""
+        s = self.db.find("class", name) if name else None
+        while s and not (s["classFlags"] & 0x80 and s["package"] in self.packages):
+            s = self.db.find("class", s["super"]) if s["super"] else None
+        return s["name"] if s else None
+
+    def type(self, p, used):
+        t = p["type"]
+        if t in BASIC:
+            return BASIC[t]
+        if t == "UStructProperty":
+            if p["structName"] in FIXED:
+                return FIXED[p["structName"]]
+            s = self.db.find("struct", p["structName"], p["structOuter"])
+            used.append(s)
+            return self.names[id(s)]
+        if t == "UArrayProperty":
+            inner = p["inner"]
+            return f"TArray<{self.type(inner, used)}>" if inner else "TArray<BYTE>"
+        if t == "UClassProperty":
+            return "class UClass*"
+        # Core's own C++ classes have no script class
+        if p["objectClass"] and self.db.find("class", p["objectClass"]) is None:
+            return f"class U{p['objectClass']}*"
+        return f"class {self.class_name(self.native(p['objectClass']))}*"
+
+    def members(self, s):
+        out, used = [], []
+        for p in s["properties"]:
+            if s["name"] == "Object" and p["name"] == "VfTableObject":
+                continue
+            name = p["name"] + ("_" if p["name"] in KEYWORDS else "")
+            if p["type"] == "UBoolProperty" and p["arrayDim"] == 1:
+                out.append(f"    BITFIELD {name} : 1;")
+            else:
+                dim = f"[{p['arrayDim']}]" if p["arrayDim"] > 1 else ""
+                out.append(f"    {self.type(p, used)} {name}{dim};")
+        return out, used
+
+    def ordered(self):
+        """structs and native classes, bases and members by value first"""
+        done, out = set(), []
+
+        def visit(s, trail=()):
+            if id(s) in done or id(s) in trail:
+                return
+            trail = trail + (id(s),)
+            if s["super"]:
+                visit(self.db.find(s["kind"], s["super"], s["superOuter"]), trail)
+            for m in self.members(s)[1]:
+                visit(m, trail)
+            done.add(id(s))
+            out.append(s)
+
+        for s in self.structs:
+            if self.native(s["outer"]) == s["outer"] or s["package"] == "Core":
+                visit(s)
+        for s in self.classes.values():
+            if s["classFlags"] & 0x80:
+                visit(s)
+        return out
+
+    def text(self, s):
+        rows, _ = self.members(s)
+        if s["kind"] == "class":
+            name = self.class_name(s["name"])
+            base = f" : public {self.class_name(s['super'])}" if s["super"] else ""
+            head = [f"class {name}{base}", "{", "public:"]
+            if s["name"] == "Object":
+                head += ["    virtual ~UObject();", "    // slot 0x74, empty in this build", "    virtual void NetDirty(class UProperty* property) {}"]
+            if name in self.natives:
+                rows = rows + [""] + [f"    void {n}(FFrame& Stack, RESULT_DECL);" for n in self.natives[name]]
+        else:
+            name = self.names[id(s)]
+            sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
+            align = "alignas(16) " if s["name"] in ALIGN16 else ""
+            head = [f"struct {align}{name}" + (f" : {self.names[id(sup)]}" if sup else ""), "{"]
+        return "\n".join(head + rows + ["};", ""]), name
+
+    def write(self, check):
+        order = self.ordered()
+        for package in self.packages:
+            mine = [s for s in order if s["package"] == package]
+            before = self.packages[:self.packages.index(package)]
+            out = [f"// script structs and native classes of {package}. written by tools/gen_classes.py, do not edit.",
+                   "#pragma once", ""]
+            out += [f'#include "{p}Classes.h"' for p in before[-1:]] or ['#include "ScriptTypes.h"']
+            body = "\n".join(self.text(s)[0] for s in mine)
+            own = {self.text(s)[1] for s in mine if s["kind"] == "class"}
+            fwd = sorted(set(re.findall(r"\bclass (\w+)\*", body)) | own)
+            out += [""] + [f"class {n};" for n in fwd] + ["", body]
+            path = os.path.join(ROOT, "src", package, "Inc", f"{package}Classes.h")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write("\n".join(out))
+            print(f"{package}: {len(own)} classes, {len(mine) - len(own)} structs", file=sys.stderr)
+        if check:
+            for s in order:
+                size, _, _, rows = self.db.layout(s)
+                name = self.text(s)[1]
+                print(f'static_assert(sizeof({name}) == {size:#x}, "{name}");')
+                for off, mask, p in rows:
+                    if not mask and p["name"] != "VfTableObject":
+                        m = p["name"] + ("_" if p["name"] in KEYWORDS else "")
+                        print(f'static_assert(__builtin_offsetof({name}, {m}) == {off:#x}, "{name}::{m}");')
+
+
+def main():
+    args = sys.argv[1:]
+    check = "--check" in args
+    args = [a for a in args if a != "--check"]
+    if len(args) < 2:
+        sys.exit(__doc__)
+    Generator(args[0], args[1:]).write(check)
+
+
+if __name__ == "__main__":
+    main()

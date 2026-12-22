@@ -1,0 +1,37 @@
+# upstream library functions mixed in with game code, excluded from progress: one per line, "<address>  <name>"
+
+# zlib 1.2.3, called by the engine's compression functions (82333258, 82557cf0)
+825da468  zlib
+825da650  zlib
+825da7f8  zlib
+825da8b8  zlib
+825db430  zlib
+825db560  zlib
+825db760  zlib
+825db898  zlib
+825dbab0  zlib
+825dbc80  zlib
+825dc0e8  zlib
+825dc668  zlib
+825dc6e8  zlib
+825dc7b0  zlib
+825dc900  zlib
+825de1a0  zlib
+825e2ab8  zlib
+825e2b30  zlib
+825e2c20  zlib
+825e2e78  zlib
+825e3168  zlib
+825e3298  zlib
+825e3820  zlib
+825e3920  zlib
+825e3bc0  zlib
+825e3d10  zlib
+825e3f50  zlib
+825e43c0  zlib
+825e4490  zlib
+825e4500  zlib
+825e4828  zlib
+825e4840  zlib
+825e4be0  zlib
+825e50b8  zlib
