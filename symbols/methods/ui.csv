@@ -1,7 +1,7 @@
 class,declaration
 UIScreenObject,"virtual void SetPosition(FLOAT left, FLOAT top, FLOAT right, FLOAT bottom, BYTE inputType, UBOOL bZeroOrigin, UBOOL bClampValues); // 0x104, 822cbab8"
 UIScreenObject,"virtual class UUIScreenObject* GetParent() const { return nullptr; } // 0x108, 82790788"
-UIScreenObject,"virtual class UUIObject* GetWidget() { return nullptr; } // 0x10c, 82790788, itself when it is a widget"
+UIScreenObject,"virtual class UUIObject* GetOwner() const { return nullptr; } // 0x10c, 82790788"
 UIScreenObject,"virtual class UUIScene* GetScene() { return nullptr; } // 0x110, 82790788"
 UIScreenObject,"virtual FName GetTag() const { return NAME_None; } // 0x114, 82172bc8"
 UIScreenObject,"virtual UBOOL RequiresParentAsOuter() const { return 1; } // 0x11c, 823e2388"
@@ -55,13 +55,13 @@ UIState,"virtual UBOOL DeactivateState(class UUIScreenObject* target, INT player
 UISceneClient,"virtual UBOOL GetViewportOrigin(const class UUIScene* scene, FVector2D& origin); // 0xe4, 822f1cc8"
 UISceneClient,"virtual UBOOL GetViewportSize(const class UUIScene* scene, FVector2D& size); // 0xe8, 822f2548"
 UIInteraction,"UBOOL PlayUISound(FName soundCueName, INT playerIndex); // 822f0740"
-UISequence,"void GetUIEvents(TArray<class UUIEvent*>& events, class UClass* limitClass) const; // 82338030"
+UISequence,"void GetUIEvents(TArray<class UUIEvent*>& events, class UClass* limitClass = nullptr) override; // 82338030"
 UIEvent,"virtual UBOOL ConditionalActivateUIEvent(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x13c, 82339a40"
 Sequence,"void FindSeqObjectsByClass(class UClass* c, TArray<class USequenceObject*>& objects, UBOOL bRecurse) const; // 8234cee8"
 Actor,"void PlaySound(class USoundCue* cue, UBOOL bNotReplicated, UBOOL bNoRepToOwner, UBOOL bStopWhenOwnerDestroyed, const FVector* location); // 8236ff40"
 UIScreenObject,"virtual void UpdateScene() {} // 0x128, 82482408, does the updates the scene was asked for"
 UIObject,"class UUIScreenObject* GetParent() const override; // 0x108, 821723c8"
-UIObject,"class UUIObject* GetWidget() override; // 0x10c, 821723e0"
+UIObject,"class UUIObject* GetOwner() const override; // 0x10c, 821723e0"
 UIObject,"class UUIScene* GetScene() override; // 0x110, 827e42d8"
 UIObject,"FName GetTag() const override; // 0x114, 821723e8"
 UIObject,"void RequestSceneUpdate(UBOOL bDockingStackChanged, UBOOL bPositionsChanged, UBOOL bNavLinksOutdated, UBOOL bWidgetStylesChanged) override; // 0x120, 822d1a18"
@@ -77,8 +77,8 @@ UIObject,"INT NumResolvedFaces() override; // 0x164, 822d1f80"
 UIObject,"UBOOL IsFaceResolved(BYTE face) override; // 0x168, 82172400"
 UIObject,"void RebuildAutomaticNavigationLinks() override; // 0x16c, 822d3458"
 UIObject,"UBOOL ContainsPoint(const FVector2D& point) override; // 0x180, 822d05c0"
-UIObject,"void ResolveStyles(UBOOL bClearExisting, class UUIStyle* style); // 822d23e0"
-UIObject,"void InitializeStyleSubscribers(); // 822d0518"
+UIObject,"UBOOL ResolveStyles(UBOOL bClearExisting, FName styleProperty = NAME_None); // 822d23e0"
+UIObject,void CreateWidgetID(); // 822d0518
 UIScene,"class UUIScene* GetScene() override; // 0x110, 82482408"
 UIScene,"FName GetTag() const override; // 0x114, 821726c0"
 UIScene,"void RequestSceneUpdate(UBOOL bDockingStackChanged, UBOOL bPositionsChanged, UBOOL bNavLinksOutdated, UBOOL bWidgetStylesChanged) override; // 0x120, 82172738"
@@ -89,3 +89,946 @@ UIScene,"void Initialize(class UUIScene* scene, class UUIObject* owner) override
 UIScene,"void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 0x148, 822ce8b8"
 UIScene,"INT NumResolvedFaces() override; // 0x164, 82172710"
 UIScene,"UBOOL IsFaceResolved(BYTE face) override; // 0x168, 82172728"
+UIScreenObject,"virtual UBOOL IsDockable() { return 1; } // 0x160, 823e2388"
+UIScreenObject,"virtual void RefreshFormatting() {} // 0x17c, 82482408, builds the text of the widget again"
+UIObject,"FString GetWidgetPathName() override; // 0x118, 822d0428"
+UIObject,"UBOOL ActivateState(class UUIState* stateToActivate, INT playerIndex) override; // 0xe0, 822d3290"
+UIObject,"UBOOL DeactivateState(class UUIState* stateToRemove, INT playerIndex) override; // 0xe4, 822d3358"
+UIObject,"void PostEditChange(UProperty* property) override; // 0x44, 822d30a0"
+UIObject,"void PostRename() override; // 0x48, 822d31a8"
+UIObject,"virtual UBOOL SetDockTarget(BYTE sourceFace, class UUIScreenObject* target, BYTE targetFace, FLOAT padding = 0.f); // 0x1a0, 822d1b08"
+UIObject,"virtual void Render_Widget(class FCanvas* canvas) {} // 0x1a4, 82482408"
+UIObject,"virtual void PostRender_Widget(class FCanvas* canvas) {} // 0x1a8, 82482408"
+UIObject,"virtual void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) {} // 0x1ac, 82482408"
+UIObject,"virtual void ToggleStyleDirtiness(UBOOL bDirty, class UUIState* state = nullptr); // 0x1b0, 822d2770"
+UIObject,"virtual UBOOL UsesStyle(class UUIStyle* style); // 0x1b4, 822d2928"
+UIObject,"virtual void NotifyValueChanged(INT playerIndex = -1); // 0x1bc, 822d17f0"
+UIObject,"virtual UBOOL SetNavigationTargets(class UUIObject* left, class UUIObject* top, class UUIObject* right, class UUIObject* bottom); // 0x1c0, 822d3a00"
+UIObject,"virtual UBOOL SetNavigationTarget(BYTE face, class UUIObject* target); // 0x1c4, 822d3948"
+UIObject,"virtual UBOOL SetForcedNavigationTargets(class UUIObject* left, class UUIObject* top, class UUIObject* right, class UUIObject* bottom); // 0x1c8, 822d3c18"
+UIObject,"virtual UBOOL SetForcedNavigationTarget(BYTE face, class UUIObject* target, UBOOL bIsNullOverride); // 0x1cc, 822d3b30"
+UIObject,"virtual UBOOL IsValidNavigationTarget(BYTE face, class UUIObject* target) const; // 0x1d0, 822d3d70"
+UIObject,"virtual UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 0x1d4, 822d1d00"
+UIObject,"virtual void ResolveFacePosition(BYTE face); // 0x1d8, 822d1f70"
+UIObject,UBOOL AddDockingNodes(TArray<FUIDockingNode>& dockingStack); // 822d1c50
+UIObject,"FMatrix GenerateTransformMatrix() const; // 822d0688, only the rotation of this widget"
+UIObject,"FMatrix GetTransformMatrix() const; // 822d08f8, with the rotations of the owners"
+UIObject,FVector GetAnchorPosition(); // 822d0d70
+UIObject,"UBOOL SetWidgetStyle(class UUIStyle* style, FName styleProperty = NAME_None); // 822d2038"
+UIObject,"void GetStyleReferences(TMap<FName, FUIStyleReference*>& references, FName styleProperty, class UObject* resolver); // 822d2a90"
+UIObject,"void GetStyleReferenceProperties(TArray<class UProperty*>& properties, class UObject* resolver); // 822d2e20"
+UIObject,void GetCorners(FVector2D (&corners)[4]); // the corners on the screen after the rotation
+UIScene,"void PreSave() override; // 0x14, 822d0400"
+UIScene,"void PostRename() override; // 0x48, 822d02f0"
+UIScene,"void PostDuplicate() override; // 0x4c, 822d0218"
+UIScene,"void InitializePlayerTracking() override; // 0xd4, 822ce738"
+UIScene,"void CreatePlayerData(INT playerIndex, class ULocalPlayer* addedPlayer) override; // 0xcc, 822ce790"
+UIScene,"void RemovePlayerData(INT playerIndex, class ULocalPlayer* removedPlayer) override; // 0xd0, 822ce808"
+UIScene,"void RefreshFormatting() override; // 0x17c, 822cf3d0"
+UIScene,"UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 0x18c, 822d0068"
+UIScene,"virtual class AWorldInfo* GetWorldInfo(); // 0x1a0, 822ce5e0"
+UIScene,"virtual void NotifySceneActivated(UBOOL bInitialActivation); // 0x1a4, 822cf248"
+UIScene,"virtual void Tick(FLOAT deltaTime); // 0x1a8, 822cf4a0"
+UIScene,"void Send(DWORD type, class FViewport* viewport, DWORD message) override; // 822d0198, from FCallbackEventDevice"
+UIScene,using FCallbackEventDevice::Send;
+UIScene,class USceneDataStore* GetSceneDataStore(); // 822ce8f8
+UIScene,void LoadSceneDataValues(); // 822ce978
+UIScene,void SaveSceneDataValues(UBOOL bUnbindSubscribers = 0); // 822cea48
+UIScene,void UnbindSubscribers(); // 822ced08
+UIScene,class UUIScene* GetPreviousScene(UBOOL bRequireMatchingPlayerOwner = 0); // 822ceed0
+UIScene,void Activate(); // 822cefc0
+UIScene,void Deactivate(); // 822cf0f0
+UIScene,void RebuildDockingStack(); // 822cf4b0
+UIScene,void ResolveScenePositions(); // 822cf600
+UIScene,void RefreshWidgetStyles(); // 822cf6d8
+UIScene,void SceneActivated(UBOOL bInitialActivation); // 822c89b0
+UIScene,"UBOOL SubscribeInputEvent(FName key, class UUIScreenObject* subscriber, INT playerIndex); // 822cf888"
+UIScene,"UBOOL UnsubscribeInputEvent(FName key, class UUIScreenObject* subscriber, INT playerIndex); // 822cfaa0"
+UIScene,"UBOOL GetInputEventSubscribers(FName key, INT playerIndex, FInputEventSubscription** subscription); // 822cfb90"
+UIScene,"UBOOL PreprocessInput(INT controllerId, DWORD& inputMode, INT& playerIndex); // 822cfc00"
+UIScene,"UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed); // 822cfce8"
+UIScene,"UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime); // 822cfe48"
+UIScene,"UBOOL InputChar(INT controllerId, TCHAR character); // 822cff70"
+UIScene,"class UUIDataStore* ResolveDataStore(FName dataStoreTag, class ULocalPlayer* playerOwner = nullptr); // 822d0110"
+UIInteraction,static INT GetPlayerIndex(INT controllerId); // 822f0450
+UIInteraction,static INT GetPlayerIndex(const class ULocalPlayer* player); // 822f0548
+UISequence,UBOOL CalculateSequenceLoadFlags(); // 823383b0
+UIDataStore,"virtual void InitializeDataStore() {} // 0xf8, 82482408"
+SceneDataStore,"void InitializeDataStore() override; // 0xf8, 822bf5e0"
+UIStyle,"void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 823601c0"
+UIStyle,class UUIStyle_Data* AddNewState(class UUIState* state); // 82360978
+UIStyle,UBOOL IsDirty(class UUIState* state = nullptr) const; // 82360b80
+UIStyle,UBOOL IsReferencingStyle(const UUIStyle* style) const; // 82360c98
+UIStyle,UBOOL IsDefaultStyle() const; // 82360d38
+UIStyle_Data,"virtual void Created(class UUIState* addedToState) {} // 0xcc, 82482408"
+UIStyle_Data,"virtual void ResolveExternalReferences(class UUISkin* activeSkin) {} // 0xd0, 82482408"
+UIStyle_Data,"virtual void ValidateStyleData() {} // 0xd4, 82482408"
+UIStyle_Data,"virtual UBOOL IsDirty() const; // 0xd8, 82360e30"
+UIStyle_Data,"virtual void SetDirtiness(UBOOL bIsDirty); // 0xdc, 82360e40"
+UIStyle_Data,"virtual UBOOL MatchesStyleData(class UUIStyle_Data* other) const; // 0xe0, 82360e50"
+UIStyle_Data,"virtual UBOOL IsReferencingStyle(const class UUIStyle* style) const { return 0; } // 0xe4, 82790788"
+UIStyle_Text,"void ValidateStyleData() override; // 0xd4, 82360f80"
+UIStyle_Text,"UBOOL MatchesStyleData(class UUIStyle_Data* other) const override; // 0xe0, 82360eb0"
+UIStyle_Image,"UBOOL MatchesStyleData(class UUIStyle_Data* other) const override; // 0xe0, 82360fd0"
+UIStyle_Combo,"void Created(class UUIState* addedToState) override; // 0xcc, 82361078"
+UIStyle_Combo,"void ResolveExternalReferences(class UUISkin* activeSkin) override; // 0xd0, 823611b0"
+UIStyle_Combo,"void ValidateStyleData() override; // 0xd4, 823611f8"
+UIStyle_Combo,"UBOOL IsDirty() const override; // 0xd8, 823612e0"
+UIStyle_Combo,"void SetDirtiness(UBOOL bIsDirty) override; // 0xdc, 82361340"
+UIStyle_Combo,"UBOOL MatchesStyleData(class UUIStyle_Data* other) const override; // 0xe0, 82361258"
+UIStyle_Combo,"UBOOL IsReferencingStyle(const class UUIStyle* style) const override; // 0xe4, 823613b8"
+UISkin,FSTYLE_ID FindStyleID(FName styleTag) const; // 8235f388
+UISkin,"void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 8235fdb8"
+FStyleDataReference,class UUIStyle_Data* GetStyleData() const; // 823615d0
+FStyleDataReference,UBOOL IsCustomStyle() const; // 82361560
+FStyleDataReference,UBOOL IsDirty() const; // 82361688
+FStyleDataReference,UBOOL Matches(const FStyleDataReference& other) const; // 82361728
+FUIStyleReference,FUIStyleReference() = default;
+FUIStyleReference,FUIStyleReference(ENoInit) : DefaultStyleTag(NoInit) {}
+FUIStyleReference,"class UUIStyle* GetResolvedStyle(class UUISkin* skin, UBOOL* bChanged = nullptr); // 823618b8"
+FUIStyleReference,UBOOL ResolveStyle(class UUISkin* skin); // 82361920
+FUIStyleReference,class UUIStyle* FindStyle(class UUISkin* skin) const; // 82361b20
+FUIStyleReference,"FName GetStyleTag(class UUISkin* skin, UBOOL* bFound = nullptr) const; // 82361cb0"
+FUIStyleReference,UBOOL IsDefaultStyle(class UUIStyle* style) const; // 82361820
+FUIStyleReference,UBOOL SetStyle(class UUIStyle* style); // 82361e18
+FUIStyleReference,UBOOL IsAllowed(const class UUIStyle* style) const; // whether the style holds the kind of data that is needed
+FUIDockingSet,"UBOOL SetDockTarget(BYTE sourceFace, class UUIScreenObject* target, BYTE targetFace); // 822f5f68"
+FUIDockingSet,class UUIObject* GetDockTarget(BYTE face) const { return TargetWidget[face] != OwnerWidget ? TargetWidget[face] : nullptr; } // null for a face docked to the scene
+FUIDockingSet,BYTE GetDockTargetFace(BYTE face) const { return TargetWidget[face] ? TargetFace[face] : 4; }
+FUIDockingSet,"void ResolveFacePosition(class UUIObject* widget, BYTE face); // 822f5990"
+FUIDockingSet,"void ResolveRotatedFacePosition(FLOAT position, class UUIObject* widget, BYTE face); // 822f5b70"
+UISceneClient,"virtual UBOOL CloseScene(class UUIScene* scene) { return 0; } // 0xcc, 82790788"
+UIDataStore,"virtual FName GetDataStoreID() const; // 0x108, 82172bd8"
+UIDynamicFieldProvider,"virtual void InitializeRuntimeFields(); // 0xfc, 822c28c8"
+FUIImageAdjustmentData,UBOOL Matches(const FUIImageAdjustmentData& other) const; // 822f6c40
+UIState,"virtual void Created(); // 0xcc, 822f6f88"
+UIState,"virtual void CreateStateSequence(FName sequenceName = NAME_None); // 0xd0, 822f6fd0"
+UIState,"virtual void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed); // 0xdc, 822f75c8"
+UIState,"virtual void OnDeactivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPopped); // 0xe0, 822f7680"
+UIState,"virtual void AddInputAction(const FInputKeyAction& action); // 0xe4, 822f7788"
+UIState,"virtual void RemoveInputAction(const FInputKeyAction& action); // 0xe8, 822f7828"
+UIState,"void GetUIEvents(TArray<class UUIEvent*>& events, class UClass* limitClass = nullptr) override; // 822f7880"
+UIState,"UBOOL AddSequenceObject(class USequenceObject* object, UBOOL bRecurse = 0) override; // 822f78a8"
+UIState,void RemoveSequenceObject(class USequenceObject* object) override; // 822f78e0
+UIState,void RemoveSequenceObjects(const TArray<class USequenceObject*>& objects) override; // 822f7908
+UIState_Active,"void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7920"
+UIState_Active,"void OnDeactivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPopped) override; // 0xe0, 822f7978"
+UIState_Focused,"void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f79e8"
+UIState_Focused,"void OnDeactivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPopped) override; // 0xe0, 822f7a90"
+UIState_Pressed,"void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7ae0"
+UIState_Disabled,"void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7b30"
+UIState_Enabled,"void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7bc0"
+UIComp_Event,"virtual UBOOL PushSequence(class UUISequence* sequence); // 0xcc, 822fbff8"
+UIComp_Event,"virtual UBOOL PopSequence(class UUISequence* sequence); // 0xd0, 822fc020"
+UIComp_Event,UBOOL GetNeededDefaultEvents(TArray<INT>& indices); // 822faa38
+UIComp_Event,void UpdateContainerParent(); // 822faf50
+UIComp_Event,"void InstanceEvents(const TMap<class UClass*, class UUIState*>& states, const TArray<INT>& indices); // 822fb050"
+UIComp_Event,"class UUIEvent* CreateDefaultEvent(class IUIEventContainer* container, INT index); // 822fb460"
+UIComp_Event,"void AddEvent(class IUIEventContainer* container, class USequenceOp* op); // 822fb558"
+UIComp_Event,"void GetInstancedEvents(TMap<class UClass*, class UUIState*>& states, TArray<struct FContainerEvent>& events); // 822fb908"
+SequenceObject,"virtual UBOOL IsStandalone() const { return 0; } // 0xf8, 82790788"
+SequenceEvent,"UBOOL IsStandalone() const override { return 1; } // 0xf8, 823e2388"
+SequenceObject,"virtual void OnCreated(); // 0xe0, 82171948"
+SequenceOp,"virtual UBOOL UpdateOp(FLOAT deltaTime) { return 1; } // 0x108, 823e2388"
+Sequence,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 8234bf00"
+Sequence,"virtual UBOOL AddSequenceObject(class USequenceObject* object, UBOOL bRecurse = 0); // 0x128, 8234d640"
+Sequence,"virtual void RemoveSequenceObject(class USequenceObject* object); // 0x12c, 8234d7a0"
+Sequence,"virtual void InitializeSequence(); // 0x138, 8234ad40"
+Sequence,"virtual UBOOL ReferencesSequenceObject(class USequenceObject* object, TArray<class USequenceObject*>* referencers = nullptr); // 0x148, 8234d198"
+Sequence,void RemoveSequenceObjects(const TArray<class USequenceObject*>& objects); // 8234dc48
+UISequence,"UBOOL AddSequenceObject(class USequenceObject* object, UBOOL bRecurse = 0) override; // 0x128, 82338170"
+UISequence,"void RemoveSequenceObject(class USequenceObject* object) override; // 0x12c, 823382b8"
+UISequence,void RemoveSequenceObjects(const TArray<class USequenceObject*>& objects) override; // 82338360
+UISequence,"void InitializeSequence() override; // 0x138, 82337cd0"
+UISequence,"virtual UBOOL AddNestedUISequence(class UUISequence* sequence); // 0x150, 82337e68"
+UISequence,"virtual UBOOL RemoveNestedUISequence(class UUISequence* sequence); // 0x154, 82337f30"
+UISequence,"virtual UBOOL IsStandaloneSequenceOp(class USequenceObject* object); // 0x158, 82338368"
+UISequence,UBOOL IsUsedByStandaloneOp(class USequenceObject* object); // 823386d8
+UIStateSequence,"UBOOL QueueSequenceOp(class USequenceOp* op, UBOOL bPushTop) override; // 0x130, 82338968"
+UIStateSequence,"UBOOL ReferencesSequenceObject(class USequenceObject* object, TArray<class USequenceObject*>* referencers = nullptr) override; // 0x148, 82338a08"
+UIStateSequence,"UBOOL IsStandaloneSequenceOp(class USequenceObject* object) override; // 0x158, 82338990"
+UIStateSequence,UBOOL IsStateInputAction(class UUIAction* action); // 823388b0
+UIDataProvider,"virtual UBOOL ParseStringModifier(const FString& modifier, FUIStringNodeModifier& node) { return 0; } // 0xe4, 82790788"
+UIDataStore,"virtual void OnRegister(class ULocalPlayer* playerOwner); // 0xfc, 822be788"
+UIDataStore,"virtual void OnUnregister(class ULocalPlayer* playerOwner); // 0x100, 822be7e0"
+UISkin,void Initialize(); // 8235f068
+UISkin,"UBOOL ParseStringModifier(const FString& modifier, FUIStringNodeModifier& node) override; // 0xe4, 8235fc38"
+UISkin,"FName GetDataStoreID() const override; // 0x108, 8235eb68"
+UISkin,"virtual void GetLookupTables(TMap<FGuid, class UUIStyle*>& stylesById, TMap<FName, class UUIStyle*>& stylesByTag, TMap<FName, class USoundCue*>& sounds); // 0x10c, 8235f290"
+UISkin,"virtual class UUIStyle* CreateStyle(class UClass* styleClass, FName styleTag, class UUIStyle* archetype = nullptr, UBOOL bAddToSkin = 1); // 0x110, 8235f738"
+UISkin,"virtual class UUIStyle* ReplaceStyle(class UUIStyle* style); // 0x114, 8235f8b8"
+UISkin,"virtual UBOOL DeleteStyle(class UUIStyle* style); // 0x118, 8235fa58"
+UISkin,"virtual UBOOL AddStyle(class UUIStyle* style); // 0x11c, 8235fb60"
+UICustomSkin,"UBOOL DeleteStyle(class UUIStyle* style) override; // 0x118, 8235ff90"
+FUIStyleDataContainer,void InitializeStyle(class UUIStyle_Data* styleData); // 82361f70
+FUIStringNodeModifier,UBOOL AddStyle(class UUIStyle_Data* style); // 82389c18
+FUIStringNodeModifier,UBOOL RemoveStyle(class UUIStyle_Data* style = nullptr); // 82389cd0
+UISceneClient,"virtual void Initialize(class UUISkin* initialSkin); // 0xd8, 822f2428"
+UISceneClient,"virtual void SetRenderViewport(class FViewport* viewport); // 0xdc, 822f2540"
+UISceneClient,"virtual void NotifyActiveSkinChanged() {} // 0xe0, 82482408"
+UISceneClient,"virtual UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed = 1.f) { return 0; } // 0xec, 82790788"
+UISceneClient,"virtual UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) { return 0; } // 0xf0, 82790788"
+UISceneClient,"virtual UBOOL InputChar(INT controllerId, TCHAR character) { return 0; } // 0xf4, 82790788"
+UISceneClient,"virtual UBOOL InitializeScene(class UUIScene* scene, class ULocalPlayer* sceneOwner, class UUIScene** initializedScene = nullptr); // 0xf8, 822f25f0"
+UISceneClient,"virtual UBOOL OpenScene(class UUIScene* scene, class ULocalPlayer* sceneOwner, class UUIScene** openedScene = nullptr) { return 0; } // 0xfc, 82790788"
+UISceneClient,"virtual UBOOL IsUIActive(DWORD flags) { return 0; } // 0x110, 82790788"
+GameUISceneClient,"UBOOL CloseScene(class UUIScene* scene) override; // 0xcc, 822f3478"
+GameUISceneClient,"void SetMousePosition(INT newMouseX, INT newMouseY) override; // 0xd0, 822f32b8"
+GameUISceneClient,"UBOOL ChangeMouseCursor(FName cursorName) override; // 0xd4, 822f3348"
+GameUISceneClient,"void Initialize(class UUISkin* initialSkin) override; // 0xd8, 822f2a10"
+GameUISceneClient,"void SetRenderViewport(class FViewport* viewport) override; // 0xdc, 822f2b20"
+GameUISceneClient,"void NotifyActiveSkinChanged() override; // 0xe0, 822f2a48"
+GameUISceneClient,"UBOOL GetViewportOrigin(const class UUIScene* scene, FVector2D& origin) override; // 0xe4, 822f2ba8"
+GameUISceneClient,"UBOOL GetViewportSize(const class UUIScene* scene, FVector2D& size) override; // 0xe8, 822f2c70"
+GameUISceneClient,"UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed = 1.f) override; // 0xec, 822f4d90"
+GameUISceneClient,"UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xf0, 822f4e88"
+GameUISceneClient,"UBOOL InputChar(INT controllerId, TCHAR character) override; // 0xf4, 822f4f28"
+GameUISceneClient,"UBOOL OpenScene(class UUIScene* scene, class ULocalPlayer* sceneOwner, class UUIScene** openedScene = nullptr) override; // 0xfc, 822f33c8"
+GameUISceneClient,"UBOOL IsUIActive(DWORD flags) override; // 0x110, 822f4c90"
+GameUISceneClient,"virtual void UpdateMousePosition(); // 0x114, 822f3318"
+GameUISceneClient,"virtual void SceneStackModified(); // 0x118, 822f3788"
+GameUISceneClient,"virtual void Tick(FLOAT deltaTime); // 0x11c, 822f4128"
+GameUISceneClient,"virtual void ActivateScene(class UUIScene* scene); // 0x120, 822f34f0"
+GameUISceneClient,"virtual UBOOL DeactivateScene(class UUIScene* scene); // 0x124, 822f3638"
+GameUISceneClient,"virtual void UpdateCursorRenderStatus(); // 0x128, 822f39c8"
+GameUISceneClient,"virtual void UpdatePausedState(); // 0x12c, 822f3ab0"
+GameUISceneClient,void UpdateActiveControl(); // 822f2cf0
+GameUISceneClient,void UpdateInputProcessingStatus(); // 822f37e0
+GameUISceneClient,void SaveInitialPressedKeys(); // 822f3b30
+GameUISceneClient,"class UUIScene* CreateScene(class UUIScene* archetype, UObject* outer, FName sceneTag); // 822f3d78"
+GameUISceneClient,void CreateTransientScene(); // 822f3e38
+Input,"virtual void ResetInput(); // 0xe8, 82383a10"
+PlayerInput,"void ResetInput() override; // 0xe8, 82384e78"
+UIEvent,"void OnReceivedImpulse(USequenceOp* activator) override; // 0x114, 823391c8"
+UIEvent,"UBOOL RegisterEvent() override; // 0x130, 82339908"
+UIEvent,"virtual UBOOL CanBeActivated(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x138, 82339918"
+UIEvent,"virtual UBOOL ActivateUIEvent(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x140, 82339ab0"
+UIEvent,"void InitializeLinkedVariableValues() override; // 0x118, 82339f28"
+UIEvent_ProcessInput,"void AddReferencedObjects(TArray<class UObject*>& objects) override; // 0xa0, 8233a730"
+UIEvent_State,"void InitializeLinkedVariableValues() override; // 0x118, 8233aa40"
+UIEvent_CheckValueChanged,"void InitializeLinkedVariableValues() override; // 0x118, 8233aae8"
+UIEvent_SliderValueChanged,"void InitializeLinkedVariableValues() override; // 0x118, 8233abc8"
+UIEvent_ProgressBarValueChanged,"void InitializeLinkedVariableValues() override; // 0x118, 8233ac90"
+UIEvent_TextValueChanged,"void InitializeLinkedVariableValues() override; // 0x118, 8233ad90"
+UIEvent_ListIndexChanged,"void InitializeLinkedVariableValues() override; // 0x118, 8233ae58"
+UIEvent_SubmitTextData,"void InitializeLinkedVariableValues() override; // 0x118, 8233afb0"
+UIEvent_SubmitListData,"void InitializeLinkedVariableValues() override; // 0x118, 8233b078"
+UIAction,class UUIScreenObject* GetOwner() const; // 8233b158
+UIAction,"void InitializeLinkedVariableValues() override; // 0x118, 8233b1b0"
+UIAction,"void Activated() override; // 0x10c, 8233b2f8"
+UIAction,"void DeActivated() override; // 0x110, 8233b368"
+UIAction,"void OnReceivedImpulse(USequenceOp* activator) override; // 0x114, 8233b400"
+UIAction_ActivateState,"void Activated() override; // 0x10c, 8233b4b8"
+UIAction_DeactivateState,"void Activated() override; // 0x10c, 8233b620"
+UIAction_Scene,"void InitializeLinkedVariableValues() override; // 0x118, 8233b788"
+UIAction_OpenScene,"void Activated() override; // 0x10c, 8233b838"
+UIAction_CloseScene,"void Activated() override; // 0x10c, 8233b930"
+UIAction_RefreshBindingValue,"void Activated() override; // 0x10c, 8233ba20"
+UIAction_PublishValue,"void Activated() override; // 0x10c, 8233baa8"
+UIAction_GetListIndex,"void Activated() override; // 0x10c, 8233bbf8"
+UIAction_GetPrivilegeLevel,"void Activated() override; // 0x10c, 8233c980"
+UIAction_PlayUISoundCue,"void Activated() override; // 0x10c, 8233ca60"
+UIAction_SetFocus,"void Activated() override; // 0x10c, 8233cb48"
+UIAction_GetLastFocused,"void Activated() override; // 0x10c, 8233cbb8"
+UIAction_MoveListItem,"void Activated() override; // 0x10c, 8233cc70"
+UIAction_JoinOnlineGame,"void Activated() override; // 0x10c, 8233cd20"
+UIAction_JoinOnlineGame,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 8233cef0"
+UIAction_CreateOnlineGame,"void Activated() override; // 0x10c, 8233cf68"
+UIAction_FindOnlineGames,"void Activated() override; // 0x10c, 8233d070"
+UIAction_GetListItemCount,"void Activated() override; // 0x10c, 8233d190"
+UIAction_ShowGamercardForServerHost,"void Activated() override; // 0x10c, 8233d208"
+UIAction_SaveProfileSettings,"void Activated() override; // 0x10c, 8233d498"
+UIAction_GetNATType,"void Activated() override; // 0x10c, 8233d610"
+UIAction_GetLoggedInPlayerCount,"void Activated() override; // 0x10c, 8233d700"
+UIAction_ActivateLevelEvent,"void Activated() override; // 0x10c, 8233d758"
+UIList,"virtual UBOOL MoveElement(INT elementIndex, INT moveCount); // 0x214, 8233e8b8"
+UIDataProvider,"virtual UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) { return 0; } // 0xd0, 82790788"
+UIDataProvider,"virtual UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) { return 0; } // 0xd4, 82790788"
+UIDataProvider,"virtual UUIDataProvider* GetDefaultDataProvider() { return this; } // 0xe8, 82482408"
+UIDataStore,"virtual void LoadDependentClasses() {} // 0xf4, 82482408"
+UIDataStore,"virtual FScriptInterface ResolveListElementProvider(const FString& fieldName) { return {nullptr, nullptr}; } // 0x104, 82172bc8"
+UIDataStore_Fonts,"UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override { return 0; } // 0xdc, 82790788"
+UISkin,"UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override { return 0; } // 0xdc, 82790788"
+UIDataStore_Images,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822beee0"
+FUIStringNodeModifier,UBOOL RemoveFont(class UFont* font = nullptr); // 82389ad8
+FUIRangeData,UBOOL HasValue() const; // 822f4fa0
+FUIRangeData,FLOAT GetCurrentValue() const; // 822f4ff8
+FUIDataProviderField,UBOOL GetProviders(TArray<class UUIDataProvider*>& providers) const; // 822bd2b8
+FUIProviderScriptFieldValue,UBOOL HasValue() const; // 822bd380
+UIDataProvider,"virtual void GetSupportedDataFields(TArray<FUIDataProviderField>& fields); // 0xd8, 822bd410"
+UIDataProvider,FString eventGenerateFillerData(const FString& dataTag); // 822ba770
+UIDataProvider,FString eventGenerateScriptMarkupString(FName dataTag); // 822ba858
+UIDataProvider,"virtual FString GenerateFillerData(const FString& dataTag); // 0xec, 822bd490"
+UIDataProvider,"virtual UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value); // 0xdc, 822bd4c0"
+UIDataProvider,"virtual UBOOL SetDataStoreValue(const FString& markup, const FUIProviderScriptFieldValue& value); // 0xe0, 822bd568"
+UIDataProvider,UBOOL IsDataTagSupported(FName dataTag); // 822bd618
+UIDataProvider,"UBOOL ContainsProvider(class UUIDataProvider* provider, class UUIDataProvider*& owner); // 822bd888"
+UIDataProvider,"FString BuildMarkup(class UUIDataStore* store, const FName& dataTag); // 822bda10"
+UIDataProvider,"void BuildPathToProvider(class UUIDataStore* store, class UUIDataProvider* provider, FString& path); // 822bdb40"
+UIDataProvider,"virtual FName GetProviderDataTag(class UUIDataProvider* provider); // 0xcc, 822bdc78"
+UIDataProvider,"static UBOOL ParseNextDataTag(FString& markup, FString& tag); // 822bde90"
+UIDataProvider,static INT ParseArrayDelimiter(FString& dataTag); // 822be010
+UIDataProvider,"UBOOL ParseDataStoreReference(const FString& markup, class UUIDataProvider*& owner, FString& field, INT& arrayIndex); // 822be100"
+UIPropertyDataProvider,"virtual UBOOL CanReadProperty(class UProperty* property); // 0xf0, 822c1560"
+UIPropertyDataProvider,"UBOOL eventGetCustomPropertyValue(FUIProviderScriptFieldValue& value, INT arrayIndex); // 822bc0f0"
+UIResourceDataProvider,void GetElementCellTags(TArray<FName>& cellTags) override; // 822c1628
+UIResourceDataProvider,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822c1718"
+UIResourceDataProvider,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex = -1) override; // 822c1818"
+FUIDataProviderField,"FUIDataProviderField(FName tag, BYTE type, class UUIDataProvider* provider); // 822bd258"
+UIResourceDataProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c1ba0"
+UIResourceDataProvider,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c1cc0"
+UIResourceDataProvider,"UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override; // 0xdc, 822bbf88"
+UIDynamicDataProvider,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c1fd0"
+UIDynamicDataProvider,"FString GenerateFillerData(const FString& dataTag) override; // 0xec, 822c2380"
+UIDynamicDataProvider,"static void GetBindableProperties(class UClass* c, TArray<class UProperty*>& properties); // 822c15b8"
+UIDynamicDataProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c24f8"
+SessionSettingsProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c3450"
+UIDynamicDataProvider,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 0xd4, 822c26c8"
+UIDynamicFieldProvider,"virtual UBOOL AddField(FName fieldName, INT* insertPosition); // 0x100, 822c2960"
+UIDynamicFieldProvider,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c3160"
+UIDynamicFieldProvider,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 0xd4, 822c3230"
+UIDynamicFieldProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c32f8"
+DataStoreClient,"virtual void InitializeDataStores(); // 0xcc, 822bc9f8"
+UIDataStore_Strings,class UUIConfigFileProvider* CreateLocProvider(const FString& fileName); // 822be838
+UIDataStore_Strings,"void InitializeDataStore() override; // 0xf8, 822be938"
+UIDataStore_Strings,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822beb70"
+UIDataStore_Strings,"UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override; // 0xdc, 822bbf88"
+UIDataStore_Strings,"FString GenerateFillerData(const FString& dataTag) override; // 0xec, 822becc0"
+UIDataStore_Strings,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822becf8"
+UIDataStore_Images,"UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override; // 0xdc, 822bbf88"
+UIDataStore_Images,"FName GetDataStoreID() const override; // 0x108, 822bb950"
+UIDataStore_Fonts,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bf210"
+UIDataStore_Fonts,"UBOOL ParseStringModifier(const FString& modifier, FUIStringNodeModifier& node) override; // 0xe4, 822bf430"
+SceneDataStore,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822bf670"
+SceneDataStore,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 0xd4, 822bf6a0"
+SceneDataStore,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bf6d0"
+SceneDataStore,"class UUIDataProvider* GetDefaultDataProvider() override; // 0xe8, 822bf790"
+UIConfigFileProvider,void InitializeProvider(class FConfigFile* file); // 822bf7a8
+UIConfigFileProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bf900"
+UIConfigSectionProvider,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822bfa30"
+UIConfigSectionProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bfb68"
+UIDataStore_GameResource,"virtual void InitializeListElementProviders(); // 0x10c, 822bfd80"
+UIDataStore_GameResource,INT FindProviderTypeIndex(FName providerTag) const; // 822c0590
+UIDataStore_GameResource,TArray<FName> GetElementProviderTags() override; // 822c05f0
+UIDataStore_GameResource,INT GetElementCount(FName fieldName) override; // 822c06b8
+UIDataStore_GameResource,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c0710"
+UIDataStore_GameResource,"UBOOL IsElementEnabled(FName fieldName, INT collectionIndex) override; // 822c0848"
+UIDataStore_GameResource,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c08f8
+UIDataStore_GameResource,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c0990"
+UIDataStore_GameResource,"void LoadDependentClasses() override; // 0xf4, 822c0a28"
+UIDataStore_GameResource,"void InitializeDataStore() override; // 0xf8, 822c0ae8"
+UIDataStore_GameResource,"FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 0x104, 822c0af8"
+UIDataStore_GameResource,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c0b98"
+UIDataStore_GameResource,"void AddReferencedObjects(TArray<class UObject*>& objects) override; // 0xa0, 822c0d00"
+UIDataStore_GameResource,"void PostReloadConfig(class UProperty* property) override; // 0x70, 822c0dd8"
+CurrentGameDataStore,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c0ee8"
+CurrentGameDataStore,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c0f58"
+CurrentGameDataStore,"class UUIDataProvider* GetDefaultDataProvider() override; // 0xe8, 822c0f88"
+PlayerOwnerDataStore,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c0f90"
+PlayerOwnerDataStore,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c1040"
+PlayerOwnerDataProvider,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c3628"
+UIDataStore_SessionSettings,"void InitializeDataStore() override; // 0xf8, 822c1070"
+UIDataStore_SessionSettings,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c1240"
+UIDataStore_PlayerSettings,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c1240"
+UIDataStore_PlayerSettings,"void InitializeDataStore() override; // 0xf8, 822c1340"
+UIDataStore_PlayerSettings,"void OnRegister(class ULocalPlayer* playerOwner) override; // 0xfc, 822c13e0"
+PlayerSettingsProvider,"virtual void OnRegister(class ULocalPlayer* playerOwner); // 0xf4, 821b7f48"
+PlayerSettingsProvider,"virtual void OnUnregister(); // 0xf8, 822bc600"
+UIDataProvider_OnlinePlayerDataBase,"virtual void OnRegister(class ULocalPlayer* playerOwner); // 0xf0, 821b7f48"
+UIDataProvider_OnlinePlayerDataBase,"virtual void OnUnregister(); // 0xf4, 822bc600"
+UIDataProvider_OnlineClanMates,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bac58"
+UIDataProvider_OnlineFriends,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bafd0"
+UIDataProvider_OnlinePlayers,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bb148"
+UIDataProvider_OnlineFriends,void GetElementCellTags(TArray<FName>& cellTags) override; // 822badd8
+UIDataProvider_OnlineFriends,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822bafc0"
+UIAction_DataStoreField,"UBOOL ResolveDataStoreMarkup(class UUIDataProvider*& owner, FString& field, INT& arrayIndex); // 8233be28"
+UIEvent_MetaObject,"void FinishDestroy() override; // 0x28, 8233a150"
+UIEvent_MetaObject,void SaveInputActions(); // 8233a1b8
+UIEvent_MetaObject,void RebuildOutputLinks(); // 8233a2d8
+UIEvent_MetaObject,"void GetInputActionText(const FInputKeyAction& action, FString& text); // 8233a418"
+UIEvent_MetaObject,void Send(DWORD type) override; // 8233a718
+FUIDataStoreBinding,UBOOL ResolveMarkup(FScriptInterface subscriber); // 82389660
+UIAction_SetDatafieldValue,"void Activated() override; // 0x10c, 8233bfe8"
+UIAction_GetDatafieldValue,"void Activated() override; // 0x10c, 8233c190"
+UIAction_AddDataField,"void Activated() override; // 0x10c, 8233c388"
+UIAction_GetCellValue,"void Activated() override; // 0x10c, 8233c4c0"
+UIAction_RefreshStats,"void Activated() override; // 0x10c, 8233d358"
+UIAction_ShowDeviceSelectionUI,"void Activated() override; // 0x10c, 823365b8"
+UIAction_ShowKeyboardUI,"void Activated() override; // 0x10c, 82336838"
+UIAction_ShowLoginUI,"void Activated() override; // 0x10c, 82336900"
+UIAction_SaveProfileSettings,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336258"
+UIAction_ShowDeviceSelectionUI,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336610"
+UIAction_ShowKeyboardUI,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336888"
+UIAction_ShowLoginUI,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336958"
+UIDataStore,void eventSubscriberAttached(FScriptInterface subscriber);
+UIDataStore,void eventSubscriberDetached(FScriptInterface subscriber); // 822c8b00
+WarUIInteraction,void eventBlockUIInput(UBOOL bBlock); // 82176de0
+UIDataProvider_Settings,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c3818"
+UIDataProvider_Settings,FString GenerateFillerData(const FString& dataTag) override; // 822c39d0
+UIDataProvider_Settings,FScriptInterface ResolveListElementProvider(const FString& fieldName); // 822c3b18
+UIDataProvider_Settings,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c3d90
+UIDataProvider_Settings,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c4038"
+UIDataProvider_Settings,"UBOOL BindSettings(class USettings* settings, UBOOL bIsInList); // 822c4110"
+UIDataProvider_SettingsArray,UBOOL IsMatch(const TCHAR* fieldName); // 822c5b28
+UIDataProvider_OnlineProfileSettingsArray,UBOOL IsMatch(const TCHAR* fieldName);
+UIDataProvider_SettingsArray,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c4310"
+UIDataProvider_SettingsArray,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c4400"
+UIDataProvider_OnlineProfileSettingsArray,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5c48"
+UIDataProvider_OnlineProfileSettingsArray,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c5d10"
+UIDataStore_OnlineGameSettings,void InitializeDataStore() override; // 822c3650
+UIDataStore_OnlineGameSettings,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c36f0
+UIDataStore_OnlineGameSettings,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c3758"
+UIDataStore_OnlineGameSettings,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c3780"
+UIDataStore_OnlineGameSettings,FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 822c37a8
+UIDataProvider_OnlineFriends,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c45e8"
+UIDataProvider_OnlineFriends,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c49c8"
+UIDataStore_OnlinePlayerData,void LoadDependentClasses() override; // 822c4a40
+UIDataStore_OnlinePlayerData,void InitializeDataStore() override; // 822c4ac8
+UIDataStore_OnlinePlayerData,void OnRegister(class ULocalPlayer* playerOwner) override; // 822c4c10
+UIDataStore_OnlinePlayerData,void OnUnregister(class ULocalPlayer* playerOwner) override; // 822c4d18
+UIDataStore_OnlinePlayerData,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c4da8
+UIDataStore_OnlinePlayerData,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c4f78"
+UIDataStore_OnlinePlayerData,TArray<FName> GetElementProviderTags() override; // 822c5108
+UIDataStore_OnlinePlayerData,INT GetElementCount(FName fieldName) override; // 823e2388
+UIDataStore_OnlinePlayerData,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c5170"
+UIDataStore_OnlinePlayerData,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c5310
+UIDataStore_OnlinePlayerData,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c5438"
+UIDataStore_OnlinePlayerData,FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 822c5478
+UIDataProvider_OnlineProfileSettings,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5570"
+UIDataProvider_OnlineProfileSettings,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c5620"
+UIDataProvider_OnlineProfileSettings,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c56a0
+UIDataProvider_OnlineProfileSettings,FScriptInterface ResolveListElementProvider(const FString& fieldName); // 822c58b0
+UIDataProvider_OnlineProfileSettings,void BindProfileSettings(class UOnlineProfileSettings* settings); // 822c5998
+UIDataStore_OnlineGameSearch,void InitializeDataStore() override; // 822c61f0
+UIDataStore_OnlineGameSearch,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c62e0
+UIDataStore_OnlineGameSearch,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c63c8"
+UIDataStore_OnlineGameSearch,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c63f0"
+UIDataStore_OnlineGameSearch,FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 822c6418
+UIDataStore_OnlineGameSearch,void GetElementCellTags(TArray<FName>& cellTags) override; // 822c64e8
+UIDataStore_OnlineGameSearch,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822bafc0"
+UIDataStore_OnlineGameSearch,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c6578"
+UIDataStore_OnlineGameSearch,TArray<FName> GetElementProviderTags() override; // 822c6628
+UIDataStore_OnlineGameSearch,INT GetElementCount(FName fieldName) override; // 822c6670
+UIDataStore_OnlineGameSearch,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c66a8"
+UIDataStore_OnlineGameSearch,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c6778
+UIDataStore_OnlineGameSearch,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override;"
+UIDataStore_OnlineStats,void InitializeDataStore() override; // 822c6910
+UIDataStore_OnlineStats,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 821c3178
+UIDataStore_OnlineStats,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 821c3250"
+UIDataStore_OnlineStats,FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 821c3320
+UIDataStore_OnlineStats,void GetElementCellTags(TArray<FName>& cellTags) override; // 822c6a38
+UIDataStore_OnlineStats,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822bafc0"
+UIDataStore_OnlineStats,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c6b38"
+UIDataStore_OnlineStats,TArray<FName> GetElementProviderTags() override; // 822c6db8
+UIDataStore_OnlineStats,INT GetElementCount(FName fieldName) override; // 821c33d8
+UIDataStore_OnlineStats,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c6ce0"
+UIDataStore_OnlineStats,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 821c33e8
+UIDataStore_OnlineStats,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override;"
+UIDataStore_Gamma,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c6e70
+UIDataStore_Gamma,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c6f10"
+UIDataStore_Gamma,"UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c7008"
+UIDataStore_Gamma,void OnCommit() override; // 822c70d8
+UIDataProvider_SettingsArray,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c4478"
+UIDataProvider_SettingsArray,"FScriptInterface ResolveListElementProvider(const FString& fieldName); // 0xf0, 822c5d88"
+UIDataProvider_SettingsArray,TArray<FName> GetElementProviderTags() override; // 822c5fa0
+UIDataProvider_SettingsArray,INT GetElementCount(FName fieldName) override; // 822c5fe8
+UIDataProvider_SettingsArray,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c6098"
+UIDataProvider_SettingsArray,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c4518
+UIDataProvider_SettingsArray,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c4518"
+UIDataProvider_SettingsArray,void GetElementCellTags(TArray<FName>& cellTags) override; // 822c4508
+UIDataProvider_SettingsArray,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822c5e20"
+UIDataProvider_SettingsArray,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5eb8"
+UIDataProvider_OnlineProfileSettingsArray,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c4478"
+UIDataProvider_OnlineProfileSettingsArray,"FScriptInterface ResolveListElementProvider(const FString& fieldName); // 0xf0, 822c5d88"
+UIDataProvider_OnlineProfileSettingsArray,TArray<FName> GetElementProviderTags() override; // 822c5fa0
+UIDataProvider_OnlineProfileSettingsArray,INT GetElementCount(FName fieldName) override; // 822c5fe8
+UIDataProvider_OnlineProfileSettingsArray,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c6098"
+UIDataProvider_OnlineProfileSettingsArray,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c4518
+UIDataProvider_OnlineProfileSettingsArray,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c4518"
+UIDataProvider_OnlineProfileSettingsArray,void GetElementCellTags(TArray<FName>& cellTags) override; // 822c4508
+UIDataProvider_OnlineProfileSettingsArray,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822c5e20"
+UIDataProvider_OnlineProfileSettingsArray,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5eb8"
+UIScreenObject,"virtual UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) { return 0; } // 0xc8, 82790788"
+UIComp_DrawImage,"virtual void SetImage(class USurface* newImage); // 0xcc, 822fc1b8"
+UIComp_DrawImage,"virtual void RenderComponent(FCanvas* canvas, FRenderParameters parameters); // 0xd0, 822fc448"
+UIComp_DrawImage,"virtual UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource); // 0xd4, 822fc4d0"
+UIComp_DrawString,virtual void SetSubscriberOwner(const FScriptInterface& newOwner); // 0xd4
+UIComp_DrawString,"virtual UBOOL GetFormattingParameters(BYTE face, FRenderParameters& parameters); // 0xd8"
+UIComp_DrawString,virtual void ReapplyFormatting(); // 0xdc
+UIComp_DrawString,virtual void GetResolvedDataStores(TArray<class UUIDataStore*>& dataStores); // 0xe0
+UIComp_DrawString,"virtual void ApplyFormatting(FRenderParameters& parameters, UBOOL ignoreMarkup); // 0xe4"
+UIComp_DrawString,"virtual void InternalRender_String(FCanvas* canvas, FRenderParameters& parameters); // 0xe8"
+UIButton,virtual void SetImage(class USurface* newImage); // 0x1dc
+UIButton,virtual class UUIStyle_Image* GetBackgroundStyle(); // 0x1e0
+UIPanel,virtual void SetBackgroundImage(class USurface* newImage); // 0x1dc
+UIPanel,virtual class UUIStyle_Image* GetBackgroundStyle(); // 0x1e0
+UIImage,"virtual void SetImage(class USurface* newImage); // 0x1e0, 822d54b8"
+UICheckbox,"virtual void SetCheckImage(class USurface* newImage); // 0x1e8, 822d6ca8"
+UILabelButton,"virtual class UUIStyle_Text* GetCaptionStyle(); // 0x1ec, 822d64a0"
+UISafeRegionPanel,"virtual void AlignPanel(); // 0x1dc, 822d9aa0"
+UITexture,"virtual void CalculateExtent(FLOAT& width, FLOAT& height) const; // 0xcc, 822f6b80"
+UITexture,"virtual void Render_Texture(class FCanvas* canvas, const FRenderParameters& parameters); // 0xd4, 822f69b8"
+UIEditBox,"virtual void NotifySubmitText(INT playerIndex); // 0x1e0, 822d8770"
+UIEditBox,"virtual void SetBackgroundImage(class USurface* newImage); // 0x1e4, 822d8d08"
+UIEditBox,"virtual class UUIStyle_Combo* GetTextStyle(); // 0x1e8, 822d8a50"
+UIEditBox,"virtual class UUIStyle_Image* GetBackgroundStyle(); // 0x1ec, 822d8ad8"
+UIEditBox,"virtual UBOOL ProcessControlKey(const FInputEventParameters& event); // 0x1f4, 822d7dd0"
+UIEditBox,"virtual UBOOL IsValidCharacter(TCHAR character) const; // 0x1f8, 822d83b8"
+UIEditBox,"virtual INT FindPreviousWord(INT position); // 0x1fc, 822d84b0"
+UIEditBox,"virtual INT FindNextWord(INT position); // 0x200, 822d8570"
+UIComp_DrawStringEditbox,INT SetCaretPosition(INT position); // 822fef58
+UIComp_DrawStringEditbox,void ResolveCaretStyle(class UUIState* state); // 822ff518
+UIString,UBOOL SetStringStyle(class UUIStyle_Combo* style); // 82386ac0
+UIString,"void FormatString(FRenderParameters& parameters, UBOOL bIgnoreMarkup); // 82386f90"
+UIString,"void Render_String(class FCanvas* canvas, FRenderParameters& parameters); // 82387a38"
+FUIDataStoreBinding,UBOOL GetBindingValue(FUIProviderFieldValue& value) const; // 82389940
+FUIDataStoreBinding,UBOOL SetBindingValue(const FUIProviderScriptFieldValue& value); // 823899d8
+FUIScreenValue,"FLOAT GetValue(class UUIScreenObject* owner, BYTE outputType) const; // 822f55a0"
+FUIScreenValue,"void SetValue(class UUIScreenObject* owner, FLOAT newValue, BYTE inputType); // 822f5610"
+FUIRangeData,UBOOL SetCurrentValue(FLOAT value); // 822f5078
+UIScrollbar,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822db350"
+UIScrollbar,void SetBackgroundImage(class USurface* newImage); // 822dd450
+UIScrollbar,void Render_Widget(FCanvas* canvas) override; // 822db498
+UIScrollbar,void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822db570
+UIScrollbar,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822db5b0
+UIScrollbar,void RefreshFormatting() override; // 822db640
+UIScrollbar,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822db650"
+UIScrollbar,INT LimitMarkerMovement(INT pixels); // 822db850
+UIScrollbar,void ScrollMarker(INT pixels); // 822dbf88
+UIScrollbar,void SetMarkerSize(FLOAT sizePercentage); // 822dc910
+UIScrollbar,void UpdateMarkerPosition(); // 822dca78
+UIScrollbar,void UpdateMarkerSize(); // 822dcf10
+UIScrollbar,void DragMarker(); // 822dd030
+UIScrollbar,void SetMousePosition(const FIntPoint& position);
+UIScrollbar,void ScrollPage(); // 822dd340
+UIScrollbar,void ResolveFacePosition(BYTE face) override; // 822dd548
+UIScrollbar,void SetupDocking(UBOOL bAlways); // 822dd608
+UIScrollbar,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822ddbb8"
+UIScrollbar,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822ddc78
+UIScrollbar,void PostEditChange(class UProperty* property) override; // 822dddc8
+UIScrollbar,void EnableCornerPadding(UBOOL bEnable);
+UIScrollFrame,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d9b40"
+UIScrollFrame,void ResolveFacePosition(BYTE face) override; // 822d9cb0
+UIScrollFrame,void Render_Widget(FCanvas* canvas) override; // 822d9d00
+UIScrollFrame,void PostRender_Widget(FCanvas* canvas) override; // 822d9e30
+UIScrollFrame,"INT InsertChild(class UUIObject* newChild, INT insertIndex, UBOOL bRenameExisting) override; // 822d9f38"
+UIScrollFrame,"void NotifyAddedChild(class UUIScreenObject* widgetOwner, class UUIObject* newChild) override; // 822d9f80"
+UIScrollFrame,"void NotifyRemovedChild(class UUIScreenObject* widgetOwner, class UUIObject* oldChild) override; // 822da000"
+UIScrollFrame,void RefreshFormatting() override; // 822da068
+UIScrollFrame,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822da078
+UIScrollFrame,void SetBackgroundImage(class USurface* newImage); // 822da080
+UIScrollFrame,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822da190"
+UIScrollFrame,void ResolveRegion(); // 822da290
+UIScrollFrame,void UpdateScrollbars(); // 822da7e0
+UIScrollFrame,"void ScrollRegion(FLOAT positionChange, BYTE orientation, UBOOL bPositionMaxed); // 822daca8"
+UIScrollFrame,"FLOAT GetScrollDistance(BYTE orientation, FLOAT positionChange, UBOOL bPositionMaxed); // 822dae28"
+UIComp_DrawImage,"UBOOL NotifyResolveStyle(class UUISkin* activeSkin, UBOOL bClearExisting, class UUIState* state, FName styleProperty) override; // 822fc248"
+UILabel,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822d4858"
+UILabel,void ResolveFacePosition(BYTE face) override; // 822d48f8
+UILabel,void Render_Widget(FCanvas* canvas) override; // 822d4948
+UILabel,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d4a38"
+UILabel,void RefreshFormatting() override; // 822d4b28
+UILabel,void RefreshPosition() override; // 822d8648
+UILabel,"void SetTextAlignment(BYTE horizontal, BYTE vertical) override; // 822d4b50"
+UILabel,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d4b80"
+UILabel,FString GetDataStoreBinding(INT bindingIndex) const override; // 822d4bf8
+UILabel,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d4c30
+UILabel,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d4c98
+UILabel,void ClearBoundDataStores() override; // 822d4cc0
+UILabel,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d4dd8
+UIImage,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d5070"
+UIImage,void Render_Widget(FCanvas* canvas) override; // 822d5150
+UIImage,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d5228"
+UIImage,void RefreshPosition() override; // 822d5340
+UIImage,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d55b0"
+UIImage,FString GetDataStoreBinding(INT bindingIndex) const override; // 822d6f90
+UIImage,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d5620
+UIImage,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d7178
+UIImage,void ClearBoundDataStores() override; // 822d56d8
+UIImage,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d5828"
+UIImage,void PostEditChange(class UProperty* property) override; // 822d58b0
+UIImage,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d59d0
+UIButton,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d5ac0"
+UIButton,void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822db570
+UIButton,void Render_Widget(FCanvas* canvas) override; // 822d5ba0
+UIButton,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d5c78"
+UIButton,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d5d40
+UIToggleButton,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d7490
+UILabelButton,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d6138
+UILabelButton,void PostEditChange(class UProperty* property) override; // 822ded08
+UILabelButton,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d6270"
+UILabelButton,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822d62d0"
+UILabelButton,void ResolveFacePosition(BYTE face) override; // 822d62e8
+UILabelButton,void Render_Widget(FCanvas* canvas) override; // 822d6340
+UILabelButton,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d6390"
+UILabelButton,void RefreshFormatting() override; // 822d6478
+UILabelButton,void RefreshPosition() override;
+UILabelButton,class UUIStyle_Image* GetBackgroundStyle() override; // 822d8ad8
+UILabelButton,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d6560"
+UILabelButton,FString GetDataStoreBinding(INT bindingIndex) const override;
+UILabelButton,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d65d0
+UILabelButton,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d6638
+UILabelButton,void ClearBoundDataStores() override; // 822d6660
+UILabelButton,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d6778"
+UICheckbox,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d6888"
+UICheckbox,void Render_Widget(FCanvas* canvas) override; // 822d6970
+UICheckbox,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d6a78"
+UICheckbox,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d6b88
+UICheckbox,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override;"
+UICheckbox,FString GetDataStoreBinding(INT bindingIndex) const override;
+UICheckbox,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d6fc8
+UICheckbox,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override;
+UICheckbox,void ClearBoundDataStores() override; // 822d7198
+UICheckbox,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d72e8"
+UICheckbox,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d73a0
+UIContainer,void ResolveFacePosition(BYTE face) override; // 822d9500
+UIContainer,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d9cf8
+UIPanel,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d9590"
+UIPanel,void Render_Widget(FCanvas* canvas) override; // 822d9670
+UIPanel,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d9748"
+UISafeRegionPanel,void ResolveFacePosition(BYTE face) override; // 822d9a30
+UISafeRegionPanel,void PostEditChange(class UProperty* property) override; // 822d9af0
+UIComp_DrawString,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 822fc668"
+UIComp_DrawString,void ResolveFacePosition(BYTE face); // 822fc9e0
+UIComp_DrawString,void SetStringStyle(class UUIStyle_Combo* style); // 822fdfa0
+UIComp_DrawString,void Render_String(FCanvas* canvas); // 822fe018
+UIComp_DrawString,"void NotifyDataStoresChanged(TArray<class UUIDataStore*> detached, TArray<class UUIDataStore*> attached); // 822fe4d8"
+UIComp_DrawString,void PostEditChangeChain(FEditPropertyChain& chain); // 822fe9e8
+UIComp_DrawString,void PostEditChange(class UProperty* property) override; // 822feb08
+UIProgressBar,void SetBackgroundImage(class USurface* newImage); // 822df1c8
+UIProgressBar,void SetFillImage(class USurface* newImage); // 822de040
+UIProgressBar,void SetOverlayImage(class USurface* newImage); // 822de298
+UIProgressBar,void Render_Widget(FCanvas* canvas) override; // 822de630
+UIProgressBar,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822de860"
+UIProgressBar,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822deab0"
+UIProgressBar,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822dec18
+UIProgressBar,void NotifyValueChanged(INT playerIndex) override; // 822ded10
+UIProgressBar,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822dedd0"
+UIProgressBar,FString GetDataStoreBinding(INT bindingIndex) const override; // 822dee48
+UIProgressBar,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822dee80
+UIProgressBar,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822def80
+UIProgressBar,void ClearBoundDataStores() override; // 822defa0
+UIProgressBar,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822df0f0"
+UISlider,void SetBackgroundImage(class USurface* newImage);
+UISlider,void SetBarImage(class USurface* newImage); // 822df2c0
+UISlider,void SetMarkerImage(class USurface* newImage); // 822df518
+UISlider,FLOAT GetMarkerPosition(); // 822df828
+UISlider,UBOOL GetCursorPosition(FLOAT& part); // 822df968
+UISlider,void NotifyValueChanged(INT playerIndex) override; // 822dfa88
+UISlider,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822deaa8"
+UISlider,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822dfb48"
+UISlider,FString GetDataStoreBinding(INT bindingIndex) const override; // 822dfbc0
+UISlider,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822dfbf8
+UISlider,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822dfd18
+UISlider,void ClearBoundDataStores() override; // 822dfd38
+UISlider,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822dfe88"
+UISlider,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822dff60"
+UISlider,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822e0280"
+UISlider,void PostEditChangeChain(FEditPropertyChain& chain) override;
+UISlider,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822e03e8"
+UISlider,void ResolveFacePosition(BYTE face) override; // 822e0448
+UISlider,void Render_Widget(FCanvas* canvas) override; // 822e04a0
+UISlider,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822e0768
+UISlider,UBOOL ProcessInputAxis(const FInputEventParameters& event) override; // 822e0a88
+UISlider,void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822e0b30
+UIEditBox,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d7498
+UIEditBox,void PostEditChange(class UProperty* property) override; // 822d7770
+UIEditBox,"UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d78a8"
+UIEditBox,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d7988"
+UIEditBox,void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822d79e8
+UIEditBox,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822d7a98"
+UIEditBox,void ResolveFacePosition(BYTE face) override; // 822d7ab0
+UIEditBox,void Render_Widget(FCanvas* canvas) override; // 822e0ed0
+UIEditBox,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d7b08"
+UIEditBox,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d7d58
+UIEditBox,"UBOOL ProcessInputChar(INT playerIndex, TCHAR character) override; // 822d80d8"
+UIEditBox,void RefreshFormatting() override; // 822d8688
+UIEditBox,void RefreshPosition() override;
+UIEditBox,void NotifyValueChanged(INT playerIndex) override; // 822d86b0
+UIEditBox,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d8e80"
+UIEditBox,FString GetDataStoreBinding(INT bindingIndex) const override; // 822d8ef0
+UIEditBox,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d8f28
+UIEditBox,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d8f70
+UIEditBox,void ClearBoundDataStores() override; // 822d8fe0
+UIEditBox,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d9130"
+UINumericEditBox,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822e0c68"
+UINumericEditBox,void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822e0fd0
+UINumericEditBox,void ResolveFacePosition(BYTE face) override; // 822e1020
+UINumericEditBox,UBOOL IsValidCharacter(TCHAR character) const override; // 822e10d8
+UINumericEditBox,void PostEditChange(class UProperty* property) override; // 822e10e0
+UINumericEditBox,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822e10e8
+UINumericEditBox,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822e11f0
+UINumericEditBox,void NotifySubmitText(INT playerIndex) override; // 822e1468
+UINumericEditBox,UBOOL ApplyTypedValue(); // 822e17a0
+UINumericEditBox,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822e1a88
+UINumericEditBox,void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822e1ba8
+UINumericEditBox,"UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822e1bc8"
+UINumericEditBoxButton,UBOOL ProcessInputAxis(const FInputEventParameters& event) override; // 822e1400
+UINumericEditBoxButton,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822e1cb8
+UINumericEditBoxButton,void Render_Widget(FCanvas* canvas) override; // 822e1db0
+UIList,INT GetTotalColumnCount() const;
+UIList,INT GetTotalRowCount() const;
+UIComp_AutoAlignment,"void AlignHorizontally(class UUIObject* container, BYTE alignment); // 82301510"
+UIComp_AutoAlignment,"void AlignVertically(class UUIObject* container, BYTE alignment); // 82301970"
+FUIStringNode,explicit FUIStringNode(const TCHAR* sourceText); // 822ba218
+FUIStringNode,"virtual ~FUIStringNode() = default; // 0x00, 823850d8"
+FUIStringNode,virtual void InitializeStyle(const FUIStyleDataContainer& style) = 0; // 0x04
+FUIStringNode,virtual void InitializeStyle(class UUIStyle_Data* style) = 0; // 0x08
+FUIStringNode,virtual void CalculateExtent(FLOAT defaultLineHeight) = 0; // 0x0c
+FUIStringNode,"virtual const TCHAR* GetValue(UBOOL bProcessed) const; // 0x10, 82388d48"
+FUIStringNode,"virtual void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) {} // 0x14, 82482408"
+FUIStringNode,"virtual void AddReferencedObjects(UObject* owner, TArray<UObject*>& objects) {} // 0x18, 82482408"
+FUIStringNode,"virtual void Serialize(FArchive& ar) {} // 0x1c, 82482408"
+FUIStringNode,virtual UBOOL IsTextNode() const = 0; // 0x20
+FUIStringNode,virtual UBOOL IsImageNode() const = 0; // 0x24
+FUIStringNode,"virtual UBOOL IsNestedMarkupParent() const { return 0; } // 0x28, 82790788"
+FUIStringNode,"virtual UBOOL IsFormattedParent() const { return 0; } // 0x2c, 82790788"
+FUIStringNode_Text,explicit FUIStringNode_Text(const TCHAR* sourceText); // 822ba2f8
+FUIStringNode_Text,explicit FUIStringNode_Text(const struct FUIStringNode_FormattedNodeParent& parent); // 82388e60
+FUIStringNode_Text,void SetRenderedText(const TCHAR* text); // 823891f8
+FUIStringNode_Text,UBOOL IsModifierNode() const; // 823893f0
+FUIStringNode_Text,"void InitializeStyle(const FUIStyleDataContainer& style) override; // 0x04, 82389080"
+FUIStringNode_Text,"void InitializeStyle(class UUIStyle_Data* style) override; // 0x08, 82389008"
+FUIStringNode_Text,"void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82389098"
+FUIStringNode_Text,"const TCHAR* GetValue(UBOOL bProcessed) const override; // 0x10, 823892c8"
+FUIStringNode_Text,"void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) override; // 0x14, 82389340"
+FUIStringNode_Text,"void AddReferencedObjects(UObject* owner, TArray<UObject*>& objects) override; // 0x18, 82388ff8"
+FUIStringNode_Text,"void Serialize(FArchive& ar) override; // 0x1c, 822ba368"
+FUIStringNode_Text,"UBOOL IsTextNode() const override { return 1; } // 0x20, 823e2388"
+FUIStringNode_Text,"UBOOL IsImageNode() const override { return 0; } // 0x24, 82790788"
+FUIStringNode_Text,"virtual FUIStyleDataContainer* GetNodeStyleData() { return &NodeStyleParameters; } // 0x30, 82389090"
+FUIStringNode_Image,explicit FUIStringNode_Image(const TCHAR* sourceText);
+FUIStringNode_Image,"void InitializeStyle(const FUIStyleDataContainer& style) override; // 0x04, 82389568"
+FUIStringNode_Image,"void InitializeStyle(class UUIStyle_Data* style) override; // 0x08, 823894e0"
+FUIStringNode_Image,"void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82389588"
+FUIStringNode_Image,"void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) override; // 0x14, 82389638"
+FUIStringNode_Image,"void AddReferencedObjects(UObject* owner, TArray<UObject*>& objects) override; // 0x18, 823894d0"
+FUIStringNode_Image,"void Serialize(FArchive& ar) override; // 0x1c, 822ba488"
+FUIStringNode_Image,"UBOOL IsTextNode() const override { return 0; } // 0x20, 82790788"
+FUIStringNode_Image,"UBOOL IsImageNode() const override { return 1; } // 0x24, 823e2388"
+FUIStringNode_NestedMarkupParent,explicit FUIStringNode_NestedMarkupParent(const TCHAR* sourceText) : FUIStringNode(sourceText) {}
+FUIStringNode_NestedMarkupParent,"void InitializeStyle(const FUIStyleDataContainer& style) override {} // 0x04, 82482408"
+FUIStringNode_NestedMarkupParent,"void InitializeStyle(class UUIStyle_Data* style) override {} // 0x08, 82482408"
+FUIStringNode_NestedMarkupParent,"void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82385128"
+FUIStringNode_NestedMarkupParent,"UBOOL IsTextNode() const override { return 0; } // 0x20, 82790788"
+FUIStringNode_NestedMarkupParent,"UBOOL IsImageNode() const override { return 0; } // 0x24, 82790788"
+FUIStringNode_NestedMarkupParent,"UBOOL IsNestedMarkupParent() const override { return 1; } // 0x28, 823e2388"
+FUIStringNode_FormattedNodeParent,explicit FUIStringNode_FormattedNodeParent(FUIStringNode_Text& node); // 82388d90
+FUIStringNode_FormattedNodeParent,"void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82385128"
+FUIStringNode_FormattedNodeParent,"void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) override {} // 0x14, 82482408"
+FUIStringNode_FormattedNodeParent,"UBOOL IsFormattedParent() const override { return 1; } // 0x2c, 823e2388"
+FUIStringNodeModifier,"FUIStringNodeModifier(class UUIStyle_Data* style, class UUIState* menuState); // 82389a70"
+Font,TCHAR RemapChar(TCHAR character) const;
+Font,"void GetCharSize(TCHAR character, FLOAT& width, FLOAT& height) const;"
+UIString,"virtual class UUIState* GetStringState(); // 0xcc, 82386b98"
+UIString,"virtual void AdjustNodes(struct FStringFormatState& state) {} // 0xd0, 82482408"
+UIString,"void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 823853d0"
+UIString,void Serialize(FArchive& ar) override; // 82385438
+UIString,void FinishDestroy() override; // 823854a0
+UIString,void SetValue(struct FUIStringNode* node); // 82388c60
+UIString,void ClearNodes(); // 82388210
+UIString,class UUIDataStore* ResolveDataStore(FName tag); // 823854e8
+UIString,"UBOOL ParseString(const FString& text, UBOOL bIgnoreMarkup, TArray<struct FUIStringNode*>& nodes, FUIStringNodeModifier* modifier = nullptr); // 823882d8"
+UIString,void RefreshNodeStyles(); // 82386be8
+UIString,FLOAT GetDefaultLineHeight(); // 823867f8
+UIString,void UnwrapNodes(); // 82386e28
+UIEditboxString,"void AdjustNodes(struct FStringFormatState& state) override; // 0xd0, 823889a0"
+UITexture,"virtual void CalculateExtent(FVector2D& extent) const; // 0xd0, 822f6b68"
+UIComp_DrawStringEditbox,"void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 822fecb0"
+UIComp_DrawStringEditbox,void Serialize(FArchive& ar) override; // 822fecd0
+UIComp_DrawStringEditbox,void FinishDestroy() override; // 822fed28
+UIComp_DrawStringEditbox,"void SetSubscriberOwner(const FScriptInterface& newOwner) override; // 0xd4, 822fed90"
+UIComp_DrawStringEditbox,"void ReapplyFormatting() override; // 0xdc, 822fedc8"
+UIComp_DrawStringEditbox,"void ApplyFormatting(FRenderParameters& parameters, UBOOL ignoreMarkup) override; // 0xe4, 822fee08"
+UIComp_DrawStringEditbox,"void InternalRender_String(class FCanvas* canvas, FRenderParameters& parameters) override; // 0xe8, 822fee70"
+UIComp_DrawStringEditbox,"FString GetValue(UBOOL bReturnProcessedText) override; // 0xd0, 822fef10"
+UIComp_DrawStringEditbox,"void SetValue(const FString& newText) override; // 0xcc, 822fefe0"
+UIComp_DrawStringEditbox,void PostEditChangeChain(FEditPropertyChain& chain); // 822ff790
+UIComp_DrawStringEditbox,void CalculateFirstVisibleCharacter(); // 822ff050
+UIComp_DrawStringEditbox,FLOAT GetHiddenTextWidth(FRenderParameters parameters) const; // 822ff1c8
+UIComp_DrawStringEditbox,FLOAT GetTextWidthBeforeCaret(FRenderParameters parameters) const; // 822ff2a8
+UIComp_DrawStringEditbox,void CreateCaretNode(); // 822ff3c0
+UIComp_DrawStringEditbox,UBOOL GetCaretMarkup(FString& markup); // 822ff620
+UIComp_AutoAlignment,void PostEditChange(class UProperty* property) override; // 82301dd0
+FUIListElementCell,void CreateValueString();
+FUIListElementCell,"void BindTo(void* container, class UUIList* list);"
+FUIListElementCell,void ResolveStyle(INT state); // 823418c8
+FUIListElementCell,void ApplyStyle(); // 823419a8
+FUIListElementCell,"void SetValue(const struct FUIListItemDataBinding& source, FName field); // 82341770"
+FUIListElementCellTemplate,"void CopyTo(const struct FUIListItemDataBinding& source, FUIListElementCell& cell) const; // 82341a38"
+FUIListElementCellTemplate,"void SetField(const FScriptInterface& schemaProvider, FName field); // 82341b70"
+UIComp_ListPresenter,"virtual INT InsertElement(INT index, INT element); // 0xd0, 822ffe90"
+UIComp_ListPresenter,"virtual INT RemoveElement(INT index); // 0xd4, 823000f0"
+UIComp_ListPresenter,"virtual UBOOL SwapElements(INT indexA, INT indexB); // 0xd8, 82300160"
+UIComp_ListPresenter,"virtual UBOOL GetElementState(INT index, class UClass*& stateClass); // 0xdc, 823001d0"
+UIComp_ListPresenter,"virtual void RefreshSchema(); // 0xe0, 822ffb78"
+UIComp_ListPresenter,"virtual UBOOL SetCellStyle(class UUIStyle* style, INT state, INT column); // 0xe4, 82300278"
+UIComp_ListPresenter,"virtual void ResolveCellStyles(INT state); // 0xe8, 82300460"
+UIComp_ListPresenter,"virtual void ApplyCellStyles(INT state); // 0xec, 82300540"
+UIComp_ListPresenter,"virtual void RenderItems(class FCanvas* canvas); // 0xf0, 82300a78"
+UIComp_ListPresenter,"virtual void ReapplyFormatting(); // 0xf4, 82300630"
+UIComp_ListPresenter,"virtual UBOOL GetRenderRegion(FRenderParameters& parameters); // 0xf8, 82300668"
+UIComp_ListPresenter,"virtual void UpdateMaxVisibleItems(const FRenderParameters& parameters); // 0xfc, 823006d0"
+UIComp_ListPresenter,"virtual void FormatItems(FRenderParameters& parameters); // 0x100, 823007b8"
+UIComp_ListPresenter,"virtual void FormatItem(INT index, FRenderParameters& parameters); // 0x104, 82300868"
+UIComp_ListPresenter,"virtual void RenderItem(class FCanvas* canvas, INT index, FRenderParameters& parameters); // 0x108, 82300be8"
+UIComp_ListPresenter,"virtual UBOOL SetCellField(FName field, INT column); // 0x10c, 822ff8e8"
+UIComp_ListPresenter,"virtual UBOOL InsertCellField(INT column, FName field); // 0x110, 822ff9d0"
+UIComp_ListPresenter,"virtual UBOOL RemoveCell(INT column); // 0x114, 822ffb28"
+UIComp_ListPresenter,"virtual UBOOL RemoveCellField(FName field); // 0x118, 822ffa90"
+UIComp_ListPresenter,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 82300f70"
+UIComp_ListPresenter,void PostEditChangeChain(FEditPropertyChain& chain); // 823011c0
+UIComp_ListPresenter,void PostEditChange(class UProperty* property) override; // 823012c0
+UIList,"virtual FScriptInterface ResolveDataProvider(); // 0x1ec, 8233f6c0"
+UIList,"virtual UBOOL RefreshDataProvider(UBOOL bForce); // 0x1f0, 8233f770"
+UIList,"virtual UBOOL PopulateList(); // 0x1f4, 8233f868"
+UIList,"virtual INT AddElement(INT element, INT insertIndex = -1); // 0x1f8, 8233e350"
+UIList,"virtual INT RemoveElement(INT element); // 0x1fc, 8233e5a0"
+UIList,"virtual INT RemoveElementAtIndex(INT elementIndex); // 0x200, 8233e5f0"
+UIList,"virtual INT AddElements(const TArray<INT>& elements, INT insertIndex = -1); // 0x204, 8233e450"
+UIList,"virtual INT RemoveElements(const TArray<INT>& elements); // 0x208, 8233e6d8"
+UIList,"virtual void RemoveAllElements(); // 0x20c, 8233e800"
+UIList,"virtual UBOOL MoveElementByValue(INT element, INT moveCount); // 0x210, 8233e858"
+UIList,"virtual UBOOL SwapElementsByValue(INT elementA, INT elementB); // 0x218, 8233e9a8"
+UIList,"virtual UBOOL SwapElementsByIndex(INT indexA, INT indexB); // 0x21c, 8233ea10"
+UIList,"virtual INT FindItemIndex(INT element); // 0x220, 8233eae0"
+UIList,"virtual UBOOL CalculateHitCell(const FVector2D& point, FCellHitDetectionInfo& hit); // 0x224, 82340f28"
+UIList,"virtual UBOOL NavigateIndex(UBOOL bIncrement, UBOOL bFullPage, UBOOL bHorizontal); // 0x228, 8233ede8"
+UIList,"virtual void NotifySubmitSelection(INT playerIndex); // 0x22c, 8233f370"
+UIList,"void SetElementSelected(INT elementIndex, UBOOL bSelected); // 8233f0b8"
+UIList,"void NotifyIndexChanged(INT previousIndex, INT playerIndex); // 8233f1f0"
+UIList,"class UUIState* GetElementState(INT elementIndex); // 8233f4c0, the state the widget has for the element, or its own"
+UIList,UBOOL ShouldDisplayDataBindings() const; // 82340208
+UIList,void SetupScrollbar(); // 82340310
+UIList,TArray<INT> GetSelectedItems() const; // 8233e290
+UIList,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 8233fd50"
+UIList,void ResolveFacePosition(BYTE face) override; // 8233fd68
+UIList,void Render_Widget(FCanvas* canvas) override; // 8233fe88
+UIList,"void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 8233feb0"
+UIList,"void ToggleStyleDirtiness(UBOOL bDirty, class UUIState* state) override; // 82340040"
+UIList,UBOOL UsesStyle(class UUIStyle* style) override; // 82340148
+UIList,"void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 82340270"
+UIList,void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 82340690
+UIList,void RefreshFormatting() override; // 82340770
+UIList,UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 823407c0
+UIList,void PostEditChangeChain(FEditPropertyChain& chain) override; // 82341238
+UIList,void PostEditChange(class UProperty* property) override; // 82341428
+UIList,"void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 8233f960"
+UIList,FString GetDataStoreBinding(INT bindingIndex) const override; // 8233f9d0
+UIList,UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 8233fa08
+UIList,void GetBoundDataStores(TArray<UUIDataStore*>& boundDataStores) override; // 8233fb30
+UIList,void ClearBoundDataStores() override; // 8233fb50
+UIList,"UBOOL SaveSubscriberValue(TArray<UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 8233fca0"
+Canvas,void Init(); // 823290d0
+Canvas,"void DrawTile(class UTexture2D* texture, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT u, FLOAT v, FLOAT sizeU, FLOAT sizeV, const FLinearColor& color); // 82329178"
+Canvas,"void DrawMaterialTile(class UMaterialInstance* material, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT u, FLOAT v, FLOAT sizeU, FLOAT sizeV); // 82329320"
+Canvas,"void WrappedStrLenf(class UFont* font, FLOAT scaleX, FLOAT scaleY, INT& width, INT& height, const TCHAR* format, ...); // 82329458"
+Canvas,"void WrappedPrint(UBOOL bDraw, INT& width, INT& height, class UFont* font, FLOAT scaleX, FLOAT scaleY, UBOOL bCenterText, const TCHAR* text); // 823294f0"
+UIAction_CheckPermission,"void Activated() override; // 0x10c, 82185180"
+UIAction_ServerTravel,"void Activated() override; // 0x10c, 82185418"
+UIAction_CheckStorageDevice,"void Activated() override; // 0x10c, 82185468"
+UIAction_CheckDeviceSpace,"void Activated() override; // 0x10c, 821855c0"
+UIAction_UpdatePlayers,"void Activated() override; // 0x10c, 821856f8"
+UIAction_GetOptionIndex,"void Activated() override; // 0x10c, 82185d98"
+UIAction_WarfareCreateOnlineGame,"void Activated() override; // 0x10c, 82185e30"
+UIAction_SetConnectionTypes,"void Activated() override; // 0x10c, 82186808"
+UIAction_VersusSettingsTransfer,"void Activated() override; // 0x10c, 821868e8"
+UIAction_ToggleAutoDedicated,"void Activated() override; // 0x10c, 82186df8"
+UIAction_AllowedToCheckpoint,"void Activated() override; // 0x10c, 82186f48"
+UIAction_IsInsaneUnlocked,"void Activated() override; // 0x10c, 82186ff8"
+UIAction_SelectNextMatchResult,"void Activated() override; // 0x10c, 82187120"
+UIAction_IsActuallyCoop,"void Activated() override; // 0x10c, 821872a8"
+UIAction_ShowCoopGamerCard,"void Activated() override; // 0x10c, 821873c0"
+UIAction_SetCustomized,"void Activated() override; // 0x10c, 82187578"
+UIAction_SetFriendlyFire,"void Activated() override; // 0x10c, 821876e8"
+UIAction_AreWeaponsSwapped,"void Activated() override; // 0x10c, 82187888"
+UIAction_CycleLeaderboardType,"void Activated() override; // 0x10c, 82187998"
+UIAction_ResetToDefault,"void Activated() override; // 0x10c, 82187af8"
+UIAction_PlayTestSound,"void Activated() override; // 0x10c, 82187f98"
+UIAction_WarfareCreateOnlineGame,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82186690"
+UIEvent_OptionChanged,"void InitializeLinkedVariableValues() override; // 0x118, 82185c40"
+UIScene_CoopLobby,"void Tick(FLOAT deltaTime) override; // 0x1a8, 821850a8"
+UIScene_BaseHudScene,"void Tick(FLOAT deltaTime) override; // 0x1a8, 8218e8d8"
+UIDataStore_WarfareGameResource,INT FindMapIndex(const FString& name); // 82180060
+UIScene_Credits,void LoadNextImageSet(UBOOL bFront); // 821811a0
+UIScene_Credits,void ScrollText(); // 82180b60
+UIScene_Credits,"void Tick(FLOAT deltaTime) override; // 0x1a8, 82181388"
+UIScene_AttractLauncher,"void Tick(FLOAT deltaTime) override; // 0x1a8, 8218a850"
+UIAction_SetAct,"void Activated() override; // 0x10c, 82188030"
+UIAction_UpdateUnlockedChapters,"void Activated() override; // 0x10c, 82188100"
+UIAction_AddMapToCycle,"void Activated() override; // 0x10c, 821883b0"
+UIAction_RemoveMapFromCycle,"void Activated() override; // 0x10c, 82188570"
+UIAction_MoveCycleMap,"void Activated() override; // 0x10c, 821887a0"
+UIAction_TransferVersusMap,"void Activated() override; // 0x10c, 82188988"
+UIAction_TransferMapCycle,"void Activated() override; // 0x10c, 82188b80"
+UIAction_GetLoginStatus,"void Activated() override; // 0x10c, 82188e50"
+UIAction_DisplayMessageBox,"void Activated() override; // 0x10c, 82188f48"
+UIAction_DisplayMessageBox,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82189088"
+UIAction_UpdateContentButton,"void Activated() override; // 0x10c, 821893b8"
+UIAction_GetCharacterImage,"void Activated() override; // 0x10c, 821895a8"
+UIAction_FlashButton,"void Activated() override; // 0x10c, 82189740"
+UIAction_FlashButton,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82189810"
+UIAction_EnableOnFocus,"void Activated() override; // 0x10c, 821898f0"
+UIAction_ShowLeaderboardGamerCard,"void Activated() override; // 0x10c, 82189a28"
+UIAction_ActEnabled,"void Activated() override; // 0x10c, 82189b60"
+UIAction_GoToHostMenu,"void Activated() override; // 0x10c, 82189da8"
+UIAction_FilterPlayerIndex,"void Activated() override; // 0x10c, 82189f68"
+UIAction_SetStatDetailLabels,"void Activated() override; // 0x10c, 8218b578"
+UIAction_SetQuickmatchLabels,"void Activated() override; // 0x10c, 8218b9b8"
+UIAction_SelectLeaderboardItem,"void Activated() override; // 0x10c, 8218bca0"
+UIAction_SetDifficultyProperty,"void Activated() override; // 0x10c, 8218be90"
+UIAction_StreamMap,"void Activated() override; // 0x10c, 8218bfc0"
+UIPulseLabel,"void Render_Widget(FCanvas* canvas) override; // 0x1a4, 8218a008"
+UIPlayerObjectives,"void Render_Widget(FCanvas* canvas) override; // 0x1a4, 8218a630"
+UIDataProvider_WarfareSearchResult,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 8218ab50"
+UIDataProvider_WarfareSearchResult,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 8218acb8
+UIDataProvider_WarTDMSearchResult,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 8218ad30"
+UIDataProvider_WarTDMSearchResult,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 8218af48
+UIDataProvider_WarCoopSearchResult,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 8218b000"
+UIDataProvider_WarCoopSearchResult,void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 8218b468
+WarTDMSearch_DataStore,INT GetElementCount(FName fieldName) override; // 8218c0f0
+WarTDMSearch_DataStore,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 8218c1a0"
+WarCoopGameSearch_DataStore,INT GetElementCount(FName fieldName) override; // 8218c350
+WarCoopGameSearch_DataStore,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 8218c3d8"
+WarUIInteraction,UBOOL eventShouldProcessUIInput(); // 82176d88
+WarUIInteraction,"void Tick(FLOAT deltaTime) override; // 0xd0, 8218c5a0"
+WarUIInteraction,"UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed) override; // 0xd4, 8218c608"
+WarUIInteraction,"UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xd8, 8218c6d8"
+WarUIInteraction,"UBOOL InputChar(INT controllerId, TCHAR character) override; // 0xdc, 8218c758"
+Interaction,"virtual UBOOL InputChar(INT controllerId, TCHAR character) { return 0; } // 0xdc, 82790788"
+UIInteraction,"UBOOL InputChar(INT controllerId, TCHAR character) override; // 0xdc, 822f0b60"
+UIInteraction,"void Tick(FLOAT deltaTime) override; // 0xd0, 822f1418"
+UIInteraction,"UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed) override; // 0xd4, 822f0810"
+UIInteraction,"UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xd8, 822f0850"
+UISceneClient,"virtual void RenderScenes(class FCanvas* canvas) {} // 0x100, 82482408"
+GameUISceneClient,"void RenderScenes(class FCanvas* canvas) override; // 0x100, 822f4258"
+UISceneClient,"virtual void RenderScene(class FCanvas* canvas, class UUIScene* scene) {} // 0x104, 82482408"
+GameUISceneClient,"void RenderScene(class FCanvas* canvas, class UUIScene* scene) override; // 0x104, 822f4a78"
+UISceneClient,"virtual void RenderWidget(class FCanvas* canvas, class UUIObject* widget) {} // 0x108, 82482408"
+GameUISceneClient,"void RenderWidget(class FCanvas* canvas, class UUIObject* widget) override; // 0x108, 822f4b40"
+UISceneClient,"virtual void RenderChildren(class FCanvas* canvas, class UUIScreenObject* widget) {} // 0x10c, 82482408"
+GameUISceneClient,"void RenderChildren(class FCanvas* canvas, class UUIScreenObject* widget) override; // 0x10c, 822f4c18"
+UIDataProvider_WarGameSaves,"UBOOL GetSaveGames(INT inDeviceID, INT inPlayerID); // 821b6508"
+UIDataProvider_WarGameSaves,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 821b8058"
+UIDataProvider_WarGameSaves,void GetElementCellTags(TArray<FName>& cellTags) override; // 821b80f0
+UIDataProvider_WarGameSaves,"UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 821b6ad8"
+UIDataProvider_WarGameSaves,"UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 821b6978"
+UIDataStore_Warfare,"void InitializeDataStore() override; // 0xf8, 821b6c70"
+UIDataStore_Warfare,"void OnRegister(class ULocalPlayer* playerOwner) override; // 0xfc, 821b6d08"
+UIDataStore_Warfare,"void OnUnregister(class ULocalPlayer* playerOwner) override; // 0x100, 821b6d78"
+UIDataStore_Warfare,"void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 821b6dd8"
+UIDataStore_Warfare,TArray<FName> GetElementProviderTags() override; // 821b6e30
+UIDataStore_Warfare,INT GetElementCount(FName fieldName) override { return 1; } // 823e2388
+UIDataStore_Warfare,"UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 821b6e98"
+UIDataStore_Warfare,FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 821b6f78
+UIDataStore_Warfare,"FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c5438"
+UIAction_RefreshSaveGames,"void Activated() override; // 0x10c, 821b7028"
+UIAction_SaveGameExists,"void Activated() override; // 0x10c, 821b7158"
+UIAction_SaveGameExists,"UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 821b7238"
+UIAction_LoadSaveGame,"void Activated() override; // 0x10c, 821b7300"
+AudioDevice,"virtual void Flush(class FSceneInterface* scene); // 0xd8, 822e4538"
+WarCheckpointManager,"virtual UBOOL SaveCheckpointData(const FString& overrideFilename); // 0x28c, 821b8998"
+WarCheckpointManager,"virtual UBOOL LoadCheckpointData(const FString& overrideFilename); // 0x290, 821b94d8"
+WarCheckpoint,"void PostEditChange(UProperty* property) override; // 0x44, 821b50b8"
+SeqVar_WarCheckpoint,"FString GetValueStr() override; // 0x11c, 821b52d0"
+SeqVar_WarCheckpoint,"UBOOL SupportsProperty(UProperty* property) override; // 0x120, 821b53a8"

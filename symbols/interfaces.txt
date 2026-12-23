@@ -1,0 +1,11 @@
+# C++ classes that are a second base of a script class. the script class has a VfTable_ member for each.
+FExec
+FCallbackEventDevice
+FViewportClient
+IUIDataStoreSubscriber
+IUIDataStorePublisher
+IUIListElementProvider
+IUIListElementCellProvider
+IUIEventContainer
+IUIStyleResolver
+IUIStringRenderer

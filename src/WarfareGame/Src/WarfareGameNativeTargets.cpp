@@ -10,9 +10,6 @@ FVector UWarSpecialMove_MantleOverLocust::GetIdealCameraOrigin() { NOT_DECOMPILE
 FVector UWarSpecialMove_MidLvlJumpOver::GetIdealCameraOrigin() { NOT_DECOMPILED(0x82208f10); }
 UBOOL AHammerOfDawnBeamManagerBase::IsAValidHODTarget(FVector& loc) { NOT_DECOMPILED(0x821fa400); }
 UBOOL AKryllRepulsor::Encompasses(FVector testLoc) { NOT_DECOMPILED(0x821f9090); }
-UBOOL AWarCheckpointManager::GenerateCheckpointData() { NOT_DECOMPILED(0x821b8a18); }
-UBOOL AWarCheckpointManager::IsCheckpointInCurrentPMap() { NOT_DECOMPILED(0x821ba838); }
-UBOOL AWarCheckpointManager::MEMDEBUG_StreamNextChapter() { NOT_DECOMPILED(0x821bab98); }
 UBOOL AWarGame::ProtectedByRepulsor(FVector testLocation) { NOT_DECOMPILED(0x821ee0b0); }
 UBOOL USeqAct_AIFactory::CanSpawnAtLocation(FVector& chkLocation, FVector chkExtent, class AActor* spawnPointActor) { NOT_DECOMPILED(0x82203188); }
 UBOOL USeqAct_ChapterComplete::CanFire() { NOT_DECOMPILED(0x82208270); }
@@ -25,10 +22,8 @@ UBOOL UWarCameraMode::ShouldFollowTarget(class APawn* cameraTarget, FLOAT& pitch
 UBOOL UWarCameraMode::UseDirectLookMode(class APawn* cameraTarget) { NOT_DECOMPILED(0x821b1688); }
 class AWarPawn* AWarPC::GetFrictionTarget(FLOAT maxDistance) { NOT_DECOMPILED(0x821f5028); }
 class UAnimNodeSequence* UWarAnim_Corpser_BlendClaw::PlayAttackAnim(INT legIdx, FLOAT inTargetWeight, FName animSeqName) { NOT_DECOMPILED(0x8219b6f8); }
-void ACoverLink_Dynamic::UpdateCoverLink() { NOT_DECOMPILED(0x82192f98); }
 void AKryllRepulsor::UpdateFearCost() { NOT_DECOMPILED(0x821f90e8); }
 void AProj_Grenade::RunPhysicsSimulationTilEnd(FLOAT grenadeLifeSpan) { NOT_DECOMPILED(0x821f1f88); }
-void AWarCheckpointManager::DelayedLoadCheckpoint(class AWarPC* caller) { NOT_DECOMPILED(0x821b95b0); }
 void AWarDestructibleObject::ApplyDamageMod(INT objIdx, INT modIdx, UBOOL bPartial, class AController* damageInstigator) { NOT_DECOMPILED(0x821f78a8); }
 void AWarDestructibleObject::DamageSubObject(INT objIdx, INT damage, class AController* eventInstigator, class UClass* damType) { NOT_DECOMPILED(0x821f7960); }
 void AWarDestructibleObject::OneTimeInit() { NOT_DECOMPILED(0x821f54a0); }
@@ -74,11 +69,9 @@ INT AWarVehicle::SeatFlashCount(INT seatIndex, INT newCount, UBOOL bReadValue) {
 class AActor* AWarPC::PickBestTargetByDot(FVector2D& outTargetDotDist, FLOAT& outBestDist, const FVector2D& FOVLimits, const FRotator& orientation, const FVector& origin, FLOAT maxRange) { NOT_DECOMPILED(0x82190248); }
 void AEmit_CameraBlood::UpdateLocation(FVector& camLoc, FRotator& camRot, FLOAT camFOVDeg) { NOT_DECOMPILED(0x821fb518); }
 void AGUDManager::ChooseLineToPlay(FGUDEvent event, FGUDLine& line, class AActor*& speaker, class AWarPawn*& addressee, BYTE& action) { NOT_DECOMPILED(0x8220fb08); }
-void ATurret::UpdateDriver(FLOAT deltaTime) { NOT_DECOMPILED(0x821fae18); }
 void AWarGame::LoadMultiPlayerSettings(const FString& gameTypeExtension) { NOT_DECOMPILED(0x821bd778); }
 void AWarPC::AutomatedTesting_TouchActor(const FString& actorName, const FString& mapName) { NOT_DECOMPILED(0x821be158); }
 void AWarPC::CleanupBeforeCheckpointOrTransitionNative() { NOT_DECOMPILED(0x821f8e88); }
-void AWarPC::ClientProcessCheckpointLevels(const FString& checkpointPackageName, const FString& persistentLevelName, const FString& checkpointPathname) { NOT_DECOMPILED(0x821fb3f8); }
 void AWarPC::ConeHurt(class AWarPawn* targetPawn, FVector camLoc, FVector hitNormal, FLOAT aimError) { NOT_DECOMPILED(0x821f9520); }
 void AWarPC::DumpChapterpoint() { NOT_DECOMPILED(0x821f9698); }
 void AWarPC::GetChapterStrings(BYTE eChapter, FString& chapterName, FString& actName) { NOT_DECOMPILED(0x821f26f0); }
@@ -104,4 +97,3 @@ void AWarVehicle::ApplyMorphDamage(FVector hitLocation, INT damage) { NOT_DECOMP
 void AWarVehicle::ForceWeaponRotation(INT seatIndex, FRotator newRotation) { NOT_DECOMPILED(0x82211978); }
 void AWarVehicle::UpdateDamageMaterial() { NOT_DECOMPILED(0x82210d18); }
 void UWarCamMod_ScreenShake::UpdateScreenShake(FLOAT deltaTime, FScreenShakeStruct& shake, FTPOV& outPOV) { NOT_DECOMPILED(0x821af000); }
-UBOOL UUIDataStore_WarfareGameResource::GetMapName(INT index, FString& name) { NOT_DECOMPILED(0x82180188); }

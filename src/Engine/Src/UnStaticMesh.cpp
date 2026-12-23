@@ -1,4 +1,5 @@
 #include "UnStaticMesh.h"
+#include <cstring>
 #include "UnLinker.h"
 #include "UnProp.h"
 
@@ -8,7 +9,7 @@ static FArchive& operator<<(FArchive& ar, FMeshEdge& e) { return ar << e.Vertice
 static FArchive& operator<<(FArchive& ar, FStaticMeshElement& e) // 82457078
 {
     SerializeObject(ar, e.Material);
-    return ar << e.FirstIndex << e.NumTriangles << e.MinVertexIndex << e.MaxVertexIndex << e.MaterialIndex << e.Field24;
+    return ar << e.EnableCollision << e.OldEnableCollision << e.FirstIndex << e.NumTriangles << e.MinVertexIndex << e.MaxVertexIndex;
 }
 
 // the materials of a level are properties, here they are only visited
@@ -72,8 +73,25 @@ void FStaticMeshVertexBuffer::Serialize(FArchive& ar)
     }
 }
 
-void FStaticMeshVertexBuffer::InitRHI() { NOT_DECOMPILED(0x824502a0); }
-void FRawStaticIndexBuffer::InitRHI() { NOT_DECOMPILED(0x82456a38); }
+// 824502a0: the array keeps room for every pair, the device gets only the pairs a vertex has
+void FStaticMeshVertexBuffer::InitRHI()
+{
+    const DWORD size = Vertices.Num() * Stride;
+    if (!size)
+        return;
+    FBufferRHIRef buffer = RHICreateVertexBuffer(size);
+    BYTE* const data = static_cast<BYTE*>(RHILockVertexBuffer(buffer, 0, size));
+    for (INT i = 0; i < Vertices.Num(); i++)
+        std::memcpy(data + i * Stride, &Vertices(i), Stride);
+    SetBufferRHI(VertexBufferRHI, buffer);
+}
+
+// 82456a38: the device reads the indices where they are
+void FRawStaticIndexBuffer::InitRHI()
+{
+    if (Indices.Num())
+        SetBufferRHI(IndexBufferRHI, RHICreateIndexBuffer(sizeof(WORD), Indices.Num() * sizeof(WORD), Indices.GetData()));
+}
 
 void FStaticMeshRenderData::Serialize(FArchive& ar, UObject* owner)
 {

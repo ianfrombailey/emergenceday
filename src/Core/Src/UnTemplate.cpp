@@ -174,6 +174,20 @@ FString FString::Left(INT count) const { return FString(count < 0 ? 0 : count < 
 // 82214118
 FString FString::Right(INT count) const { return FString(**this + Len() - (count < 0 ? 0 : count < Len() ? count : Len())); }
 
+// 822c87a0
+UBOOL FString::Split(const FString& separator, FString* left, FString* right, UBOOL fromRight) const
+{
+    const INT at = InStr(*separator, fromRight);
+    if (at < 0)
+        return 0;
+    const FString text = *this;
+    if (left)
+        *left = text.Left(at);
+    if (right)
+        *right = text.Mid(at + separator.Len());
+    return 1;
+}
+
 // 821bed20: start and count are unsigned here, so negative ones run to the end
 FString FString::Mid(INT start, INT count) const
 {

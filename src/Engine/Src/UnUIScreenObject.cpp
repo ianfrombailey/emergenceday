@@ -13,7 +13,7 @@ UUIInteraction* GetUIController()
 }
 
 // 822e3620
-static UBOOL IsDelegateSet(const FScriptDelegate& delegate)
+UBOOL IsDelegateSet(const FScriptDelegate& delegate)
 {
     return delegate.FunctionName != NAME_None && delegate.Object && !delegate.Object->IsPendingKill();
 }
@@ -135,7 +135,7 @@ UBOOL UUIInteraction::PlayUISound(FName soundCueName, INT playerIndex)
 }
 
 // 82338030
-void UUISequence::GetUIEvents(TArray<UUIEvent*>& events, UClass* limitClass) const
+void UUISequence::GetUIEvents(TArray<UUIEvent*>& events, UClass* limitClass)
 {
     if (!GIsGame) {
         TArray<USequenceObject*> found;

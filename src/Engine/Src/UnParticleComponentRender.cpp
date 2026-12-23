@@ -2,11 +2,10 @@
 #include "UnMisc.h"
 #include "UnOutputDevice.h"
 #include "UnParticle.h"
+#include "UnParticleRender.h"
 #include "UnScript.h"
 #include "UnStaticMesh.h"
 #include "UnWorld.h"
-
-constexpr QWORD SHOW_Particles = QWORD(1) << 58;
 
 // 8244cdc0
 UBOOL UParticleSystemComponent::IsShown(const FSceneView* view) const { return (view->Family->ShowFlags & SHOW_Particles) != 0; }

@@ -47,10 +47,10 @@ struct FBspNode {
     INT iVertexIndex;            // 0x20, in the vertex buffer
     WORD ComponentIndex;         // 0x24
     WORD ComponentNodeIndex;     // 0x26
-    INT ComponentElementIndex;   // 0x28
-    INT iBack;                   // 0x2c
-    INT iFront;                  // 0x30
-    INT iPlane;                  // 0x34, the next node on the same plane
+    INT iBack;                   // 0x28
+    INT iFront;                  // 0x2c
+    INT iPlane;                  // 0x30, the next node on the same plane
+    INT iCollisionBound;         // 0x34, the hull of a solid leaf in UModel::LeafHulls
     BYTE iZone[2];               // 0x38
     BYTE NumVertices;            // 0x3a
     BYTE NodeFlags;              // 0x3b
@@ -115,7 +115,7 @@ class FRawIndexBuffer32 : public FIndexBuffer {
 public:
     TArray<INT> Indices; // 0x18
 
-    void InitRHI() override { NOT_DECOMPILED(0x825921e0); }
+    void InitRHI() override; // 825921e0
 };
 
 class UModel : public UObject {

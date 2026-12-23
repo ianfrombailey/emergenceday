@@ -4,6 +4,7 @@
 #include <atomic>
 
 #include "UnRHI.h"
+#include "UnRenderTarget.h"
 #include "UnRenderResource.h"
 
 constexpr INT MaxTextureMips = 14;
@@ -64,16 +65,6 @@ public:
 private:
     void* MipData[6][MaxTextureMips]; // 0x28
     UTextureCube* Owner;              // 0x178
-};
-
-// what can be drawn into
-class FRenderTarget {
-public:
-    virtual ~FRenderTarget() = default;
-    virtual DWORD GetSizeX() const = 0;
-    virtual DWORD GetSizeY() const = 0;
-
-    TRefCountPtr<FRHISurface> RenderTargetSurfaceRHI; // 0x04
 };
 
 // the texture of a render target. its picture is black on the console, the target itself is made when the scene is drawn. (82542f50)

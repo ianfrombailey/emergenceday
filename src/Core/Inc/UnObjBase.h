@@ -95,7 +95,8 @@ public:                                                                         
 // a class destroys itself while it still is what it was, so that its own clean up runs
 #define DECLARE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                              \
     DECLARE_BASE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                             \
-    ~TClass() override { ConditionalDestroy(); }
+    ~TClass() override { ConditionalDestroy(); }                                                                       \
+    UBOOL HasParentClassChanged() const override { return IsNotSuperClass(Super::StaticClass()); }
 
 #define IMPLEMENT_CLASS(TClass)                                                                                        \
     UClass* TClass::PrivateStaticClass;                                                                                \
@@ -148,6 +149,9 @@ class UObject {
 
     // the offsets are those in the vtable, 820d3530
     virtual UBOOL Slot00() const { return 1; }               // 0x00, 1 keeps an object from having a config file of its own
+    // 1 when the super class is not the one the class was compiled with
+    virtual UBOOL HasParentClassChanged() const { return IsNotSuperClass(StaticClass()); } // 0x04
+    UBOOL IsNotSuperClass(const UClass* super) const;
     virtual ~UObject();                                      // 0x08
     static void operator delete(void* memory) { appFree(memory); }
     virtual void PreSave() {}                                // 0x14

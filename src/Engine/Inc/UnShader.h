@@ -1,9 +1,30 @@
 // compiled shaders, found by their type and by the material and the vertices they are made for.
 #pragma once
 
+#include <iterator>
+#include <unordered_map>
+
+#include "UnRHI.h"
 #include "UnRenderResource.h"
 
+enum EShaderPlatform { SP_PCD3D_SM3, SP_PS3, SP_XBOXD3D };
 constexpr INT NumShaderPlatforms = 3;
+enum EShaderFrequency { SF_Vertex, SF_Pixel };
+
+// the checksum of a block of memory, with the most significant bit first
+DWORD MemCrc(const void* data, INT size);
+
+// the compiled code of a shader: a part that describes it to the device and the microcode
+struct FRHIShader : FRHIResource {
+    TArray<BYTE> Header;    // 0x08, after the header of the device on the console
+    TArray<BYTE> Microcode; // 0x0c, in memory the device reads
+
+    explicit FRHIShader(const TArray<BYTE>& code);
+};
+struct FRHIVertexShader final : FRHIShader { using FRHIShader::FRHIShader; }; // 825a4360
+struct FRHIPixelShader final : FRHIShader { using FRHIShader::FRHIShader; };  // 825a44c8
+using FVertexShaderRHIRef = TRefCountPtr<FRHIVertexShader>;
+using FPixelShaderRHIRef = TRefCountPtr<FRHIPixelShader>;
 
 class FShader;
 class FMaterial;
@@ -14,18 +35,24 @@ class FMeshMaterialShaderType;
 // a kind of shader. the shaders of a kind that is not known are left in the file.
 class FShaderType {
 public:
-    FShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)());
+    FShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)(),
+                FShader* (*constructCompiled)(const struct FCompiledShaderInitializer&) = nullptr);
     static FShaderType* Find(const FName& name);
     static FShaderType* GetFirst() { return List; }
     FShaderType* GetNext() const { return Next; }
     virtual FMaterialShaderType* GetMaterialShaderType() { return nullptr; }         // 0x04
     virtual FMeshMaterialShaderType* GetMeshMaterialShaderType() { return nullptr; } // 0x08
     FShader* FindShaderById(const FGuid& id) { return ShaderIdMap.FindRef(id); } // 82535ff8
+    void RegisterShader(FShader* shader);   // 82535f28
+    void DeregisterShader(FShader* shader); // in 825365f0
 
     const TCHAR* Name;                       // 0x08
     INT MinPackageVersion;                   // 0x18
     FShader* (*ConstructSerializedInstance)(); // 0x1c
+    FShader* (*ConstructCompiledInstance)(const FCompiledShaderInitializer&); // 0x50, null when it only comes from the cache
     TMap<FGuid, FShader*> ShaderIdMap;       // 0x24
+    using FShaderCodeMap = std::unordered_multimap<DWORD, FShader*>;
+    FShaderCodeMap ShaderCodeMap;            // 0x40, by the checksum of the code
 
 private:
     FShaderType* Next;
@@ -56,37 +83,121 @@ public:
     FMeshMaterialShaderType* GetMeshMaterialShaderType() override { return this; }
 };
 
-class FShader : public FRenderResource {
-public:
-    FShaderType* Type = nullptr; // 0x30
-    FGuid Id{};                  // 0x34
-    INT NumRefs = 0;             // 0x44
+// what the compiler gives for a shader
+struct FCompiledShaderInitializer {
+    FShaderType* Type;
+    EShaderFrequency Frequency; // 0x04, one bit
+    EShaderPlatform Platform;   // 0x04, two bits
+    const TArray<BYTE>& Code;   // 0x08
+    const struct FShaderParameterMap& ParameterMap; // 0x0c
+    DWORD NumInstructions;      // 0x10
+};
 
-    virtual void Serialize(FArchive& ar) = 0; // 0x20
+class FShader : public FRenderResource, public FDeferredCleanupInterface {
+public:
+    TArray<BYTE> Code;                         // 0x18, empty once the device has it
+    EShaderFrequency Frequency = SF_Vertex;    // 0x24, the top bit
+    EShaderPlatform Platform = SP_PCD3D_SM3;   // 0x24, the next two
+    FVertexShaderRHIRef VertexShaderRHI;       // 0x28
+    FPixelShaderRHIRef PixelShaderRHI;         // 0x2c
+    FShaderType* Type = nullptr;               // 0x30
+    FGuid Id{};                                // 0x34
+    INT NumRefs = 0;                           // 0x44
+    FShaderType::FShaderCodeMap::iterator CodeMapEntry{}; // 0x48
+    DWORD NumInstructions = 0;                 // 0x4c
+
+    FShader() = default;
+    explicit FShader(const FCompiledShaderInitializer& initializer); // 825360a8
+
+    void InitRHI() override;                  // 825363c0
+    void ReleaseRHI() override;               // 82536530
+    virtual void Serialize(FArchive& ar);     // 0x20, 825362d8
+    void FinishCleanup() override;            // 82536670
+
+    // these give the shader to the device when it is used for the first time
+    FRHIVertexShader* GetVertexShader(); // 82536238
+    FRHIPixelShader* GetPixelShader();   // 82536288
 
     void AddRef() { NumRefs++; }
-    void Release()
-    {
-        if (--NumRefs == 0)
-            delete this;
-    }
+    // the parameter keeps this apart from the virtual FRenderResource::Release, which only gives the device's part back
+    void Release(INT count = 1); // 825365f0
 };
 FArchive& operator<<(FArchive& ar, TRefCountPtr<FShader>& shader); // 82536698
+
+// where the compiler put the values of a shader, by name
+struct FShaderParameterMap {
+    struct FAllocation {
+        WORD BaseIndex;
+        WORD NumRegisters;
+    };
+    TMap<FString, FAllocation> Allocations;
+};
+// the registers of one value, none when the shader does not use it
+struct FShaderParameter {
+    WORD BaseIndex = 0;
+    WORD NumRegisters = 0;
+
+    void Bind(const FShaderParameterMap& map, const TCHAR* name, UBOOL bIsOptional = 0); // 82535c20
+    UBOOL IsBound() const { return NumRegisters != 0; }
+};
+FArchive& operator<<(FArchive& ar, FShaderParameter& parameter); // 82535cb8
+
+struct FRHIBuffer;
+// the state of the device that is set for the next draw. a set bit in a dirty mask is a value the device has not seen yet.
+struct FCommandContextRHI {
+    // what the state objects wrote to the registers at 0x2884 to 0x2d3c and 0x400 of each sampler
+    FRHIBlendState BlendState;
+    FRHIDepthState DepthState;
+    FRHIRasterizerState RasterizerState;
+    struct FSampler {
+        const FRHITexture* Texture = nullptr;
+        FRHISamplerState State;
+    };
+    FSampler Samplers[16];
+    const FRHIVertexShader* VertexShader = nullptr;
+    const FRHIPixelShader* PixelShader = nullptr;
+
+    struct FStream {
+        const FRHIBuffer* Buffer = nullptr; // 0x2f9c, 4 bytes each
+        DWORD Stride = 0;                   // 0x2fe0, in words
+    };
+    static constexpr INT NumShaderConstants = 256;
+    static constexpr INT NumStreams = 16;
+
+    QWORD DirtyVertexConstants = 0; // 0x00, one bit for four registers, the first at the top
+    QWORD DirtyPixelConstants = 0;  // 0x08
+    DWORD DirtyStreams = 0;         // 0x10, one bit for each stream
+    FLOAT VertexShaderConstants[NumShaderConstants][4]{}; // 0x700
+    FLOAT PixelShaderConstants[NumShaderConstants][4]{};  // 0x1700
+    FStream Streams[NumStreams];
+};
+// count registers of four floats from the first one of the parameter, 8251ab50 for one and 82222350 for more
+void RHISetVertexShaderConstants(FCommandContextRHI* context, WORD baseIndex, const FLOAT* values, INT count);
+// the same for a shader that may not be on the device yet
+void SetVertexShaderValue(FCommandContextRHI* context, FShader* shader, const FShaderParameter& parameter, const FLOAT* values, INT count = 1);
 
 using FShaderMap = TMap<FShaderType*, TRefCountPtr<FShader>>;
 void SerializeShaderMap(FArchive& ar, FShaderMap& map); // 82537a98
 
+struct FVertexFactoryShaderParameters;
+
 // the layouts of vertices
 class FVertexFactoryType {
 public:
+    using FConstruct = FVertexFactoryShaderParameters* (*)();
     using FShouldCache = UBOOL (*)(DWORD platform, const FMaterial* material, const FShaderType* shaderType);
-    FVertexFactoryType(const TCHAR* name, INT minPackageVersion, UBOOL usedWithMaterials, FShouldCache shouldCache);
+    // 82591720
+    FVertexFactoryType(const TCHAR* name, const TCHAR* shaderFilename, UBOOL usedWithMaterials, UBOOL supportsStaticLighting,
+                       FConstruct construct, FShouldCache shouldCache, INT minPackageVersion);
     static FVertexFactoryType* Find(const FName& name); // 825918d8
 
-    const TCHAR* Name;     // 0x04
-    UBOOL bUsedWithMaterials; // 0x0c
-    FShouldCache ShouldCache; // 0x14
-    INT MinPackageVersion; // 0x18
+    const TCHAR* Name;                    // 0x04
+    const TCHAR* ShaderFilename;          // 0x08, the file with the code for these vertices
+    UBOOL bUsedWithMaterials;             // 0x0c
+    UBOOL bSupportsStaticLighting;        // 0x0c, second bit
+    FConstruct ConstructShaderParameters; // 0x10
+    FShouldCache ShouldCache;             // 0x14
+    INT MinPackageVersion;                // 0x18
     static FVertexFactoryType* GetFirst() { return List; }
     FVertexFactoryType* GetNext() const { return Next; }
 

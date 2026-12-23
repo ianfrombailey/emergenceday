@@ -244,6 +244,12 @@ AActor* AController::HandleSpecial(AActor* bestPath)
     return bestPath;
 }
 
+// 8239b820: vehicles cannot get closer, and a goal that is a pawn or that falls moves on anyway
+UBOOL AAIController::AcceptNearbyPath(AActor* goal)
+{
+    return Cast<AVehicle>(Pawn) || (goal && (goal->GetAPawn() || goal->Physics == PHYS_Falling));
+}
+
 // 8239bd08
 void AAIController::AdjustFromWall(FVector hitNormal, AActor* hitActor)
 {

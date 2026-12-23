@@ -27,9 +27,10 @@ UBOOL GIsReplacingObject;
 UBOOL GIsCriticalError;
 UBOOL GIsAffectingClassDefaultObject;
 UBOOL GIsAsyncLoading;
+UBOOL GIsPlayInEditor;
 FOutputDevice* GError;
 FFeedbackContext* GWarn;
-UBOOL GIsUCCMake;
+UBOOL GUseSeekFreePackageMap;
 UBOOL GIsClient;
 UBOOL GIsServer;
 
@@ -739,6 +740,8 @@ void UObject::SetArchetype(UObject* archetype, UBOOL reinitialize, FObjectInstan
     if (reinitialize)
         InitializeProperties(nullptr, graph);
 }
+
+UBOOL UObject::IsNotSuperClass(const UClass* super) const { return Class->GetSuperClass() != super; }
 
 // 822ae2a8: the part of the object that has the functions of a native interface, or the object itself
 void* UObject::GetInterfaceAddress(const UClass* interface)

@@ -26,8 +26,7 @@ class USystem : public USubsystem {
     TArray<FString> LocalizationPaths{NoInit}; // 0xd8
 
     void StaticConstructor(); // 82332348
-    // console commands. it belongs to the FExec part.
-    UBOOL Exec(const TCHAR* command, FOutputDevice& out); // 82332c50
+    UBOOL Exec(const TCHAR* command, FOutputDevice& out) override; // 82332c50
 };
 
 // "path\\language\\package.language" for one of the localization folders

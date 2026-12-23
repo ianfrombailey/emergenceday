@@ -2,6 +2,7 @@
 #include "UnParticle.h"
 #include "EngineEnums.h"
 #include "UnClass.h"
+#include "UnNavigation.h"
 #include "UnWorld.h"
 #include <cmath>
 
@@ -113,7 +114,8 @@ void UParticleModuleCollision::Update(FEmitterInstance* owner, INT offset, FLOAT
 
             if (bApplyPhysics && hit.Component) {
                 const FLOAT mass = GetValue(ParticleMass, particle.RelativeTime, component);
-                AddImpulseToBody(hit.Component, hit.BoneName, (newVelocity - oldVelocity) * -mass, hit.Location);
+                if (URB_BodyInstance* const body = hit.Component->GetBodyInstance(hit.BoneName))
+                    AddImpulseToInstance((newVelocity - oldVelocity) * -mass, hit.Location, 0, body);
             }
             if (counts)
                 payload.MaxCollisions -= 1.f;

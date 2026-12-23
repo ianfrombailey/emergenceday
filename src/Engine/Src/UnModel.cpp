@@ -33,7 +33,7 @@ static FArchive& operator<<(FArchive& ar, FPoly& p) // 8252c528
 static FArchive& operator<<(FArchive& ar, FBspNode& n) // 8252c710
 {
     ar << n.Plane << n.ZoneMask << n.iVertPool << n.iSurf << n.iVertexIndex << n.ComponentIndex << n.ComponentNodeIndex
-       << n.ComponentElementIndex << n.iBack << n.iFront << n.iPlane << n.iZone[0] << n.iZone[1] << n.NumVertices << n.NodeFlags
+       << n.iBack << n.iFront << n.iPlane << n.iCollisionBound << n.iZone[0] << n.iZone[1] << n.NumVertices << n.NodeFlags
        << n.iLeaf[0] << n.iLeaf[1];
     if (ar.ArIsLoading)
         n.NodeFlags &= 0x1f; // the rest belongs to the editor

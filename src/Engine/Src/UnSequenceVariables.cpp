@@ -1,8 +1,9 @@
 // values that go from the members of a sequence op to the variables linked to it.
 #include "UnNavigation.h"
+#include "Crt.h"
 
 // 82347cb8: whether variables of the class fit the link. a union stands for all of its classes
-static UBOOL SupportsVariableType(const FSeqVarLink& link, const UClass* variableClass, UBOOL bRequireExactClass)
+UBOOL SupportsVariableType(const FSeqVarLink& link, const UClass* variableClass, UBOOL bRequireExactClass)
 {
     const UClass* const expected = link.ExpectedType;
     if (!expected || !expected->IsChildOf(USequenceVariable::StaticClass()))
@@ -16,6 +17,71 @@ static UBOOL SupportsVariableType(const FSeqVarLink& link, const UClass* variabl
         if (expected == supported(i) || (!bRequireExactClass && supported(i) && expected->IsChildOf(supported(i))))
             return 1;
     return 0;
+}
+
+// the values of the variables of one class, of all links or of those with the description
+template <class T>
+static void GetLinkedValues(USequenceOp* op, TArray<T*>& values, const TCHAR* description, const UClass* variableClass, T* (USequenceVariable::*getRef)())
+{
+    for (INT i = 0; i < op->VariableLinks.Num(); i++) {
+        const FSeqVarLink& link = op->VariableLinks(i);
+        if (!SupportsVariableType(link, variableClass, 1) || (description && appStricmp(*link.LinkDesc, description) != 0))
+            continue;
+        for (INT j = 0; j < link.LinkedVariables.Num(); j++)
+            if (USequenceVariable* const variable = link.LinkedVariables(j))
+                if (T* const value = (variable->*getRef)())
+                    values.AddItem(value);
+    }
+}
+
+// 82348c08
+void USequenceOp::GetBoolVars(TArray<INT*>& values, const TCHAR* description)
+{
+    GetLinkedValues(this, values, description, USeqVar_Bool::StaticClass(), &USequenceVariable::GetBoolRef);
+}
+
+// 82348d78
+void USequenceOp::GetIntVars(TArray<INT*>& values, const TCHAR* description)
+{
+    GetLinkedValues(this, values, description, USeqVar_Int::StaticClass(), &USequenceVariable::GetIntRef);
+}
+
+// 82348ee8
+void USequenceOp::GetFloatVars(TArray<FLOAT*>& values, const TCHAR* description)
+{
+    GetLinkedValues(this, values, description, USeqVar_Float::StaticClass(), &USequenceVariable::GetFloatRef);
+}
+
+// 823494e8
+void USequenceOp::GetStringVars(TArray<FString*>& values, const TCHAR* description)
+{
+    GetLinkedValues(this, values, description, USeqVar_String::StaticClass(), &USequenceVariable::GetStringRef);
+}
+
+static const TCHAR* DescriptionOrNull(const FString& description) { return appStricmp(*description, TEXT("")) ? *description : nullptr; }
+
+// 82349658
+void USequenceOp::execGetObjectVars(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_REF(TArray<UObject*>, objVars, TArray<UObject*>());
+    P_GET_OPTX(FString, inDesc, FString());
+    P_FINISH;
+    TArray<UObject**> objects;
+    GetObjectVars(objects, DescriptionOrNull(inDesc));
+    for (INT i = 0; i < objects.Num(); i++)
+        objVars->AddItem(*objects(i));
+}
+
+// 823499c0
+void USequenceOp::execGetBoolVars(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_REF(TArray<BYTE>, boolVars, TArray<BYTE>());
+    P_GET_OPTX(FString, inDesc, FString());
+    P_FINISH;
+    TArray<INT*> values;
+    GetBoolVars(values, DescriptionOrNull(inDesc));
+    for (INT i = 0; i < values.Num(); i++)
+        boolVars->AddItem(*values(i) != 0);
 }
 
 // 823491c8: the objects of every linked variable, of all links or of those with the description
@@ -135,4 +201,369 @@ UBOOL USeqEvent_GetInventory::CheckActivate(AActor* originator, AActor* instigat
     for (INT i = 0; i < objects.Num(); i++)
         *objects(i) = instigator;
     return bActivate;
+}
+
+// a property of the class, or an array of them
+template <class T>
+static UBOOL IsPropertyOrArrayOf(UProperty* property)
+{
+    if (property->IsA(T::StaticClass()))
+        return 1;
+    const UArrayProperty* const array = Cast<UArrayProperty>(property);
+    return array && array->Inner->IsA(T::StaticClass());
+}
+
+// a member gets the sum of the variables, an array one element from each
+template <class PropertyType, class T>
+static void PublishNumbers(USequenceOp* op, UProperty* property, const TArray<T*>& values)
+{
+    BYTE* const member = reinterpret_cast<BYTE*>(op) + property->Offset;
+    if (property->IsA(PropertyType::StaticClass())) {
+        T sum = 0;
+        for (INT i = 0; i < values.Num(); i++)
+            sum += *values(i);
+        *reinterpret_cast<T*>(member) = sum;
+    } else if (IsPropertyOrArrayOf<PropertyType>(property)) {
+        TArray<T>& array = *reinterpret_cast<TArray<T>*>(member);
+        array.Empty(values.Num());
+        for (INT i = 0; i < values.Num(); i++)
+            array.AddItem(*values(i));
+    }
+}
+
+// a member goes to all variables, the elements of an array to one each
+template <class PropertyType, class T>
+static void PopulateNumbers(USequenceOp* op, UProperty* property, const TArray<T*>& values)
+{
+    const BYTE* const member = reinterpret_cast<const BYTE*>(op) + property->Offset;
+    if (property->IsA(PropertyType::StaticClass())) {
+        const T value = *reinterpret_cast<const T*>(member);
+        for (INT i = 0; i < values.Num(); i++)
+            *values(i) = value;
+    } else if (IsPropertyOrArrayOf<PropertyType>(property)) {
+        const TArray<T>& array = *reinterpret_cast<const TArray<T>*>(member);
+        for (INT i = 0; i < values.Num() && i < array.Num(); i++)
+            *values(i) = array(i);
+    }
+}
+
+// 823441f0
+FString USeqVar_Bool::GetValueStr() { return FString(bValue == 1 ? TEXT("True") : TEXT("False")); }
+
+// 82344248
+UBOOL USeqVar_Bool::SupportsProperty(UProperty* property) { return property->IsA(UBoolProperty::StaticClass()); }
+
+// 8234fa48: true when all variables are, or when there is none
+void USeqVar_Bool::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<INT*> values;
+    op->GetBoolVars(values, *link.LinkDesc);
+    UBOOL value = 1;
+    for (INT i = 0; i < values.Num() && value; i++)
+        value = *values(i) != 0;
+    if (const UBoolProperty* const flag = Cast<UBoolProperty>(property)) {
+        DWORD& flags = *reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(op) + property->Offset);
+        flags = value ? flags | flag->BitMask : flags & ~flag->BitMask;
+    }
+}
+
+// 8234fb70: true is the bit of the flag, not 1
+void USeqVar_Bool::PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<INT*> values;
+    op->GetBoolVars(values, *link.LinkDesc);
+    if (const UBoolProperty* const flag = Cast<UBoolProperty>(property)) {
+        const DWORD flags = *reinterpret_cast<const DWORD*>(reinterpret_cast<const BYTE*>(op) + property->Offset);
+        for (INT i = 0; i < values.Num(); i++)
+            *values(i) = static_cast<INT>(flags & flag->BitMask);
+    }
+}
+
+// 82344440
+FString USeqVar_Float::GetValueStr() { return Printf(TEXT("%2.3f"), FloatValue); }
+
+// 82344488
+UBOOL USeqVar_Float::SupportsProperty(UProperty* property) { return IsPropertyOrArrayOf<UFloatProperty>(property); }
+
+// 8234fc40
+void USeqVar_Float::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<FLOAT*> values;
+    op->GetFloatVars(values, *link.LinkDesc);
+    PublishNumbers<UFloatProperty>(op, property, values);
+}
+
+// 8234fe48
+void USeqVar_Float::PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<FLOAT*> values;
+    op->GetFloatVars(values, *link.LinkDesc);
+    PopulateNumbers<UFloatProperty>(op, property, values);
+}
+
+// 82344668: a new value each time it is asked for
+FLOAT* USeqVar_RandomFloat::GetFloatRef()
+{
+    FloatValue = (Max - Min) * static_cast<FLOAT>(appRand()) * (1.f / 32767.f) + Min;
+    return &FloatValue;
+}
+
+// 823446d0
+FString USeqVar_RandomFloat::GetValueStr() { return Printf(TEXT("%2.1f..%2.1f"), Min, Max); }
+
+// 82344798
+FString USeqVar_Int::GetValueStr() { return Printf(TEXT("%d"), IntValue); }
+
+// 823447d8
+UBOOL USeqVar_Int::SupportsProperty(UProperty* property) { return IsPropertyOrArrayOf<UIntProperty>(property); }
+
+// 8234ffe8
+void USeqVar_Int::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<INT*> values;
+    op->GetIntVars(values, *link.LinkDesc);
+    PublishNumbers<UIntProperty>(op, property, values);
+}
+
+// 823501d8
+void USeqVar_Int::PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<INT*> values;
+    op->GetIntVars(values, *link.LinkDesc);
+    PopulateNumbers<UIntProperty>(op, property, values);
+}
+
+// 823449b8
+INT* USeqVar_RandomInt::GetIntRef()
+{
+    IntValue = appRand() % (Max - Min + 1) + Min;
+    return &IntValue;
+}
+
+// 82344a28
+FString USeqVar_RandomInt::GetValueStr() { return Printf(TEXT("%d..%d"), Min, Max); }
+
+// 82350378: a member gets the first object that fits it, an array has null where one does not fit
+void USeqVar_Object::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<UObject**> objects;
+    op->GetObjectVars(objects, *link.LinkDesc);
+    BYTE* const member = reinterpret_cast<BYTE*>(op) + property->Offset;
+    if (const UObjectProperty* const single = Cast<UObjectProperty>(property)) {
+        for (INT i = 0; i < objects.Num(); i++)
+            if (*objects(i) && (*objects(i))->IsA(single->PropertyClass)) {
+                *reinterpret_cast<UObject**>(member) = *objects(i);
+                return;
+            }
+    } else if (const UArrayProperty* const array = Cast<UArrayProperty>(property)) {
+        const UObjectProperty* const inner = Cast<UObjectProperty>(array->Inner);
+        if (!inner)
+            return;
+        TArray<UObject*>& elements = *reinterpret_cast<TArray<UObject*>*>(member);
+        elements.Empty(objects.Num());
+        for (INT i = 0; i < objects.Num(); i++)
+            elements.AddItem(*objects(i) && (*objects(i))->IsA(inner->PropertyClass) ? *objects(i) : nullptr);
+    }
+}
+
+// 82350d48
+void USeqVar_ObjectList::OnCreated()
+{
+    Super::OnCreated();
+    ObjList.Empty();
+}
+
+// 82350db8
+FString USeqVar_ObjectList::GetValueStr()
+{
+    FString text = Printf(TEXT("ObjectList Entries(%d):  "), ObjList.Num());
+    for (INT i = 0; i < ObjList.Num(); i++)
+        if (ObjList(i))
+            text = Printf(TEXT("%s|%s"), *text, *ObjList(i)->GetName());
+    return text;
+}
+
+// 823509b8: the players in the order they came
+UObject** USeqVar_Player::GetObjectRef(INT index)
+{
+    Players.Empty(Players.ArrayMax);
+    for (AController* controller = GWorld->GetWorldInfo()->ControllerList; controller; controller = controller->NextController)
+        if (controller->IsPlayerController())
+            Players.InsertItem(controller, 0);
+    if (bAllPlayers)
+        return index >= 0 && index < Players.Num() ? &Players(index) : nullptr;
+    if (index)
+        return nullptr;
+    if (PlayerIdx >= 0 && PlayerIdx < Players.Num())
+        ObjValue = Players(PlayerIdx);
+    return &ObjValue;
+}
+
+// 82344da8
+FString USeqVar_Player::GetValueStr() { return bAllPlayers ? FString(TEXT("Player")) : Printf(TEXT("Player %d"), PlayerIdx); }
+
+// 82350ac8: the actors in the volume. they are looked for once a frame.
+UObject** USeqVar_ObjectVolume::GetObjectRef(INT index)
+{
+    if (!GWorld->PersistentLevel->Actors.Num() || !GWorld->GetWorldInfo()->bBegunPlay)
+        return &ObjValue;
+    if (LastUpdateTime != GWorld->GetTimeSeconds()) {
+        LastUpdateTime = GWorld->GetTimeSeconds();
+        ContainedObjects.Empty();
+        AVolume* const volume = ObjValue && ObjValue->IsA(AVolume::StaticClass()) ? static_cast<AVolume*>(ObjValue) : nullptr;
+        if (volume && bCollidingOnly) {
+            for (INT i = 0; i < volume->Touching.Num(); i++) {
+                AActor* const actor = volume->Touching(i);
+                if (actor && !actor->bDeleteMe && ExcludeClassList.FindItem(actor->Class) == -1)
+                    ContainedObjects.AddUniqueItem(actor);
+            }
+        } else if (volume) {
+            for (FActorIterator it; it; ++it) {
+                AActor* const actor = *it;
+                if (actor && !actor->IsPendingKill() && volume->Encompasses(actor->Location) && ExcludeClassList.FindItem(actor->Class) == -1)
+                    ContainedObjects.AddItem(actor);
+            }
+        }
+    }
+    return index >= 0 && index < ContainedObjects.Num() ? &ContainedObjects(index) : nullptr;
+}
+
+// 82344f38
+UBOOL USeqVar_String::SupportsProperty(UProperty* property) { return property->IsA(UStrProperty::StaticClass()); }
+
+// 82350788: the strings one after the other
+void USeqVar_String::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<FString*> values;
+    op->GetStringVars(values, *link.LinkDesc);
+    FString text;
+    for (INT i = 0; i < values.Num(); i++)
+        text += **values(i);
+    if (property->IsA(UStrProperty::StaticClass()))
+        *reinterpret_cast<FString*>(reinterpret_cast<BYTE*>(op) + property->Offset) = text;
+}
+
+// 823508b8
+void USeqVar_String::PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property)
+        return;
+    TArray<FString*> values;
+    op->GetStringVars(values, *link.LinkDesc);
+    if (!property->IsA(UStrProperty::StaticClass()))
+        return;
+    const FString text = *reinterpret_cast<const FString*>(reinterpret_cast<const BYTE*>(op) + property->Offset);
+    for (INT i = 0; i < values.Num(); i++)
+        *values(i) = text;
+}
+
+// 8234f340
+FString USeqVar_Union::GetValueStr()
+{
+    if (ObjectValue)
+        return ObjectValue->GetPathName();
+    if (StringValue.Len() > 0)
+        return StringValue;
+    if (IntValue)
+        return appItoa(IntValue);
+    if (FloatValue != 0.f)
+        return Printf(TEXT("%2.3f"), FloatValue);
+    return FString(BoolValue ? TEXT("True") : TEXT(""));
+}
+
+// the class of the union's list that the link wants, null when it wants another
+static UClass* FindSupportedClass(const USeqVar_Union* variable, const FSeqVarLink& link)
+{
+    for (INT i = 0; i < variable->SupportedVariableClasses.Num(); i++)
+        if (link.ExpectedType && link.ExpectedType->IsChildOf(variable->SupportedVariableClasses(i)))
+            return variable->SupportedVariableClasses(i);
+    return nullptr;
+}
+
+// 8234f420
+void USeqVar_Union::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (op && property && FindSupportedClass(this, link))
+        static_cast<USequenceVariable*>(link.ExpectedType->GetDefaultObject())->PublishValue(op, property, link);
+}
+
+// 8234f4d0
+void USeqVar_Union::PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (op && property && FindSupportedClass(this, link))
+        static_cast<USequenceVariable*>(link.ExpectedType->GetDefaultObject())->PopulateValue(op, property, link);
+}
+
+// 8234f580: the value that was set goes into the other kinds of values
+void USeqVar_Union::PostPopulateValue(USequenceOp* op, FSeqVarLink& link)
+{
+    if (!op || !link.ExpectedType)
+        return;
+    const UClass* const type = FindSupportedClass(this, link);
+    if (type == USeqVar_Bool::StaticClass()) {
+        IntValue = BoolValue;
+        FloatValue = static_cast<FLOAT>(BoolValue);
+        StringValue = BoolValue ? TEXT("True") : TEXT("False");
+        ObjectValue = nullptr;
+    } else if (type == USeqVar_Int::StaticClass()) {
+        BoolValue = IntValue != 0;
+        FloatValue = static_cast<FLOAT>(IntValue);
+        StringValue = appItoa(IntValue);
+        ObjectValue = nullptr;
+    } else if (type == USeqVar_Object::StaticClass()) {
+        IntValue = 0;
+        FloatValue = 0.f;
+        BoolValue = ObjectValue != nullptr;
+        StringValue = ObjectValue ? ObjectValue->GetPathName() : FString(TEXT("None"));
+    } else if (type == USeqVar_String::StaticClass()) {
+        const auto isText = [this](const TCHAR* text) { return !appStricmp(*StringValue, text); };
+        BoolValue = StringValue.Len() > 0;
+        if (BoolValue) {
+            const UBOOL isFalse = isText(TEXT("0")) || isText(TEXT("False")) || isText(TEXT("No"));
+            if (isFalse || isText(TEXT("1")) || isText(TEXT("True")) || isText(TEXT("Yes"))) {
+                BoolValue = !isFalse;
+                IntValue = !isFalse;
+                FloatValue = 0.f;
+                ObjectValue = nullptr;
+                return;
+            }
+        }
+        IntValue = appAtoi(*StringValue);
+        FloatValue = static_cast<FLOAT>(CrtWtof(*StringValue));
+        ObjectValue = StringValue.Len() > 0 ? UObject::StaticFindObject(UObject::StaticClass(), ANY_PACKAGE, *StringValue) : nullptr;
+    } else if (type == USeqVar_Float::StaticClass()) {
+        BoolValue = FloatValue != 0.f;
+        IntValue = static_cast<INT>(FloatValue);
+        StringValue = Printf(TEXT("%f"), FloatValue);
+        ObjectValue = nullptr;
+    }
+}
+
+// 823516d8: takes the type and the colour of the link
+void USeqVar_External::OnConnect(USequenceObject* object, INT linkIndex)
+{
+    if (const USequenceOp* const op = Cast<USequenceOp>(object)) {
+        const FSeqVarLink& link = op->VariableLinks(linkIndex);
+        if (link.LinkedVariables.FindItem(this) != -1) {
+            ExpectedType = link.ExpectedType;
+            ObjColor = static_cast<USequenceVariable*>(ExpectedType->GetDefaultObject())->ObjColor;
+        }
+    }
+    static_cast<USequence*>(Outer)->UpdateConnectors();
 }

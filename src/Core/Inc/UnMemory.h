@@ -8,13 +8,12 @@ class FOutputDevice;
 // takes console commands. true when the command was one of its own.
 class FExec {
 public:
-    virtual UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) = 0;
+    virtual UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) { return 0; } // 0x00, 82790788
 };
 
 // the offsets are those in the vtable, 820bc2e8. an allocator that has nothing to say in a slot leaves it empty.
 class FMalloc : public FExec {
 public:
-    UBOOL Exec(const TCHAR*, FOutputDevice&) override { return 0; }                        // 0x00
     virtual void* Malloc(DWORD count, DWORD alignment) = 0;                                // 0x04
     virtual void* Realloc(void* original, DWORD count, DWORD alignment) = 0;               // 0x08
     virtual void Free(void* original) = 0;                                                 // 0x0c

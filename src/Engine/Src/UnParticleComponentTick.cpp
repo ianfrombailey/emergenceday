@@ -1,5 +1,6 @@
 // the life of a particle system component: making and resetting its emitter instances, activation, ticks and bounds.
 #include "UnParticle.h"
+#include "UnParticleRender.h"
 #include "EngineNames.h"
 #include "UnAnim.h"
 #include "UnRenderResource.h"
@@ -231,14 +232,29 @@ UBOOL UParticleSystemComponent::HasCompleted()
 
 // ---- object and component
 
-// 8246cde0: with a guess at what the renderer needs for a full copy
+// what an instance holds, with a guess at what the renderer needs for a full copy
+static void CountInstance(const FEmitterInstance& instance, INT instanceBytes, INT dataBytes, INT vertexBytes, INT& used, INT& allocated)
+{
+    const INT particleBytes = instance.ParticleStride + static_cast<INT>(sizeof(WORD));
+    const INT capacity = instance.MaxActiveParticles * particleBytes;
+    const INT dynamicData = capacity + instance.MaxActiveParticles * vertexBytes + dataBytes;
+    used = instanceBytes + instance.ActiveParticles * particleBytes + dynamicData;
+    allocated = instanceBytes + capacity + dynamicData;
+}
+// 8246cde0
 void FEmitterInstance::GetAllocatedSize(INT& used, INT& allocated)
 {
-    constexpr INT VERTEX_BYTES = 0x40;
-    const INT capacity = MaxActiveParticles * (ParticleStride + static_cast<INT>(sizeof(WORD)));
-    const INT dynamicData = capacity + MaxActiveParticles * VERTEX_BYTES + static_cast<INT>(sizeof(FDynamicSpriteEmitterData));
-    used = static_cast<INT>(sizeof(*this)) + ActiveParticles * (ParticleStride + static_cast<INT>(sizeof(WORD))) + dynamicData;
-    allocated = static_cast<INT>(sizeof(*this)) + capacity + dynamicData;
+    CountInstance(*this, sizeof(*this), sizeof(FDynamicSpriteEmitterData), 0x40, used, allocated);
+}
+// 8246cc20: the vertices are those of the mesh
+void FParticleMeshEmitterInstance::GetAllocatedSize(INT& used, INT& allocated)
+{
+    CountInstance(*this, sizeof(*this), sizeof(FDynamicMeshEmitterData), 0, used, allocated);
+}
+// 8246cd68
+void FParticleSubUVEmitterInstance::GetAllocatedSize(INT& used, INT& allocated)
+{
+    CountInstance(*this, sizeof(*this), sizeof(FDynamicSubUVEmitterData), 0x58, used, allocated);
 }
 
 // 8244c660
@@ -528,7 +544,7 @@ FParticleDynamicData::FParticleDynamicData(UParticleSystemComponent* component)
 {
     for (INT i = 0; i < component->EmitterInstances.Num(); i++)
         if (FEmitterInstance* instance = GetEmitterInstance(component, i)) {
-            const UBOOL selected = component->Owner && (component->Owner->ObjectFlags & RF_EdSelected);
+            const UBOOL selected = component->Owner && IsSelectedActor(component->Owner);
             if (FDynamicEmitterDataBase* data = instance->GetDynamicData(selected))
                 Emitters.AddItem(data);
         }

@@ -100,10 +100,75 @@ FString FTerrainMaterial::GetFriendlyName() const
     return Printf(TEXT("TerrainMaterialResource:%s"), *names);
 }
 
+static const FMaterialResource* GetResource(UMaterialInstance* instance)
+{
+    const UMaterial* material = instance->GetMaterial();
+    return material ? material->MaterialResource : nullptr;
+}
+void FTerrainMaterial::InitLayerShaders()
+{
+    InitShaderMap();
+    const auto isCurrent = [this] {
+        if (MaterialIds.Num() < 1)
+            return true;
+        INT next = 0;
+        for (INT i = 0; i < Mask.NumBits; i++) {
+            if (!(Mask.BitMask & 1ull << i))
+                continue;
+            const UTerrainMaterial* layer = i < Layers(Terrain).Num() ? Layers(Terrain)(i).Material : nullptr;
+            if (!layer)
+                return false;
+            if (!layer->Material)
+                continue;
+            const FMaterialResource* resource = GetResource(layer->Material);
+            if (!resource)
+                return false;
+            if (next < MaterialIds.Num() && !(MaterialIds(next++) == resource->Id)) {
+                MaterialIds.Empty();
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!isCurrent() && ShaderMap)
+        ShaderMap->Shaders.Empty();
+    UpdateLayerInstances();
+}
+void FTerrainMaterial::UpdateMaterialIds()
+{
+    MaterialIds.Empty();
+    for (INT i = 0; i < Mask.NumBits; i++) {
+        if (!(Mask.BitMask & 1ull << i))
+            continue;
+        FGuid id{};
+        if (i < Layers(Terrain).Num()) {
+            if (const UTerrainMaterial* layer = Layers(Terrain)(i).Material) {
+                if (!layer->Material)
+                    continue;
+                if (const FMaterialResource* resource = GetResource(layer->Material))
+                    id = resource->Id;
+            }
+        }
+        MaterialIds.AddItem(id);
+    }
+}
+void FTerrainMaterial::UpdateLayerInstances()
+{
+    for (INT i = 0; i < Mask.NumBits; i++) {
+        if (!(Mask.BitMask & 1ull << i))
+            continue;
+        const FMaterialInstance* instance = GEngine->DefaultMaterial->GetInstance(0);
+        if (i < Layers(Terrain).Num())
+            if (const UMaterialInstance* material = GetLayerMaterial(i))
+                instance = material->GetInstance(0);
+        LayerInstances.AddUniqueItem(instance);
+    }
+}
+
 FArchive& operator<<(FArchive& ar, FTerrainWeightedMaterial& material)
 {
     SerializeObject(ar, material.Terrain) << material.Data;
-    return SerializeObject(ar, material.Material) << material.Field1C;
+    return SerializeObject(ar, material.Material) << material.bHighlighted;
 }
 
 // 824bb958

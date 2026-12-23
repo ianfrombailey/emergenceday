@@ -1710,6 +1710,8 @@ class ACoverLink_Dynamic : public ACoverLink
 {
     DECLARE_CLASS(ACoverLink_Dynamic, ACoverLink, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL GetFireLinkTo(INT slotIdx, const FCoverInfo& chkCover, BYTE type, TArray<BYTE>& actions) override; // 0x2c8, 821937f8
+    UBOOL IsFireLinkValid(const FVector& lastLinkLocation) override; // 0x2d0, 82193968
     virtual void UpdateCoverLink(); // 0x2d4, 82192f98
     BITFIELD bSkipPathUpdate : 1;
     BITFIELD bAddToPathNetwork : 1;
@@ -2658,6 +2660,7 @@ class UUIScene_BaseHudScene : public UUIScene
 {
     DECLARE_CLASS(UUIScene_BaseHudScene, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Tick(FLOAT deltaTime) override; // 0x1a8, 8218e8d8
     FLOAT PriorityLevel;
     FLOAT FadeInTime;
     FLOAT FadeOutTime;
@@ -3281,6 +3284,8 @@ class USeqVar_WarCheckpoint : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_WarCheckpoint, USequenceVariable, UObject, 0x0, "WarfareGame", "Engine")
 
+    FString GetValueStr() override; // 0x11c, 821b52d0
+    UBOOL SupportsProperty(UProperty* property) override; // 0x120, 821b53a8
     class AWarCheckpoint* Checkpoint;
     BITFIELD bToggleSequence : 1;
 };
@@ -3346,6 +3351,7 @@ class UUIAction_ActEnabled : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ActEnabled, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82189b60
     INT ActNum;
 };
 
@@ -3353,24 +3359,28 @@ class UUIAction_AddMapToCycle : public UUIAction
 {
     DECLARE_CLASS(UUIAction_AddMapToCycle, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821883b0
 };
 
 class UUIAction_AllowedToCheckpoint : public UUIAction
 {
     DECLARE_CLASS(UUIAction_AllowedToCheckpoint, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82186f48
 };
 
 class UUIAction_AreWeaponsSwapped : public UUIAction
 {
     DECLARE_CLASS(UUIAction_AreWeaponsSwapped, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82187888
 };
 
 class UUIAction_CheckDeviceSpace : public UUIAction
 {
     DECLARE_CLASS(UUIAction_CheckDeviceSpace, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821855c0
     INT RequiredSpace;
 };
 
@@ -3378,6 +3388,7 @@ class UUIAction_CheckPermission : public UUIAction
 {
     DECLARE_CLASS(UUIAction_CheckPermission, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82185180
     INT NumPlayersRequired;
     INT MaxPlayersPossible;
     BYTE RequiredLoginStatus;
@@ -3390,12 +3401,14 @@ class UUIAction_CheckStorageDevice : public UUIAction
 {
     DECLARE_CLASS(UUIAction_CheckStorageDevice, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82185468
 };
 
 class UUIAction_CycleLeaderboardType : public UUIAction
 {
     DECLARE_CLASS(UUIAction_CycleLeaderboardType, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82187998
     BYTE FilterType;
     BITFIELD : 0;
     BITFIELD bCycleBackward : 1;
@@ -3415,6 +3428,8 @@ class UUIAction_DisplayMessageBox : public UUIAction
 {
     DECLARE_CLASS(UUIAction_DisplayMessageBox, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188f48
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82189088
     FString TitleMarkup{NoInit};
     FString MessageMarkup{NoInit};
     FString ButtonMarkup{NoInit};
@@ -3430,12 +3445,14 @@ class UUIAction_EnableOnFocus : public UUIAction
 {
     DECLARE_CLASS(UUIAction_EnableOnFocus, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821898f0
 };
 
 class UUIAction_FilterPlayerIndex : public UUIAction
 {
     DECLARE_CLASS(UUIAction_FilterPlayerIndex, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82189f68
     INT PlayerIndexToMatch;
 };
 
@@ -3443,6 +3460,8 @@ class UUIAction_FlashButton : public UUIAction
 {
     DECLARE_CLASS(UUIAction_FlashButton, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82189740
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82189810
     FLOAT WaitTime;
     FLOAT FlashTime;
 };
@@ -3451,6 +3470,7 @@ class UUIAction_GetCharacterImage : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetCharacterImage, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821895a8
     INT CharacterIndex;
     BITFIELD bCogCharacter : 1;
     FString ImageMarkup{NoInit};
@@ -3468,6 +3488,7 @@ class UUIAction_GetLoginStatus : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetLoginStatus, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188e50
     INT PlayerID;
 };
 
@@ -3482,6 +3503,7 @@ class UUIAction_GetOptionIndex : public UUIAction_GetValue
 {
     DECLARE_CLASS(UUIAction_GetOptionIndex, UUIAction_GetValue, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82185d98
     INT CurrentIndex;
 };
 
@@ -3489,6 +3511,7 @@ class UUIAction_GoToHostMenu : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GoToHostMenu, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82189da8
     class UUIScene* HostScene;
 };
 
@@ -3496,18 +3519,21 @@ class UUIAction_IsActuallyCoop : public UUIAction
 {
     DECLARE_CLASS(UUIAction_IsActuallyCoop, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821872a8
 };
 
 class UUIAction_IsInsaneUnlocked : public UUIAction
 {
     DECLARE_CLASS(UUIAction_IsInsaneUnlocked, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82186ff8
 };
 
 class UUIAction_LoadSaveGame : public UUIAction
 {
     DECLARE_CLASS(UUIAction_LoadSaveGame, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821b7300
     FString Filename{NoInit};
 };
 
@@ -3521,6 +3547,7 @@ class UUIAction_MoveCycleMap : public UUIAction
 {
     DECLARE_CLASS(UUIAction_MoveCycleMap, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821887a0
     INT MoveAmount;
 };
 
@@ -3528,6 +3555,7 @@ class UUIAction_PlayTestSound : public UUIAction
 {
     DECLARE_CLASS(UUIAction_PlayTestSound, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82187f98
     class USoundCue* PlaySound;
     BITFIELD bCreateComponent : 1;
 };
@@ -3536,6 +3564,7 @@ class UUIAction_RefreshSaveGames : public UUIAction
 {
     DECLARE_CLASS(UUIAction_RefreshSaveGames, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821b7028
     INT DeviceID;
 };
 
@@ -3543,6 +3572,7 @@ class UUIAction_RemoveMapFromCycle : public UUIAction
 {
     DECLARE_CLASS(UUIAction_RemoveMapFromCycle, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188570
     BITFIELD bRemoveAll : 1;
 };
 
@@ -3550,6 +3580,7 @@ class UUIAction_ResetToDefault : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ResetToDefault, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82187af8
     BYTE OptionGroup;
 };
 
@@ -3564,6 +3595,8 @@ class UUIAction_SaveGameExists : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SaveGameExists, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821b7158
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 821b7238
     FString Filename{NoInit};
     INT bIsDone;
     INT bExists;
@@ -3579,12 +3612,14 @@ class UUIAction_SelectLeaderboardItem : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SelectLeaderboardItem, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 8218bca0
 };
 
 class UUIAction_SelectNextMatchResult : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SelectNextMatchResult, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82187120
     INT MaxResults;
 };
 
@@ -3592,6 +3627,7 @@ class UUIAction_ServerTravel : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ServerTravel, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82185418
     FString MapName{NoInit};
 };
 
@@ -3599,6 +3635,7 @@ class UUIAction_SetAct : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetAct, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188030
     INT Act;
 };
 
@@ -3615,6 +3652,7 @@ class UUIAction_SetConnectionTypes : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetConnectionTypes, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82186808
     INT NumPrivateConnections;
 };
 
@@ -3622,6 +3660,7 @@ class UUIAction_SetCustomized : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetCustomized, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82187578
     BITFIELD bCustomized : 1;
 };
 
@@ -3636,6 +3675,7 @@ class UUIAction_SetDifficultyProperty : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetDifficultyProperty, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 8218be90
     INT DifficultyLevel;
 };
 
@@ -3643,6 +3683,7 @@ class UUIAction_SetFriendlyFire : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetFriendlyFire, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821876e8
     BITFIELD bFriendlyFire : 1;
 };
 
@@ -3658,12 +3699,14 @@ class UUIAction_SetQuickmatchLabels : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetQuickmatchLabels, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 8218b9b8
 };
 
 class UUIAction_SetStatDetailLabels : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetStatDetailLabels, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 8218b578
 };
 
 class UUIAction_SetWarPCControllerId : public UUIAction
@@ -3676,24 +3719,28 @@ class UUIAction_ShowCoopGamerCard : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ShowCoopGamerCard, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821873c0
 };
 
 class UUIAction_ShowLeaderboardGamerCard : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ShowLeaderboardGamerCard, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82189a28
 };
 
 class UUIAction_StreamMap : public USeqAct_TravelMap
 {
     DECLARE_CLASS(UUIAction_StreamMap, USeqAct_TravelMap, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 8218bfc0
 };
 
 class UUIAction_ToggleAutoDedicated : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ToggleAutoDedicated, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82186df8
     BITFIELD bClearAuto : 1;
 };
 
@@ -3707,6 +3754,7 @@ class UUIAction_TransferMapCycle : public UUIAction
 {
     DECLARE_CLASS(UUIAction_TransferMapCycle, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188b80
     BITFIELD bTransferToProfile : 1;
 };
 
@@ -3714,6 +3762,7 @@ class UUIAction_TransferVersusMap : public UUIAction
 {
     DECLARE_CLASS(UUIAction_TransferVersusMap, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188988
     BITFIELD bTransferToProfile : 1;
 };
 
@@ -3721,12 +3770,14 @@ class UUIAction_UpdateContentButton : public UUIAction
 {
     DECLARE_CLASS(UUIAction_UpdateContentButton, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821893b8
 };
 
 class UUIAction_UpdatePlayers : public UUIAction
 {
     DECLARE_CLASS(UUIAction_UpdatePlayers, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821856f8
     BITFIELD bResetControllerId : 1;
     BITFIELD bCreateSecondPC : 1;
     BITFIELD bRemovePrimaryPC : 1;
@@ -3737,6 +3788,7 @@ class UUIAction_UpdateUnlockedChapters : public UUIAction
 {
     DECLARE_CLASS(UUIAction_UpdateUnlockedChapters, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82188100
     class USurface* CompletedImages[3];
 };
 
@@ -3744,6 +3796,7 @@ class UUIAction_VersusSettingsTransfer : public UUIAction
 {
     DECLARE_CLASS(UUIAction_VersusSettingsTransfer, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821868e8
     BITFIELD bTransferToProfile : 1;
     BITFIELD bAutostartDedicated : 1;
 };
@@ -3752,6 +3805,8 @@ class UUIAction_WarfareCreateOnlineGame : public UUIAction
 {
     DECLARE_CLASS(UUIAction_WarfareCreateOnlineGame, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82185e30
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82186690
     FName DataStoreName{NoInit};
     FString MapName{NoInit};
     FString Parameters{NoInit};
@@ -3797,6 +3852,8 @@ class UUIDataProvider_WarfareSearchResult : public UUIDataProvider_Settings
 {
     DECLARE_CLASS(UUIDataProvider_WarfareSearchResult, UUIDataProvider_Settings, UObject, 0xc, "WarfareGame", "Game")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 8218ab50
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 8218acb8
     class USurface* LatencyImages[3];
     INT LatencyThresholds[2];
 };
@@ -3805,6 +3862,8 @@ class UUIDataProvider_WarCoopSearchResult : public UUIDataProvider_WarfareSearch
 {
     DECLARE_CLASS(UUIDataProvider_WarCoopSearchResult, UUIDataProvider_WarfareSearchResult, UObject, 0xc, "WarfareGame", "Game")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 8218b000
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 8218b468
 };
 
 class UUIDataProvider_WarfareMaps : public UUIDataProvider_WarfareResource
@@ -3831,11 +3890,18 @@ class UUIDataProvider_WarfareVersusMaps : public UUIDataProvider_WarfareResource
     BITFIELD bIncludedInMapCycle : 1;
 };
 
-class UUIDataProvider_WarGameSaves : public UUIDataProvider_OnlinePlayerDataBase
+template <> inline constexpr size_t SuperAlignment<UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider_WarGameSaves> = alignof(void*);
+class UUIDataProvider_WarGameSaves : public UUIDataProvider_OnlinePlayerDataBase, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataProvider_WarGameSaves, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "WarfareGame", "Engine")
 
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    INT GetCurrentDeviceID(INT inPlayerID); // 821b6b88
+    UBOOL GetSaveGames(INT inDeviceID, INT inPlayerID); // 821b6508
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 821b8058
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 821b80f0
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 821b6ad8
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 821b6978
     TArray<FWarGameSave> SaveGameList{NoInit};
     INT DeviceID;
 
@@ -3847,23 +3913,39 @@ class UUIDataProvider_WarTDMSearchResult : public UUIDataProvider_WarfareSearchR
 {
     DECLARE_CLASS(UUIDataProvider_WarTDMSearchResult, UUIDataProvider_WarfareSearchResult, UObject, 0xc, "WarfareGame", "Game")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 8218ad30
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 8218af48
 };
 
-class UUIDataStore_Warfare : public UUIDataStore
+template <> inline constexpr size_t SuperAlignment<UUIDataStore, UUIDataStore_Warfare> = alignof(void*);
+class UUIDataStore_Warfare : public UUIDataStore, public IUIListElementProvider
 {
     DECLARE_CLASS(UUIDataStore_Warfare, UUIDataStore, UObject, 0x8, "WarfareGame", "Engine")
 
-    void* VfTable_IUIListElementProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    void InitializeDataStore() override; // 0xf8, 821b6c70
+    void OnRegister(class ULocalPlayer* playerOwner) override; // 0xfc, 821b6d08
+    void OnUnregister(class ULocalPlayer* playerOwner) override; // 0x100, 821b6d78
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 821b6dd8
+    TArray<FName> GetElementProviderTags() override; // 821b6e30
+    INT GetElementCount(FName fieldName) override { return 1; } // 823e2388
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 821b6e98
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 821b6f78
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c5438
     class UUIDataProvider_WarGameSaves* SaveGamesProvider;
     class ULocalPlayer* Player;
 };
 
-class UUIDataStore_WarfareGameResource : public UUIDataStore_GameResource
+template <> inline constexpr size_t SuperAlignment<UUIDataStore_GameResource, UUIDataStore_WarfareGameResource> = alignof(void*);
+class UUIDataStore_WarfareGameResource : public UUIDataStore_GameResource, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataStore_WarfareGameResource, UUIDataStore_GameResource, UObject, 0xc, "WarfareGame", "Game")
 
+    UObject* GetUObjectInterface() override { return this; }
+    virtual void TriggerLoginChangedEvent(); // 0x114, 82180360
+    virtual void TriggerSearchCompleteEvent(UBOOL bWasSuccessful); // 0x110, 82180450
     UBOOL GetMapName(INT index, FString& name); // 82180188
-    void* VfTable_IUIListElementCellProvider;
+    INT FindMapIndex(const FString& name); // 82180060
     TArray<FSceneButtons> ButtonsArray{NoInit};
     FScriptMap ButtonsMap{NoInit};
     INT CurrentFilter;
@@ -3910,6 +3992,7 @@ class UUIEvent_OptionChanged : public UUIEvent_ValueChanged
 {
     DECLARE_CLASS(UUIEvent_OptionChanged, UUIEvent_ValueChanged, UObject, 0x0, "WarfareGame", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 82185c40
     INT CurrentIndex;
     INT PreviousIndex;
 };
@@ -3962,12 +4045,14 @@ class UUIPlayerObjectives : public UUIObject
 {
     DECLARE_CLASS(UUIPlayerObjectives, UUIObject, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Render_Widget(FCanvas* canvas) override; // 0x1a4, 8218a630
 };
 
 class UUIPulseLabel : public UUILabel
 {
     DECLARE_CLASS(UUIPulseLabel, UUILabel, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Render_Widget(FCanvas* canvas) override; // 0x1a4, 8218a008
     BITFIELD bPulse : 1;
     FLOAT PulseBase;
     FLOAT PulseScale;
@@ -3979,6 +4064,10 @@ class UUIScene_AttractLauncher : public UUIScene
 {
     DECLARE_CLASS(UUIScene_AttractLauncher, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void UpdateMovieStatus(); // 0x1b4, 8218aa88
+    virtual void StopMovie(); // 0x1b0, 8218a9b8
+    virtual void StartMovie(); // 0x1ac, 8218a8d0
+    void Tick(FLOAT deltaTime) override; // 0x1a8, 8218a850
     BITFIELD bMoviePlaying : 1;
     BITFIELD bPaused : 1;
     FLOAT LastInput;
@@ -3994,6 +4083,7 @@ class UUIScene_CoopLobby : public UUIScene_BaseHudScene
 {
     DECLARE_CLASS(UUIScene_CoopLobby, UUIScene_BaseHudScene, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Tick(FLOAT deltaTime) override; // 0x1a8, 821850a8
     class UUILabel* wMapName;
     class APlayerReplicationInfo* CoopPRI[2];
     FCoopPlayerWidgets PlayerWidgets[2];
@@ -4003,6 +4093,11 @@ class UUIScene_Credits : public UUIScene
 {
     DECLARE_CLASS(UUIScene_Credits, UUIScene, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void FinishScene(); // 0x1b0, 82180ac0
+    virtual void SetupScene(); // 0x1ac, 821806b8
+    void LoadNextImageSet(UBOOL bFront); // 821811a0
+    void ScrollText(); // 82180b60
+    void Tick(FLOAT deltaTime) override; // 0x1a8, 82181388
     FLOAT SceneTimeInSec;
     FLOAT ScrollAmount;
     FLOAT DelayBeforePictures;
@@ -4746,6 +4841,7 @@ class AWarCheckpoint : public APathNode
 {
     DECLARE_CLASS(AWarCheckpoint, APathNode, UObject, 0x0, "WarfareGame", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 821b50b8
     FString MapName{NoInit};
     FString CheckpointName{NoInit};
     BITFIELD bIsLevelBeginning : 1;
@@ -4768,6 +4864,8 @@ class AWarCheckpointManager : public AActor
     virtual UBOOL HasCheckpoint() { return 1; } // 0x298, 823e2388
     virtual void DelayedLoadCheckpoint(class AWarPC* caller); // 0x294, 821b95b0
     virtual UBOOL GenerateCheckpointData(); // 0x288, 821b8a18
+    virtual UBOOL SaveCheckpointData(const FString& overrideFilename); // 0x28c, 821b8998
+    virtual UBOOL LoadCheckpointData(const FString& overrideFilename); // 0x290, 821b94d8
     class AWarCheckpoint* CurrCheckpoint;
     TArray<BYTE> CheckpointData{NoInit};
     INT CheckpointVersion;
@@ -4789,6 +4887,8 @@ class UWarCoopGameSearch_DataStore : public UUIDataStore_OnlineGameSearch
 {
     DECLARE_CLASS(UWarCoopGameSearch_DataStore, UUIDataStore_OnlineGameSearch, UObject, 0x8, "WarfareGame", "Game")
 
+    INT GetElementCount(FName fieldName) override; // 8218c350
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 8218c3d8
 };
 
 class UWarCoopGameSettings : public UOnlineGameSettings
@@ -6115,6 +6215,8 @@ class UWarTDMSearch_DataStore : public UUIDataStore_OnlineGameSearch
 {
     DECLARE_CLASS(UWarTDMSearch_DataStore, UUIDataStore_OnlineGameSearch, UObject, 0x8, "WarfareGame", "Game")
 
+    INT GetElementCount(FName fieldName) override; // 8218c0f0
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 8218c1a0
 };
 
 class UWarTDMSettings : public UOnlineGameSettings
@@ -6146,6 +6248,12 @@ class UWarUIInteraction : public UUIInteraction
 {
     DECLARE_CLASS(UWarUIInteraction, UUIInteraction, UGameViewportClient, 0xc, "WarfareGame", "Engine")
 
+    void eventBlockUIInput(UBOOL bBlock); // 82176de0
+    UBOOL eventShouldProcessUIInput(); // 82176d88
+    void Tick(FLOAT deltaTime) override; // 0xd0, 8218c5a0
+    UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed) override; // 0xd4, 8218c608
+    UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xd8, 8218c6d8
+    UBOOL InputChar(INT controllerId, TCHAR character) override; // 0xdc, 8218c758
     INT BlockUIInputSemaphore;
     INT bAlreadyAcceptedInput[4];
 };

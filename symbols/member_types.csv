@@ -40,3 +40,15 @@ UIInteraction,WidgetInputAliasLookupTable,"TMap<class UClass*, struct FUIInputAl
 UIInputAliasClassMap,StateLookupTable,"TMap<class UClass*, FUIInputAliasMap>"
 UIInputAliasMap,InputAliasLookupTable,"TMap<FName, FName>"
 UISceneClient,RenderViewport,class FViewport*
+UIScene,InputSubscriptions,"TMap<FName, TArray<FInputEventSubscription>>"
+UISkin,StyleLookupTable,"TMap<FGuid, class UUIStyle*>"
+UISkin,StyleNameMap,"TMap<FName, class UUIStyle*>"
+UISkin,SoundCueMap,"TMap<FName, class USoundCue*>"
+UICustomSkin,WidgetStyleMap,"TMap<FGuid, FGuid>"
+GameUISceneClient,InitialPressedKeys,"TMap<INT, TArray<FName>>"
+UIInputAliasClassMap,StateStructLookupTable,"TMap<class UClass*, struct FUIInputAliasStateMap*>"
+UIStringNode,ParentNode,struct FUIStringNode*
+UIString,Nodes,TArray<struct FUIStringNode*>
+UIComp_DrawStringEditbox,CaretNode,struct FUIStringNode*
+UIProviderFieldValue,CustomStringNode,struct FUIStringNode*
+UIInteraction,AxisEmulationDefinitions,"TMap<FName, FUIAxisEmulationDefinition>"

@@ -7,7 +7,9 @@
 
 inline DWORD GetTypeHash(const FString& text) { return appStrihash(*text); }
 inline DWORD GetTypeHash(const FName& name) { return static_cast<DWORD>(name.Index); }
+DWORD GetTypeHash(const struct FGuid& guid); // 82363218
 inline DWORD GetTypeHash(WORD value) { return value; }
+inline DWORD GetTypeHash(INT value) { return static_cast<DWORD>(value); }
 
 template <class K, class V>
 struct TMap {

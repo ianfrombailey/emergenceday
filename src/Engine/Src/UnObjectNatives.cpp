@@ -1607,3 +1607,75 @@ void USettings::execSetStringSettingValueFromStringByName(FFrame& Stack, RESULT_
     P_FINISH;
     *static_cast<UBOOL*>(Result) = SetStringSettingValueFromStringByName(stringSettingName, *newValue);
 }
+
+// 822a1650
+void UGameViewportClient::execGetViewportSize(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_REF(FVector2D, out_ViewportSize, {});
+    P_FINISH;
+    GetViewportSize(*out_ViewportSize);
+}
+
+// 822a1530
+void UGameViewportClient::execConsoleCommand(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STR(command);
+    P_FINISH;
+    *static_cast<FString*>(Result) = ConsoleCommand(command);
+}
+
+// 822a0fb0
+void ULocalPlayer::execSendSplitJoin(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    SendSplitJoin();
+}
+
+// 822a0e28
+void ULocalPlayer::execSpawnPlayActor(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STR(URL);
+    P_GET_STR_REF(outError);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SpawnPlayActor(URL, *outError);
+}
+
+// 82299920
+void UTextureMovie::execStop(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    Stop();
+}
+
+// 822998a0
+void UTextureMovie::execPause(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    Pause();
+}
+
+// 82299820
+void UTextureMovie::execPlay(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    Play();
+}
+
+// 822700c0
+void UGameUISceneClient::execFindSceneByTag(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_NAME(sceneTag);
+    P_GET_OPTX(class ULocalPlayer*, sceneOwner, {});
+    P_FINISH;
+    *static_cast<class UUIScene**>(Result) = FindSceneByTag(sceneTag, sceneOwner);
+}
+
+// 8226ffa0
+void UGameUISceneClient::execCreateTransientWidget(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UClass, widgetClass);
+    P_GET_NAME(widgetTag);
+    P_GET_OPTX(class UUIObject*, owner, {});
+    P_FINISH;
+    *static_cast<class UUIObject**>(Result) = CreateTransientWidget(widgetClass, widgetTag, owner);
+}

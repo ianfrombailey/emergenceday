@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UnObjBase.h"
+#include "CoreTypes.h"
 
 class UClass;
 class UCommandlet;
@@ -308,11 +309,11 @@ class UInterface : public UObject
 
 };
 
-class USubsystem : public UObject
+template <> inline constexpr size_t SuperAlignment<UObject, USubsystem> = alignof(void*);
+class USubsystem : public UObject, public FExec
 {
     DECLARE_CLASS(USubsystem, UObject, UObject, 0x9, "Core", "Engine")
 
-    void* VfTable_FExec;
 };
 
 class UCommandlet : public UObject

@@ -38,7 +38,7 @@ static UBOOL IsUsableForSprites(UMaterialInstance* material)
     const UMaterial* base = material->GetMaterial();
     return base && (base->bUsedWithParticleSystem || base->bUsedAsSpecialEngineMaterial);
 }
-static FMaterialInstance* GetSpriteMaterial(const UParticleEmitter* emitter, UBOOL bSelected)
+FMaterialInstance* GetSpriteMaterial(const UParticleEmitter* emitter, UBOOL bSelected)
 {
     UMaterialInstance* material = static_cast<const UParticleSpriteEmitter*>(emitter)->Material;
     if (!material || !IsUsableForSprites(material))

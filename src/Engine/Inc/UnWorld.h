@@ -42,6 +42,8 @@ enum ETraceFlags : DWORD {
 FURL DefaultURL(const TCHAR* filename = nullptr); // 8242d688
 // the options of an address are texts such as "Name=Value", their names do not care about case
 void AddURLOption(FURL& url, const TCHAR* option);                                                    // 8242e4b0
+UBOOL HasURLOption(const FURL& url, const TCHAR* option); // 8242e990
+void RemoveURLOption(FURL& url, const TCHAR* option, const TCHAR* section = nullptr, const TCHAR* filename = nullptr); // 8242e608
 const TCHAR* GetURLOption(const FURL& url, const TCHAR* match, const TCHAR* defaultValue);             // 8242ea20
 void LoadURLConfig(FURL& url, const TCHAR* section, const TCHAR* filename);                            // 8242e7c0
 void SaveURLConfig(const FURL& url, const TCHAR* section, const TCHAR* item, const TCHAR* filename); // 8242e8b0
@@ -80,6 +82,7 @@ class ULevel : public ULevelBase {
     TArray<USequence*> GameSequences;                                                // 0xa0
     TMap<UTexture2D*, TArray<FStreamableTextureInstance>> TextureToInstancesMap;     // 0xac
     TMap<UTexture2D*, UBOOL> ForceStreamTextures;                                    // 0xc0
+    INT iFirstNetRelevantActor;                                                      // 0xd4
     INT iFirstDynamicActor;                                                          // 0xd8, the actors before it never go away in play
     TArray<BYTE> CachedPhysBSPData;                                                  // 0xf0
     INT CachedPhysBSPDataVersion;                                                    // 0xfc
@@ -94,7 +97,20 @@ class ULevel : public ULevelBase {
     ACoverLink* CoverListStart;     // 0x14c
     ACoverLink* CoverListEnd;       // 0x150
     TArray<AActor*> CrossLevelActors; // 0x154
+
+    // how far the level is on its way into the world
+    UBOOL bAreComponentsUpdated = 0;   // 0x160
     UBOOL Field164; // attached actors of the level do not move while it is set
+    UBOOL bAreActorsMoved = 0;         // 0x168
+    UBOOL bWereComponentsUpdated = 0;  // 0x16c
+    UBOOL bAreActorsInitialized = 0;   // 0x174
+    UBOOL bHavePlayStarted = 0;        // 0x178
+    UBOOL bAreCrossLevelPathsMade = 0; // 0x17c
+    UBOOL bAreSequencesStarted = 0;    // 0x180
+    UBOOL bIsActorListSorted = 0;      // 0x184
+    UBOOL bIsPhysicsMade = 0;          // 0x18c
+    UBOOL bAreBodiesMade = 0;          // 0x190
+    INT NumActorsWithBodies = 0;       // 0x194, how far that is
 
     void StaticConstructor();              // 8243ee88
     void Serialize(FArchive& ar) override; // 8243eff0
@@ -102,6 +118,16 @@ class ULevel : public ULevelBase {
 
     AWorldInfo* GetWorldInfo() const; // 82440848
     void RemoveFromNavList(ANavigationPoint* nav); // 82440d78
+    void AddToNavList(ANavigationPoint* nav);      // 82440cd0
+    void SortActorList();                          // 8243f5b0
+    void AddListsToWorld();                        // 82376858
+    void ClearComponents();                        // 8243fe50
+    void IncrementalUpdateComponents(INT count);   // 8243ffd8, 0 for all of them
+    void InitLevelRBPhys();                        // 82480d98
+    void IncrementalInitActorsRBPhys(INT count);   // 824811a0
+    void TermLevelRBPhys(void* scene);             // 82481268
+    void InitializeActors();                       // 824408d0
+    void RouteBeginPlay();                         // 82440a60
 };
 
 struct FMemStack;
@@ -131,6 +157,11 @@ struct FLevelViewportInfo {
 class FNetworkNotify {
 public:
     virtual ~FNetworkNotify() = default;
+    // whether a channel that the other end opens is wanted
+    virtual UBOOL NotifyAcceptingChannel(class UChannel* channel) { return 1; } // 0x08
+    virtual class UWorld* NotifyGetWorld() { return nullptr; }                   // 0x0c
+    virtual void NotifyReceivedText(class UNetConnection* connection, const TCHAR* text) {} // 0x10
+    virtual UBOOL NotifySendingFile(class UNetConnection* connection, FGuid guid) { return 0; } // 0x14
 };
 
 DWORD GetTypeHash(const ULightComponent* light);
@@ -153,6 +184,7 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL InTick;                       // 0x130, while the actors are ticked
     UBOOL Ticked;                       // 0x134, flips every frame, actors that were ticked have the same value
     INT TickGroup;                      // 0x138, the group that is ticked now
+    INT NetTag;                         // 0x13c, counts the connections that were served
     INT PlayerNum;                      // 0x140, how many controllers there have been
     ULineBatchComponent* LineBatcher;           // 0x144
     ULineBatchComponent* PersistentLineBatcher; // 0x148
@@ -160,8 +192,12 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL bShowExtentLineChecks;        // 0x150
     UBOOL bShowPointChecks;             // 0x154
     void* RBPhysScene;                  // 0x158, the scene of the rigid bodies
+    FLOAT TimeSinceGarbageCollection;   // 0x160
     UObject* PersistentFaceFXAnimSet;   // 0x164
     TDynamicSet<ULightComponent*> LightComponents; // 0x17c, the enabled lights in the scene
+    INT AllowLevelLoadOverride = 0;     // 0x18c, above 0 allows loading and under 0 forbids it, whatever else is going on
+    UBOOL bDelaySequenceStart = 0;      // 0x190, new levels do not start their sequences while a checkpoint is loaded
+    INT StreamingVolumeUpdateDelay;     // 0x194, frames until the streaming volumes are looked at again
 
     UWorld() : URL(DefaultURL()) {}        // 8237a5b0
     void StaticConstructor();              // 82373030
@@ -171,6 +207,17 @@ class UWorld : public UObject, public FNetworkNotify {
     // the first actor of the level that always stays
     AWorldInfo* GetWorldInfo() const { return static_cast<AWorldInfo*>(PersistentLevel->Actors(0)); }
     FLOAT GetTimeSeconds() const { return GetWorldInfo()->TimeSeconds; }
+
+    UBOOL IsPaused() const; // 823cde38
+    void TickNetServer(FLOAT deltaSeconds);         // 823cdbb0
+    INT ServerReplicateActors(FLOAT deltaSeconds);  // 823cc5e0
+    void TickNewlySpawned(FLOAT deltaSeconds, INT tickType);                             // 823ce050
+    void DeferNewlySpawned(TArray<AActor*>& list);                                       // 823ce188
+    void TickActors(FLOAT deltaSeconds, INT tickType, struct FDeferredTicks& deferred);  // 823cfec0
+    void TickDeferredActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred, TArray<AActor*>& list); // 823d0040, 823d01b8
+    // asks for the levels whose volumes a player is in. an override takes the place of the players' views
+    void UpdateStreamingVolumes(const FVector* viewLocationOverride = nullptr); // 823ce290
+    void CollectGarbageAndPurgeActors(); // 823cf798
 
     void AddPawn(APawn* pawn); // 82376b10
 
@@ -200,6 +247,10 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL FindSpot(const FVector& extent, FVector& location); // 8239dc90
     // moves an actor by delta and turns it, as far as it can. true when it could move at all
     UBOOL MoveActor(AActor* actor, const FVector& delta, const FRotator& newRotation, DWORD moveFlags, FCheckResult& hit); // 8239e3f8
+    UBOOL NotifyAcceptingChannel(UChannel* channel) override;                          // 82376c68
+    UWorld* NotifyGetWorld() override { return this; }                                 // 8237a4e0
+    void NotifyReceivedText(UNetConnection* connection, const TCHAR* text) override;   // 82377410
+    UBOOL NotifySendingFile(UNetConnection* connection, FGuid guid) override;          // 82378178
     UBOOL DestroyActor(AActor* actor, UBOOL bNetForce = 0, UBOOL bShouldModifyLevel = 1); // 8239ced8
     // puts an actor at dest without a move. false when it does not fit there
     UBOOL FarMoveActor(AActor* actor, const FVector& dest, UBOOL bTest = 0, UBOOL bNoCheck = 0, UBOOL bAttachedMove = 0); // 8239e048
@@ -207,11 +258,23 @@ class UWorld : public UObject, public FNetworkNotify {
     INT RemoveActor(AActor* actor, UBOOL bShouldModifyLevel); // 82373b40
     // destroys what the coming level does not want and forgets the music that plays
     static void CleanUpForLevelTransition(); // 8239d4e8
+    // the views say where the players are. without them only what is asked for counts
+    void UpdateLevelStreaming(const TArray<struct FSceneView*>* views = nullptr);                          // 82375258
+    void FlushLevelStreaming(const TArray<FSceneView*>* views = nullptr, UBOOL bOnlyFlushVisibility = 0); // 82375868
+    UBOOL AllowLevelLoadRequests() const;                         // 82375950
+    void AddToWorld(ULevelStreaming* streaming, const FVector& offset); // 82374188
+    void RemoveFromWorld(ULevelStreaming* streaming);             // 823749f8
+    void UpdateCrossLevelPaths(UBOOL bIsRemovingLevel, ULevel* level); // 82373e20
+    void RemoveLevelLists(ULevel* level);                         // 82376900
     // logs a player in and gives it its controller. error says why not
     APlayerController* SpawnPlayActor(UPlayer* player, BYTE remoteRole, const FURL& url, FString& error); // 8239d5d0
     AActor* SpawnActor(UClass* actorClass, FName name, const FVector& location, const FRotator& rotation, AActor* templ = nullptr,
         UBOOL bNoCollisionFail = 0, UBOOL bRemoteOwned = 0, AActor* owner = nullptr, APawn* instigator = nullptr, UBOOL bNoFail = 0); // 8239c928
 };
+
+// what the collector is told before and after it runs
+void PrepareLevelsForCollection(); // 82374e28
+void ForgetUnloadedPackages();     // 823750e0
 
 extern UWorld* GWorld;   // 82bfa09c
 extern UEngine* GEngine; // 82bed138

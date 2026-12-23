@@ -36,12 +36,12 @@ public:
 
 struct FStaticMeshElement {
     UMaterialInstance* Material; // 0x00
-    INT FirstIndex;              // 0x10
-    INT NumTriangles;            // 0x14
-    INT MinVertexIndex;          // 0x18
-    INT MaxVertexIndex;          // 0x1c
-    INT MaterialIndex;           // 0x20
-    INT Field24;                 // 0x24
+    UBOOL EnableCollision;       // 0x10
+    UBOOL OldEnableCollision;    // 0x14
+    INT FirstIndex;              // 0x18
+    INT NumTriangles;            // 0x1c
+    INT MinVertexIndex;          // 0x20
+    INT MaxVertexIndex;          // 0x24
 };
 
 // an edge and the triangles at its sides

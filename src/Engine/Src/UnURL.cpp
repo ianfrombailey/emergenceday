@@ -53,3 +53,38 @@ void SaveURLConfig(const FURL& url, const TCHAR* section, const TCHAR* item, con
             GConfig->SetString(section, item, option + length, filename);
     }
 }
+
+// 8242e990
+UBOOL HasURLOption(const FURL& url, const TCHAR* option)
+{
+    for (INT i = 0; i < url.Op.Num(); i++)
+        if (!appStricmp(*url.Op(i), option))
+            return 1;
+    return 0;
+}
+
+// 8242e608: takes the options that start with the text away, from the configuration too
+void RemoveURLOption(FURL& url, const TCHAR* option, const TCHAR* section, const TCHAR* filename)
+{
+    if (!option)
+        return;
+    const INT length = appStrlen(option);
+    for (INT i = url.Op.Num() - 1; i >= 0; i--) {
+        if (appStricmp(*url.Op(i).Left(length), option))
+            continue;
+        FConfigSection* const values = GConfig->GetSectionPrivate(section ? section : TEXT("DefaultPlayer"), 0, 0, filename ? filename : GGameIni);
+        if (values && values->Remove(option) > 0)
+            GConfig->Flush(0, filename ? filename : GGameIni);
+        url.Op.Remove(i);
+    }
+}
+
+// 82426c38
+void UGameEngine::SetClientTravel(const TCHAR* nextURL, BYTE travelType)
+{
+    TravelURL = nextURL;
+    TravelType = travelType;
+    // a client that goes elsewhere is no longer a listen server
+    if (HasURLOption(LastURL, TEXT("Listen")))
+        RemoveURLOption(LastURL, TEXT("Listen"), nullptr, nullptr);
+}

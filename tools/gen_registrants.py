@@ -21,6 +21,25 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_classes import Generator, ROOT, write_file
 
 
+def expand_macros(text, shared):
+    """the text with the uses of macros that define natives replaced by their bodies."""
+    macros = {}
+    for source in (shared, text):
+        for m in re.finditer(r"^#define (\w+)\(([^)]*)\)((?:[^\n]*\\\n)*[^\n]*)", source, re.M):
+            macros[m[1]] = ([a.strip() for a in m[2].split(",")], m[3].replace("\\\n", "\n"))
+    macros = {n: b for n, b in macros.items() if "::exec" in b[1] or "::native" in b[1] or "NATIVES(" in b[1] or "SUBSCRIBER_" in b[1]}
+    body = re.sub(r"^#define (?:[^\n]*\\\n)*[^\n]*", "", text, flags=re.M)
+    for _ in range(4):
+        def use(m):
+            names, lines = macros[m[1]]
+            for name, value in zip(names, m[2].split(",")):
+                lines = re.sub(rf"\b{name}\b", lambda _: value.strip(), lines)
+            return "\n" + lines
+        if macros:
+            body = re.sub(rf"\b({'|'.join(macros)})\(([^()]*)\)", use, body)
+    return body
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -39,9 +58,11 @@ def main():
     if None in names:
         print("no package:", names[None])
     written = set()
+    headers = [open(h).read() for h in glob.glob(os.path.join(ROOT, "src", "*", "Inc", "*.h"))]
+    shared = "\n".join(h for h in headers if re.search(r"^#define .*NATIVES?\(", h, re.M))
     for path in glob.glob(os.path.join(ROOT, "src", "*", "Src", "*.cpp")):
         if not path.endswith("NativeStubs.cpp"):
-            written.update(re.findall(r"^void (\w+::exec\w+)\(", open(path).read(), re.M))
+            written.update(re.findall(r"^ *void (\w+::exec\w+)\(", expand_macros(open(path).read(), shared), re.M))
     extra = json.load(open(os.path.join(ROOT, "symbols", "native_macros.json"))) if os.path.exists(
         os.path.join(ROOT, "symbols", "native_macros.json")) else []
     written.update(extra)

@@ -784,3 +784,12 @@ void ASVehicle::execInitVehicleRagdoll(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     InitVehicleRagdoll(ragdollMesh, ragdollPhysAsset, actorMove);
 }
+
+// 822a4788
+void APlayerController::execConsoleCommand(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STR(command);
+    P_GET_UBOOL_OPTX(bWriteToLog, 1);
+    P_FINISH;
+    *static_cast<FString*>(Result) = ConsoleCommand(command, bWriteToLog);
+}

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UnArchive.h"
+#include "UnCallbackDevice.h"
 #include "UnFile.h"
 #include "UnMap.h"
 #include "UnObjBase.h"
@@ -51,6 +52,7 @@ constexpr QWORD CPF_EditInline = 0x4000000;
 constexpr QWORD CPF_EditorOnly = 0x800000000;
 constexpr QWORD CPF_NotForConsole = 0x1000000000;
 constexpr QWORD CPF_NotForSave = 0x20000000; // left out when saving
+constexpr QWORD CPF_DataBinding = 0x40000000; // the ui may show the property
 // what an interface property always has, on top of dropping CPF_NeedCtorLink and CPF_ExportObject
 constexpr QWORD CPF_InterfaceSet = 0x401102000;
 
@@ -478,19 +480,6 @@ private:
 };
 extern FReloadObjectArc* GReloadObjectArc; // 82bf5260
 
-// told about events by their number. 0x20 is a changed object. (8208aeac)
-class FCallbackEventDevice {
-public:
-    virtual ~FCallbackEventDevice() = default;
-    virtual void Send(DWORD type, const TCHAR* text, UObject* object) {}               // 0x04
-    virtual void Send(DWORD type, class FViewport* viewport, DWORD message) {}         // 0x08
-    virtual void Send(DWORD type, UObject* object) {}                                  // 0x0c
-    virtual void Send(DWORD type, class FEdMode* mode) {}                              // 0x10
-    virtual void Send(DWORD type, const FVector& position) {}                          // 0x14
-    virtual void Send(DWORD type, DWORD flag) {}                                       // 0x18
-    virtual void Send(DWORD type) {}                                                   // 0x1c
-};
-
 // passes events on to the devices that asked for them. (0x250 bytes, 820bc298)
 class FCallbackEvent : public FCallbackEventDevice {
 public:
@@ -619,6 +608,7 @@ extern UBOOL GIsInitialLoad;     // 82bb84c8, until the engine has started
 extern UBOOL GIsUnattended;      // 82bf524c, nobody answers questions
 extern UBOOL GIsCooking;         // 82bf7a84
 extern UBOOL GIsAsyncLoading;    // 82bf7a88
+extern UBOOL GIsPlayInEditor;    // 82bf7a90
 extern UBOOL GIsGame;            // 82bf7a94, not an editor or a commandlet
 // in the language of the game
 extern TCHAR GTrueText[64];  // 82bb82c0
@@ -626,7 +616,7 @@ extern TCHAR GFalseText[64]; // 82bb8340
 extern TCHAR GYesText[64];   // 82bb81c0
 extern TCHAR GNoText[64];    // 82bb8240
 extern TCHAR GNoneText[64];  // 82bb83c0
-extern UBOOL GIsUCCMake;         // 82bf7aa4
+extern UBOOL GUseSeekFreePackageMap;         // 82bf7aa4
 extern UBOOL GIsClient;          // 82bf522c
 extern UBOOL GIsServer;          // 82bf5230
 extern UProperty* GSerializedProperty; // 82bed210

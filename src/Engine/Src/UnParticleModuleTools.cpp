@@ -155,3 +155,51 @@ void UParticleModuleLocation::Render3DPreview(FEmitterInstance*, FPrimitiveDrawI
     }
     DrawWireStar(pdi, position, 10.f, ModuleEditorColor, 1);
 }
+
+// 8232a960: the color channels are brighter in bytes, the alpha is not
+FColor MakeColor(const FLinearColor& color)
+{
+    const auto toByte = [](FLOAT value) {
+        const INT whole = appTrunc(value * 255.f);
+        return static_cast<BYTE>(whole < 0 ? 0 : whole < 255 ? whole : 255);
+    };
+    const auto brighten = [&](FLOAT value) { return toByte(static_cast<FLOAT>(std::pow(static_cast<DOUBLE>(value), static_cast<DOUBLE>(1.f / 2.2f)))); };
+    FColor out;
+    out.A = toByte(color.A);
+    out.R = brighten(color.R);
+    out.G = brighten(color.G);
+    out.B = brighten(color.B);
+    return out;
+}
+
+// 8238a6a0
+FLinearColor MakeColorFromHSV(BYTE hue, BYTE saturation, BYTE value)
+{
+    FLOAT brightness = value * 1.4f / 255.f;
+    brightness *= 0.7f / (0.01f + std::sqrt(brightness));
+    if (brightness < 0.f)
+        brightness = 0.f;
+    else if (!(brightness < 1.f))
+        brightness = 1.f;
+    FVector pure;
+    if (hue < 86)
+        pure = MakeVector((85 - hue) / 85.f, hue / 85.f, 0.f);
+    else if (hue < 171)
+        pure = MakeVector(0.f, (170 - hue) / 85.f, (hue - 85) / 85.f);
+    else
+        pure = MakeVector((hue - 170) / 85.f, 0.f, (255 - hue) / 84.f);
+    const FLOAT white = saturation / 255.f;
+    FLinearColor out;
+    out.R = ((1.f - pure.X) * white + pure.X) * brightness;
+    out.G = ((1.f - pure.Y) * white + pure.Y) * brightness;
+    out.B = ((1.f - pure.Z) * white + pure.Z) * brightness;
+    out.A = 1.f;
+    return out;
+}
+
+// 8238a870: any hue at full strength
+FColor MakeRandomColor()
+{
+    const BYTE hue = static_cast<BYTE>(appTrunc(appRand() * (1.f / 32767.f) * 255.f));
+    return MakeColor(MakeColorFromHSV(hue, 0, 255));
+}

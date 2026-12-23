@@ -1,5 +1,6 @@
 #include "UnRenderingThread.h"
 #include "UnMisc.h"
+#include "UnVertexFactory.h"
 
 UBOOL GIsThreadedRendering;
 UBOOL GIsRHIInitialized;
@@ -85,13 +86,13 @@ void ReleaseResourceAndFlush(FRenderResource* resource)
 void FVertexBuffer::ReleaseRHI()
 {
     if (VertexBufferRHI)
-        NOT_DECOMPILED(0x82456b10); // the reference of the device buffer
+        SetBufferRHI(VertexBufferRHI, nullptr);
 }
 
 void FIndexBuffer::ReleaseRHI()
 {
     if (IndexBufferRHI)
-        NOT_DECOMPILED(0x82456b10);
+        SetBufferRHI(IndexBufferRHI, nullptr);
 }
 
 struct FFenceCommand : FRenderCommand {

@@ -9,7 +9,8 @@ in link order, from the output of tools/layout-dump.
 native functions in symbols/natives.csv are declared in their class, and symbols/native_classes.csv gives the arguments of
 DECLARE_CLASS. symbols/member_types.csv has the c++ types of members, owner is the script name of the class or struct. symbols/methods/*.csv have the c++ methods of a class, or of a struct when the name has its F, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
 hand-written types is included first. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
-UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
+UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. a vtable pointer member becomes
+a base class when symbols/interfaces.txt has the name of the C++ class, and stays a pointer when it has not.
 """
 import csv
 import glob
@@ -63,6 +64,8 @@ class Generator:
         with open(os.path.join(ROOT, "symbols", "member_types.csv")) as f:
             for row in csv.DictReader(f):
                 self.cpp[row["owner"], row["member"]] = row["type"]
+        with open(os.path.join(ROOT, "symbols", "interfaces.txt")) as f:
+            self.interfaces = {line.split()[0] for line in f if line.strip() and line[0] != "#"}
         self.structs, self.classes = [], {}
         self.kept = {}
         names = {}
@@ -83,6 +86,19 @@ class Generator:
         for name, found in names.items():
             for s in found:
                 self.names[id(s)] = "F" + (s["outer"] if len(found) > 1 else "") + name
+
+    def is_base(self, p):
+        return p["name"].startswith("VfTable_") and p["name"][8:] in self.interfaces
+
+    def is_vtable(self, s, p):
+        """the vtable member of a struct whose virtual methods are known"""
+        return p["name"] == "VfTable" and s["kind"] == "struct" and any("virtual " in d for d in self.virtuals.get(self.names[id(s)], []))
+
+    def bases(self, s):
+        """the C++ bases after the first. their vtables come right after the members of the super class."""
+        found = [self.is_base(p) for p in s["properties"]]
+        assert found == sorted(found, reverse=True), s["name"]
+        return [p["name"][8:] for p in s["properties"] if self.is_base(p)]
 
     def is_actor(self, s):
         while s:
@@ -152,7 +168,7 @@ class Generator:
     def members(self, s):
         out, used, before = [], [], ""
         for p in s["properties"]:
-            if s["name"] == "Object" and p["name"] == "VfTableObject":
+            if s["name"] == "Object" and p["name"] == "VfTableObject" or self.is_base(p) or self.is_vtable(s, p):
                 continue
             name = p["name"] + ("_" if p["name"] in KEYWORDS else "")
             # the console's compiler never lets flags and bytes share a word, the one of the host does
@@ -200,6 +216,8 @@ class Generator:
             out.append(f'    void StaticConstructor(); // {a["static_constructor"]}')
         if a["own_initialize_values"] == "1":
             out.append(f'    void InitializeIntrinsicPropertyValues(); // {a["initialize_values"]}')
+        if any(b.startswith("IUI") for b in self.bases(s)):
+            out.append("    UObject* GetUObjectInterface() override { return this; }")
         out += [f"    {line}" for line in self.virtuals.get(s["name"], [])]
         return out
 
@@ -208,8 +226,12 @@ class Generator:
         if s["kind"] == "class":
             name = self.class_name(s["name"])
             base = f" : public {self.class_name(s['super'])}" if s["super"] else ""
+            base += "".join(f", public {b}" for b in self.bases(s))
             head = [f"class {name}{base}", "{", "public:"]
             head[-1:] = self.declare(s, name)
+            if self.bases(s):
+                # the members come after the other bases, which end at a pointer
+                head.insert(0, f"template <> inline constexpr size_t SuperAlignment<{self.class_name(s['super'])}, {name}> = alignof(void*);")
             if name in self.natives:
                 rows = rows + [""] + [f"    void {n}(FFrame& Stack, RESULT_DECL);" for n in self.natives[name]]
         else:
@@ -218,7 +240,7 @@ class Generator:
             align = "alignas(16) " if s["name"] in ALIGN16 else "alignas(4) " if s["name"] == "Color" else ""
             if name in self.virtuals:
                 rows = rows + [""] + [f"    {line}" for line in self.virtuals[name]]
-            elif self.struct_keeps(s):
+            if self.struct_keeps(s) and not any(line.startswith(f"{name}(") and "(ENoInit)" in line for line in self.virtuals.get(name, [])):
                 rows = rows + self.no_init_constructor(s)
             head = [f"struct {align}{name}" + (f" : {self.names[id(sup)]}" if sup else ""), "{"]
             # no member may go into the unused bytes at the end of the super. a super of plain numbers has none.
@@ -254,7 +276,7 @@ class Generator:
                 name = self.text(s)[1]
                 print(f'static_assert(sizeof({name}) == {size:#x}, "{name}");')
                 for off, mask, p in rows:
-                    if not mask and p["name"] != "VfTableObject":
+                    if not mask and p["name"] != "VfTableObject" and not self.is_base(p) and not self.is_vtable(s, p):
                         m = p["name"] + ("_" if p["name"] in KEYWORDS else "")
                         print(f'static_assert(__builtin_offsetof({name}, {m}) == {off:#x}, "{name}::{m}");')
 

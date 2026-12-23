@@ -2,6 +2,7 @@
 #include "UnComponentReattach.h"
 #include "UnMemStack.h"
 #include "UnNavigation.h"
+#include "UnNetwork.h"
 
 // 823244d0
 void AActor::eventUnTouch(AActor* Other)
@@ -262,4 +263,41 @@ void AActor::SetCollision(UBOOL bNewCollideActors, UBOOL bNewBlockActors, UBOOL 
         FindTouchingActors();
     eventCollisionChanged();
     bNetDirty = 1;
+}
+
+// 821917f0: the player at the end of the chain of owners
+APlayerController* AActor::GetOwningPlayerController()
+{
+    AActor* top = this;
+    while (top->Owner)
+        top = top->Owner;
+    return top->GetAPlayerController();
+}
+
+// 8236ff40: lets the players of the clients and the local players hear a sound
+void AActor::PlaySound(USoundCue* cue, UBOOL bNotReplicated, UBOOL bNoRepToOwner, UBOOL bStopWhenOwnerDestroyed, const FVector* location)
+{
+    if (!cue)
+        return;
+    const FVector& place = location ? *location : Location;
+    if (!bNotReplicated && WorldInfo->NetMode != NM_Standalone && GWorld->NetDriver) {
+        for (INT i = 0; i < GWorld->NetDriver->ClientConnections.Num(); i++) {
+            const UNetConnection* const connection = GWorld->NetDriver->ClientConnections(i);
+            APlayerController* const listener = connection ? connection->Actor : nullptr;
+            if (!listener)
+                continue;
+            // only one player can be the owner
+            if (bNoRepToOwner && GetOwningPlayerController() == listener)
+                bNoRepToOwner = 0;
+            else
+                listener->HearSound(cue, this, place, bStopWhenOwnerDestroyed);
+        }
+    }
+    if (GWorld->GetWorldInfo()->NetMode == NM_DedicatedServer)
+        return;
+    for (INT i = 0; i < GEngine->GamePlayers.Num(); i++) {
+        const ULocalPlayer* const player = GEngine->GamePlayers(i);
+        if (player && player->Actor && player->Actor->IsLocalPlayerController())
+            player->Actor->HearSound(cue, this, place, bStopWhenOwnerDestroyed);
+    }
 }

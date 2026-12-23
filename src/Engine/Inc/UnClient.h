@@ -19,6 +19,7 @@ class UClient : public UObject, public FExec {
     void InitializeIntrinsicPropertyValues(); // 824a4978
     UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override { NOT_DECOMPILED(0x824a49b8); }
     virtual UAudioDevice* GetAudioDevice() { return nullptr; } // 0xe0, 82790788
+    virtual void ForceClearForceFeedback() {}                  // 0xe4, the controllers of all players stop shaking
 };
 
 class UCodecMovieTheora : public UCodecMovie {

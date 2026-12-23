@@ -1,0 +1,31 @@
+// what a viewport passes its input to and draws with.
+#pragma once
+
+#include "CoreClasses.h"
+
+class FCanvas;
+class FViewport;
+class UForceFeedbackManager;
+
+class FViewportClient {
+public:
+    virtual void Precache() {}                                                                              // 0x00
+    virtual void Slot04() {}                                                                                // 0x04
+    virtual void Draw(FViewport* viewport, FCanvas* canvas) {}                                              // 0x08
+    virtual void Slot0C() {}                                                                                // 0x0c
+    virtual UBOOL InputKey(FViewport* viewport, INT controllerId, FName key, BYTE eventType) { return 0; }  // 0x10
+    virtual void Slot14() {}                                                                                // 0x14
+    virtual UBOOL InputAxis(FViewport* viewport, INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) { return 0; } // 0x18
+    virtual void Slot1C() {}                                                                                // 0x1c
+    virtual UBOOL InputChar(FViewport* viewport, INT controllerId, TCHAR character) { return 0; }           // 0x20
+    virtual UForceFeedbackManager* GetForceFeedbackManager(INT controllerId) { return nullptr; }            // 0x24
+    virtual void Slot28() {}                                                                                // 0x28
+    // 0 is no cursor and 2 the arrow
+    virtual INT GetCursor(FViewport* viewport, INT x, INT y) { return 2; }                                  // 0x2c
+    virtual void Slot30(FViewport* viewport) {}                                                             // 0x30
+    virtual void Slot34(FViewport* viewport) {}                                                             // 0x34
+    virtual void CloseRequested(FViewport* viewport) {}                                                     // 0x38
+    virtual UBOOL Slot3C() { return 0; }                                                                    // 0x3c, 82790788
+    virtual UBOOL Slot40() { return 0; }                                                                    // 0x40, 82790788
+    virtual UBOOL Slot44() { return 0; }                                                                    // 0x44
+};

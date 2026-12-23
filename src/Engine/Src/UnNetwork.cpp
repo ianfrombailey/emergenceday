@@ -96,7 +96,7 @@ void UNetConnection::StaticConstructor()
     Class->EmitObjectReference(OffsetIn(this, &Channels));
     Class->ReferenceTokenStream(Class->ReferenceTokenStream.Num() - 1) += 1u << 24; // the array ends with it
     Class->EmitObjectReference(OffsetIn(this, &Download));
-    Class->EmitObjectArrayReference(OffsetIn(this, &OpenChannels));
+    Class->EmitObjectArrayReference(OffsetIn(this, &Children));
 }
 void UNetConnection::Serialize(FArchive& ar)
 {

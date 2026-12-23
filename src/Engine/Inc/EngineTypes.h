@@ -4,7 +4,10 @@
 #include "CoreClasses.h"
 #include "EngineEnums.h"
 #include "UnBulkData.h"
+#include "UnCallbackDevice.h"
 #include "UnMap.h"
+#include "UnUIInterfaces.h"
+#include "UnViewportClient.h"
 
 inline FArchive& operator<<(FArchive& ar, FVector& v) { return ar << v.X << v.Y << v.Z; }                  // 824b91c8
 inline FArchive& operator<<(FArchive& ar, FRotator& r) { return ar << r.Pitch << r.Yaw << r.Roll; }        // 8237a660

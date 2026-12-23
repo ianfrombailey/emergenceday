@@ -332,3 +332,65 @@ void UParticleModuleUberRainImpacts::UpdateLOD(FEmitterInstance* owner, INT, FLO
 {
     UpdateSizeAndColor(BlendWith(*this, owner, lower, multiplier), owner);
 }
+
+// ---- drops of rain: plain ranges instead of distributions, and nothing to do after the spawn
+
+// 824dc830
+void UParticleModuleUberRainDrops::DetermineUnitDirection(FEmitterInstance*, FVector& direction)
+{
+    const FLOAT x = DistributionRand();
+    const FLOAT y = DistributionRand();
+    const FLOAT z = DistributionRand();
+    direction.X = PickSide(x, bPositive_X, bNegative_X);
+    direction.Y = PickSide(y, bPositive_Y, bNegative_Y);
+    direction.Z = PickSide(z, bPositive_Z, bNegative_Z);
+}
+
+static FLOAT Between(FLOAT low, FLOAT high, FLOAT share) { return (1.f - share) * low + high * share; }
+static FVector RandomBetween(const FVector& low, const FVector& high, FLOAT& lastShare)
+{
+    const FLOAT x = DistributionRand();
+    const FLOAT y = DistributionRand();
+    lastShare = DistributionRand();
+    return MakeVector(Between(low.X, high.X, x), Between(low.Y, high.Y, y), Between(low.Z, high.Z, lastShare));
+}
+// 824db680
+void UParticleModuleUberRainDrops::Spawn(FEmitterInstance* owner, INT, FLOAT spawnTime)
+{
+    const UBOOL localSpace = owner->SpriteTemplate->GetCurrentLODLevel(owner)->RequiredModule->bUseLocalSpace;
+    const FMatrix& matrix = owner->Component->LocalToWorld;
+    FBaseParticle& particle = *owner->GetNewParticle();
+    FLOAT share;
+    SetLifetime(particle, Between(LifetimeMin, LifetimeMax, DistributionRand()), spawnTime);
+    AddSize(particle, RandomBetween(StartSizeMin, StartSizeMax, share));
+
+    FVector velocity = RandomBetween(StartVelocityMin, StartVelocityMax, share);
+    FVector away = localSpace ? particle.Location : particle.Location - owner->Location;
+    if (!NormalizeInPlace(away))
+        away = FVector{};
+    if (!localSpace)
+        velocity = TransformNormal(matrix, velocity);
+    // the original takes the larger end of the radial range for both ends
+    AddStartVelocity(particle, away * Between(StartVelocityRadialMax, StartVelocityRadialMax, share) + velocity);
+
+    particle.Color = {ColorOverLife.X, ColorOverLife.Y, ColorOverLife.Z, AlphaOverLife};
+    particle.BaseColor = particle.Color;
+
+    if (bIsUsingCylinder) {
+        const FCylinderAxes axes(PC_HeightAxis);
+        FVector direction;
+        DetermineUnitDirection(owner, direction);
+        // the height counts to both sides here, the module of the cylinder takes half of it
+        const FVector offset = GetCylinderOffset(axes, direction, PC_StartRadius, PC_StartHeight, bSurfaceOnly);
+        FVector way = PlaceParticle(owner, localSpace, particle, PC_StartLocation, offset);
+        if (bVelocity) {
+            if (bRadialVelocity)
+                Axis(way, axes.Height) = 0.f;
+            AddStartVelocity(particle, way * PC_VelocityScale);
+        }
+    }
+    FVector location = RandomBetween(StartLocationMin, StartLocationMax, share);
+    if (!localSpace)
+        location = TransformNormal(matrix, location);
+    particle.Location = particle.Location + location;
+}

@@ -177,19 +177,7 @@ FLOAT SquadPositionWeight(ANavigationPoint* nav, APawn* seeker, FLOAT bestWeight
     return 1.f - SizeSquared(nav->Location - drone->SearchGoalActor->Location) * kSquadDistanceScale;
 }
 
-FOctreeNodeBounds RootNodeBounds = {{0.f, 0.f, 0.f}, 262144.f}; // 82bbe1c4
 
-}
-
-// 821c2910
-void FNavigationOctree::RadiusCheck(const FVector& point, FLOAT radius, TArray<FNavigationOctreeObject*>& objects)
-{
-    const FVector size = MakeVector(radius, radius, radius);
-    FBox extent;
-    extent.Min = point - size;
-    extent.Max = point + size;
-    extent.IsValid = 1;
-    RootNode->RadiusCheck(point, radius * radius, extent, objects, RootNodeBounds);
 }
 
 // 821ac2b0

@@ -158,6 +158,7 @@ protected:
 };
 
 struct FParticleMeshEmitterInstance : FEmitterInstance {
+    ~FParticleMeshEmitterInstance() override; // 82464d00
     static const FParticleEmitterInstanceType StaticType;
     const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246cc70
 
@@ -170,6 +171,7 @@ struct FParticleMeshEmitterInstance : FEmitterInstance {
     DWORD RequiredBytes() override;                                   // 82465d50
     void PostSpawn(FBaseParticle& particle, FLOAT interpolation, FLOAT spawnTime) override; // 82465d90
     FDynamicEmitterDataBase* GetDynamicData(UBOOL bSelected) override; // 82465e78
+    void GetAllocatedSize(INT& used, INT& allocated) override;         // 8246cc20
 
     UParticleModuleTypeDataMesh* MeshTypeData = nullptr;
     INT MeshComponentIndex = -1; // in the component's SMComponents
@@ -184,6 +186,8 @@ struct FParticleMeshEmitterInstance : FEmitterInstance {
 };
 
 struct FParticleSpriteEmitterInstance : FEmitterInstance {
+    static const FParticleEmitterInstanceType StaticType;
+    const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246ce48
     FDynamicEmitterDataBase* GetDynamicData(UBOOL bSelected) override; // 82464428
 };
 
@@ -192,12 +196,32 @@ struct FParticleSubUVEmitterInstance : FEmitterInstance {
     const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246cdd0
     void KillParticles() override;                                   // 82464738
     FDynamicEmitterDataBase* GetDynamicData(UBOOL bSelected) override; // 82464a28
+    void GetAllocatedSize(INT& used, INT& allocated) override;         // 8246cd68
+};
+
+// sprites moved by a fluid of the physics library. the fluid itself is not in this build, so nothing moves or spawns.
+struct FParticleSpriteNxFluidEmitterInstance : FParticleSpriteEmitterInstance {
+    static const FParticleEmitterInstanceType StaticType;
+    const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246cc10
+    void InitParameters(UParticleEmitter* emitter, UParticleSystemComponent* component, UBOOL clearResources = 1) override; // 8246c8d0
+    void Init() override { FEmitterInstance::Init(); }    // 8246c8c8
+    void Tick(FLOAT, UBOOL) override {}                   // 82482408
+    void TickLOD(UParticleLODLevel*, UParticleLODLevel*, FLOAT, FLOAT deltaTime, UBOOL bSuppressSpawning) override
+    {
+        Tick(deltaTime, bSuppressSpawning);
+    }
+    void RemovedFromScene() override { Fluid = nullptr; } // 8246c920
+
+    UParticleModuleTypeDataNxFluid* FluidTypeData = nullptr; // 0xdc, nothing sets it
+    INT FluidData[4] = {};                                   // 0xe0
+    void* Fluid = nullptr;                                   // 0xf0
+    void* FluidEmitter = nullptr;                            // 0xf4
 };
 
 // the beams of the second kind. the ends that game code sets are kept for each beam.
 struct FParticleBeam2EmitterInstance : FEmitterInstance {
     static const FParticleEmitterInstanceType StaticType;
-    const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246cd08
+    const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246cd58
 
     // game code still calls these three, the values come from the modules
     virtual void SetBeamType(INT newMethod) {}              // 0x70
@@ -211,16 +235,187 @@ struct FParticleBeam2EmitterInstance : FEmitterInstance {
     virtual void SetTargetTangent(const FVector& newTangentPoint, INT targetIndex);  // 0x90, 82466a00
     virtual void SetTargetStrength(FLOAT newTargetStrength, INT targetIndex);        // 0x94, 82466a98
 
+    void InitParameters(UParticleEmitter* emitter, UParticleSystemComponent* component, UBOOL clearResources = 1) override; // 82466b18
+    void Init() override;                                                // 82466d60
+    void Tick(FLOAT deltaTime, UBOOL bSuppressSpawning) override;        // 82466d98
+    void TickLOD(UParticleLODLevel* level, UParticleLODLevel* lower, FLOAT multiplier, FLOAT deltaTime, UBOOL bSuppressSpawning) override; // 82467438
+    void UpdateBoundingBox(FLOAT deltaTime) override;                    // 82467450
+    DWORD RequiredBytes() override;                                      // 82467f50
+    FLOAT Spawn(FLOAT oldLeftover, FLOAT rate, FLOAT deltaTime, INT burst = 0, FLOAT burstTime = 0.f) override; // 82467f78
+    FLOAT SpawnLOD(UParticleLODLevel* level, UParticleLODLevel* lower, FLOAT multiplier, FLOAT oldLeftover, FLOAT rate, FLOAT deltaTime,
+                   INT burst = 0, FLOAT burstTime = 0.f) override;       // 8246b168
+    void PreSpawn(FBaseParticle& particle) override;                     // 8246b190
+    FDynamicEmitterDataBase* GetDynamicData(UBOOL bSelected) override;   // 82468ca0
+    void GetAllocatedSize(INT& used, INT& allocated) override;           // 8246cd08
+    void SetupBeamModules();                                             // 82468620
+    void CountVerticesAndTriangles();                                    // 82468af8
+    void ResolveSource();                                                // 824688b0
+    void ResolveTarget();                                                // 824689d8
+
+    UParticleModuleTypeDataBeam2* BeamTypeData = nullptr; // 0xdc
+    // these three run on their own, not with the other modules of the level
+    UParticleModuleBeamSource* SourceModule = nullptr;    // 0xe0
+    UParticleModuleBeamTarget* TargetModule = nullptr;    // 0xe4
+    UParticleModuleBeamNoise* NoiseModule = nullptr;      // 0xe8
+    UBOOL FirstEmission = 1;
+    INT LastEmittedParticleIndex = -1;
+    INT TickCount = 0;
+    INT ForceSpawnCount = 0;
+    INT BeamMethod = 0;
+    TArray<INT> TextureTiles;                     // 0x100
+    INT BeamCount = 0;
+    AActor* SourceActor = nullptr;                // 0x110
+    FEmitterInstance* SourceEmitter = nullptr;    // 0x114
     TArray<FVector> UserSetSourceArray;           // 0x118
     TArray<FVector> UserSetSourceTangentArray;    // 0x124
     TArray<FLOAT> UserSetSourceStrengthArray;     // 0x130
     TArray<FLOAT> UserSetTargetStrengthArray;     // 0x160
+    AActor* TargetActor = nullptr;                // 0x16c
+    FEmitterInstance* TargetEmitter = nullptr;    // 0x170
     TArray<FVector> UserSetTargetArray;           // 0x180
     TArray<FVector> UserSetTargetTangentArray;    // 0x18c
+    INT BeamVertexCount = 0;                      // 0x198
+    INT BeamTriangleCount = 0;                    // 0x19c
+    TArray<INT> TrianglesPerSheet;                // 0x1a0, for every beam
+};
+
+// the type data's payload in every particle of a trail emitter. the particles of a trail are a list from the newest to the oldest.
+struct FTrail2TypeDataPayload {
+    DWORD Flags;
+    INT TrailIndex;
+    INT TriangleCount; // of the whole trail, in its first particle
+    FVector Velocity;
+    FVector Tangent;
+
+    DWORD GetPlace() const { return Flags & 0xf0000000; }
+    void SetPlace(DWORD place) { Flags = (Flags & 0x0fffffff) | place; }
+    INT GetNext() const { return Flags & 0x3fff; }
+    void SetNext(INT index) { Flags = (Flags & 0xffffc000) | (index & 0x3fff); }
+    INT GetPrevious() const { return Flags >> 14 & 0x3fff; }
+    void SetPrevious(INT index) { Flags = (Flags & 0xf0003fff) | (index & 0x3fff) << 14; }
+};
+static_assert(sizeof(FTrail2TypeDataPayload) == 0x24);
+constexpr DWORD TRAIL_Middle = 0x20000000;
+constexpr DWORD TRAIL_Start = 0x40000000;
+constexpr DWORD TRAIL_End = 0x80000000;
+constexpr INT TRAIL_NoParticle = 0x3fff;
+
+// the parts of the payload as offsets into the particle, -1 for none
+struct FTrail2DataOffsets {
+    INT Trail = -1;
+    INT TaperValues = -1;
+};
+
+// the particles of an emitter are the points of a trail behind a moving source
+struct FParticleTrail2EmitterInstance : FEmitterInstance {
+    static const FParticleEmitterInstanceType StaticType;
+    const FParticleEmitterInstanceType* GetType() const override { return &StaticType; } // 8246ccf8
+
+    void InitParameters(UParticleEmitter* emitter, UParticleSystemComponent* component, UBOOL clearResources = 1) override; // 82469820
+    void Init() override;                                                // 82469b18
+    void Tick(FLOAT deltaTime, UBOOL bSuppressSpawning) override;        // 82469b50
+    void TickLOD(UParticleLODLevel*, UParticleLODLevel*, FLOAT, FLOAT deltaTime, UBOOL bSuppressSpawning) override
+    {
+        Tick(deltaTime, bSuppressSpawning);
+    }
+    void UpdateBoundingBox(FLOAT deltaTime) override;                    // 8246a3b8
+    FLOAT Spawn(FLOAT oldLeftover, FLOAT rate, FLOAT deltaTime, INT burst = 0, FLOAT burstTime = 0.f) override; // 8246a9b0
+    FLOAT SpawnLOD(UParticleLODLevel*, UParticleLODLevel*, FLOAT, FLOAT oldLeftover, FLOAT rate, FLOAT deltaTime, INT burst = 0,
+                   FLOAT burstTime = 0.f) override
+    {
+        return Spawn(oldLeftover, rate, deltaTime, burst, burstTime);
+    }
+    void PreSpawn(FBaseParticle& particle) override;
+    void KillParticles() override;                                       // 8246b1f0
+    struct FDynamicEmitterDataBase* GetDynamicData(UBOOL bSelected) override; // 8246be90
+    void GetAllocatedSize(INT& used, INT& allocated) override;           // 8246cc90
+    void SetupTrailModules();                                            // 8246b538
+    void ResolveSource();                                                // 8246b820
+    void UpdateSourcePositions();                                        // 8246bb58
+    void CountVerticesAndTriangles();                                    // 8246bcc8
+    FTrail2TypeDataPayload& GetTrailData(FBaseParticle& particle);
+    // slot is the place in the memory, not in the list of live particles
+    FTrail2TypeDataPayload& GetTrailData(INT slot);
+    INT GetMaxPoints() const;
+
+    UParticleModuleTypeDataTrail2* TrailTypeData = nullptr; // 0xdc
+    // these three run on their own, not with the other modules of the level
+    UParticleModuleTrailSource* SourceModule = nullptr;     // 0xe0
+    INT SourceOffset = 0;                                   // 0xe4
+    UParticleModuleTrailSpawn* SpawnModule = nullptr;       // 0xe8
+    INT SpawnOffset = 0;                                    // 0xec
+    UParticleModuleTrailTaper* TaperModule = nullptr;       // 0xf0
+    INT TaperOffset = 0;                                    // 0xf4
+    UBOOL FirstEmission = 0;
+    INT LastEmittedParticleIndex = -1;                      // 0xfc
+    INT LastSelectedParticleIndex = -1;                     // 0x100, of the source emitter
+    INT TickCount = 0;
+    INT ForceSpawnCount = 0;
+    INT VertexCount = 0;                                    // 0x10c
+    INT TriangleCount = 0;                                  // 0x110
+    TArray<INT> TextureTiles;                               // 0x118
+    INT TrailCount = 0;                                     // 0x124
+    INT MaxTrailCount = 0;                                  // 0x128
+    // one element for each trail
+    TArray<FLOAT> TrailSpawnTimes;                          // 0x12c
+    TArray<FVector> LastSourcePosition;                     // 0x138
+    TArray<FVector> LastSpawnPosition;                      // 0x144
+    TArray<FVector> CurrentSourcePosition;                  // 0x150
+    TArray<FVector> LastSpawnTangent;                       // 0x15c
+    TArray<FVector> CurrentSourceTangent;                   // 0x168
+    TArray<FLOAT> SourceDistanceTravelled;                  // 0x174
+    AActor* SourceActor = nullptr;                          // 0x180
+    TArray<FVector> SourceOffsets;                          // 0x184
+    FEmitterInstance* SourceEmitter = nullptr;              // 0x190
+};
+
+// the type data's payload in every particle of a beam emitter
+struct FBeam2TypeDataPayload {
+    FVector SourcePoint;
+    FVector SourceTangent;
+    FLOAT SourceStrength;
+    FVector TargetPoint;
+    FVector TargetTangent;
+    FLOAT TargetStrength;
+    DWORD LockAndNoisePoints; // the target was reached, and how many noise points are in use
+    FVector Direction;
+    FLOAT StepSize;
+    INT Steps;
+    FLOAT TravelRatio; // of the step that is not finished
+    INT TriangleCount;
+    INT Unused;
+};
+static_assert(sizeof(FBeam2TypeDataPayload) == 0x5c);
+constexpr DWORD BEAM_Locked = 0x80000000;
+constexpr DWORD BEAM_FlagMask = 0xc0000000;
+
+// the parts of the payload, null when the emitter does not have them
+struct FBeam2DataPointers {
+    FBeam2TypeDataPayload* Beam = nullptr;
+    FVector* InterpolatedPoints = nullptr;
+    FLOAT* NoiseRate = nullptr;      // time since the noise was changed
+    FLOAT* NoiseDeltaTime = nullptr; // of the frame that changed it
+    FVector* TargetNoisePoints = nullptr;
+    FVector* NextNoisePoints = nullptr;
+    FLOAT* TaperValues = nullptr;
+};
+// the same as offsets into the particle, -1 for none
+struct FBeam2DataOffsets {
+    INT Beam = -1, InterpolatedPoints = -1, NoiseRate = -1, NoiseDeltaTime = -1, TargetNoisePoints = -1, NextNoisePoints = -1;
+    INT TaperCount = 2;
+    INT TaperValues = -1;
+};
+
+// the place of a particle in the drawing order, the farthest comes first
+struct FParticleOrder {
+    INT ParticleIndex;
+    FLOAT Z;
 };
 
 // a copy of an emitter's particles for the renderer
-enum EDynamicEmitterType { DET_Sprite = 1, DET_SubUV = 2, DET_Mesh = 3 };
+enum EDynamicEmitterType { DET_Sprite = 1, DET_SubUV = 2, DET_Mesh = 3, DET_Beam2 = 5, DET_Trail2 = 7 };
+class FParticleVertexFactory;
+class FParticleBeamTrailVertexFactory;
 struct FDynamicEmitterDataBase {
     explicit FDynamicEmitterDataBase(EDynamicEmitterType type) : Type(type) {}
     virtual ~FDynamicEmitterDataBase() = default; // 8246cfc8
@@ -237,6 +432,7 @@ struct FDynamicSpriteEmitterDataBase : FDynamicEmitterDataBase {
     BYTE* ParticleData = nullptr;
     WORD* ParticleIndices = nullptr;
     FVector Scale = {1.f, 1.f, 1.f};
+    struct FParticleSystemSceneProxy* SceneProxy = nullptr; // 0x28, that draws it
     FMaterialInstance* Material;
     UBOOL bSelected = 0;
     BYTE ScreenAlignment = 0;
@@ -248,13 +444,20 @@ struct FDynamicSpriteEmitterDataBase : FDynamicEmitterDataBase {
 struct FDynamicSpriteEmitterData : FDynamicSpriteEmitterDataBase {
     FDynamicSpriteEmitterData(INT maxParticles, INT stride, FMaterialInstance* material, INT maxDrawCount) // 8246d438
         : FDynamicSpriteEmitterDataBase(DET_Sprite, maxParticles, stride, material, maxDrawCount) {}
+    ~FDynamicSpriteEmitterData() override; // 8246d578
+    // indices may be null. without an order the particles come as they lie in ParticleIndices.
+    UBOOL FillVertices(struct FParticleSpriteVertex* vertices, WORD* indices, const TArray<FParticleOrder>* order) const;
     INT VertexCount = 0;
     INT IndexCount = 0;
     INT IndexStride = 0;
+    TArray<FParticleOrder> ParticleOrder;      // 0x60, only used when the particles are sorted
+    FParticleVertexFactory* VertexFactory = nullptr;  // 0x6c, made and used on the rendering thread
 };
 struct FDynamicSubUVEmitterData : FDynamicSpriteEmitterDataBase {
     FDynamicSubUVEmitterData(INT maxParticles, INT stride, FMaterialInstance* material, INT maxDrawCount) // 8246d258
         : FDynamicSpriteEmitterDataBase(DET_SubUV, maxParticles, stride, material, maxDrawCount) {}
+    ~FDynamicSubUVEmitterData() override; // 8246d390
+    UBOOL FillVertices(struct FParticleSpriteSubUVVertex* vertices, WORD* indices, const TArray<FParticleOrder>* order) const;
     INT SubUVDataOffset = 0;
     INT SubImages_Horizontal = 0;
     INT SubImages_Vertical = 0;
@@ -262,6 +465,8 @@ struct FDynamicSubUVEmitterData : FDynamicSpriteEmitterDataBase {
     INT VertexCount = 0;
     INT IndexCount = 0;
     INT IndexStride = 0;
+    TArray<FParticleOrder> ParticleOrder;      // 0x70
+    FParticleVertexFactory* VertexFactory = nullptr;  // 0x7c
 };
 struct FDynamicMeshEmitterData : FDynamicSpriteEmitterDataBase {
     struct FElement {
@@ -282,9 +487,72 @@ struct FDynamicMeshEmitterData : FDynamicSpriteEmitterDataBase {
     UBOOL bScaleUV = 0;
     INT MeshRotationOffset = 0;
     BYTE MeshAlignment = 0;
+    FVector LockedAxis{}; // 0x70, nothing sets it
     UBOOL bMeshRotationActive = 0;
     UStaticMesh* StaticMesh;
     TArray<FLOD> LODs;
+};
+// the beams are copied in the order of the list, so there are no indices
+struct FDynamicBeam2EmitterData : FDynamicSpriteEmitterDataBase {
+    FDynamicBeam2EmitterData(INT activeParticles, INT stride, FMaterialInstance* material);
+    ~FDynamicBeam2EmitterData() override; // 8246d1b0
+    TArray<INT> TrianglesPerSheet; // 0x48
+    INT TrianglesToRender = 0;
+    INT VertexCount = 0;           // 0x58
+    struct FParticleSpriteVertex* VertexData = nullptr;
+    INT IndexCount = 0;            // 0x60
+    INT IndexStride = 0;
+    void* IndexData = nullptr;     // 0x68
+    FParticleBeamTrailVertexFactory* VertexFactory = nullptr;
+    UBOOL bLowFreqNoise_Enabled = 0; // 0x70
+    UBOOL bHighFreqNoise_Enabled = 0;
+    UBOOL bSmoothNoise_Enabled = 0;
+    UBOOL bUseSource = 0;
+    UBOOL bUseTarget = 0;
+    UBOOL bTargetNoise = 0;
+    INT TessellationFactor = 1;
+    INT Sheets = 1;
+    INT NoiseFrequency = 1;
+    INT NoiseTessellation = 0;
+    FLOAT NoiseRangeScale = 1.f;
+    FLOAT NoiseTangentStrength = 1.f;
+    FVector NoiseSpeed{};          // 0xa0
+    FLOAT NoiseLockTime = 0.f;
+    FLOAT NoiseLockRadius = 0.f;
+    FLOAT NoiseTension = 0.f;
+    INT TextureTile = 0;
+    FLOAT TextureTileDistance = 0.f;
+    BYTE TaperMethod = 0;
+    INT InterpolationPoints = 0;   // 0xc8
+    FBeam2DataOffsets Offsets;
+};
+// the trails with the arrays of the instance
+struct FDynamicTrail2EmitterData : FDynamicSpriteEmitterDataBase {
+    FDynamicTrail2EmitterData(INT maxParticles, INT stride, FMaterialInstance* material) // 8246ce58
+        : FDynamicSpriteEmitterDataBase(DET_Trail2, maxParticles, stride, material, -1) {}
+    ~FDynamicTrail2EmitterData() override; // 8246d080
+    INT PrimitiveCount = 0;           // 0x48
+    INT VertexCount = 0;
+    struct FParticleSpriteVertex* VertexData = nullptr; // 0x50
+    INT IndexCount = 0;               // 0x54
+    INT IndexStride = 0;
+    void* IndexData = nullptr;        // 0x5c
+    FParticleBeamTrailVertexFactory* VertexFactory = nullptr;
+    FTrail2DataOffsets Offsets;       // 0x64
+    INT SourceParticleOffset = -1;    // 0x6c, of the index of the particle that a trail follows
+    INT TrailCount = 0;
+    INT Sheets = 1;
+    INT TessellationFactor = 1;
+    INT TessellationStrength = 0;
+    FLOAT TessellationFactorDistance = 0.f; // 0x80
+    TArray<FLOAT> TrailSpawnTimes;    // 0x84
+    TArray<FVector> LastSourcePosition;
+    TArray<FVector> LastSpawnPosition;
+    TArray<FVector> CurrentSourcePosition;
+    TArray<FVector> LastSpawnTangent;
+    TArray<FVector> CurrentSourceTangent;
+    TArray<FLOAT> SourceDistanceTravelled;
+    TArray<FVector> SourceOffsets;    // 0xd8
 };
 
 // the particles of all instances of a component for one frame
@@ -293,26 +561,10 @@ struct FParticleDynamicData {
     virtual ~FParticleDynamicData(); // 0x0, 82590f50
     TArray<FDynamicEmitterDataBase*> Emitters;
 };
-// the settings of a frame and the point it is seen from, only what the particles read
-struct FSceneViewFamily {
-    QWORD ShowFlags; // 0x14
-};
-struct FSceneView {
-    const FSceneViewFamily* Family; // 0x0
-};
-// what a primitive draws, owned by the rendering thread
-struct FPrimitiveSceneProxy {
-    virtual ~FPrimitiveSceneProxy() = default;
-};
-struct FParticleSystemSceneProxy : FPrimitiveSceneProxy {
-    explicit FParticleSystemSceneProxy(const UParticleSystemComponent* component); // 82589d90
-    void UpdateData(FParticleDynamicData* data); // 8258a758
-    void SetDynamicData(FParticleDynamicData* data); // 8258a820, on the rendering thread
-    FParticleDynamicData* DynamicData = nullptr;     // 0x124
-    FParticleDynamicData* LastDynamicData = nullptr; // 0x128
-    BYTE LODMethod = 0;                              // 0x15c
-    FLOAT PendingLODDistance = 0.f;                  // 0x160, from the camera
-};
+// the renderer's side of a component, UnParticleRender.h
+struct FSceneView;
+struct FPrimitiveSceneProxy;
+struct FParticleSystemSceneProxy;
 // the head of a primitive's scene info
 struct FParticleSceneInfoHead {
     FParticleSystemSceneProxy* Proxy; // 0x8
@@ -340,6 +592,20 @@ T* CastEmitterInstance(FEmitterInstance* instance)
 {
     return instance && instance->IsA(T::StaticType) ? static_cast<T*>(instance) : nullptr;
 }
+
+template<class Instance>
+FEmitterInstance* MakeInstance(UParticleEmitter* emitter, UParticleSystemComponent* component)
+{
+    FEmitterInstance* instance = new Instance;
+    instance->InitParameters(emitter, component);
+    return instance;
+}
+
+// the parameter of an actor that a module looks for, one is added when the component does not have the name
+void AddActorParameter(UParticleSystemComponent* component, FName name);
+
+// the material of a sprite emitter, the default one when it was not compiled for particles
+FMaterialInstance* GetSpriteMaterial(const UParticleEmitter* emitter, UBOOL bSelected);
 
 // a parameter value from the input range to the output range, mode is one of EDistributionParamMode
 FLOAT MapParameter(FLOAT value, BYTE mode, FLOAT minInput, FLOAT maxInput, FLOAT minOutput, FLOAT maxOutput);
@@ -400,6 +666,17 @@ auto BlendedValue(const Raw& current, const Raw& lower, FLOAT time, UObject* dat
     return BlendLOD(a, b, multiplier);
 }
 
+// takes a module that the instance runs itself out of a list
+template<class T>
+void RemoveFirst(TArray<T*>& modules, const UParticleModule* module)
+{
+    for (INT i = 0; i < modules.Num(); i++)
+        if (modules(i) == module) {
+            modules.Remove(i);
+            return;
+        }
+}
+AActor* FindActorParameter(const UParticleSystemComponent* component, FName name);
 inline FVector GetOrigin(const UPrimitiveComponent* component)
 {
     return MakeVector(component->LocalToWorld.WPlane.X, component->LocalToWorld.WPlane.Y, component->LocalToWorld.WPlane.Z);
@@ -453,11 +730,24 @@ FVector GetCylinderOffset(const FCylinderAxes& axes, FVector direction, FLOAT ra
 FVector PlaceParticle(FEmitterInstance* owner, UBOOL localSpace, FBaseParticle& particle, const FVector& start, const FVector& offset);
 
 FLinearColor MakeLinearColor(const FColor& color);
+FColor MakeColor(const FLinearColor& color); // 8232a960
+// hue, saturation and value from 0 to 255
+FLinearColor MakeColorFromHSV(BYTE hue, BYTE saturation, BYTE value); // 8238a6a0
 FColor MakeRandomColor(); // 8238a870
 
+// vertices or indices that are made for one picture
+struct FDynamicPrimitiveResource {
+    virtual ~FDynamicPrimitiveResource() = default; // 0x00, the draw interface deletes them after the picture
+    virtual void InitPrimitiveResource() = 0;       // 0x04
+};
 // drawing for the previews of the editor
 struct FPrimitiveDrawInterface {
+    const struct FSceneView* View = nullptr; // 0x04
+
+    // the draw interface owns the resource from here on
+    virtual void RegisterDynamicResource(FDynamicPrimitiveResource* resource) = 0;                                      // 0x08
     virtual void DrawLine(const FVector& start, const FVector& end, const FLinearColor& color, BYTE depthPriority) = 0; // 0x10
+    virtual void DrawMesh(const struct FMeshElement& mesh) = 0;                                                         // 0x18
 };
 // x and y are the unit vectors of the plane of the circle, z of the cylinder is its length
 void DrawWireCircle(FPrimitiveDrawInterface* pdi, const FVector& base, const FVector& x, const FVector& y, const FColor& color, FLOAT radius,
@@ -466,9 +756,9 @@ void DrawWireCylinder(FPrimitiveDrawInterface* pdi, const FVector& base, const F
                       const FColor& color, FLOAT radius, FLOAT halfHeight, INT sides, BYTE depthPriority);
 void DrawWireBox(FPrimitiveDrawInterface* pdi, const FBox& box, const FColor& color, BYTE depthPriority);
 void DrawWireStar(FPrimitiveDrawInterface* pdi, const FVector& position, FLOAT size, const FColor& color, BYTE depthPriority);
-
-// pushes the rigid body of a component, or of one of its bones, at a place in the world
-void AddImpulseToBody(UPrimitiveComponent* component, FName boneName, const FVector& impulse, const FVector& location);
+void DrawDashedLine(FPrimitiveDrawInterface* pdi, const FVector& start, const FVector& end, FColor color, FLOAT dashSize, BYTE depthPriority);
+void DrawDirectionalArrow(FPrimitiveDrawInterface* pdi, const FMatrix& arrowToWorld, FColor color, FLOAT length, FLOAT arrowSize, BYTE depthPriority);
+void DrawWireDiamond(FPrimitiveDrawInterface* pdi, const FMatrix& diamondToWorld, FLOAT size, const FColor& color);
 
 // the shortest turn between two unit vectors, and a turn as roll, pitch and yaw in degrees
 FQuat FindQuatBetween(const FVector& from, const FVector& to);

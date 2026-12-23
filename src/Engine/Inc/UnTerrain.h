@@ -17,13 +17,14 @@ public:
     ATerrain* Terrain = nullptr;     // 0x98
     FTerrainMaterialMask Mask;       // 0x9c
     TArray<FGuid> MaterialIds;       // 0xa8, the materials it was made from
+    TArray<const FMaterialInstance*> LayerInstances; // 0xb4, each only once
 
     UBOOL GetVectorValue(const FName& name, FLinearColor& value) const override; // 825ab410
     UBOOL GetScalarValue(const FName& name, FLOAT& value) const override; // 825ab4e0
     UBOOL GetTextureValue(const FName& name, const void*& value) const override; // 825ab590
     const FMaterial* GetMaterial() const override { return this; } // 824b94f8
 
-    INT CompileProperty(BYTE property, FMaterialCompiler* compiler) const override { NOT_DECOMPILED(0x825aac18); }
+    INT CompileProperty(BYTE property, FMaterialCompiler* compiler) const override; // 825aac18
     UBOOL IsTwoSided() const override { return 0; }
     UBOOL IsLightFunction() const override { return 0; }
     UBOOL IsWireframe() const override { return 0; }
@@ -35,6 +36,11 @@ public:
     BYTE GetLightingModel() const override { return MLM_Phong; }
     FLOAT GetOpacityMaskClipValue() const override { return 0.f; } // 825147c0
     FString GetFriendlyName() const override; // 825ab1f0
+
+    // 825ab870: takes the shaders that were loaded, or none when one of the materials was changed since
+    void InitLayerShaders();
+    void UpdateMaterialIds();    // 825aba30
+    void UpdateLayerInstances(); // 825abb60
 
 private:
     UMaterialInstance* GetLayerMaterial(INT layer) const;
@@ -48,8 +54,9 @@ struct FTerrainWeightedMaterial {
     INT Field10 = 0;
     INT Field14 = 0;
     UObject* Terrain = nullptr;     // 0x18
-    INT Field1C = 0;                // 0x1c
-    INT Field20[3]{};
+    UBOOL bHighlighted = 0;         // 0x1c
+    FColor HighlightColor{};        // 0x20
+    INT Field24[2]{};
     UTerrainMaterial* Material = nullptr; // 0x2c
 };
 FArchive& operator<<(FArchive& ar, FTerrainWeightedMaterial& material); // 824c4ee8

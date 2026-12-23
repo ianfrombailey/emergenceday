@@ -39,6 +39,15 @@ static UBOOL IsAlignedToVelocity(const UParticleEmitter* emitter)
     return static_cast<const UParticleSpriteEmitter*>(emitter)->ScreenAlignment == PSA_Velocity;
 }
 
+// 82464d00: empties its place in the component's list, the other instances keep theirs
+FParticleMeshEmitterInstance::~FParticleMeshEmitterInstance()
+{
+    if (Component && MeshComponentIndex >= 0 && MeshComponentIndex < Component->SMComponents.Num()) {
+        Component->SMComponents(MeshComponentIndex) = nullptr;
+        MeshComponentIndex = -1;
+    }
+}
+
 // 82464da0: the payload of rotations is used when a module or the alignment needs it
 void FParticleMeshEmitterInstance::InitParameters(UParticleEmitter* emitter, UParticleSystemComponent* component, UBOOL)
 {

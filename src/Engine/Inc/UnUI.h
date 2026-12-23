@@ -5,14 +5,20 @@
 #include "EngineEnums.h"
 #include "UnClass.h"
 
-// the other vtable of a widget that shows a value of a data store
-class IUIDataStoreSubscriber {
-public:
-    virtual UObject* GetUObjectInterface() = 0;                                          // 0x00
-    virtual void SetDataStoreBinding(const FString& markup, INT bindingIndex) = 0;       // 0x04
-    virtual FString GetDataStoreBinding(INT bindingIndex) const = 0;                     // 0x08
-    virtual UBOOL RefreshSubscriberValue(INT bindingIndex) = 0;                          // 0x0c
-};
+// PrivateFlags of a widget, constants of UIRoot
+constexpr BYTE PRIVATE_NotFocusable = 0x04;
+constexpr BYTE PRIVATE_ManagedStyle = 0x20; // its styles come from the widget that owns it
+
+// the same key in the same state is the same action
+inline bool operator==(const FInputKeyAction& a, const FInputKeyAction& b)
+{
+    return a.InputKeyName == b.InputKeyName && a.InputKeyState == b.InputKeyState;
+}
+
+// what IsUIActive looks for besides the scene for transient widgets
+constexpr DWORD SCENEFILTER_IncludeTransient = 0x01; // that scene alone does not count
+constexpr DWORD SCENEFILTER_InputProcessorOnly = 0x02;
+constexpr DWORD SCENEFILTER_PausersOnly = 0x04;
 
 // what a change of a property in the editor went through, from the object down to the property
 struct FEditPropertyChain {
@@ -92,3 +98,13 @@ FLOAT GetFaceExtent(const FUIScreenValue_Bounds& bounds, UUIScreenObject* owner,
 
 // the ui of the game's viewport, null without one
 UUIInteraction* GetUIController();
+UUIInteraction* GetDefaultUIController();
+
+// whether a script function is set and its object is alive. 822e3620
+UBOOL IsDelegateSet(const FScriptDelegate& delegate);
+
+// puts the face at a value of the type. 822f5858
+void SetFaceValue(FUIScreenValue_Bounds& bounds, UUIScreenObject* owner, FLOAT value, DWORD face, BYTE inputType);
+
+// the outline of a box. 82328420
+void DrawBox2D(class FCanvas* canvas, const FVector2D& start, const FVector2D& end, const FLinearColor& color);

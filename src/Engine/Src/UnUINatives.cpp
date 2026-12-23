@@ -1,7 +1,9 @@
 // script natives: they read their parameters and call the method.
 #include "EngineClasses.h"
 #include "UnClass.h"
+#include "EngineNames.h"
 #include "UnScript.h"
+#include "UnUI.h"
 
 // 8226a5c0
 void UUIComp_Event::execUnregisterInputEvents(FFrame& Stack, RESULT_DECL)
@@ -500,4 +502,309 @@ void UUIScrollFrame::execInsertChild(FFrame& Stack, RESULT_DECL)
     P_GET_UBOOL_OPTX(bRenameExisting, 1);
     P_FINISH;
     *static_cast<INT*>(Result) = InsertChild(newChild, insertIndex, bRenameExisting);
+}
+
+// 82269590
+void UUIScene::execIsSceneActive(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    const UUIInteraction* const controller = GetUIController();
+    const UGameUISceneClient* const client = controller ? controller->SceneClient : nullptr;
+    *static_cast<UBOOL*>(Result) = client && client->ActiveScenes.FindItem(this) != -1;
+}
+
+// 82269410
+void UUIScene::execSetSceneInputMode(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_BYTE(newInputMode);
+    P_FINISH;
+    const BYTE oldInputMode = SceneInputMode;
+    SceneInputMode = newInputMode;
+    if (oldInputMode != newInputMode)
+        ProcessEvent(FindFunctionChecked(ENGINE_CalculateInputMask), nullptr);
+}
+
+// 82266160
+void UUIInteraction::execPlayUISound(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_NAME(soundCueName);
+    P_GET_OPTX(INT, playerIndex, 0);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = PlayUISound(soundCueName, playerIndex);
+}
+
+// 82269500
+void UUIScene::execGetWorldInfo(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<class AWorldInfo**>(Result) = GetWorldInfo();
+}
+
+// 82269348
+void UUIScene::execGetPreviousScene(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_UBOOL_OPTX(bRequireMatchingPlayerOwner, 1);
+    P_FINISH;
+    *static_cast<class UUIScene**>(Result) = GetPreviousScene(bRequireMatchingPlayerOwner);
+}
+
+// 822692d8
+void UUIScene::execUnbindSubscribers(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    UnbindSubscribers();
+}
+
+// 82269218
+void UUIScene::execSaveSceneDataValues(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_UBOOL_OPTX(bUnbindSubscribers, 0);
+    P_FINISH;
+    SaveSceneDataValues(bUnbindSubscribers);
+}
+
+// 822691a8
+void UUIScene::execLoadSceneDataValues(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    LoadSceneDataValues();
+}
+
+// 82269128
+void UUIScene::execGetSceneDataStore(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<class USceneDataStore**>(Result) = GetSceneDataStore();
+}
+
+// 822690b8
+void UUIScene::execResolveScenePositions(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    ResolveScenePositions();
+}
+
+// 82269048
+void UUIScene::execRebuildDockingStack(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    RebuildDockingStack();
+}
+
+// 82266898
+void UUISceneClient::execChangeMouseCursor(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_NAME(cursorName);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = ChangeMouseCursor(cursorName);
+}
+
+// 822667b8
+void UUISceneClient::execSetMousePosition(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(newMouseX);
+    P_GET_INT(newMouseY);
+    P_FINISH;
+    SetMousePosition(newMouseX, newMouseY);
+}
+
+// 82266708
+void UUISceneClient::execCloseScene(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UUIScene, scene);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = CloseScene(scene);
+}
+
+// 82270900
+void UUICheckbox::execSetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_UBOOL(bShouldBeChecked);
+    P_GET_OPTX(INT, playerIndex, -1);
+    P_FINISH;
+    SetValue(bShouldBeChecked, playerIndex);
+}
+
+// 8226d608
+void UUIDataStore_OnlineGameSearch::execBuildSearchResults(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    BuildSearchResults();
+}
+
+// 8226d608
+void UUIDataStore_OnlineStats::execSortResultsByRank(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    SortResultsByRank();
+}
+
+// 82271980
+void UUIEditBox::execDeleteCharacter(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OPTX(INT, playerIndex, -1);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = DeleteCharacter(playerIndex);
+}
+
+// 82271740
+void UUIEditBox::execSetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STR(newText);
+    P_GET_OPTX(INT, playerIndex, -1);
+    P_FINISH;
+    SetValue(newText, playerIndex);
+}
+
+// 822720d8
+void UUILabel::execSetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STR(newText);
+    P_FINISH;
+    SetValue(newText);
+}
+
+// 82270c88
+void UUILabelButton::execSetTextAlignment(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_BYTE(horizontal);
+    P_GET_BYTE(vertical);
+    P_FINISH;
+    SetTextAlignment(horizontal, vertical);
+}
+
+// 82272c88
+void UUIList::execCanSelectElement(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(elementIndex);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = CanSelectElement(elementIndex);
+}
+
+// 82272be0
+void UUIList::execIsElementEnabled(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(elementIndex);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = IsElementEnabled(elementIndex);
+}
+
+// 82272ad0
+void UUIList::execSetTopIndex(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(newTopIndex);
+    P_GET_UBOOL_OPTX(bClampValue, 1);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SetTopIndex(newTopIndex, bClampValue);
+}
+
+// 82272970
+void UUIList::execSetIndex(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_INT(newIndex);
+    P_GET_UBOOL_OPTX(bClampValue, 1);
+    P_GET_UBOOL_OPTX(bSkipNotification, 0);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SetIndex(newIndex, bClampValue, bSkipNotification);
+}
+
+// 82272410
+void UUIList::execGetItemCount(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<INT*>(Result) = GetItemCount();
+}
+
+// 82272308
+void UUIList::execScrollVertical(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_FLOAT(positionChange);
+    P_GET_UBOOL_OPTX(bPositionMaxed, 0);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = ScrollVertical(positionChange, bPositionMaxed);
+}
+
+// 82271e70
+void UUINumericEditBox::execSetNumericValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_FLOAT(newValue);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SetNumericValue(newValue);
+}
+
+// 82271d88
+void UUINumericEditBox::execDecrementValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UUINumericEditBoxButton, sender);
+    P_GET_OPTX(INT, playerIndex, -1);
+    P_FINISH;
+    DecrementValue(sender, playerIndex);
+}
+
+// 82271ca0
+void UUINumericEditBox::execIncrementValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UUINumericEditBoxButton, sender);
+    P_GET_OPTX(INT, playerIndex, -1);
+    P_FINISH;
+    IncrementValue(sender, playerIndex);
+}
+
+// 82273f40
+void UUIProgressBar::execGetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_UBOOL_OPTX(bPercentageValue, 0);
+    P_FINISH;
+    *static_cast<FLOAT*>(Result) = GetValue(bPercentageValue);
+}
+
+// 82272e80
+void UUIProgressBar::execSetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_FLOAT(newValue);
+    P_GET_UBOOL_OPTX(bPercentageValue, 0);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SetValue(newValue, bPercentageValue);
+}
+
+// 82273f40
+void UUISlider::execGetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_UBOOL_OPTX(bPercentageValue, 0);
+    P_FINISH;
+    *static_cast<FLOAT*>(Result) = GetValue(bPercentageValue);
+}
+
+// 82273e38
+void UUISlider::execSetValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_FLOAT(newValue);
+    P_GET_UBOOL_OPTX(bPercentageValue, 0);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SetValue(newValue, bPercentageValue);
+}
+
+// 82274630
+void UUISequence::execGetOwner(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<class UUIScreenObject**>(Result) = GetOwner();
+}
+
+// 822749a0
+void UUIStateSequence::execGetOwnerState(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<class UUIState**>(Result) = GetOwnerState();
+}
+
+// 82268920
+void UUIObject::execSetDockTarget(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_BYTE(sourceFace);
+    P_GET_OBJECT(UUIScreenObject, target);
+    P_GET_BYTE(targetFace);
+    P_GET_OPTX(FLOAT, padding, 0.f);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = SetDockTarget(sourceFace, target, targetFace, padding);
 }

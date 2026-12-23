@@ -2,6 +2,9 @@
 #include "UnMaterial.h"
 #include "UnLinker.h"
 #include "UnRenderResource.h"
+#include "UnNames.h"
+#include "UnMisc.h"
+#include <cstring>
 
 IMPLEMENT_CLASS(UShaderCache)
 
@@ -10,13 +13,15 @@ FVertexFactoryType* FVertexFactoryType::List;
 TMap<FGuid, FMaterialShaderMap*> FMaterialShaderMap::GIdToMaterialShaderMap[NumShaderPlatforms];
 static FShaderMap* GGlobalShaderMap[NumShaderPlatforms]; // 82bfa978
 
-FShaderType::FShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)())
-    : Name(name), MinPackageVersion(minPackageVersion), ConstructSerializedInstance(construct), Next(List)
+FShaderType::FShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)(), FShader* (*constructCompiled)(const FCompiledShaderInitializer&))
+    : Name(name), MinPackageVersion(minPackageVersion), ConstructSerializedInstance(construct), ConstructCompiledInstance(constructCompiled), Next(List)
 {
     List = this;
 }
-FVertexFactoryType::FVertexFactoryType(const TCHAR* name, INT minPackageVersion, UBOOL usedWithMaterials, FShouldCache shouldCache)
-    : Name(name), bUsedWithMaterials(usedWithMaterials), ShouldCache(shouldCache), MinPackageVersion(minPackageVersion), Next(List)
+FVertexFactoryType::FVertexFactoryType(const TCHAR* name, const TCHAR* shaderFilename, UBOOL usedWithMaterials, UBOOL supportsStaticLighting,
+                                       FConstruct construct, FShouldCache shouldCache, INT minPackageVersion)
+    : Name(name), ShaderFilename(shaderFilename), bUsedWithMaterials(usedWithMaterials), bSupportsStaticLighting(supportsStaticLighting),
+      ConstructShaderParameters(construct), ShouldCache(shouldCache), MinPackageVersion(minPackageVersion), Next(List)
 {
     List = this;
 }
@@ -302,4 +307,133 @@ void FMaterialShaderMap::BeginInit()
     BeginInitShaders(Shaders);
     for (INT i = 0; i < MeshShaderMaps.Num(); i++)
         BeginInitShaders(MeshShaderMaps(i).Shaders);
+}
+
+// 82535c20: an optional value may be missing, for the others the original does not complain either
+void FShaderParameter::Bind(const FShaderParameterMap& map, const TCHAR* name, UBOOL)
+{
+    if (const auto* allocation = map.Allocations.Find(FString(name))) {
+        BaseIndex = allocation->BaseIndex;
+        NumRegisters = allocation->NumRegisters;
+    }
+}
+// 82535cb8
+FArchive& operator<<(FArchive& ar, FShaderParameter& parameter) { return ar << parameter.BaseIndex << parameter.NumRegisters; }
+
+// a shader is given to the device when it is used for the first time
+void SetVertexShaderValue(FCommandContextRHI* context, FShader* shader, const FShaderParameter& parameter, const FLOAT* values, INT count)
+{
+    if (!shader->bInitialized)
+        shader->Init();
+    if (parameter.IsBound())
+        RHISetVertexShaderConstants(context, parameter.BaseIndex, values, count);
+}
+
+DWORD MemCrc(const void* data, INT size)
+{
+    const BYTE* bytes = static_cast<const BYTE*>(data);
+    DWORD crc = ~0u;
+    for (INT i = 0; i < size; i++)
+        crc = GCRCTable[bytes[i] ^ crc >> 24] ^ crc << 8;
+    return ~crc;
+}
+
+// the numbers in the code are big endian as the compiler for the console wrote them
+static DWORD ReadCodeWord(const TArray<BYTE>& code, INT index)
+{
+    const BYTE* bytes = &code(index * 4);
+    return static_cast<DWORD>(bytes[0]) << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3];
+}
+FRHIShader::FRHIShader(const TArray<BYTE>& code)
+{
+    const DWORD headerSize = ReadCodeWord(code, 1);
+    const DWORD microcodeSize = ReadCodeWord(code, 2);
+    Header.AddZeroed(headerSize);
+    std::memcpy(Header.GetData(), code.GetData(), headerSize);
+    Microcode.AddZeroed(microcodeSize);
+    std::memcpy(Microcode.GetData(), code.GetData() + headerSize, microcodeSize);
+}
+
+void FShaderType::RegisterShader(FShader* shader)
+{
+    ShaderIdMap.Set(shader->Id, shader);
+    shader->CodeMapEntry = ShaderCodeMap.emplace(MemCrc(shader->Code.GetData(), shader->Code.Num()), shader); // 82537520
+}
+void FShaderType::DeregisterShader(FShader* shader)
+{
+    ShaderIdMap.Remove(shader->Id);            // 82537440
+    ShaderCodeMap.erase(shader->CodeMapEntry); // 82537688
+}
+
+// 825360a8
+FShader::FShader(const FCompiledShaderInitializer& initializer)
+    : Code(initializer.Code), Frequency(initializer.Frequency), Platform(initializer.Platform), Type(initializer.Type), Id(appCreateGuid()),
+      NumInstructions(initializer.NumInstructions)
+{
+    Type->RegisterShader(this);
+}
+// 825362d8
+void FShader::Serialize(FArchive& ar)
+{
+    BYTE platform = static_cast<BYTE>(Platform);
+    BYTE frequency = static_cast<BYTE>(Frequency);
+    ar << platform << frequency;
+    Platform = static_cast<EShaderPlatform>(platform & 3);
+    Frequency = static_cast<EShaderFrequency>(frequency & 1);
+    ar << Code << Id << Type;
+    if (ar.ArIsLoading)
+        Type->RegisterShader(this);
+    if (ar.ArVer > 0x136)
+        ar << NumInstructions;
+}
+// 825363c0: only shaders for this console go to the device
+void FShader::InitRHI()
+{
+    if (Platform != SP_XBOXD3D)
+        return;
+    if (Frequency == SF_Vertex)
+        VertexShaderRHI = new FRHIVertexShader(Code);
+    else
+        PixelShaderRHI = new FRHIPixelShader(Code);
+    Code.Empty();
+}
+// 82536530
+void FShader::ReleaseRHI()
+{
+    VertexShaderRHI = nullptr;
+    PixelShaderRHI = nullptr;
+}
+// 82536238
+FRHIVertexShader* FShader::GetVertexShader()
+{
+    if (!bInitialized)
+        Init();
+    return VertexShaderRHI.Reference;
+}
+// 82536288
+FRHIPixelShader* FShader::GetPixelShader()
+{
+    if (!bInitialized)
+        Init();
+    return PixelShaderRHI.Reference;
+}
+// 825365f0: the render thread may still use the shader, it is deleted when that is past it
+void FShader::Release(INT count)
+{
+    if (NumRefs -= count)
+        return;
+    Type->DeregisterShader(this);
+    if (Platform == SP_XBOXD3D)
+        BeginReleaseResource(this);
+    BeginCleanup(this);
+}
+// 82536670
+void FShader::FinishCleanup() { delete this; }
+
+// 8251ab50, 82222350
+void RHISetVertexShaderConstants(FCommandContextRHI* context, WORD baseIndex, const FLOAT* values, INT count)
+{
+    std::memcpy(context->VertexShaderConstants[baseIndex], values, count * sizeof(context->VertexShaderConstants[0]));
+    for (INT i = baseIndex >> 2; i <= (baseIndex + count - 1) >> 2; i++)
+        context->DirtyVertexConstants |= 0x8000000000000000ull >> i;
 }

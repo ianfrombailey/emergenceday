@@ -298,7 +298,7 @@ public:
     UMaterial* Material;  // 0x8c
 
     explicit FMaterialResource(UMaterial* material) : Material(material) {}
-    INT CompileProperty(BYTE property, FMaterialCompiler* compiler) const override { NOT_DECOMPILED(0x8252ab08); }
+    INT CompileProperty(BYTE property, FMaterialCompiler* compiler) const override; // 8252ab08
     UBOOL IsTwoSided() const override { return Material->TwoSided; }                           // 825025c0
     UBOOL IsLightFunction() const override { return Material->bUsedAsLightFunction; }          // 825025e0
     UBOOL IsWireframe() const override { return Material->Wireframe; }                         // 825025d0

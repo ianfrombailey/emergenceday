@@ -1,4 +1,5 @@
 // the name table.
+#include "CoreClasses.h"
 #include "UnNames.h"
 #include "UnOutputDevice.h"
 
@@ -138,6 +139,16 @@ DWORD appStrihash(const TCHAR* text)
         hash = (hash >> 8) ^ GCRCTable[(hash ^ (c >> 8)) & 255];
     }
     return hash;
+}
+
+// 82363218
+DWORD GetTypeHash(const FGuid& guid)
+{
+    const BYTE* const bytes = reinterpret_cast<const BYTE*>(&guid);
+    DWORD crc = ~0u;
+    for (size_t i = 0; i < sizeof(FGuid); i++)
+        crc = (crc << 8) ^ GCRCTable[(crc >> 24) ^ bytes[i]];
+    return ~crc;
 }
 
 // 8232bd48

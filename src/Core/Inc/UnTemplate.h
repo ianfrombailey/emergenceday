@@ -186,6 +186,8 @@ struct FString : TArray<TCHAR> {
     FString Reverse() const;
     // where find starts, or -1
     INT InStr(const TCHAR* find, UBOOL fromRight = 0, UBOOL ignoreCase = 0) const;
+    // the parts in front of and behind separator. nothing changes when it is not there.
+    UBOOL Split(const FString& separator, FString* left, FString* right, UBOOL fromRight = 0) const; // 822c87a0
 };
 
 // a set that takes and gives back single elements. it walks from the newest to the oldest.

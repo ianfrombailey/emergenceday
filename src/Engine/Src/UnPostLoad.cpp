@@ -152,18 +152,6 @@ void UUIComp_ListPresenter::PostLoad()
     ListItemOverlayCoordinates[2] = SelectionOverlayCoordinates;
 }
 
-// 822f5078: false when the value does not fit into the range
-static UBOOL SetCurrentValue(FUIRangeData& range, FLOAT value)
-{
-    if (range.MinValue < range.MaxValue)
-        value = std::clamp(value, range.MinValue, range.MaxValue);
-    if (range.bIntRange)
-        value = std::floor(value + 0.5f);
-    if (value < range.MinValue || value > range.MaxValue)
-        return 0;
-    range.CurrentValue = value;
-    return 1;
-}
 void UUISlider::PostLoad()
 {
     Super::PostLoad();
@@ -173,7 +161,7 @@ void UUISlider::PostLoad()
     SliderValue.MaxValue = MaxValue;
     SliderValue.NudgeValue = NudgeValue;
     SliderValue.bIntRange = bIntValuesOnly;
-    SetCurrentValue(SliderValue, CurrentValue);
+    SliderValue.SetCurrentValue(CurrentValue);
     MinValue = MaxValue = NudgeValue = CurrentValue = 0.f;
     bIntValuesOnly = 0;
 }

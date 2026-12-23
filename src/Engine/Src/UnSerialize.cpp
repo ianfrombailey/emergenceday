@@ -5,14 +5,6 @@
 #include "UnLinker.h"
 #include "UnMap.h"
 
-DWORD GetTypeHash(const FGuid& guid) // 82363218
-{
-    DWORD crc = ~0u;
-    const BYTE* bytes = reinterpret_cast<const BYTE*>(&guid);
-    for (INT i = 0; i < static_cast<INT>(sizeof(guid)); i++)
-        crc = (crc << 8) ^ GCRCTable[(crc >> 24) ^ bytes[i]];
-    return ~crc;
-}
 bool operator==(const FGuid& a, const FGuid& b) { return a.A == b.A && a.B == b.B && a.C == b.C && a.D == b.D; }
 
 static FArchive& operator<<(FArchive& ar, FUIMouseCursor& cursor) // in 82363028

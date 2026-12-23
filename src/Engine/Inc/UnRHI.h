@@ -15,23 +15,90 @@ public:
             delete this;
     }
 };
-struct FRHITexture : FRHIResource {};
-struct FRHITexture2D : FRHITexture {
-    void* Resource = nullptr; // 0x08, of the device
-    DWORD Flags = 0;          // 0x14
+// a picture with its mips, whole faces one after another. the console tiles it and packs the small mips into one block of 32 by 32.
+struct FRHITexture : FRHIResource {
+    DWORD SizeX = 0;
+    DWORD SizeY = 0;
+    DWORD NumMips = 0;
+    DWORD DeviceFormat = 0;
+    BYTE Format = 0;
+    DWORD Flags = 0; // 0x14
+    TArray<BYTE> Data; // 0x0c
+
+    void Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags, DWORD numFaces);
+    // where a mip of a face starts and the bytes of a row of blocks
+    BYTE* GetMip(DWORD face, DWORD mip, DWORD& stride);
 };
-struct FRHITextureCube : FRHITexture {
-    void* Resource = nullptr; // 0x08
-    DWORD Flags = 0;          // 0x14
+struct FRHITexture2D : FRHITexture {};
+struct FRHITextureCube : FRHITexture {};
+struct FRHISamplerState : FRHIResource {
+    DWORD MagFilter = 0; // 0x04
+    DWORD MinFilter = 0; // 0x08, 4 is anisotropic
+    DWORD MipFilter = 0; // 0x0c
+    DWORD AddressU = 0;  // 0x10
+    DWORD AddressV = 0;  // 0x14
+    DWORD AddressW = 0;  // 0x18
 };
-struct FRHISamplerState : FRHIResource {};
-struct FRHISurface : FRHIResource {};
+// the states hold what the registers of the device take
+struct FRHIBlendState : FRHIResource {
+    UBOOL AlphaBlendEnable = 0;         // 0x04
+    DWORD BlendOp = 0;                  // 0x08
+    DWORD SrcBlend = 0;                 // 0x0c
+    DWORD DestBlend = 0;                // 0x10
+    UBOOL SeparateAlphaBlendEnable = 0; // 0x14
+    DWORD BlendOpAlpha = 0;             // 0x18
+    DWORD SrcBlendAlpha = 0;            // 0x1c
+    DWORD DestBlendAlpha = 0;           // 0x20
+    UBOOL AlphaTestEnable = 0;          // 0x24
+    DWORD AlphaFunc = 0;                // 0x28
+    DWORD AlphaRef = 0;                 // 0x2c
+};
+struct FRHIDepthState : FRHIResource {
+    UBOOL ZEnable = 0;      // 0x04
+    UBOOL ZWriteEnable = 0; // 0x08
+    DWORD ZFunc = 0;        // 0x0c
+};
+struct FRHIRasterizerState : FRHIResource {
+    DWORD FillMode = 0;             // 0x04
+    DWORD CullMode = 0;             // 0x08
+    FLOAT DepthBias = 0.f;          // 0x0c
+    FLOAT SlopeScaleDepthBias = 0.f; // 0x10
+};
 
 using FTextureRHIRef = TRefCountPtr<FRHITexture>;
 using FTexture2DRHIRef = TRefCountPtr<FRHITexture2D>;
 using FTextureCubeRHIRef = TRefCountPtr<FRHITextureCube>;
 using FSamplerStateRHIRef = TRefCountPtr<FRHISamplerState>;
+using FBlendStateRHIRef = TRefCountPtr<FRHIBlendState>;
+using FDepthStateRHIRef = TRefCountPtr<FRHIDepthState>;
+using FRasterizerStateRHIRef = TRefCountPtr<FRHIRasterizerState>;
 
+// where a surface lies in the memory of the graphics chip, in tiles of 5120 bytes
+struct FSurfaceParameters {
+    DWORD Base = 0;             // 0x00
+    DWORD HierarchicalZBase = 0; // 0x04
+    INT ColorExpBias = 0;       // 0x08, the values are divided by this power of two
+    DWORD HiStencilFormat = 0;  // 0x0c
+};
+struct FRHISurface : FRHIResource {
+    DWORD SizeX;
+    DWORD SizeY;
+    DWORD DeviceFormat;
+    FSurfaceParameters Parameters;
+
+    FRHISurface(DWORD sizeX, DWORD sizeY, DWORD deviceFormat, const FSurfaceParameters& parameters)
+        : SizeX(sizeX), SizeY(sizeY), DeviceFormat(deviceFormat), Parameters(parameters) {}
+};
+// a surface and the texture it is copied to when it is done
+struct FSurfaceRHIRef {
+    TRefCountPtr<FRHISurface> Surface;      // 0x00
+    FTexture2DRHIRef ResolveTarget2D;       // 0x04
+    FTextureCubeRHIRef ResolveTargetCube;   // 0x08
+    FSurfaceParameters Parameters;          // 0x0c
+
+    FSurfaceRHIRef() = default;
+    FSurfaceRHIRef(const FTexture2DRHIRef& target, FRHISurface* surface, const FSurfaceParameters& parameters); // 825a9f68
+};
 enum ETextureCreateFlags : DWORD {
     TexCreate_SRGB = 1,
     TexCreate_ResolveTargetable = 2, // has no mip tail and lies in memory of its own
@@ -45,6 +112,38 @@ struct FSamplerStateInitializer {
     ESamplerAddressMode AddressW;
 };
 
+enum ERasterizerFillMode { FM_Point, FM_Wireframe, FM_Solid };
+enum ERasterizerCullMode { CM_None, CM_CW, CM_CCW };
+struct FRasterizerStateInitializerRHI {
+    ERasterizerFillMode FillMode = FM_Solid;
+    ERasterizerCullMode CullMode = CM_None;
+    FLOAT DepthBias = 0.f; // the console leaves it out
+    FLOAT SlopeScaleDepthBias = 0.f;
+};
+enum ECompareFunction { CF_Less, CF_LessEqual, CF_Greater, CF_GreaterEqual, CF_Equal, CF_NotEqual, CF_Never, CF_Always };
+struct FDepthStateInitializerRHI {
+    UBOOL bEnableDepthWrite = 1;
+    ECompareFunction DepthTest = CF_LessEqual;
+};
+enum EBlendOperation { BO_Add, BO_Subtract, BO_Min, BO_Max };
+enum EBlendFactor {
+    BF_Zero, BF_One, BF_SourceColor, BF_InverseSourceColor, BF_SourceAlpha, BF_InverseSourceAlpha,
+    BF_DestAlpha, BF_InverseDestAlpha, BF_DestColor, BF_InverseDestColor,
+};
+struct FBlendStateInitializerRHI {
+    EBlendOperation ColorBlendOperation = BO_Add;
+    EBlendFactor ColorSourceBlendFactor = BF_One;
+    EBlendFactor ColorDestBlendFactor = BF_Zero;
+    EBlendOperation AlphaBlendOperation = BO_Add;
+    EBlendFactor AlphaSourceBlendFactor = BF_One;
+    EBlendFactor AlphaDestBlendFactor = BF_Zero;
+    ECompareFunction AlphaTest = CF_Always;
+    BYTE AlphaRef = 255;
+};
+enum EPrimitiveType { PT_TriangleList, PT_TriangleFan, PT_TriangleStrip, PT_LineList, PT_QuadList };
+
+extern UBOOL GInvertZ; // 82bfa554, near is 1 and far 0 in the depth buffer
+
 FTexture2DRHIRef RHICreateTexture2D(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags); // 8257a9c8
 void* RHILockTexture2D(FRHITexture2D* texture, DWORD mip, UBOOL write, DWORD& stride);                   // 8257ac98
 void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD mip); // in each caller on the console: writes the cache back
@@ -52,6 +151,9 @@ FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, 
 void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride); // 8257b080
 void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip);
 FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializer& initializer);                  // 8257baa8
+FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& initializer);      // 8257bc38
+FDepthStateRHIRef RHICreateDepthState(const FDepthStateInitializerRHI& initializer);                    // 8257be88
+FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& initializer);                    // 8257c178
 // where a mip lies in the memory of a texture
 void* RHIGetTexture2DMipAddress(FRHITexture2D* texture, DWORD mip);
 

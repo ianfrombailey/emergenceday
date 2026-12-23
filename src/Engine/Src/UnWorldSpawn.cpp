@@ -6,12 +6,8 @@
 
 UBOOL GIsAssociatingLevel = 0; // 82bf7a9c, while a level is put into the world
 
-void NetDriverActorDestroyed(UNetDriver* driver, AActor* actor); // slot 0xec
-BYTE NetConnectionState(UNetConnection* connection);
-void CloseChannel(UChannel* channel); // slot 0xd0
 UBOOL TermRBBody(URB_BodyInstance* body, void* scene); // 8245a988
 
-constexpr BYTE USOCK_Closed = 1;
 constexpr BYTE TICK_PostAsync = 2; // after the rigid bodies have moved
 
 static UBOOL HasBegunPlay(const UWorld* world) { return world->PersistentLevel->Actors.Num() && world->GetWorldInfo()->bBegunPlay; }
@@ -143,9 +139,9 @@ UBOOL UWorld::DestroyActor(AActor* actor, UBOOL bNetForce, UBOOL bShouldModifyLe
         // a player on the network goes when its connection is closed
         if (APlayerController* const controller = actor->GetAPlayerController()) {
             if (UNetConnection* const connection = Cast<UNetConnection>(controller->Player)) {
-                if (connection->Channels[0] && NetConnectionState(connection) != USOCK_Closed) {
+                if (connection->Channels[0] && connection->State != USOCK_Closed) {
                     controller->bPendingDestroy = 1;
-                    CloseChannel(connection->Channels[0]);
+                    connection->Channels[0]->Close();
                 }
                 return 0;
             }
@@ -199,7 +195,7 @@ UBOOL UWorld::DestroyActor(AActor* actor, UBOOL bNetForce, UBOOL bShouldModifyLe
     }
 
     if (NetDriver)
-        NetDriverActorDestroyed(NetDriver, actor);
+        NetDriver->NotifyActorDestroyed(actor);
     RemoveActor(actor, 1);
     actor->bDeleteMe = 1;
     actor->MarkPackageDirty();

@@ -4,6 +4,7 @@
 #include "UnMisc.h"
 #include "UnModel.h"
 #include "UnNavigation.h"
+#include "UnOutputDevice.h"
 #include "UnScript.h"
 
 constexpr DWORD CLASS_Placeable = 0x200;
@@ -565,6 +566,47 @@ UBOOL ALadder::CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance)
     return !(ladder && MyLadder == ladder->MyLadder) && Super::CanConnectTo(nav, bCheckDistance);
 }
 
+static UReachSpec* NewLiftPath(ALiftCenter* center, ANavigationPoint* start, ANavigationPoint* end, const FVector& size)
+{
+    constexpr INT LiftDistance = 500;
+    UReachSpec* const spec = NewReachSpec<UReachSpec>(center, UAdvancedReachSpec::StaticClass());
+    spec->CollisionRadius = static_cast<INT>(size.X);
+    spec->CollisionHeight = static_cast<INT>(size.Y);
+    spec->Start = start;
+    spec->End.Nav = end;
+    spec->Distance = LiftDistance;
+    return spec;
+}
+
+// 823ad358: to every exit and back, a lift center has no other paths
+void ALiftCenter::AddReachSpecs(AScout* scout, UBOOL bOnlyChanged)
+{
+    bPathsChanged = bPathsChanged || !bOnlyChanged;
+    FindBase();
+    MyLift = Cast<AInterpActor>(Base);
+    if (MyLift && MyLift->GetOutermost() != GetOutermost())
+        MyLift = nullptr;
+    if (MyLift)
+        MyLift->MyMarker = this;
+    else
+        GWarn->MapCheck_Add(MCTYPE_WARNING, this, TEXT("LiftCenter not based on an InterpActor"), MCACTION_NONE, TEXT("NeedInterpActorBase"));
+
+    const FVector size = scout->GetSize(FName(TEXT("Max"), FNAME_Find));
+    INT numExits = 0;
+    for (ANavigationPoint* nav = GWorld->GetWorldInfo()->NavigationPointList; nav; nav = nav->nextNavigationPoint) {
+        ALiftExit* const exit = Cast<ALiftExit>(nav);
+        if (!exit || exit->bDeleteMe || exit->MyLiftCenter != this || (bOnlyChanged && !bPathsChanged && !exit->bPathsChanged)
+            || exit->GetOutermost() != GetOutermost())
+            continue;
+        numExits++;
+        PathList.AddItem(NewLiftPath(this, this, exit, size));
+        if (!exit->bExitOnly)
+            exit->PathList.AddItem(NewLiftPath(this, exit, this, size));
+    }
+    if (numExits == 0)
+        GWarn->MapCheck_Add(MCTYPE_ERROR, this, TEXT("No LiftExits associated with this LiftCenter"), MCACTION_NONE, TEXT("NoLiftExit"));
+}
+
 // 823a4bd8: the points of one ladder are connected through it
 void ALadder::AddReachSpecs(AScout* scout, UBOOL bOnlyChanged)
 {
@@ -686,6 +728,107 @@ void ANavigationPoint::FindBase()
         GoodSprite->HiddenEditor = 0;
     if (BadSprite)
         BadSprite->HiddenEditor = 1;
+}
+
+// the lifts are only solid while the paths are built
+static void SetPathTempCollision(UBOOL bCollide)
+{
+    for (FActorIterator it; it; ++it)
+        if (AInterpActor* const mover = Cast<AInterpActor>(*it))
+            if (!mover->bDeleteMe && mover->bPathTemp)
+                mover->SetCollision(bCollide, mover->bBlockActors, mover->bIgnoreEncroachers);
+}
+
+// 823acc60: puts the point on the lift below it, only in the editor
+void ALiftCenter::FindBase()
+{
+    if (HasBegunPlay())
+        return;
+    SetZone(1, 1);
+    SetPathTempCollision(1);
+
+    AScout* const scout = GetScout();
+    FVector extent = scout->GetSize(FName(TEXT("Human"), FNAME_Find));
+    extent = MakeVector(extent.X, extent.X, 1.f);
+    if (CylinderComponent->CollisionRadius < extent.X)
+        extent.X = extent.Y = CylinderComponent->CollisionRadius;
+    // the trace with the size of a pawn overwrites the one of the line
+    const FVector end = MakeVector(Location.X, Location.Y, Location.Z - CylinderComponent->CollisionHeight * 2.f);
+    FCheckResult hit;
+    GWorld->SingleLineCheck(hit, scout, end, Location, TRACE_AllBlocking);
+    GWorld->SingleLineCheck(hit, scout, end, Location, TRACE_AllBlocking, extent);
+    AActor* floor = hit.Actor;
+    if (floor) {
+        if (hit.Normal.Z > scout->WalkableFloorZ)
+            GWorld->FarMoveActor(this, MakeVector(hit.Location.X, hit.Location.Y, hit.Location.Z + (CylinderComponent->CollisionHeight - 1.f)), 0, 1);
+        else
+            floor = nullptr;
+    }
+    SetBase(floor, hit.Normal);
+    SetPathTempCollision(0);
+}
+
+// halves the step until the largest box that fits is found, along one axis up to a limit
+static void FitExtent(const FVector& location, FVector& extent, FVector& step, FLOAT FVector::*axis, FLOAT limit)
+{
+    FCheckResult hit;
+    while (step.*axis > 2.f) {
+        if (GWorld->EncroachingWorldGeometry(hit, location, extent))
+            extent = extent - step;
+        else if (extent.*axis < limit)
+            extent = extent + step;
+        else
+            step.*axis = 0.f;
+        step = step * 0.5f;
+    }
+}
+
+// 823adf78: grows or shrinks the cylinder to the free room around the point
+void AVolumePathNode::InitForPathFinding()
+{
+    FLOAT& radius = CylinderComponent->CollisionRadius;
+    FLOAT& height = CylinderComponent->CollisionHeight;
+    const auto clip = [this](FLOAT& size, FLOAT x, FLOAT y, FLOAT z) {
+        FCheckResult hit;
+        GWorld->SingleLineCheck(hit, this, Location + MakeVector(x * size, y * size, z * size), Location, TRACE_World);
+        if (hit.Actor)
+            size *= hit.Time;
+    };
+    clip(height, 0.f, 0.f, -1.f);
+    clip(height, 0.f, 0.f, 1.f);
+    const FLOAT clearHeight = height;
+    clip(radius, -1.f, 0.f, 0.f);
+    clip(radius, 1.f, 0.f, 0.f);
+    clip(radius, 0.f, -1.f, 0.f);
+    clip(radius, 0.f, 1.f, 0.f);
+
+    // a cube first
+    FVector extent = MakeVector(radius, radius, radius);
+    FVector step = extent * 0.5f;
+    FitExtent(Location, extent, step, &FVector::X, radius);
+    const FLOAT cube = extent.X - step.X - 2.f;
+    if (cube < 2.f) {
+        radius = 2.f;
+        height = 2.f;
+        return;
+    }
+    radius = cube;
+    height = cube;
+
+    // then the height, when there is room over the cube
+    FCheckResult hit;
+    if (!GWorld->EncroachingWorldGeometry(hit, Location, MakeVector(radius, radius, height + 4.f))) {
+        extent = MakeVector(radius, radius, clearHeight);
+        step = MakeVector(0.f, 0.f, clearHeight * 0.5f);
+        FitExtent(Location, extent, step, &FVector::Z, clearHeight);
+        height = extent.Z;
+    }
+
+    // and the width at that height
+    extent = MakeVector(radius * 4.f, radius * 4.f, height);
+    step = MakeVector(radius * 2.f, radius * 2.f, 0.f);
+    FitExtent(Location, extent, step, &FVector::X, radius * 6.f);
+    radius = extent.X;
 }
 
 // 823a5238

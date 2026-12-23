@@ -53,6 +53,7 @@ FLOAT RandomDestinationWeight(ANavigationPoint* nav, APawn* seeker, FLOAT bestWe
 inline FLOAT SizeSquared(const FVector& v) { return v.X * v.X + v.Y * v.Y + v.Z * v.Z; }
 inline FLOAT Square(FLOAT f) { return f * f; }
 inline FLOAT appFrand() { return appRand() * (1.f / 32767.f); }
+void PropagatePropertyChange(UObject* object, UProperty* property, INT offset); // tells the object propagator, 82bbdeb0
 inline FVector RotatorVector(const FRotator& r) { return TransformNormal(MakeRotationMatrix(r), MakeVector(1.f, 0.f, 0.f)); }
 
 // FVector::Normalize 82194768: leaves a vector that is too short as it is
@@ -121,6 +122,13 @@ void InsertItem(TArray<T>& array, INT index, const T& item)
         array(i) = array(i - 1);
     array(index) = value;
 }
+
+// one of the two sides of a hit between bodies
+struct FRigidBodyCollisionInfo {
+    AActor* Actor;
+    UPrimitiveComponent* Component;
+};
+void AddImpulseToInstance(const FVector& impulse, const FVector& position, UBOOL bVelChange, URB_BodyInstance* body); // 82415400
 
 extern UBOOL GIsAssociatingLevel; // 82bf7a9c
 

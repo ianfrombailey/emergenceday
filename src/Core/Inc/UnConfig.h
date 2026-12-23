@@ -84,9 +84,9 @@ public:
     virtual void Dump(FOutputDevice& out);                                                                      // 0x88
     virtual void ShowMemoryUsage(FOutputDevice& out);                                                           // 0x8c
 
-private:
     FConfigFile* Find(const TCHAR* file, UBOOL create);
 
+private:
     TMap<FString, FConfigFile> Files; // 0x04
     UBOOL FileOperationsDisabled = 0; // 0x18
 };

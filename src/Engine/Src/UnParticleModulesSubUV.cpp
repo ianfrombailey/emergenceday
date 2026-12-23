@@ -286,3 +286,23 @@ void UParticleModuleSubUVSelect::UpdateMesh(FEmitterInstance* owner, INT, FLOAT)
 
 // 824d6368
 void UParticleModuleOrientationAxisLock::SetLockAxis(BYTE lockFlags) { LockAxisFlags = lockFlags; }
+
+// 824d8f90: one empty function for sprites and meshes in the original
+void UParticleModuleSubUVDirect::UpdateSpriteLOD(FEmitterInstance* owner, INT, FLOAT, UParticleModule*, FLOAT)
+{
+    owner->SpriteTemplate->GetCurrentLODLevel(owner);
+}
+void UParticleModuleSubUVDirect::UpdateMeshLOD(FEmitterInstance* owner, INT, FLOAT, UParticleModule*, FLOAT)
+{
+    owner->SpriteTemplate->GetCurrentLODLevel(owner);
+}
+
+// 824d8d08: one empty function for sprites and meshes in the original
+void UParticleModuleSubUVSelect::UpdateSpriteLOD(FEmitterInstance* owner, INT, FLOAT, UParticleModule*, FLOAT)
+{
+    owner->SpriteTemplate->GetCurrentLODLevel(owner);
+}
+void UParticleModuleSubUVSelect::UpdateMeshLOD(FEmitterInstance* owner, INT, FLOAT, UParticleModule*, FLOAT)
+{
+    owner->SpriteTemplate->GetCurrentLODLevel(owner);
+}

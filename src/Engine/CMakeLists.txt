@@ -14,14 +14,20 @@ add_library(Engine STATIC
     Src/EngineRegistrants.cpp
     Src/MoveUnwritten.cpp
     Src/UnWorldSpawn.cpp
+    Src/UnSequence.cpp
+    Src/UnSequenceActors.cpp
     Src/UnSequenceEvent.cpp
+    Src/UnSequenceLevels.cpp
+    Src/UnSequenceOps.cpp
     Src/UnSequenceVariables.cpp
     Src/UnActorBase.cpp
     Src/UnActorErrors.cpp
     Src/UnCamera.cpp
     Src/UnControllerPlayer.cpp
     Src/UnURL.cpp
+    Src/UnLevelStreaming.cpp
     Src/UnReachSpec.cpp
+    Src/UnCover.cpp
     Src/UnController.cpp
     Src/UnControllerNatives.cpp
     Src/UnControllerSenses.cpp
@@ -30,26 +36,84 @@ add_library(Engine STATIC
     Src/UnPawnAdjust.cpp
     Src/UnPawnMove.cpp
     Src/UnPawnReach.cpp
+    Src/UnPawnAnchor.cpp
     Src/UnWorldVolumes.cpp
     Src/UnActorCollision.cpp
     Src/UnActorTick.cpp
     Src/UnActorTouch.cpp
+    Src/UnActorDebug.cpp
+    Src/UnSoundCue.cpp
+    Src/UnVehicle.cpp
+    Src/UnVehicleMove.cpp
     Src/UnPhysics.cpp
     Src/UnPhysicsModes.cpp
     Src/UnPawnPhysics.cpp
     Src/UnPawnPhysicsModes.cpp
     Src/UnNavigationBuild.cpp
     Src/UnNavigationPoint.cpp
+    Src/UnCoverGroup.cpp
+    Src/UnActorEdit.cpp
+    Src/UnNavigationReview.cpp
+    Src/UnRigidBodyEvents.cpp
+    Src/UnActorFactory.cpp
+    Src/UnPathSearch.cpp
+    Src/UnPlayerTick.cpp
+    Src/UnNetRelevancy.cpp
+    Src/UnWorldTick.cpp
+    Src/UnAnimNodeEdit.cpp
+    Src/UnComponentFactory.cpp
     Src/UnLightMap.cpp
     Src/UnClient.cpp
     Src/UnLevel.cpp
     Src/UnNetwork.cpp
+    Src/UnPackageMap.cpp
+    Src/UnChan.cpp
+    Src/UnNetDriver.cpp
+    Src/UnBits.cpp
+    Src/UnConn.cpp
+    Src/UnNetServer.cpp
     Src/UnMaterial.cpp
     Src/UnMaterialInstanceConstant.cpp
+    Src/UnMaterialExpression.cpp
+    Src/UnMaterialExpressionMath.cpp
+    Src/UnMaterialExpressionTexture.cpp
+    Src/UnMaterialExpressionScene.cpp
+    Src/UnMaterialCompile.cpp
     Src/UnConvexHull.cpp
     Src/UnVertexFactory.cpp
+    Src/UnVertexFactoryDevice.cpp
     Src/UnMeshResources.cpp
     Src/UnUIStyle.cpp
+    Src/UnUIScene.cpp
+    Src/UnUIDocking.cpp
+    Src/UnUIActions.cpp
+    Src/UnUIDataProvider.cpp
+    Src/UnUIDataStore.cpp
+    Src/UnUIDataStores.cpp
+    Src/UnUIMarkup.cpp
+    Src/UnUIOnlineData.cpp
+    Src/UnUIState.cpp
+    Src/UnUIEvents.cpp
+    Src/UnUISkin.cpp
+    Src/UnUISceneClient.cpp
+    Src/UnUIScrollbar.cpp
+    Src/UnUIWidgets.cpp
+    Src/UnWordBreak.cpp
+    Src/UnUIStringSize.cpp
+    Src/UnUIStringNodes.cpp
+    Src/UnUIString.cpp
+    Src/UnUIEditboxString.cpp
+    Src/UnUITexture.cpp
+    Src/UnUIAutoAlignment.cpp
+    Src/UnUIListPresenter.cpp
+    Src/UnUIList.cpp
+    Src/UnCanvas.cpp
+    Src/UnCanvasText.cpp
+    Src/UnModelCheck.cpp
+    Src/UnUIDrawString.cpp
+    Src/UnUIRange.cpp
+    Src/UnUIEditBox.cpp
+    Src/UnUIWidgetNatives.cpp
     Src/UnMeshComponents.cpp
     Src/UnFaceFXAsset.cpp
     Src/UnPostLoad.cpp
@@ -58,8 +122,20 @@ add_library(Engine STATIC
     Src/UnRenderResource.cpp
     Src/UnSerialize.cpp
     Src/UnShader.cpp
+    Src/UnShaderGlobal.cpp
     Src/UnSkeletalMesh.cpp
     Src/UnStaticMesh.cpp
+    Src/UnPrimitiveDraw.cpp
+    Src/UnPrimitiveDrawFrustum.cpp
+    Src/UnPrimitiveDrawLines.cpp
+    Src/UnPrimitiveDrawMesh.cpp
+    Src/UnPrimitiveDrawProxy.cpp
+    Src/UnDistributionCurveEd.cpp
+    Src/UnStaticMeshRenderBox.cpp
+    Src/UnStaticMeshRenderCollision.cpp
+    Src/UnStaticMeshRenderDecal.cpp
+    Src/UnStaticMeshRenderDecalModel.cpp
+    Src/UnStaticMeshRenderShapes.cpp
     Src/UnTexture.cpp
     Src/UnTextureResource.cpp
     Src/UnRHI.cpp
@@ -90,6 +166,8 @@ add_library(Engine STATIC
     Src/UnDistributionFloat.cpp
     Src/UnDistributionVector.cpp
     Src/UnParticleBeam.cpp
+    Src/UnParticleBeam2.cpp
+    Src/UnParticleTrail2.cpp
     Src/UnParticleComponent.cpp
     Src/UnParticleComponentTick.cpp
     Src/UnParticleComponentRender.cpp
@@ -107,10 +185,26 @@ add_library(Engine STATIC
     Src/UnParticleInstanceTick.cpp
     Src/UnParticleMeshInstance.cpp
     Src/UnParticleRenderData.cpp
+    Src/UnParticleRenderVertices.cpp
+    Src/UnParticleSceneProxy.cpp
+    Src/UnParticleRenderBeam.cpp
+    Src/UnParticleRenderMesh.cpp
+    Src/UnParticleVertexFactory.cpp
     Src/UnParticleModulesUber.cpp
+    Src/UnParticleModulesEdit.cpp
+    Src/UnParticleModulesUberConvert.cpp
     Src/UnParticleModulesTypeData.cpp
     Src/UnParticleModulesBeam.cpp
     Src/UnParticleModulesTrail.cpp
+    Src/UnBitArray.cpp
+    Src/UnTerrainRenderBuffers.cpp
+    Src/UnTerrainNoise.cpp
+    Src/UnTerrainRender.cpp
+    Src/UnTerrainSceneProxy.cpp
+    Src/UnTerrainShaderParameters.cpp
+    Src/UnSocket.cpp
+    Src/UnSceneRenderTargets.cpp
+    Src/UnBatchedElements.cpp
     Src/ParticlesUnwritten.cpp
 )
 target_include_directories(Engine PUBLIC Inc)

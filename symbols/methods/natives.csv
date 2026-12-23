@@ -51,6 +51,10 @@ Font,"virtual INT GetResolutionPageIndex(FLOAT heightTest) { return {}; } // 0xc
 GUDManager,"virtual void ChooseLineToPlay(FGUDEvent event, FGUDLine& line, class AActor*& speaker, class AWarPawn*& addressee, BYTE& action); // 0x288, 8220fb08"
 GameInfo,"FString ParseKillMessage(const FString& killerName, const FString& victimName, const FString& deathMessage); // 82370d48"
 GameInfo,"virtual FString GetNetworkNumber(); // 0x288, 82370c88"
+GameUISceneClient,"class UUIScene* FindSceneByTag(FName sceneTag, class ULocalPlayer* sceneOwner); // 822f40a0"
+GameUISceneClient,"class UUIObject* CreateTransientWidget(class UClass* widgetClass, FName widgetTag, class UUIObject* owner); // 822f3fd0"
+GameViewportClient,void GetViewportSize(FVector2D& out_ViewportSize); // 8237ac50
+GameViewportClient,"virtual FString ConsoleCommand(const FString& command); // 0xc8, 8237a748"
 HammerOfDawnBeamManagerBase,"virtual UBOOL IsAValidHODTarget(FVector& loc); // 0x288, 821fa400"
 Interaction,"virtual void Init(); // 0xcc, 822efd90"
 Interaction,"virtual UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) { return {}; } // 0xd8, 82790788"
@@ -60,6 +64,8 @@ KAsset,"virtual void SetAssetPhysicsState(UBOOL bWakeBodies); // 0x28c, 823bc938
 KAsset,"virtual void GetAssetPhysicsState(); // 0x288, 823bc700"
 KryllRepulsor,"virtual void UpdateFearCost(); // 0x28c, 821f90e8"
 KryllRepulsor,"virtual UBOOL Encompasses(FVector testLoc); // 0x288, 821f9090"
+LocalPlayer,void SendSplitJoin(); // 8237e658
+LocalPlayer,"UBOOL SpawnPlayActor(const FString& URL, FString& outError); // 8237e538"
 MeshComponent,"void SetMaterial(INT skinIndex, class UMaterialInstance* material); // 823ffca8"
 MultiFont,"virtual INT GetResolutionTestTableIndex(FLOAT heightTest); // 0xd0, 82527520"
 OnlineProfileSettings,"virtual void SetDefaultVersionNumber(); // 0x110, 82364448"
@@ -240,23 +246,51 @@ StaticMeshComponent,void SetStaticMesh(class UStaticMesh* newMesh); // 82452270
 Terrain,void CalcLayerBounds(); // 824bdb18
 Turret,"virtual void UpdateDriver(FLOAT deltaTime); // 0x358, 821fae18"
 UIAction_ShowDeviceSelectionUI,"virtual void WriteToVariables(); // 0x12c, 8233c828"
+UICheckbox,"void SetValue(UBOOL bShouldBeChecked, INT playerIndex); // 822d6ed8"
 UIComp_DrawString,void RefreshValue(); // 822fe8f8
 UIComp_DrawString,"virtual FString GetValue(UBOOL bReturnProcessedText); // 0xd0, 822fe760"
 UIComp_DrawString,"virtual void SetValue(const FString& newText); // 0xcc, 822fe808"
 UIComp_Event,"void UnregisterInputEvents(class UUIState* inputEventOwner, INT playerIndex); // 822fbe10"
 UIComp_Event,"void RegisterInputEvents(class UUIState* inputEventOwner, INT playerIndex); // 822fbc08"
 UIComp_ListPresenter,"virtual UBOOL OnProcessInputEvent(FInputEventParameters& eventParms) { return {}; } // 0xcc, 82790788"
+UIDataProvider_WarGameSaves,INT GetCurrentDeviceID(INT inPlayerID); // 821b6b88
 UIDataStore,"virtual void OnCommit() {} // 0xf0, 82482408"
+UIDataStore_OnlineGameSearch,"virtual void BuildSearchResults(); // 0x10c, 822c67e0"
+UIDataStore_OnlineStats,"virtual void SortResultsByRank(); // 0x10c, 822c6e00"
+UIDataStore_WarfareGameResource,"virtual void TriggerLoginChangedEvent(); // 0x114, 82180360"
+UIDataStore_WarfareGameResource,"virtual void TriggerSearchCompleteEvent(UBOOL bWasSuccessful); // 0x110, 82180450"
 UIDynamicDataProvider,UBOOL BindProviderInstance(class UObject* dataSourceInstance); // 822c1de0
 UIDynamicFieldProvider,"virtual UBOOL ClearFields(UBOOL bReinitializeRuntimeFields); // 0xf8, 822c2c98"
 UIDynamicFieldProvider,"virtual INT FindFieldIndex(FName fieldName); // 0xf4, 822c2c20"
 UIDynamicFieldProvider,"virtual UBOOL RemoveField(FName fieldName); // 0xf0, 822c2b80"
+UIEditBox,UBOOL DeleteCharacter(INT playerIndex); // 822d7c50
+UIEditBox,"void SetValue(const FString& newText, INT playerIndex); // 822d8dc8"
+UILabel,void SetValue(const FString& newText); // 822d4860
+UILabelButton,"virtual void SetTextAlignment(BYTE horizontal, BYTE vertical); // 0x1e4, 822d6858"
+UIList,UBOOL CanSelectElement(INT elementIndex); // 8233f648
+UIList,UBOOL IsElementEnabled(INT elementIndex); // 8233f5d0
+UIList,"virtual UBOOL SetTopIndex(INT newTopIndex, UBOOL bClampValue); // 0x1e4, 8233ecd0"
+UIList,"virtual UBOOL SetIndex(INT newIndex, UBOOL bClampValue, UBOOL bSkipNotification); // 0x1e0, 8233eb20"
+UIList,"virtual INT GetItemCount(); // 0x1dc, 8233e288"
+UIList,"UBOOL ScrollVertical(FLOAT positionChange, UBOOL bPositionMaxed); // 82340558"
+UINumericEditBox,UBOOL SetNumericValue(FLOAT newValue); // 822e1988
+UINumericEditBox,"void DecrementValue(class UUINumericEditBoxButton* sender, INT playerIndex); // 822e18e0"
+UINumericEditBox,"void IncrementValue(class UUINumericEditBoxButton* sender, INT playerIndex); // 822e1838"
 UIObject,FLOAT GetPositionExtent(BYTE face); // 822d42a0
 UIObject,"void GetPositionExtents(FLOAT& minX, FLOAT& maxX, FLOAT& minY, FLOAT& maxY, UBOOL rotated); // 822d3db0"
 UIObject,"UBOOL CanAcceptFocus(INT playerIndex) override; // 0xf4, 822d3d90"
 UIObject,void SetWidgetRotation(); // 822d1380
 UIObject,void UpdateWidgetRotation(); // 822d0f38
 UIObject,void SetDataStoreMarkup(const FString& newMarkup); // 822d1fd0
+UIProgressBar,FLOAT GetValue(UBOOL bPercentageValue); // 822de5d0
+UIProgressBar,"UBOOL SetValue(FLOAT newValue, UBOOL bPercentageValue); // 822de4f0"
+UISceneClient,"virtual UBOOL ChangeMouseCursor(FName cursorName) { return {}; } // 0xd4, 82790788"
+UISceneClient,"virtual void SetMousePosition(INT newMouseX, INT newMouseY) {} // 0xd0, 82482408"
+UIScene_AttractLauncher,"virtual void UpdateMovieStatus(); // 0x1b4, 8218aa88"
+UIScene_AttractLauncher,"virtual void StopMovie(); // 0x1b0, 8218a9b8"
+UIScene_AttractLauncher,"virtual void StartMovie(); // 0x1ac, 8218a8d0"
+UIScene_Credits,"virtual void FinishScene(); // 0x1b0, 82180ac0"
+UIScene_Credits,"virtual void SetupScene(); // 0x1ac, 821806b8"
 UIScreenObject,INT GetBestPlayerIndex(); // 822cd4c8
 UIScreenObject,INT GetSupportedPlayerCount(); // 822c9bf0
 UIScreenObject,"class UUIObject* GetLastFocusedControl(UBOOL bRecurse, INT playerIndex); // 822cd910"
@@ -291,9 +325,13 @@ UIScreenObject,"virtual FString GetWidgetPathName() { return {}; } // 0x118, 823
 UIScrollbar,void SetNudgeSizePixels(INT nudgePixels); // 822dc9f0
 UIScrollbar,void SetMarkerPosition(FLOAT positionPercentage); // 822dc968
 UIScrollbar,FLOAT GetScrollZoneExtent(); // 822db000
+UISequence,class UUIScreenObject* GetOwner(); // 82337fe0
 UISkin,"UBOOL GetUISoundCue(FName soundCueName, class USoundCue*& out_UISoundCue); // 8235f688"
 UISkin,"UBOOL AddUISoundCue(FName soundCueName, class USoundCue* soundToPlay); // 8235f530"
 UISkin,class UUITexture* GetCursorResource(FName cursorName); // 8235f420
+UISlider,FLOAT GetValue(UBOOL bPercentageValue); // 822de5d0
+UISlider,"UBOOL SetValue(FLOAT newValue, UBOOL bPercentageValue); // 822df770"
+UIStateSequence,class UUIState* GetOwnerState(); // 82338820
 UIString,FString GetValue(UBOOL bReturnProcessedText); // 82388088
 UIString,"UBOOL SetValue(const FString& inputString, UBOOL bIgnoreMarkup); // 82388028"
 UIStyle,class UUIStyle_Data* GetStyleForStateByClass(class UClass* stateClass); // 823608c0

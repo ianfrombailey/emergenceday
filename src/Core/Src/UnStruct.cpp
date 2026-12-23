@@ -941,7 +941,7 @@ void UClass::Link(FArchive& ar, UBOOL relinkExistingProperties)
         }
     }
     // both ends must have the same order: that of the file
-    if (!GIsUCCMake)
+    if (!GUseSeekFreePackageMap)
         std::stable_sort(NetFields.GetData(), NetFields.GetData() + NetFields.Num(), [](const UField* a, const UField* b) {
             return a->Linker && b->Linker && a->LinkerIndex < b->LinkerIndex;
         });

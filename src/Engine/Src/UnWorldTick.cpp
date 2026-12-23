@@ -1,0 +1,309 @@
+// the actors of a world by tick groups, the levels that streaming volumes ask for and the regular garbage collection.
+#include "UnMap.h"
+#include "UnNavigation.h"
+
+constexpr INT TICK_PlayersOnly = 1;
+// while and after the physics scene runs
+constexpr INT TG_DuringAsyncWork = 1;
+constexpr INT TG_PostAsyncWork = 2;
+
+// what waits for a later group of the frame, 82c0c98c
+struct FDeferredTicks {
+    TArray<AActor*> DuringActors;             // 0x00
+    TArray<UActorComponent*> DuringComponents; // 0x0c
+    TArray<AActor*> PostActors;               // 0x18
+    TArray<UActorComponent*> PostComponents;  // 0x24
+
+    void Reset(); // 823ca768
+};
+
+template <class T>
+static void ResetList(TArray<T>& list, INT minSize)
+{
+    list.Empty(list.Num() > minSize ? list.Num() : minSize);
+}
+
+void FDeferredTicks::Reset()
+{
+    ResetList(DuringActors, 500);
+    ResetList(DuringComponents, 2000);
+    ResetList(PostActors, 500);
+    ResetList(PostComponents, 2000);
+}
+
+// goes through the actors of all levels that can move or go away
+class FDynamicActorIterator {
+public:
+    // 821c29c0
+    FDynamicActorIterator()
+        : ActorIndex(GWorld->Levels(0)->iFirstDynamicActor - 1)
+    {
+        ++*this;
+    }
+
+    explicit operator bool() const { return !bEnd; }
+    AActor* operator*() const { return Actor; }
+
+    // 821e7af0
+    void operator++()
+    {
+        Actor = nullptr;
+        while (!Actor && !bEnd) {
+            const ULevel* level = GWorld->Levels(LevelIndex);
+            if (!IsReady(level) || ++ActorIndex >= level->Actors.Num()) {
+                if (++LevelIndex >= GWorld->Levels.Num()) {
+                    bEnd = 1;
+                    return;
+                }
+                level = GWorld->Levels(LevelIndex);
+                if (!IsReady(level))
+                    continue;
+                ActorIndex = level->iFirstDynamicActor;
+                if (ActorIndex >= level->Actors.Num())
+                    continue;
+            }
+            Actor = level->Actors(ActorIndex);
+            if (Actor && Actor->bStatic)
+                Actor = nullptr;
+        }
+    }
+
+private:
+    static UBOOL IsReady(const ULevel* level) { return !level->Field164 || GIsAssociatingLevel; }
+
+    INT ActorIndex;
+    INT LevelIndex = 0;
+    UBOOL bEnd = 0;
+    AActor* Actor = nullptr;
+};
+
+static UBOOL IsGoingAway(const AActor* actor) { return actor->bDeleteMe || (actor->ObjectFlags & RF_PendingKill); }
+
+// 823cde38
+UBOOL UWorld::IsPaused() const
+{
+    const AWorldInfo* const worldInfo = GetWorldInfo();
+    if ((worldInfo->Pauser && worldInfo->PauseDelay <= worldInfo->TimeSeconds) || worldInfo->bRequestedBlockOnAsyncLoading)
+        return 1;
+    return GEngine->IsA(UGameEngine::StaticClass()) && static_cast<UGameEngine*>(GEngine)->bShouldCommitPendingMapChange;
+}
+
+// 823cdf00: without a list to put them in, the components of the later groups are ticked too
+static void TickComponents(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferredTicks* deferred)
+{
+    const UBOOL bTickAll = tickType != TICK_PlayersOnly || actor->IgnoresPlayersOnly();
+    for (INT i = 0; i < actor->AllComponents.Num(); i++) {
+        UActorComponent* const component = actor->AllComponents(i);
+        if (!component || !(bTickAll || (component->bTickInEditor && !HasBegunPlay())))
+            continue;
+        if (deferred && GWorld->TickGroup < TG_DuringAsyncWork && component->TickGroup == TG_DuringAsyncWork)
+            deferred->DuringComponents.AddItem(component);
+        else if (deferred && GWorld->TickGroup < TG_PostAsyncWork && component->TickGroup == TG_PostAsyncWork)
+            deferred->PostComponents.AddItem(component);
+        else if (component->bAttached)
+            component->Tick(deltaSeconds);
+    }
+}
+
+// 823ce050
+void UWorld::TickNewlySpawned(FLOAT deltaSeconds, INT tickType)
+{
+    for (INT i = 0; i < SpawnedThisTick.Num(); i++) {
+        auto* const actor = static_cast<AActor*>(SpawnedThisTick(i));
+        if (actor && actor->bTicked != static_cast<DWORD>(Ticked) && !IsGoingAway(actor) && actor->Tick(deltaSeconds, tickType) == 1)
+            TickComponents(actor, deltaSeconds, tickType, nullptr);
+    }
+    SpawnedThisTick.Empty();
+}
+
+// 823ce188
+void UWorld::DeferNewlySpawned(TArray<AActor*>& list)
+{
+    for (INT i = 0; i < SpawnedThisTick.Num(); i++) {
+        auto* const actor = static_cast<AActor*>(SpawnedThisTick(i));
+        if (actor && actor->bTicked != static_cast<DWORD>(Ticked) && !IsGoingAway(actor))
+            list.AddItem(actor);
+    }
+    SpawnedThisTick.Empty();
+}
+
+// ticks an actor or leaves it to the group it belongs to
+static void TickOrDefer(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred)
+{
+    if (IsGoingAway(actor))
+        return;
+    if (GWorld->TickGroup < TG_DuringAsyncWork && actor->TickGroup == TG_DuringAsyncWork)
+        deferred.DuringActors.AddItem(actor);
+    else if (GWorld->TickGroup < TG_PostAsyncWork && actor->TickGroup == TG_PostAsyncWork)
+        deferred.PostActors.AddItem(actor);
+    else if (actor->Tick(deltaSeconds, tickType) == 1)
+        TickComponents(actor, deltaSeconds, tickType, &deferred);
+}
+
+// 823cfec0
+void UWorld::TickActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred)
+{
+    SpawnedThisTick.Empty();
+    for (FDynamicActorIterator it; it; ++it)
+        TickOrDefer(*it, deltaSeconds, tickType, deferred);
+    // while the physics runs no new actor may touch it
+    if (TickGroup == TG_DuringAsyncWork)
+        DeferNewlySpawned(deferred.PostActors);
+    else
+        TickNewlySpawned(deltaSeconds, tickType);
+}
+
+// 823d0040 for the group during the physics, 823d01b8 for the one after it
+void UWorld::TickDeferredActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred, TArray<AActor*>& list)
+{
+    SpawnedThisTick.Empty();
+    for (INT i = 0; i < list.Num(); i++)
+        TickOrDefer(list(i), deltaSeconds, tickType, deferred);
+    if (TickGroup == TG_DuringAsyncWork)
+        DeferNewlySpawned(deferred.PostActors);
+    else
+        TickNewlySpawned(deltaSeconds, tickType);
+}
+
+// what the volumes around the players want of a level
+struct FStreamingWish {
+    UBOOL bShouldBeVisible = 0;
+    UBOOL bShouldBlockOnLoad = 0;
+    UBOOL bShouldChangeVisibility = 0;
+
+    UBOOL IsComplete() const { return bShouldBeVisible && bShouldBlockOnLoad; }
+    void Add(BYTE usage)
+    {
+        bShouldBeVisible |= usage == SVB_LoadingAndVisibility || usage == SVB_VisibilityBlockingOnLoad;
+        bShouldBlockOnLoad |= usage == SVB_VisibilityBlockingOnLoad || usage == SVB_BlockingOnLoad;
+        bShouldChangeVisibility |= usage == SVB_LoadingAndVisibility || usage == SVB_VisibilityBlockingOnLoad || usage == SVB_LoadingNotVisible;
+    }
+};
+using FStreamingWishes = TMap<ULevelStreamingKismet*, FStreamingWish>;
+
+static UBOOL IsUsable(const ALevelStreamingVolume* volume) { return volume && !volume->bEditorPreVisOnly && !volume->bDisabled; }
+
+// adds what the volumes around one view want
+static void AddWishesOfView(const FVector& viewLocation, const TArray<ULevelStreamingKismet*>& levels, FStreamingWishes& wishes)
+{
+    TMap<ALevelStreamingVolume*, UBOOL> inVolume;
+    for (INT i = 0; i < levels.Num(); i++) {
+        ULevelStreamingKismet* const level = levels(i);
+        FStreamingWish wish = wishes.FindRef(level);
+        if (wish.IsComplete())
+            continue;
+        for (INT j = 0; j < level->EditorStreamingVolumes.Num() && !wish.IsComplete(); j++) {
+            ALevelStreamingVolume* const volume = level->EditorStreamingVolumes(j);
+            if (!IsUsable(volume))
+                continue;
+            const UBOOL* const known = inVolume.Find(volume);
+            if (!(known ? *known : inVolume.Set(volume, volume->Encompasses(viewLocation))))
+                continue;
+            wish.Add(volume->Usage);
+            wishes.Set(level, wish);
+        }
+    }
+}
+
+// sets what the level should do. gives whether that is a change
+static UBOOL ApplyWish(ULevelStreamingKismet* level, const FStreamingWish* wish, UBOOL bVolumesUnload)
+{
+    const UBOOL bLoaded = level->bShouldBeLoaded, bVisible = level->bShouldBeVisible, bBlock = level->bShouldBlockOnLoad;
+    if (wish) {
+        level->bShouldBeLoaded = 1;
+        level->bShouldBeVisible = wish->bShouldChangeVisibility ? wish->bShouldBeVisible : bVisible;
+        level->bShouldBlockOnLoad = wish->bShouldBlockOnLoad;
+    } else if (bVolumesUnload) {
+        // a player at the edge of a volume must not make it load again and again
+        const FLOAT now = GWorld->GetTimeSeconds();
+        if (now - level->LastVolumeUnloadRequestTime > level->MinTimeBetweenVolumeUnloadRequests || level->LastVolumeUnloadRequestTime < 0.1f) {
+            level->LastVolumeUnloadRequestTime = now;
+            level->bShouldBeLoaded = 0;
+            level->bShouldBeVisible = 0;
+        }
+    }
+    return bLoaded != static_cast<UBOOL>(level->bShouldBeLoaded) || bVisible != static_cast<UBOOL>(level->bShouldBeVisible)
+        || bBlock != static_cast<UBOOL>(level->bShouldBlockOnLoad);
+}
+
+// 823ce290
+void UWorld::UpdateStreamingVolumes(const FVector* viewLocationOverride)
+{
+    if (StreamingVolumeUpdateDelay) {
+        StreamingVolumeUpdateDelay--;
+        return;
+    }
+    const AWorldInfo* const worldInfo = GetWorldInfo();
+    TArray<ULevelStreamingKismet*> levels;
+    TMap<ULevelStreamingKismet*, UBOOL> unloadLevels; // the first usable volume of these also unloads
+    for (INT i = 0; i < worldInfo->StreamingLevels.Num(); i++) {
+        ULevelStreamingKismet* const level = Cast<ULevelStreamingKismet>(worldInfo->StreamingLevels(i));
+        for (INT j = 0; level && j < level->EditorStreamingVolumes.Num(); j++) {
+            if (!IsUsable(level->EditorStreamingVolumes(j)))
+                continue;
+            levels.AddItem(level);
+            if (level->EditorStreamingVolumes(j)->Usage != SVB_BlockingOnLoad)
+                unloadLevels.Set(level, 1);
+            break;
+        }
+    }
+
+    FStreamingWishes wishes;
+    for (AController* controller = worldInfo->ControllerList; controller; controller = controller->NextController) {
+        APlayerController* const player = controller->GetAPlayerController();
+        if (!player || !player->bIsUsingStreamingVolumes)
+            continue;
+        FVector viewLocation;
+        FRotator viewRotation = MakeRotator(0, 0, 0);
+        if (viewLocationOverride)
+            viewLocation = *viewLocationOverride;
+        else
+            player->eventGetPlayerViewPoint(viewLocation, viewRotation);
+        AddWishesOfView(viewLocation, levels, wishes);
+    }
+
+    for (INT i = 0; i < levels.Num(); i++) {
+        ULevelStreamingKismet* const level = levels(i);
+        if (!ApplyWish(level, wishes.Find(level), unloadLevels.Find(level) != nullptr))
+            continue;
+        for (AController* controller = GWorld->GetWorldInfo()->ControllerList; controller; controller = controller->NextController)
+            if (auto* const player = Cast<APlayerController>(controller))
+                player->eventLevelStreamingStatusChanged(level, level->bShouldBeLoaded, level->bShouldBeVisible, level->bShouldBlockOnLoad);
+    }
+}
+
+// 823cf798: waits while a level is on its way in
+void UWorld::CollectGarbageAndPurgeActors()
+{
+    const TArray<ULevelStreaming*>& streaming = GWorld->GetWorldInfo()->StreamingLevels;
+    for (INT i = 0; i < streaming.Num(); i++)
+        if (streaming(i) && streaming(i)->bHasLoadRequestPending)
+            return;
+    if (UObject::IsAsyncLoading())
+        return;
+
+    UObject::CollectGarbage(RF_Native, 0);
+    for (INT i = 0; i < Levels.Num(); i++) {
+        ULevel* const level = Levels(i);
+        if (level->Field164)
+            continue;
+        // the first two places belong to the world info and the brush
+        const INT first = level->iFirstDynamicActor > 2 ? level->iFirstDynamicActor : 2;
+        for (INT j = level->Actors.Num() - 1; j >= first; j--)
+            if (!level->Actors(j))
+                level->Actors.Remove(j);
+    }
+    TimeSinceGarbageCollection = 0.f;
+}
+
+// 8218fdc0
+void AController::eventGetPlayerViewPoint(FVector& out_Location, FRotator& out_Rotation)
+{
+    struct {
+        FVector out_Location;
+        FRotator out_Rotation;
+    } parms = {out_Location, out_Rotation};
+    ProcessEvent(FindFunctionChecked(ENGINE_GetPlayerViewPoint), &parms);
+    out_Location = parms.out_Location;
+    out_Rotation = parms.out_Rotation;
+}

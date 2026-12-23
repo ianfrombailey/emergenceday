@@ -1,20 +1,28 @@
 // functions the widgets call that are not written yet.
+#include "UnWorld.h"
+#include "UnTickable.h"
+#include "UnCanvas.h"
+#include "UnFullScreenMovie.h"
 #include "UnUI.h"
 
-void UUIComp_Event::InitializeEvents(UBOOL bIsGame) { NOT_DECOMPILED(0x822fac28); }
-void UUIComp_Event::CleanupEventContainer() { NOT_DECOMPILED(0x822fbb90); }
-UBOOL UUIState::ActivateState(UUIScreenObject* target, INT playerIndex) { NOT_DECOMPILED(0x822f72d0); }
-UBOOL UUIState::DeactivateState(UUIScreenObject* target, INT playerIndex) { NOT_DECOMPILED(0x822f7470); }
-UBOOL UUISceneClient::GetViewportOrigin(const UUIScene* scene, FVector2D& origin) { NOT_DECOMPILED(0x822f1cc8); }
-UBOOL UUISceneClient::GetViewportSize(const UUIScene* scene, FVector2D& size) { NOT_DECOMPILED(0x822f2548); }
-UBOOL UUIEvent::ConditionalActivateUIEvent(INT controllerIndex, UUIScreenObject* owner, UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices) { NOT_DECOMPILED(0x82339a40); }
-void USequence::FindSeqObjectsByClass(UClass* c, TArray<USequenceObject*>& objects, UBOOL bRecurse) const { NOT_DECOMPILED(0x8234cee8); }
-void AActor::PlaySound(USoundCue* cue, UBOOL bNotReplicated, UBOOL bNoRepToOwner, UBOOL bStopWhenOwnerDestroyed, const FVector* location) { NOT_DECOMPILED(0x8236ff40); }
-void UUIObject::Initialize(UUIScene* scene, UUIObject* owner) { NOT_DECOMPILED(0x822d1868); }
-void UUIObject::RebuildAutomaticNavigationLinks() { NOT_DECOMPILED(0x822d3458); }
-UBOOL UUIObject::ContainsPoint(const FVector2D& point) { NOT_DECOMPILED(0x822d05c0); }
-void UUIObject::ResolveStyles(UBOOL bClearExisting, UUIStyle* style) { NOT_DECOMPILED(0x822d23e0); }
-void UUIObject::InitializeStyleSubscribers() { NOT_DECOMPILED(0x822d0518); }
-void UUIScene::UpdateScene() { NOT_DECOMPILED(0x822cf2c8); }
-void UUIScene::NotifyRemovedChild(UUIScreenObject* widgetOwner, UUIObject* oldChild) { NOT_DECOMPILED(0x822cf7c0); }
-void UUIScene::Initialize(UUIScene* scene, UUIObject* owner) { NOT_DECOMPILED(0x822ce5f8); }
+void UPlayerInput::ResetInput() { NOT_DECOMPILED(0x82384e78); }
+void DrawTile(FCanvas*, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, const FMaterialInstance*) { NOT_DECOMPILED(0x823286f8); }
+UBOOL IsInRenderingThread() { NOT_DECOMPILED(0x82445210); }
+FFullScreenMovieSupport* GFullScreenMovie; // 82bd3754
+void FlushRenderingCommands() { NOT_DECOMPILED(0x824453f8); }
+void NotifyStreamingOfLevelChange() { NOT_DECOMPILED(0); } // slot 0xc of 82be81e4
+void ULevel::IncrementalUpdateComponents(INT) { NOT_DECOMPILED(0x8243ffd8); }
+void ULevel::InitLevelRBPhys() { NOT_DECOMPILED(0x82480d98); }
+void ULevel::TermLevelRBPhys(void*) { NOT_DECOMPILED(0x82481268); }
+
+TArray<FTickable*> FTickable::Objects; // 82c0c974, UWorld::Tick 823ceab8 goes through it
+FTickable::FTickable() { Objects.AddItem(this); }
+
+// 821bce20
+FTickable::~FTickable()
+{
+    for (INT i = Objects.Num() - 1; i >= 0; i--)
+        if (Objects(i) == this)
+            Objects.Remove(i);
+}
+void UAudioDevice::Flush(FSceneInterface*) { NOT_DECOMPILED(0x822e4538); }

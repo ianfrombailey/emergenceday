@@ -110,13 +110,19 @@ class AVolumePathNode;
 class AWeapon;
 class AWorldInfo;
 class AZoneInfo;
+class FCanvas;
+class FConfigFile;
+class FMaterialCompiler;
 class FMaterialInstance;
 class FMaterialInstanceConstant;
 class FMaterialResource;
 class FSceneCaptureProbe;
+class FSceneInterface;
 class FTerrainMaterial;
 class FTextureResource;
 class FViewport;
+class IUIEventContainer;
+class UActorChannel;
 class UActorComponent;
 class UActorFactory;
 class UActorFactoryAI;
@@ -395,6 +401,7 @@ class UOnlineStats;
 class UOnlineStatsRead;
 class UOnlineStatsWrite;
 class UOnlineSubsystem;
+class UPackageMap;
 class UParticleBeam2EmitterInstance;
 class UParticleBeamEmitterInstance;
 class UParticleDataManager;
@@ -1503,6 +1510,10 @@ struct FUIRangeData
     FLOAT MaxValue;
     FLOAT NudgeValue;
     BITFIELD bIntRange : 1;
+
+    UBOOL HasValue() const; // 822f4fa0
+    FLOAT GetCurrentValue() const; // 822f4ff8
+    UBOOL SetCurrentValue(FLOAT value); // 822f5078
 };
 
 struct FUIStyleReference
@@ -1514,6 +1525,13 @@ struct FUIStyleReference
 
     FUIStyleReference() = default;
     FUIStyleReference(ENoInit) : DefaultStyleTag(NoInit) {}
+    class UUIStyle* GetResolvedStyle(class UUISkin* skin, UBOOL* bChanged = nullptr); // 823618b8
+    UBOOL ResolveStyle(class UUISkin* skin); // 82361920
+    class UUIStyle* FindStyle(class UUISkin* skin) const; // 82361b20
+    FName GetStyleTag(class UUISkin* skin, UBOOL* bFound = nullptr) const; // 82361cb0
+    UBOOL IsDefaultStyle(class UUIStyle* style) const; // 82361820
+    UBOOL SetStyle(class UUIStyle* style); // 82361e18
+    UBOOL IsAllowed(const class UUIStyle* style) const; // whether the style holds the kind of data that is needed
 };
 
 struct FUIScreenValue
@@ -1521,6 +1539,9 @@ struct FUIScreenValue
     FLOAT Value;
     BYTE ScaleType;
     BYTE Orientation;
+
+    FLOAT GetValue(class UUIScreenObject* owner, BYTE outputType) const; // 822f55a0
+    void SetValue(class UUIScreenObject* owner, FLOAT newValue, BYTE inputType); // 822f5610
 };
 
 struct FUIScreenValue_Position
@@ -1635,6 +1656,12 @@ struct FUIDockingSet
     BYTE TargetFace[4];
     BYTE bResolved[4];
     BYTE bLinking[4];
+
+    UBOOL SetDockTarget(BYTE sourceFace, class UUIScreenObject* target, BYTE targetFace); // 822f5f68
+    class UUIObject* GetDockTarget(BYTE face) const { return TargetWidget[face] != OwnerWidget ? TargetWidget[face] : nullptr; } // null for a face docked to the scene
+    BYTE GetDockTargetFace(BYTE face) const { return TargetWidget[face] ? TargetFace[face] : 4; }
+    void ResolveFacePosition(class UUIObject* widget, BYTE face); // 822f5990
+    void ResolveRotatedFacePosition(FLOAT position, class UUIObject* widget, BYTE face); // 822f5b70
 };
 
 struct FUIDockingNode
@@ -1648,6 +1675,8 @@ struct FUIImageAdjustmentData
     FScreenPositionRange ProtectedRegion;
     BYTE AdjustmentType;
     BYTE Alignment;
+
+    UBOOL Matches(const FUIImageAdjustmentData& other) const; // 822f6c40
 };
 
 struct FTextureCoordinates
@@ -1695,6 +1724,8 @@ struct FUIStyleDataContainer
     BYTE TextAlignment[2];
     FUIImageAdjustmentData AdjustmentType[2];
     BITFIELD bInitialized : 1;
+
+    void InitializeStyle(class UUIStyle_Data* styleData); // 82361f70
 };
 
 struct FModifierData
@@ -1712,19 +1743,37 @@ struct FUIStringNodeModifier
     TArray<FModifierData> ModifierStack;
     class UUIState* CurrentMenuState;
 
+    UBOOL AddStyle(class UUIStyle_Data* style); // 82389c18
+    UBOOL RemoveStyle(class UUIStyle_Data* style = nullptr); // 82389cd0
+    UBOOL RemoveFont(class UFont* font = nullptr); // 82389ad8
+    FUIStringNodeModifier(class UUIStyle_Data* style, class UUIState* menuState); // 82389a70
+
     FUIStringNodeModifier() = default;
     FUIStringNodeModifier(ENoInit) : ModifierStack(NoInit) {}
 };
 
 struct FUIStringNode
 {
-    void* VfTable;
     class UUIDataStore* NodeDataStore;
-    void* ParentNode;
+    struct FUIStringNode* ParentNode;
     FString SourceText;
     FVector2D Extent;
     FVector2D Scaling;
     BITFIELD bForceWrap : 1;
+
+    explicit FUIStringNode(const TCHAR* sourceText); // 822ba218
+    virtual ~FUIStringNode() = default; // 0x00, 823850d8
+    virtual void InitializeStyle(const FUIStyleDataContainer& style) = 0; // 0x04
+    virtual void InitializeStyle(class UUIStyle_Data* style) = 0; // 0x08
+    virtual void CalculateExtent(FLOAT defaultLineHeight) = 0; // 0x0c
+    virtual const TCHAR* GetValue(UBOOL bProcessed) const; // 0x10, 82388d48
+    virtual void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) {} // 0x14, 82482408
+    virtual void AddReferencedObjects(UObject* owner, TArray<UObject*>& objects) {} // 0x18, 82482408
+    virtual void Serialize(FArchive& ar) {} // 0x1c, 82482408
+    virtual UBOOL IsTextNode() const = 0; // 0x20
+    virtual UBOOL IsImageNode() const = 0; // 0x24
+    virtual UBOOL IsNestedMarkupParent() const { return 0; } // 0x28, 82790788
+    virtual UBOOL IsFormattedParent() const { return 0; } // 0x2c, 82790788
 
     FUIStringNode() = default;
     FUIStringNode(ENoInit) : SourceText(NoInit) {}
@@ -1736,6 +1785,21 @@ struct FUIStringNode_Text : FUIStringNode
     FString RenderedText;
     FUIStyleDataContainer NodeStyleParameters;
 
+    explicit FUIStringNode_Text(const TCHAR* sourceText); // 822ba2f8
+    explicit FUIStringNode_Text(const struct FUIStringNode_FormattedNodeParent& parent); // 82388e60
+    void SetRenderedText(const TCHAR* text); // 823891f8
+    UBOOL IsModifierNode() const; // 823893f0
+    void InitializeStyle(const FUIStyleDataContainer& style) override; // 0x04, 82389080
+    void InitializeStyle(class UUIStyle_Data* style) override; // 0x08, 82389008
+    void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82389098
+    const TCHAR* GetValue(UBOOL bProcessed) const override; // 0x10, 823892c8
+    void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) override; // 0x14, 82389340
+    void AddReferencedObjects(UObject* owner, TArray<UObject*>& objects) override; // 0x18, 82388ff8
+    void Serialize(FArchive& ar) override; // 0x1c, 822ba368
+    UBOOL IsTextNode() const override { return 1; } // 0x20, 823e2388
+    UBOOL IsImageNode() const override { return 0; } // 0x24, 82790788
+    virtual FUIStyleDataContainer* GetNodeStyleData() { return &NodeStyleParameters; } // 0x30, 82389090
+
     FUIStringNode_Text() = default;
     FUIStringNode_Text(ENoInit) : FUIStringNode(NoInit), RenderedText(NoInit) {}
 };
@@ -1746,6 +1810,16 @@ struct FUIStringNode_Image : FUIStringNode
     FVector2D ForcedExtent;
     class UUITexture* RenderedImage;
 
+    explicit FUIStringNode_Image(const TCHAR* sourceText);
+    void InitializeStyle(const FUIStyleDataContainer& style) override; // 0x04, 82389568
+    void InitializeStyle(class UUIStyle_Data* style) override; // 0x08, 823894e0
+    void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82389588
+    void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) override; // 0x14, 82389638
+    void AddReferencedObjects(UObject* owner, TArray<UObject*>& objects) override; // 0x18, 823894d0
+    void Serialize(FArchive& ar) override; // 0x1c, 822ba488
+    UBOOL IsTextNode() const override { return 0; } // 0x20, 82790788
+    UBOOL IsImageNode() const override { return 1; } // 0x24, 823e2388
+
     FUIStringNode_Image() = default;
     FUIStringNode_Image(ENoInit) : FUIStringNode(NoInit) {}
 };
@@ -1754,6 +1828,14 @@ struct FUIStringNode_NestedMarkupParent : FUIStringNode
 {
     alignas(FUIStringNode) BYTE AfterSuper[0];
 
+    explicit FUIStringNode_NestedMarkupParent(const TCHAR* sourceText) : FUIStringNode(sourceText) {}
+    void InitializeStyle(const FUIStyleDataContainer& style) override {} // 0x04, 82482408
+    void InitializeStyle(class UUIStyle_Data* style) override {} // 0x08, 82482408
+    void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82385128
+    UBOOL IsTextNode() const override { return 0; } // 0x20, 82790788
+    UBOOL IsImageNode() const override { return 0; } // 0x24, 82790788
+    UBOOL IsNestedMarkupParent() const override { return 1; } // 0x28, 823e2388
+
     FUIStringNode_NestedMarkupParent() = default;
     FUIStringNode_NestedMarkupParent(ENoInit) : FUIStringNode(NoInit) {}
 };
@@ -1761,6 +1843,11 @@ struct FUIStringNode_NestedMarkupParent : FUIStringNode
 struct FUIStringNode_FormattedNodeParent : FUIStringNode_Text
 {
     alignas(FUIStringNode_Text) BYTE AfterSuper[0];
+
+    explicit FUIStringNode_FormattedNodeParent(FUIStringNode_Text& node); // 82388d90
+    void CalculateExtent(FLOAT defaultLineHeight) override; // 0x0c, 82385128
+    void Render_Node(class FCanvas* canvas, const FRenderParameters& parameters) override {} // 0x14, 82482408
+    UBOOL IsFormattedParent() const override { return 1; } // 0x2c, 823e2388
 
     FUIStringNode_FormattedNodeParent() = default;
     FUIStringNode_FormattedNodeParent(ENoInit) : FUIStringNode_Text(NoInit) {}
@@ -1839,7 +1926,7 @@ struct FUIInputAliasClassMap
     class UClass* WidgetClass;
     TArray<FUIInputAliasStateMap> WidgetStates;
     TMap<class UClass*, FUIInputAliasMap> StateLookupTable;
-    FScriptMap StateStructLookupTable;
+    TMap<class UClass*, struct FUIInputAliasStateMap*> StateStructLookupTable;
 
     FUIInputAliasClassMap() = default;
     FUIInputAliasClassMap(ENoInit) : WidgetStates(NoInit), StateLookupTable(NoInit), StateStructLookupTable(NoInit) {}
@@ -2014,6 +2101,9 @@ struct FUIDataProviderField
     BYTE FieldType;
     TArray<class UUIDataProvider*> FieldProviders;
 
+    UBOOL GetProviders(TArray<class UUIDataProvider*>& providers) const; // 822bd2b8
+    FUIDataProviderField(FName tag, BYTE type, class UUIDataProvider* provider); // 822bd258
+
     FUIDataProviderField() = default;
     FUIDataProviderField(ENoInit) : FieldTag(NoInit), FieldProviders(NoInit) {}
 };
@@ -2027,6 +2117,8 @@ struct FUIProviderScriptFieldValue
     TArray<INT> ArrayValue;
     FUIRangeData RangeValue;
 
+    UBOOL HasValue() const; // 822bd380
+
     FUIProviderScriptFieldValue() = default;
     FUIProviderScriptFieldValue(ENoInit) : PropertyTag(NoInit), StringValue(NoInit), ArrayValue(NoInit) {}
 };
@@ -2034,7 +2126,7 @@ struct FUIProviderScriptFieldValue
 struct FUIProviderFieldValue : FUIProviderScriptFieldValue
 {
     alignas(FUIProviderScriptFieldValue) BYTE AfterSuper[0];
-    void* CustomStringNode;
+    struct FUIStringNode* CustomStringNode;
 
     FUIProviderFieldValue() = default;
     FUIProviderFieldValue(ENoInit) : FUIProviderScriptFieldValue(NoInit) {}
@@ -2656,6 +2748,10 @@ struct FUIDataStoreBinding
     FName DataStoreField;
     class UUIDataStore* ResolvedDataStore;
 
+    UBOOL ResolveMarkup(FScriptInterface subscriber); // 82389660
+    UBOOL GetBindingValue(FUIProviderFieldValue& value) const; // 82389940
+    UBOOL SetBindingValue(const FUIProviderScriptFieldValue& value); // 823899d8
+
     FUIDataStoreBinding() = default;
     FUIDataStoreBinding(ENoInit) : MarkupString(NoInit), DataStoreName(NoInit), DataStoreField(NoInit) {}
 };
@@ -2873,6 +2969,12 @@ struct FUIListElementCell
     BYTE CellState;
     FUIStyleReference CellStyle[3];
 
+    void CreateValueString();
+    void BindTo(void* container, class UUIList* list);
+    void ResolveStyle(INT state); // 823418c8
+    void ApplyStyle(); // 823419a8
+    void SetValue(const struct FUIListItemDataBinding& source, FName field); // 82341770
+
     FUIListElementCell() = default;
     FUIListElementCell(ENoInit) : CellStyle{NoInit, NoInit, NoInit} {}
 };
@@ -2882,6 +2984,9 @@ struct FUIListElementCellTemplate : FUIListElementCell
     alignas(FUIListElementCell) BYTE AfterSuper[0];
     FName CellDataField;
     FUIScreenValue CellSize;
+
+    void CopyTo(const struct FUIListItemDataBinding& source, FUIListElementCell& cell) const; // 82341a38
+    void SetField(const FScriptInterface& schemaProvider, FName field); // 82341b70
 
     FUIListElementCellTemplate() = default;
     FUIListElementCellTemplate(ENoInit) : FUIListElementCell(NoInit), CellDataField(NoInit) {}
@@ -2960,6 +3065,11 @@ struct FStyleDataReference
     class UUIStyle* SourceStyle;
     class UUIState* SourceState;
     class UUIStyle_Data* CustomStyleData;
+
+    class UUIStyle_Data* GetStyleData() const; // 823615d0
+    UBOOL IsCustomStyle() const; // 82361560
+    UBOOL IsDirty() const; // 82361688
+    UBOOL Matches(const FStyleDataReference& other) const; // 82361728
 };
 
 struct FUIAxisEmulationData
@@ -3167,6 +3277,24 @@ class AActor : public UObject
     void eventEndViewTarget(APlayerController* PC);
     UBOOL eventOverRotated(FRotator& out_Desired, FRotator& out_Actual); // 82372d58
     virtual UBOOL IsABuilderBrush() const { return 0; } // 0x22c, 82790788
+    virtual APlayerController* GetOwningPlayerController(); // 0x25c, 821917f0
+    virtual UBOOL HasAssociatedLevelGeometry(AActor* other); // 0x20c, 823a3ef8
+    virtual void GetActorReferences(TArray<FNavReference*>& actorRefs, UBOOL bIsRemovingLevel) {} // 0x284, 82482408
+    virtual void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown); // 0x104, 82320740
+    virtual UBOOL BlockedByVehicle(); // 0x218, 823b94e8
+    virtual void CheckForDeprecated(); // 0x220, 823b1e78
+    virtual UBOOL IsRelevancyOwnerFor(AActor* replicatedActor, AActor* actorOwner) { return actorOwner == this; } // 0x168, 82323978
+    virtual void EditorApplyTranslation(const FVector& deltaTranslation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown); // 0xfc, 82320550
+    void eventRigidBodyCollision(class UPrimitiveComponent* HitComponent, class UPrimitiveComponent* OtherComponent, const TArray<FRigidBodyContactInfo>& RigidCollisionData, INT ContactIndex); // 823bd788
+    virtual void OnRigidBodyCollision(const struct FRigidBodyCollisionInfo& info0, const struct FRigidBodyCollisionInfo& info1, const TArray<FRigidBodyContactInfo>& contacts); // 0x1c8, 823bcb20
+    virtual UBOOL IsReachableWithComponents(); // 0x260, 823b5e18
+    virtual void CacheLighting(const struct FLightingCacheOptions& options); // 0x278, 823b6158
+    virtual void EditorApplyRotation(const FRotator& deltaRotation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown); // 0x100, 82320588
+    virtual UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation); // 0x160, 823cbfa0
+    virtual FLOAT GetNetPriority(const FVector& viewPos, const FVector& viewDir, class APlayerController* viewer, class UActorChannel* channel, FLOAT time, UBOOL bLowBandwidth); // 0x108, 8231e250
+    virtual INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel); // 0xe4, 823190d8
+    virtual void PreNetReceive(); // 0x11c, 8231e3f0
+    virtual void PostNetReceive(); // 0x120, 8231e4f0
     virtual FVector GetTargetLocation(class AActor* requestedBy) { return Location; } // 0xe0, 82399a60
     UBOOL ContainsPoint(FVector spot); // 8236fc08
     void AttachComponent(class UActorComponent* newComponent); // 82372538
@@ -3179,6 +3307,7 @@ class AActor : public UObject
     UBOOL SetRelativeRotation(FRotator newRotation); // 8236bb78
     UBOOL SetRotation(FRotator newRotation); // 8236bac8
     virtual FString ConsoleCommand(const FString& command, UBOOL bWriteToLog); // 0xc8, 8236a020
+    void PostRename() override; // 0x48, 82347b00
     void PostLoad() override;
     UBOOL IsStatic() const { return bStatic || (bNoDelete && !bMovable); } // 82324840
     virtual void CheckForErrors(); // 0x21c, 823b1f60
@@ -3464,6 +3593,7 @@ class UActorComponent : public UComponent
     virtual void Detach(); // 0xd8, 823b6da8
     virtual UBOOL IsValidComponent() const; // 0xe4, 823b67c0
     virtual void InvalidateLightingCache() {} // 0xec, 82482408
+    virtual void CacheLighting(const struct FLightingCacheOptions& options) {} // 0xe8, 82482408
     virtual void SetComponentRBFixed(UBOOL bFixed) {} // 0xf4, 82482408
     virtual void CheckForErrors(); // 0xfc, 823b62d8
     void MarkLightingRequiringRebuild(); // 823b69b8
@@ -3498,6 +3628,7 @@ class UPrimitiveComponent : public UActorComponent
     virtual UBOOL PointCheck(FCheckResult& result, const FVector& location, const FVector& extent, DWORD traceFlags = 0); // 0x128, 823e2388
     virtual void InitComponentRBPhys(UBOOL bFixed); // 0xf0, 82416138
     virtual void TermComponentRBPhys(void* scene); // 0xf8, 824186b8
+    virtual class URB_BodyInstance* GetBodyInstance(FName boneName = FName()); // 0x168, 82415ec0
     virtual void SetViewOwnerDepthPriorityGroup(UBOOL bNewUseViewOwnerDepthPriorityGroup, BYTE newViewOwnerDepthPriorityGroup); // 0x1a0, 823fef78
     virtual void SetDepthPriorityGroup(BYTE newDepthPriorityGroup); // 0x19c, 823fee70
     virtual void SetLightingChannels(FLightingChannelContainer newLightingChannels); // 0x198, 823fed78
@@ -3521,6 +3652,7 @@ class UPrimitiveComponent : public UActorComponent
     virtual UBOOL HasUnlitTranslucency() const { return 0; } // 0x120
     virtual UBOOL UsesSceneColor() const { return 0; } // 0x124
     virtual struct FPrimitiveSceneProxy* CreateSceneProxy() { return nullptr; } // 0x17c
+    virtual struct FDecalRenderData* GenerateDecalRenderData(struct FDecalState* decal) const { return nullptr; } // 0x100, 82790788
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 823fe3f8
     virtual UBOOL IsUnlit() const { return 0; } // 0x104
@@ -3814,6 +3946,8 @@ class UActorFactory : public UObject
 {
     DECLARE_CLASS(UActorFactory, UObject, UObject, 0x5, "Engine", "Editor")
 
+    virtual UBOOL CanCreateActor(FString& error) { return 1; } // 0xcc, 823e2388
+    virtual class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData); // 0xc8, 824466e0
     FString MenuName{NoInit};
     INT MenuPriority;
     class UClass* NewActorClass;
@@ -3825,6 +3959,7 @@ class UActorFactoryAI : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryAI, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82447958
     class UClass* ControllerClass;
     class UClass* PawnClass;
     FString PawnName{NoInit};
@@ -3837,6 +3972,8 @@ class UActorFactoryAmbientSound : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryAmbientSound, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82447f38
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82447ff8
     class USoundCue* AmbientSoundCue;
 };
 
@@ -3844,6 +3981,8 @@ class UActorFactoryAmbientSoundSimple : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryAmbientSoundSimple, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82448098
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82448158
     class USoundNodeWave* SoundNodeWave;
 };
 
@@ -3851,6 +3990,8 @@ class UActorFactoryArchetype : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryArchetype, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82448590
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82448678
     class AActor* ArchetypeActor;
 };
 
@@ -3864,6 +4005,8 @@ class UActorFactoryDecal : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryDecal, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82448278
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82448430
     class UMaterialInstance* DecalMaterial;
 };
 
@@ -3871,6 +4014,8 @@ class UActorFactoryDynamicSM : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryDynamicSM, UActorFactory, UObject, 0x5, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82446b58
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82446b00
     class UStaticMesh* StaticMesh;
     FVector DrawScale3D;
     BITFIELD bBlockActors : 1;
@@ -3883,6 +4028,8 @@ class UActorFactoryEmitter : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryEmitter, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82447318
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82447520
     class UParticleSystem* ParticleSystem;
     class UClass* GameplayActorClass;
 };
@@ -3909,6 +4056,8 @@ class UActorFactoryPhysicsAsset : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryPhysicsAsset, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82447680
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 824478b8
     class UPhysicsAsset* PhysicsAsset;
     class USkeletalMesh* SkeletalMesh;
     BITFIELD bStartAwake : 1;
@@ -3930,6 +4079,8 @@ class UActorFactoryRigidBody : public UActorFactoryDynamicSM
 {
     DECLARE_CLASS(UActorFactoryRigidBody, UActorFactoryDynamicSM, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82446ee0
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82447298
     BITFIELD bStartAwake : 1;
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bLocalSpaceInitialVelocity : 1;
@@ -3945,6 +4096,8 @@ class UActorFactorySkeletalMesh : public UActorFactory
 {
     DECLARE_CLASS(UActorFactorySkeletalMesh, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82447c40
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82447e98
     class USkeletalMesh* SkeletalMesh;
     class UAnimSet* AnimSet;
     FName AnimSequenceName{NoInit};
@@ -3955,6 +4108,8 @@ class UActorFactoryStaticMesh : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryStaticMesh, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82446948
+    UBOOL CanCreateActor(FString& error) override; // 0xcc, 82446b00
     class UStaticMesh* StaticMesh;
     FVector DrawScale3D;
 };
@@ -3969,6 +4124,7 @@ class UActorFactoryVehicle : public UActorFactory
 {
     DECLARE_CLASS(UActorFactoryVehicle, UActorFactory, UObject, 0x4, "Engine", "Editor")
 
+    class AActor* CreateActor(const FVector* location, const FRotator* rotation, const class USeqAct_ActorFactory* factoryData) override; // 0xc8, 82447bd0
     class UClass* VehicleClass;
 };
 
@@ -4034,6 +4190,15 @@ class AController : public AActor
     virtual UBOOL IsPlayerController() { return bIsPlayer; } // 0x2a8, 821a78c8
     void Spawned() override; // 0x118, 82396210
     UBOOL eventHandlePathObstruction(AActor* BlockedBy); // 823b5ac8
+    virtual UBOOL AcceptNearbyPath(AActor* goal) { return 0; } // 0x2bc, 82790788
+    void SetRouteCache(ANavigationPoint* endPath, FLOAT startDist, FLOAT endDist); // 82420638
+    virtual void MarkEndPoints(ANavigationPoint* endAnchor, AActor* goal, const FVector& goalLocation); // 0x2cc, 8241f1c8
+    UBOOL eventAllowDetourTo(class ANavigationPoint* N);
+    void eventSetupSpecialPathAbilities();
+    void eventSetTeam(INT inTeamIdx);
+    void eventPossess(class APawn* inPawn, UBOOL bVehicleTransition);
+    void eventEnemyNotVisible();
+    void eventGetPlayerViewPoint(FVector& out_Location, FRotator& out_Rotation); // 8218fdc0
     void Serialize(FArchive& ar) override;
     virtual UBOOL Tick(FLOAT deltaSeconds, INT tickType); // 0x10c, 823cb2d8
     virtual void RouteCache_InsertItem(ANavigationPoint* nav, INT idx); // 0x294
@@ -4156,6 +4321,15 @@ class APlayerController : public AController
     virtual void SetShowSubtitles(UBOOL bValue); // 0x344, 8239c6d8
     virtual UBOOL IsShowingSubtitles(); // 0x348, 8239c748
     void eventPreClientTravel();
+    virtual void HearSound(class USoundCue* cue, AActor* soundPlayer, const FVector& soundLocation, UBOOL bStopWhenOwnerDestroyed); // 0x350, 82370108
+    UBOOL Tick(FLOAT deltaSeconds, INT tickType) override; // 0x10c, 823cb580
+    void eventInitInputSystem();
+    void eventPlayerTick(FLOAT DeltaTime);
+    void eventKickWarning();
+    void eventSendClientAdjustment();
+    UBOOL IsNetRelevantFor(APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc130
+    AActor* GetViewTarget() override; // 0x2e4, 8239a5c0
+    FLOAT GetNetPriority(const FVector& viewPos, const FVector& viewDir, class APlayerController* viewer, class UActorChannel* channel, FLOAT time, UBOOL bLowBandwidth) override; // 0x108, 82395d80
     void ServerUpdateLevelVisibility(FName packageName, UBOOL bIsVisible); // 82396770
     void ClientUpdateLevelStreamingStatus(FName packageName, UBOOL bNewShouldBeLoaded, UBOOL bNewShouldBeVisible, UBOOL bNewShouldBlockOnLoad); // 82396620
     UBOOL HasClientLoadedCurrentWorld(); // 8239c4a8
@@ -4171,6 +4345,8 @@ class APlayerController : public AController
     FString GetDefaultURL(const FString& option); // 82396980
     void UpdateURL(const FString& newOption, const FString& newValue, UBOOL bSave1Default); // 823968a0
     virtual void ClientTravel(const FString& URL, BYTE travelType, UBOOL bSeamless); // 0x324, 8236a1a0
+    void eventLevelStreamingStatusChanged(class ULevelStreaming* level, UBOOL bShouldBeLoaded, UBOOL bShouldBeVisible, UBOOL bShouldBlockOnLoad); // 821bc208
+    void eventClientPrepareMapChange(FName levelName, UBOOL bFirst, UBOOL bLast); // 821b5d48
     class UPlayer* Player;
     class ACamera* PlayerCamera;
     class UClass* CameraClass;
@@ -4314,6 +4490,11 @@ class UReachSpec : public UObject
     virtual FVector GetForcedPathSize(ANavigationPoint* nav, AScout* scout); // 0xe4, 823b4d20
     UBOOL DefineFor(ANavigationPoint* begin, ANavigationPoint* dest, APawn* scoutPawn); // 823b4920
     UBOOL FindBestReachable(AScout* scout); // 823b49f0
+    void AddToNavigationOctree(); // 823b4ee8
+    virtual UBOOL IsProscribed() { return 0; } // 0xd8, 82790788
+    void FinishDestroy() override; // 0x28, 823b5a30
+    virtual FPlane PathColor(); // 0xdc, 823b47d8
+    virtual UBOOL IsForced() { return 0; } // 0xd4, 82790788
     virtual INT AdjustedCostFor(class APawn* p, class ANavigationPoint* anchor, class ANavigationPoint* goal, INT cost); // 0xcc, 823b3ad0
     void* NavOctreeObject;
     INT Distance;
@@ -4352,6 +4533,7 @@ class AAIController : public AController
     void AdjustFromWall(FVector hitNormal, AActor* hitActor) override; // 8239bd08
     void SetAdjustLocation(FVector location) override; // 8239bdd8
     FVector DesiredDirection() override; // 0x2fc, 8239c328
+    UBOOL AcceptNearbyPath(AActor* goal) override; // 0x2bc, 8239b820
     BITFIELD bHunting : 1;
     BITFIELD bAdjustFromWalls : 1;
     BITFIELD bReverseScriptedRoute : 1;
@@ -4472,6 +4654,7 @@ class USoundCue : public UObject
 {
     DECLARE_CLASS(USoundCue, UObject, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL IsAudible(const FVector& sourceLocation, const FVector& listenerLocation, AActor* sourceActor, UBOOL& bIsOccluded, UBOOL bCheckOcclusion); // 82471d10
     virtual FLOAT GetCueDuration(); // 0xc8, 82471ef8
     void Serialize(FArchive& ar) override;
     FName SoundGroup{NoInit};
@@ -4493,6 +4676,9 @@ class USoundNode : public UObject
 {
     DECLARE_CLASS(USoundNode, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) { return currentMaxDistance; } // 0xd0, 82482408
+    virtual void GetAllNodes(TArray<USoundNode*>& nodes); // 0xe0, 8246e640
+    virtual INT GetMaxChildNodes() { return 1; } // 0xe4, 823e2388, -1 when there is no limit
     INT NodeUpdateHint;
     TArray<class USoundNode*> ChildNodes{NoInit};
 };
@@ -4516,6 +4702,7 @@ class USoundNodeAttenuation : public USoundNode
 {
     DECLARE_CLASS(USoundNodeAttenuation, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246d830
     BYTE DistanceModel;
     FRawDistributionFloat MinRadius{NoInit};
     FRawDistributionFloat MaxRadius{NoInit};
@@ -4527,6 +4714,9 @@ class USoundNodeAmbient : public USoundNode
 {
     DECLARE_CLASS(USoundNodeAmbient, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246d830
+    void GetAllNodes(TArray<USoundNode*>& nodes) override; // 82470648
+    INT GetMaxChildNodes() override { return 0; } // 82790788
     BYTE DistanceModel;
     FRawDistributionFloat MinRadius{NoInit};
     FRawDistributionFloat MaxRadius{NoInit};
@@ -4541,6 +4731,8 @@ class AAmbientSoundSimple : public AAmbientSound
 {
     DECLARE_CLASS(AAmbientSoundSimple, AAmbientSound, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 822e6c48
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 822e6ab0
     class USoundNodeAmbient* AmbientProperties;
     class USoundCue* SoundCueInstance;
     class USoundNodeAmbient* SoundNodeInstance;
@@ -4550,6 +4742,7 @@ class USoundNodeAmbientNonLoop : public USoundNodeAmbient
 {
     DECLARE_CLASS(USoundNodeAmbientNonLoop, USoundNodeAmbient, UObject, 0x0, "Engine", "Engine")
 
+    void GetAllNodes(TArray<USoundNode*>& nodes) override; // 82470a50
     FRawDistributionFloat DelayTime{NoInit};
     TArray<FAmbientSoundSlot> SoundSlots{NoInit};
 };
@@ -4558,6 +4751,7 @@ class AAmbientSoundNonLoop : public AAmbientSoundSimple
 {
     DECLARE_CLASS(AAmbientSoundNonLoop, AAmbientSoundSimple, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 822e6570
 };
 
 class UAnimSequence : public UObject
@@ -4806,6 +5000,8 @@ class UAnimNodeBlendBySpeed : public UAnimNodeBlendList
     void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
     void OnBecomeRelevant() override;
     virtual FLOAT CalcSpeed(); // 0x134, 823da880
+    FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override; // 0x10c, 823d4b00
+    void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override; // 0x110, 823d4b30
     FLOAT Speed;
     INT LastChannel;
     FLOAT BlendUpTime;
@@ -4820,6 +5016,9 @@ class UAnimNodeBlendDirectional : public UAnimNodeBlendBase
     DECLARE_CLASS(UAnimNodeBlendDirectional, UAnimNodeBlendBase, UObject, 0x0, "Engine", "Engine")
 
     void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) override;
+    FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override; // 0x10c, 823d4b60
+    void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override; // 0x110, 823d4b80
+    FString GetSliderDrawValue(INT sliderIndex) override; // 0x114, 823d4ba0
     FLOAT DirDegreesPerSecond;
     FLOAT DirAngle;
 };
@@ -4924,6 +5123,7 @@ class UAnimNodeSequence : public UAnimNode
     void GetAnimationPose(UAnimSequence* sequence, INT& linkupIndex, TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion);
     // takes the movement of the root out of its atom, as the options per axis say
     void ExtractRootMotion(UAnimSequence* sequence, const INT& trackIndex, FBoneAtom& rootAtom, FBoneAtom& rootMotionDelta, INT& bHasRootMotion);
+    void PostEditChange(UProperty* property) override; // 0x44, 823d06f8
     FName AnimSeqName{NoInit};
     FLOAT Rate;
     BITFIELD bPlaying : 1;
@@ -4992,6 +5192,7 @@ class UAnimNodeSequenceBlendBase : public UAnimNodeSequence
     void AnimSetsUpdated() override;
     void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
     void CheckAnimsUpToDate();
+    void PostEditChange(UProperty* property) override; // 0x44, 823d24a0
     TArray<FAnimBlendInfo> Anims{NoInit};
 };
 
@@ -5100,6 +5301,7 @@ class UAnimTree : public UAnimNodeBlendBase
     class UMorphNodeBase* FindMorphNode(FName nodeName);
     // a new tree with copies of all nodes and controls
     UAnimTree* CopyAnimTree(UObject* outer);
+    FIntPoint GetConnectionLocation(INT connType, INT connIndex) override; // 0x100, 823d2c88
     TArray<class UMorphNodeBase*> RootMorphNodes{NoInit};
     TArray<FSkelControlListHead> SkelControlLists{NoInit};
     INT MorphConnDrawY;
@@ -5134,7 +5336,10 @@ class UAudioDevice : public USubsystem
 {
     DECLARE_CLASS(UAudioDevice, USubsystem, UObject, 0x10c, "Engine", "Engine")
 
+    void InitSoundGroups(); // 822e3ac0
+    void PropagateSoundGroup(const FSoundGroup* group, const FSoundGroupProperties* parent); // 822e39f0
     virtual void Precache(class USoundNodeWave* wave) {} // 0xe0, 82482408
+    virtual void Flush(class FSceneInterface* scene); // 0xd8, 822e4538
     INT MaxChannels;
     TArray<class UAudioComponent*> AudioComponents{NoInit};
     TArray<void*> Sources{NoInit};
@@ -5228,6 +5433,20 @@ class ANavigationPoint : public AActor
     void Validate(); // 823a2a40
     void FindBase() override; // 0xd0, 823a5700
     INT eventSpecialCost(APawn* Other, UReachSpec* Path); // 823b5b88
+    virtual void AddForcedSpecs(AScout* scout) {} // 0x2b0, 82482408
+    void AddToNavigationOctree(); // 823a30f8
+    void CheckForErrors() override; // 0x21c, 823b2f00
+    void GetActorReferences(TArray<FNavReference*>& actorRefs, UBOOL bIsRemovingLevel) override; // 0x284, 823a32a8
+    void UpdateComponents(UBOOL bCollisionUpdate = 0) override; // 0x268, 823a3538
+    virtual void InitForPathFinding() {} // 0x290, 82482408
+    virtual void ClearPaths(); // 0x294, 823a5640
+    virtual void ReviewPath(APawn* scout); // 0x2a0, 823a3900
+    virtual UBOOL IsConnectedTo(ANavigationPoint* dest); // 0x2a4, 823a3d90
+    UBOOL CanReach(ANavigationPoint* dest, FLOAT dist, UBOOL bUseFlag, UBOOL bAllowFlying); // 823a3748
+    // the points in the sphere, nearest first, minSize: the paths of each point let a cylinder of this size through
+    UBOOL GetAllNavInRadius(AActor* chkActor, FVector chkPoint, FLOAT radius, TArray<ANavigationPoint*>& navList, UBOOL bSkipBlocked = 0, INT networkID = -1, FCylinder minSize = {}); // 823a4958
+    virtual UBOOL CanPrunePath(INT index) { return 1; } // 0x298, 823e2388
+    FLOAT eventDetourWeight(APawn* Other, FLOAT PathWeight);
     void Serialize(FArchive& ar) override;
     virtual UBOOL IsUsableAnchorFor(APawn* pawn); // 0x2c0, 823adea8
     void ClearForPathFinding(); // 823a5570
@@ -5303,6 +5522,8 @@ class ALadder : public ANavigationPoint
     UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823ad790
     UBOOL CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance) override; // 0x2b8, 823a4180
     void AddReachSpecs(AScout* scout, UBOOL bOnlyChanged = 0) override; // 0x28c, 823a4bd8
+    void InitForPathFinding() override; // 0x290, 823a5408
+    void ClearPaths() override; // 0x294, 823a5680
     class ALadderVolume* MyLadder;
     class ALadder* LadderList;
 };
@@ -5459,6 +5680,10 @@ class UStaticMeshComponent : public UMeshComponent
 
     void SetStaticMesh(class UStaticMesh* newMesh); // 82452270
     virtual UMaterialInstance* GetMaterial(INT index, INT level) const; // 0x1ac, 824526c8
+    UBOOL LineCheck(FCheckResult& result, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags) override; // 0x12c, 82592390
+    UBOOL PointCheck(FCheckResult& result, const FVector& location, const FVector& extent, DWORD traceFlags = 0) override; // 0x128, 82593148
+    virtual UBOOL LineCheckLevel(FCheckResult& result, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags, INT level); // 0x1b0, 82592a80
+    FDecalRenderData* GenerateDecalRenderData(FDecalState* decal) const override; // 0x100, 82595268
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 824520a0
     UBOOL IsUnlit() const override; // 824523d0
@@ -5534,6 +5759,8 @@ class UFont : public UObject
     virtual FLOAT GetScalingFactor(FLOAT heightTest); // 0xcc, 82527448
     virtual INT GetResolutionPageIndex(FLOAT heightTest) { return {}; } // 0xc8, 82790788
     void Serialize(FArchive& ar) override;
+    TCHAR RemapChar(TCHAR character) const;
+    void GetCharSize(TCHAR character, FLOAT& width, FLOAT& height) const;
     TArray<FFontCharacter> Characters{NoInit};
     TArray<class UTexture2D*> Textures{NoInit};
     TMap<WORD, WORD> CharRemap{NoInit};
@@ -5548,6 +5775,11 @@ class UCanvas : public UObject
 {
     DECLARE_CLASS(UCanvas, UObject, UObject, 0x108, "Engine", "Engine")
 
+    void Init(); // 823290d0
+    void DrawTile(class UTexture2D* texture, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT u, FLOAT v, FLOAT sizeU, FLOAT sizeV, const FLinearColor& color); // 82329178
+    void DrawMaterialTile(class UMaterialInstance* material, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT u, FLOAT v, FLOAT sizeU, FLOAT sizeV); // 82329320
+    void WrappedStrLenf(class UFont* font, FLOAT scaleX, FLOAT scaleY, INT& width, INT& height, const TCHAR* format, ...); // 82329458
+    void WrappedPrint(UBOOL bDraw, INT& width, INT& height, class UFont* font, FLOAT scaleX, FLOAT scaleY, UBOOL bCenterText, const TCHAR* text); // 823294f0
     class UFont* Font;
     FLOAT SpaceX;
     FLOAT SpaceY;
@@ -5581,6 +5813,7 @@ class ACarriedObject : public AActor
 {
     DECLARE_CLASS(ACarriedObject, AActor, UObject, 0x1, "Engine", "Engine")
 
+    void eventNotReachableBy(APawn* P);
     class ANavigationPoint* LastAnchor;
     FLOAT LastValidAnchorTime;
 };
@@ -5651,9 +5884,11 @@ class UInteraction : public UUIRoot
 {
     DECLARE_CLASS(UInteraction, UUIRoot, UObject, 0x8, "Engine", "Engine")
 
+    virtual void Tick(FLOAT deltaTime); // 0xd0, 823d04c0
     virtual void Init(); // 0xcc, 822efd90
     virtual UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) { return {}; } // 0xd8, 82790788
     virtual UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed) { return {}; } // 0xd4, 82790788
+    virtual UBOOL InputChar(INT controllerId, TCHAR character) { return 0; } // 0xdc, 82790788
     FScriptDelegate __OnInitialize__Delegate{NoInit};
 
     void execInputChar(FFrame& Stack, RESULT_DECL);
@@ -5728,7 +5963,7 @@ class UUIScreenObject : public UUIRoot
     virtual FString GetWidgetPathName() { return {}; } // 0x118, 8236a258
     virtual void SetPosition(FLOAT left, FLOAT top, FLOAT right, FLOAT bottom, BYTE inputType, UBOOL bZeroOrigin, UBOOL bClampValues); // 0x104, 822cbab8
     virtual class UUIScreenObject* GetParent() const { return nullptr; } // 0x108, 82790788
-    virtual class UUIObject* GetWidget() { return nullptr; } // 0x10c, 82790788, itself when it is a widget
+    virtual class UUIObject* GetOwner() const { return nullptr; } // 0x10c, 82790788
     virtual class UUIScene* GetScene() { return nullptr; } // 0x110, 82790788
     virtual FName GetTag() const { return NAME_None; } // 0x114, 82172bc8
     virtual UBOOL RequiresParentAsOuter() const { return 1; } // 0x11c, 823e2388
@@ -5774,6 +6009,9 @@ class UUIScreenObject : public UUIRoot
     class UUIObject* GetFocusedControl(UBOOL bRecurse, INT playerIndex); // 822cd8b8
     UBOOL CallOnInputKey(INT playerIndex, FName key, BYTE eventType, FLOAT amount); // 822c8918
     virtual void UpdateScene() {} // 0x128, 82482408, does the updates the scene was asked for
+    virtual UBOOL IsDockable() { return 1; } // 0x160, 823e2388
+    virtual void RefreshFormatting() {} // 0x17c, 82482408, builds the text of the widget again
+    virtual UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) { return 0; } // 0xc8, 82790788
     FUIScreenValue_Bounds Position;
     BITFIELD bHidden : 1;
     BITFIELD bInitialized : 1;
@@ -5857,6 +6095,14 @@ class UUIComp_Event : public UUIComponent
     void CreateEventContainer(); // 822fa978
     void InitializeEvents(UBOOL bIsGame); // 822fac28
     void CleanupEventContainer(); // 822fbb90
+    virtual UBOOL PushSequence(class UUISequence* sequence); // 0xcc, 822fbff8
+    virtual UBOOL PopSequence(class UUISequence* sequence); // 0xd0, 822fc020
+    UBOOL GetNeededDefaultEvents(TArray<INT>& indices); // 822faa38
+    void UpdateContainerParent(); // 822faf50
+    void InstanceEvents(const TMap<class UClass*, class UUIState*>& states, const TArray<INT>& indices); // 822fb050
+    class UUIEvent* CreateDefaultEvent(class IUIEventContainer* container, INT index); // 822fb460
+    void AddEvent(class IUIEventContainer* container, class USequenceOp* op); // 822fb558
+    void GetInstancedEvents(TMap<class UClass*, class UUIState*>& states, TArray<struct FContainerEvent>& events); // 822fb908
     TArray<FDefaultEventSpecification> DefaultEvents{NoInit};
     class UUISequence* EventContainer;
     class UUIEvent_ProcessInput* InputProcessor;
@@ -5877,7 +6123,7 @@ class UUIObject : public UUIScreenObject
     void UpdateWidgetRotation(); // 822d0f38
     void SetDataStoreMarkup(const FString& newMarkup); // 822d1fd0
     class UUIScreenObject* GetParent() const override; // 0x108, 821723c8
-    class UUIObject* GetWidget() override; // 0x10c, 821723e0
+    class UUIObject* GetOwner() const override; // 0x10c, 821723e0
     class UUIScene* GetScene() override; // 0x110, 827e42d8
     FName GetTag() const override; // 0x114, 821723e8
     void RequestSceneUpdate(UBOOL bDockingStackChanged, UBOOL bPositionsChanged, UBOOL bNavLinksOutdated, UBOOL bWidgetStylesChanged) override; // 0x120, 822d1a18
@@ -5893,8 +6139,35 @@ class UUIObject : public UUIScreenObject
     UBOOL IsFaceResolved(BYTE face) override; // 0x168, 82172400
     void RebuildAutomaticNavigationLinks() override; // 0x16c, 822d3458
     UBOOL ContainsPoint(const FVector2D& point) override; // 0x180, 822d05c0
-    void ResolveStyles(UBOOL bClearExisting, class UUIStyle* style); // 822d23e0
-    void InitializeStyleSubscribers(); // 822d0518
+    UBOOL ResolveStyles(UBOOL bClearExisting, FName styleProperty = NAME_None); // 822d23e0
+    void CreateWidgetID(); // 822d0518
+    FString GetWidgetPathName() override; // 0x118, 822d0428
+    UBOOL ActivateState(class UUIState* stateToActivate, INT playerIndex) override; // 0xe0, 822d3290
+    UBOOL DeactivateState(class UUIState* stateToRemove, INT playerIndex) override; // 0xe4, 822d3358
+    void PostEditChange(UProperty* property) override; // 0x44, 822d30a0
+    void PostRename() override; // 0x48, 822d31a8
+    virtual UBOOL SetDockTarget(BYTE sourceFace, class UUIScreenObject* target, BYTE targetFace, FLOAT padding = 0.f); // 0x1a0, 822d1b08
+    virtual void Render_Widget(class FCanvas* canvas) {} // 0x1a4, 82482408
+    virtual void PostRender_Widget(class FCanvas* canvas) {} // 0x1a8, 82482408
+    virtual void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) {} // 0x1ac, 82482408
+    virtual void ToggleStyleDirtiness(UBOOL bDirty, class UUIState* state = nullptr); // 0x1b0, 822d2770
+    virtual UBOOL UsesStyle(class UUIStyle* style); // 0x1b4, 822d2928
+    virtual void NotifyValueChanged(INT playerIndex = -1); // 0x1bc, 822d17f0
+    virtual UBOOL SetNavigationTargets(class UUIObject* left, class UUIObject* top, class UUIObject* right, class UUIObject* bottom); // 0x1c0, 822d3a00
+    virtual UBOOL SetNavigationTarget(BYTE face, class UUIObject* target); // 0x1c4, 822d3948
+    virtual UBOOL SetForcedNavigationTargets(class UUIObject* left, class UUIObject* top, class UUIObject* right, class UUIObject* bottom); // 0x1c8, 822d3c18
+    virtual UBOOL SetForcedNavigationTarget(BYTE face, class UUIObject* target, UBOOL bIsNullOverride); // 0x1cc, 822d3b30
+    virtual UBOOL IsValidNavigationTarget(BYTE face, class UUIObject* target) const; // 0x1d0, 822d3d70
+    virtual UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 0x1d4, 822d1d00
+    virtual void ResolveFacePosition(BYTE face); // 0x1d8, 822d1f70
+    UBOOL AddDockingNodes(TArray<FUIDockingNode>& dockingStack); // 822d1c50
+    FMatrix GenerateTransformMatrix() const; // 822d0688, only the rotation of this widget
+    FMatrix GetTransformMatrix() const; // 822d08f8, with the rotations of the owners
+    FVector GetAnchorPosition(); // 822d0d70
+    UBOOL SetWidgetStyle(class UUIStyle* style, FName styleProperty = NAME_None); // 822d2038
+    void GetStyleReferences(TMap<FName, FUIStyleReference*>& references, FName styleProperty, class UObject* resolver); // 822d2a90
+    void GetStyleReferenceProperties(TArray<class UProperty*>& properties, class UObject* resolver); // 822d2e20
+    void GetCorners(FVector2D (&corners)[4]); // the corners on the screen after the rotation
     FWIDGET_ID WidgetID;
     FName WidgetTag{NoInit};
     class UUIObject* Owner;
@@ -5927,7 +6200,15 @@ class USequenceObject : public UObject
 {
     DECLARE_CLASS(USequenceObject, UObject, UObject, 0x1, "Engine", "Engine")
 
+    UBOOL IsPendingKill() const override; // 0x30, 82347de0
+    void PostEditChange(UProperty* property) override; // 0x44, 8234aa68
+    virtual void CheckForErrors() {} // 0xc8, 82482408
+    virtual void OnExport() {} // 0xcc, 82482408
+    virtual void OnConnect(USequenceObject* object, INT linkIndex) {} // 0xd0, 82482408
+    virtual void CleanUp() {} // 0xfc, 82482408
     void PostLoad() override;
+    virtual UBOOL IsStandalone() const { return 0; } // 0xf8, 82790788
+    virtual void OnCreated(); // 0xe0, 82171948
     INT ObjClassVersion;
     INT ObjInstanceVersion;
     class USequence* ParentSequence;
@@ -5956,9 +6237,21 @@ class USequenceOp : public USequenceObject
     virtual void InitializeLinkedVariableValues() {} // 0x118, 82482408
     void GetObjectVars(TArray<UObject**>& objects, const TCHAR* description); // 823491c8
     virtual void PopulateLinkedVariableValues(); // 0x100, 8234a658
+    void GetVectorVars(TArray<FVector*>& values, const TCHAR* description = nullptr); // 82349058
     virtual void PublishLinkedVariableValues(); // 0x104, 8234a560
     void GetLinkedObjects(TArray<class USequenceObject*>& out_Objects, class UClass* objectType, UBOOL bRecurse); // 8234a2b8
     UBOOL HasLinkedOps(UBOOL bConsiderInputLinks); // 8234a110
+    void PostEditChange(UProperty* property) override; // 0x44, 8235bd08
+    void CheckForErrors() override; // 0xc8, 823489d0
+    virtual void DeActivated(); // 0x110, 8234a500
+    virtual void OnReceivedImpulse(USequenceOp* activator) {} // 0x114, 82482408
+    virtual void UpdateDynamicLinks() {} // 0x11c, 82482408
+    virtual FIntPoint GetConnectionLocation(INT type, INT index); // 0x120, 8235bbd0
+    void GetBoolVars(TArray<INT*>& values, const TCHAR* description = nullptr); // 82348c08
+    void GetIntVars(TArray<INT*>& values, const TCHAR* description = nullptr); // 82348d78
+    void GetFloatVars(TArray<FLOAT*>& values, const TCHAR* description = nullptr); // 82348ee8
+    void GetStringVars(TArray<FString*>& values, const TCHAR* description = nullptr); // 823494e8
+    virtual UBOOL UpdateOp(FLOAT deltaTime) { return 1; } // 0x108, 823e2388
     BITFIELD bActive : 1;
     BITFIELD bLatentExecution : 1;
     BITFIELD bAutoActivateOutputLinks : 1;
@@ -5984,6 +6277,9 @@ class USequenceEvent : public USequenceOp
     void InitializeLinkedVariableValues() override; // 0x118, 8234e310
     virtual UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr); // 0x128, 8234e160
     virtual void ActivateEvent(AActor* originator, AActor* instigator, const TArray<INT>* outputs = nullptr, UBOOL bPushTop = 0); // 0x134, 8234df08
+    virtual void DebugActivateEvent(AActor* originator, AActor* instigator, const TArray<INT>* outputs = nullptr); // 0x12c, 8234def0
+    virtual UBOOL RegisterEvent(); // 0x130, 8234aaa0
+    UBOOL IsStandalone() const override { return 1; } // 0xf8, 823e2388
     class AActor* Originator;
     class AActor* Instigator;
     FLOAT ActivationTime;
@@ -6006,6 +6302,11 @@ class UUIEvent : public USequenceEvent
     DECLARE_CLASS(UUIEvent, USequenceEvent, UObject, 0x1, "Engine", "Engine")
 
     virtual UBOOL ConditionalActivateUIEvent(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x13c, 82339a40
+    void OnReceivedImpulse(USequenceOp* activator) override; // 0x114, 823391c8
+    UBOOL RegisterEvent() override; // 0x130, 82339908
+    virtual UBOOL CanBeActivated(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x138, 82339918
+    virtual UBOOL ActivateUIEvent(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x140, 82339ab0
+    void InitializeLinkedVariableValues() override; // 0x118, 82339f28
     INT PlayerIndex;
     class UUIScreenObject* EventOwner;
     class UObject* EventActivator;
@@ -6023,6 +6324,7 @@ class UUIEvent_State : public UUIEvent
 {
     DECLARE_CLASS(UUIEvent_State, UUIEvent, UObject, 0x1, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233aa40
 };
 
 class UUIEvent_OnEnterState : public UUIEvent_State
@@ -6057,6 +6359,9 @@ class ACoverGroup : public AInfo
 {
     DECLARE_CLASS(ACoverGroup, AInfo, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 823ac6e0
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 823afb88
+    void GetActorReferences(TArray<FNavReference*>& actorRefs, UBOOL bIsRemovingLevel) override; // 0x284, 823acb70
     virtual void ToggleGroup(); // 0x290, 823ac9f0
     virtual void DisableGroup(); // 0x28c, 823ac968
     virtual void EnableGroup(); // 0x288, 823ac8e0
@@ -6088,6 +6393,13 @@ class ACoverLink : public ANavigationPoint
 
     void PreBeginPlay() override; // 0x178, 823a6728
     UBOOL AddMyMarker(AActor* scout) override; // 0x200, 823a65f8
+    virtual UBOOL IsFireLinkValid(const FVector& lastLinkLocation) { return 1; } // 0x2d0, 823e2388
+    void BuildSlotInfo(INT slotIdx); // 823a98e8
+    void BuildFireLinks(AScout* scout); // 823ab140
+    void CheckForErrors() override; // 0x21c, 823a6e30
+    void GetActorReferences(TArray<FNavReference*>& actorRefs, UBOOL bIsRemovingLevel) override; // 0x284, 823a6858
+    FVector GetDestination(AController* c) override; // 0xd8, 823a7798
+    void PostEditChange(UProperty* property) override; // 0x44, 823a9da8
     UBOOL IsEnabled(); // 823ab000
     UBOOL AutoAdjustSlot(INT slotIdx, UBOOL bOnlyCheckLeans); // 823a9ea8
     virtual UBOOL GetFireLinkTo(INT slotIdx, const FCoverInfo& chkCover, BYTE type, TArray<BYTE>& actions); // 0x2c8, 823abcd0
@@ -6171,6 +6483,8 @@ class UForcedReachSpec : public UReachSpec
     DECLARE_CLASS(UForcedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
 
     INT CostFor(APawn* p) override; // 0xc8, 823b3e00
+    UBOOL PrepareForMove(AController* c) override; // 0xd0, 823b4760
+    UBOOL IsForced() override { return 1; } // 0xd4, 823e2388
 
     void execCostFor(FFrame& Stack, RESULT_DECL);
 };
@@ -6191,6 +6505,8 @@ class ACoverSlotMarker : public ANavigationPoint
     UBOOL CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance) override; // 0x2b8, 823a6528
     void AddReachSpecs(AScout* scout, UBOOL bOnlyChanged = 0) override; // 0x28c, 823a6178
     FVector FindPlaceBehindSlot(AScout* scout); // 823a5ec8
+    void AddForcedSpecs(AScout* scout) override; // 0x2b0, 823a6278
+    UBOOL PlaceScout(AScout* scout) override; // 0x2c4, 823a5c40
     FCoverInfo OwningSlot;
 };
 
@@ -6198,6 +6514,24 @@ class UUIDataProvider : public UUIRoot
 {
     DECLARE_CLASS(UUIDataProvider, UUIRoot, UObject, 0x9, "Engine", "Engine")
 
+    virtual UBOOL ParseStringModifier(const FString& modifier, FUIStringNodeModifier& node) { return 0; } // 0xe4, 82790788
+    virtual UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) { return 0; } // 0xd0, 82790788
+    virtual UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) { return 0; } // 0xd4, 82790788
+    virtual UUIDataProvider* GetDefaultDataProvider() { return this; } // 0xe8, 82482408
+    virtual void GetSupportedDataFields(TArray<FUIDataProviderField>& fields); // 0xd8, 822bd410
+    FString eventGenerateFillerData(const FString& dataTag); // 822ba770
+    FString eventGenerateScriptMarkupString(FName dataTag); // 822ba858
+    virtual FString GenerateFillerData(const FString& dataTag); // 0xec, 822bd490
+    virtual UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value); // 0xdc, 822bd4c0
+    virtual UBOOL SetDataStoreValue(const FString& markup, const FUIProviderScriptFieldValue& value); // 0xe0, 822bd568
+    UBOOL IsDataTagSupported(FName dataTag); // 822bd618
+    UBOOL ContainsProvider(class UUIDataProvider* provider, class UUIDataProvider*& owner); // 822bd888
+    FString BuildMarkup(class UUIDataStore* store, const FName& dataTag); // 822bda10
+    void BuildPathToProvider(class UUIDataStore* store, class UUIDataProvider* provider, FString& path); // 822bdb40
+    virtual FName GetProviderDataTag(class UUIDataProvider* provider); // 0xcc, 822bdc78
+    static UBOOL ParseNextDataTag(FString& markup, FString& tag); // 822bde90
+    static INT ParseArrayDelimiter(FString& dataTag); // 822be010
+    UBOOL ParseDataStoreReference(const FString& markup, class UUIDataProvider*& owner, FString& field, INT& arrayIndex); // 822be100
     BYTE WriteAccessType;
     TArray<FScriptDelegate> ProviderChangedNotifies{NoInit};
     FScriptDelegate __OnDataProviderPropertyChange__Delegate{NoInit};
@@ -6208,6 +6542,14 @@ class UUIDataStore : public UUIDataProvider
     DECLARE_CLASS(UUIDataStore, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
 
     virtual void OnCommit() {} // 0xf0, 82482408
+    virtual void InitializeDataStore() {} // 0xf8, 82482408
+    virtual FName GetDataStoreID() const; // 0x108, 82172bd8
+    virtual void OnRegister(class ULocalPlayer* playerOwner); // 0xfc, 822be788
+    virtual void OnUnregister(class ULocalPlayer* playerOwner); // 0x100, 822be7e0
+    virtual void LoadDependentClasses() {} // 0xf4, 82482408
+    virtual FScriptInterface ResolveListElementProvider(const FString& fieldName) { return {nullptr, nullptr}; } // 0x104, 82172bc8
+    void eventSubscriberAttached(FScriptInterface subscriber);
+    void eventSubscriberDetached(FScriptInterface subscriber); // 822c8b00
     FName Tag{NoInit};
     TArray<FScriptDelegate> RefreshSubscriberNotifies{NoInit};
     FScriptDelegate __OnRefreshDataStore__Delegate{NoInit};
@@ -6226,6 +6568,9 @@ class UCurrentGameDataStore : public UUIDataStore_GameState
 {
     DECLARE_CLASS(UCurrentGameDataStore, UUIDataStore_GameState, UObject, 0x8, "Engine", "Engine")
 
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c0ee8
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c0f58
+    class UUIDataProvider* GetDefaultDataProvider() override; // 0xe8, 822c0f88
     FGameDataProviderTypes ProviderTypes;
     class UGameInfoDataProvider* GameData;
     TArray<class UPlayerDataProvider*> PlayerData{NoInit};
@@ -6236,6 +6581,8 @@ class UUIPropertyDataProvider : public UUIDataProvider
 {
     DECLARE_CLASS(UUIPropertyDataProvider, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
 
+    virtual UBOOL CanReadProperty(class UProperty* property); // 0xf0, 822c1560
+    UBOOL eventGetCustomPropertyValue(FUIProviderScriptFieldValue& value, INT arrayIndex); // 822bc0f0
     TArray<class UClass*> ComplexPropertyTypes{NoInit};
 };
 
@@ -6244,6 +6591,11 @@ class UUIDynamicDataProvider : public UUIPropertyDataProvider
     DECLARE_CLASS(UUIDynamicDataProvider, UUIPropertyDataProvider, UObject, 0x9, "Engine", "Engine")
 
     UBOOL BindProviderInstance(class UObject* dataSourceInstance); // 822c1de0
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c1fd0
+    FString GenerateFillerData(const FString& dataTag) override; // 0xec, 822c2380
+    static void GetBindableProperties(class UClass* c, TArray<class UProperty*>& properties); // 822c15b8
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c24f8
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 0xd4, 822c26c8
     class UClass* DataClass;
     class UObject* DataSource;
 
@@ -6317,6 +6669,7 @@ class UDataStoreClient : public UUIRoot
     UBOOL RegisterDataStore(class UUIDataStore* dataStore, class ULocalPlayer* playerOwner); // 822bceb8
     class UUIDataStore* CreateDataStore(class UClass* dataStoreClass); // 822bcb60
     class UUIDataStore* FindDataStore(FName dataStoreTag, class ULocalPlayer* playerOwner); // 822bcd70
+    virtual void InitializeDataStores(); // 0xcc, 822bc9f8
     TArray<FString> GlobalDataStoreClasses{NoInit};
     TArray<class UUIDataStore*> GlobalDataStores{NoInit};
     TArray<FString> PlayerDataStoreClassNames{NoInit};
@@ -6395,6 +6748,7 @@ class ADecalActor : public AActor
     DECLARE_CLASS(ADecalActor, AActor, UObject, 0x0, "Engine", "Engine")
 
     void CheckForErrors() override; // 0x21c, 824ef8d8
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 824ef730
     class UDecalComponent* Decal;
 };
 
@@ -6580,8 +6934,26 @@ class USequence : public USequenceOp
     UBOOL IsEnabled() const; // 8234bea0, this and the sequences around it
     virtual UBOOL QueueSequenceOp(USequenceOp* op, UBOOL bPushTop); // 0x130, 8234d588
     virtual void NotifyMatchStarted(UBOOL bShouldActivateLevelStartupEvents, UBOOL bShouldActivateLevelBeginningEvents, UBOOL bShouldActivateLevelLoadedEvents); // 0x144, 8234b2a0
+    void FinishDestroy() override; // 0x28, 8234b448
+    void CheckForErrors() override; // 0xc8, 8234b4c8
+    void OnExport() override; // 0xcc, 82335028
+    void OnCreated() override; // 0xe0, 82335010
+    void Activated() override; // 0x10c, 8234ccc0
+    virtual void UpdateConnectors(); // 0x134, 8234c048
+    virtual void CreateLogFile() {} // 0x13c, 82482408
+    virtual void BeginPlay(); // 0x140, 8234b140
+    UBOOL ExecuteActiveOps(FLOAT deltaTime); // 8234b640
+    void FindNamedVariables(FName name, UBOOL bFindUses, TArray<class USequenceVariable*>& variables, UBOOL bRecurse) const; // 8234d088
+    void FindLinksToSeqOp(USequenceOp* op, TArray<FSeqOpOutputLink*>& links); // 8234d490
+    void CleanUp() override; // 0xfc, 82358320
     void PostLoad() override; // 8234ab38
     void FindSeqObjectsByClass(class UClass* c, TArray<class USequenceObject*>& objects, UBOOL bRecurse) const; // 8234cee8
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 8234bf00
+    virtual UBOOL AddSequenceObject(class USequenceObject* object, UBOOL bRecurse = 0); // 0x128, 8234d640
+    virtual void RemoveSequenceObject(class USequenceObject* object); // 0x12c, 8234d7a0
+    virtual void InitializeSequence(); // 0x138, 8234ad40
+    virtual UBOOL ReferencesSequenceObject(class USequenceObject* object, TArray<class USequenceObject*>* referencers = nullptr); // 0x148, 8234d198
+    void RemoveSequenceObjects(const TArray<class USequenceObject*>& objects); // 8234dc48
     void* LogFile;
     TArray<class USequenceObject*> SequenceObjects{NoInit};
     TArray<class USequenceOp*> ActiveSequenceOps{NoInit};
@@ -6601,6 +6973,7 @@ class ALight : public AActor
 {
     DECLARE_CLASS(ALight, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 823b3398
     virtual void UpdateIcon() {} // 0x288
     virtual void SetDefaultLighting(); // 0x28c, 82529e38
     void SetIcon(const TCHAR* lightKind); // 82529c40, 82529ce0
@@ -6865,6 +7238,11 @@ class ADoorMarker : public ANavigationPoint
     DECLARE_CLASS(ADoorMarker, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
     AActor* AssociatedLevelGeometry() override; // 0x208, 823af020
+    void CheckForErrors() override; // 0x21c, 823af188
+    UBOOL HasAssociatedLevelGeometry(AActor* other) override; // 0x20c, 823af028
+    void PrePath() override; // 0x224, 823af048
+    void PostPath() override; // 0x228, 823af0c0
+    void FindBase() override; // 0xd0, 823af100
     class AInterpActor* MyDoor;
     BYTE DoorType;
     class AActor* DoorTrigger;
@@ -6901,6 +7279,7 @@ class UDrawQuadComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(UDrawQuadComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
 
+    void UpdateBounds() override; // 0x118, 823b6c80
     class UTexture* Texture;
     FLOAT Width;
     FLOAT Height;
@@ -6923,6 +7302,8 @@ class ADynamicAnchor : public ANavigationPoint
 {
     DECLARE_CLASS(ADynamicAnchor, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    void InitDynamicAnchor(AController* user, ANavigationPoint* start, ANavigationPoint* end, UReachSpec* path); // 82420a18
+    void TickSpecial(FLOAT deltaSeconds) override; // 0x158, 82420d40
     class AController* CurrentUser;
 };
 
@@ -6931,6 +7312,7 @@ class ADynamicBlockingVolume : public ABlockingVolume
     DECLARE_CLASS(ADynamicBlockingVolume, ABlockingVolume, UObject, 0x0, "Engine", "Engine")
 
     FVector GetCylinderExtent() const override; // 0x134, 82324c08
+    void CheckForErrors() override; // 0x21c, 823b35b0
 };
 
 class ULightEnvironmentComponent : public UActorComponent
@@ -7167,6 +7549,7 @@ class AEmitter : public AActor
 {
     DECLARE_CLASS(AEmitter, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void eventSetTemplate(class UParticleSystem* NewTemplate, UBOOL bDestroyOnFinish);
     void CheckForErrors() override; // 8244a390
     class UParticleSystemComponent* ParticleSystemComponent;
     BITFIELD bDestroyOnSystemFinish : 1;
@@ -7180,6 +7563,7 @@ class UEngine : public USubsystem
     DECLARE_CLASS(UEngine, USubsystem, UObject, 0xd, "Engine", "Engine")
 
     virtual void SetClientTravel(const TCHAR* nextURL, BYTE travelType) {} // 0xd4, 82482408
+    virtual UBOOL GetPropertyColorationColor(UObject* object, FColor& color) { return 0; } // 0xfc, 82790788
     class UFont* TinyFont;
     FString TinyFontName{NoInit};
     class UFont* SmallFont;
@@ -7400,6 +7784,10 @@ class UGameEngine : public UEngine
     DECLARE_CLASS(UGameEngine, UEngine, UObject, 0xc, "Engine", "Engine")
 
     void SetClientTravel(const TCHAR* nextURL, BYTE travelType) override; // 0xd4, 82426c38
+    UBOOL PrepareMapChange(const TArray<FName>& levelNames); // 82426d98
+    UBOOL CommitMapChange(UBOOL bShouldSkipLevelStartupEvent, UBOOL bShouldSkipLevelBeginningEvent); // 824272c0
+    void CancelPendingMapChange(); // 82428010
+    void ConditionalCommitMapChange(); // 82427248
     class UPendingLevel* GPendingLevel;
     FURL LastURL{NoInit};
     TArray<FString> ServerActors{NoInit};
@@ -7424,6 +7812,8 @@ class AGameInfo : public AInfo
     DECLARE_CLASS(AGameInfo, AInfo, UObject, 0x4, "Engine", "Game")
 
     APlayerController* eventLogin(const FString& Portal, const FString& Options, FString& ErrorMessage); // 823a2840
+    void eventAddDefaultInventory(class APawn* P);
+    void eventKickIdler(class APlayerController* PC);
     FString ParseKillMessage(const FString& killerName, const FString& victimName, const FString& deathMessage); // 82370d48
     virtual FString GetNetworkNumber(); // 0x288, 82370c88
     BITFIELD bRestartLevel : 1;
@@ -7544,13 +7934,29 @@ class AGameReplicationInfo : public AReplicationInfo
     INT MatchID;
 };
 
-class UUISceneClient : public UUIRoot
+template <> inline constexpr size_t SuperAlignment<UUIRoot, UUISceneClient> = alignof(void*);
+class UUISceneClient : public UUIRoot, public FExec
 {
     DECLARE_CLASS(UUISceneClient, UUIRoot, UObject, 0x9, "Engine", "Engine")
 
+    virtual UBOOL ChangeMouseCursor(FName cursorName) { return {}; } // 0xd4, 82790788
+    virtual void SetMousePosition(INT newMouseX, INT newMouseY) {} // 0xd0, 82482408
     virtual UBOOL GetViewportOrigin(const class UUIScene* scene, FVector2D& origin); // 0xe4, 822f1cc8
     virtual UBOOL GetViewportSize(const class UUIScene* scene, FVector2D& size); // 0xe8, 822f2548
-    void* VfTable_FExec;
+    virtual UBOOL CloseScene(class UUIScene* scene) { return 0; } // 0xcc, 82790788
+    virtual void Initialize(class UUISkin* initialSkin); // 0xd8, 822f2428
+    virtual void SetRenderViewport(class FViewport* viewport); // 0xdc, 822f2540
+    virtual void NotifyActiveSkinChanged() {} // 0xe0, 82482408
+    virtual UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed = 1.f) { return 0; } // 0xec, 82790788
+    virtual UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) { return 0; } // 0xf0, 82790788
+    virtual UBOOL InputChar(INT controllerId, TCHAR character) { return 0; } // 0xf4, 82790788
+    virtual UBOOL InitializeScene(class UUIScene* scene, class ULocalPlayer* sceneOwner, class UUIScene** initializedScene = nullptr); // 0xf8, 822f25f0
+    virtual UBOOL OpenScene(class UUIScene* scene, class ULocalPlayer* sceneOwner, class UUIScene** openedScene = nullptr) { return 0; } // 0xfc, 82790788
+    virtual UBOOL IsUIActive(DWORD flags) { return 0; } // 0x110, 82790788
+    virtual void RenderScenes(class FCanvas* canvas) {} // 0x100, 82482408
+    virtual void RenderScene(class FCanvas* canvas, class UUIScene* scene) {} // 0x104, 82482408
+    virtual void RenderWidget(class FCanvas* canvas, class UUIObject* widget) {} // 0x108, 82482408
+    virtual void RenderChildren(class FCanvas* canvas, class UUIScreenObject* widget) {} // 0x10c, 82482408
     class FViewport* RenderViewport;
     class UUISkin* ActiveSkin;
     FIntPoint MousePosition;
@@ -7570,6 +7976,37 @@ class UGameUISceneClient : public UUISceneClient
 {
     DECLARE_CLASS(UGameUISceneClient, UUISceneClient, UUIInteraction, 0xc, "Engine", "Game")
 
+    class UUIScene* FindSceneByTag(FName sceneTag, class ULocalPlayer* sceneOwner); // 822f40a0
+    class UUIObject* CreateTransientWidget(class UClass* widgetClass, FName widgetTag, class UUIObject* owner); // 822f3fd0
+    UBOOL CloseScene(class UUIScene* scene) override; // 0xcc, 822f3478
+    void SetMousePosition(INT newMouseX, INT newMouseY) override; // 0xd0, 822f32b8
+    UBOOL ChangeMouseCursor(FName cursorName) override; // 0xd4, 822f3348
+    void Initialize(class UUISkin* initialSkin) override; // 0xd8, 822f2a10
+    void SetRenderViewport(class FViewport* viewport) override; // 0xdc, 822f2b20
+    void NotifyActiveSkinChanged() override; // 0xe0, 822f2a48
+    UBOOL GetViewportOrigin(const class UUIScene* scene, FVector2D& origin) override; // 0xe4, 822f2ba8
+    UBOOL GetViewportSize(const class UUIScene* scene, FVector2D& size) override; // 0xe8, 822f2c70
+    UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed = 1.f) override; // 0xec, 822f4d90
+    UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xf0, 822f4e88
+    UBOOL InputChar(INT controllerId, TCHAR character) override; // 0xf4, 822f4f28
+    UBOOL OpenScene(class UUIScene* scene, class ULocalPlayer* sceneOwner, class UUIScene** openedScene = nullptr) override; // 0xfc, 822f33c8
+    UBOOL IsUIActive(DWORD flags) override; // 0x110, 822f4c90
+    virtual void UpdateMousePosition(); // 0x114, 822f3318
+    virtual void SceneStackModified(); // 0x118, 822f3788
+    virtual void Tick(FLOAT deltaTime); // 0x11c, 822f4128
+    virtual void ActivateScene(class UUIScene* scene); // 0x120, 822f34f0
+    virtual UBOOL DeactivateScene(class UUIScene* scene); // 0x124, 822f3638
+    virtual void UpdateCursorRenderStatus(); // 0x128, 822f39c8
+    virtual void UpdatePausedState(); // 0x12c, 822f3ab0
+    void UpdateActiveControl(); // 822f2cf0
+    void UpdateInputProcessingStatus(); // 822f37e0
+    void SaveInitialPressedKeys(); // 822f3b30
+    class UUIScene* CreateScene(class UUIScene* archetype, UObject* outer, FName sceneTag); // 822f3d78
+    void CreateTransientScene(); // 822f3e38
+    void RenderScenes(class FCanvas* canvas) override; // 0x100, 822f4258
+    void RenderScene(class FCanvas* canvas, class UUIScene* scene) override; // 0x104, 822f4a78
+    void RenderWidget(class FCanvas* canvas, class UUIObject* widget) override; // 0x108, 822f4b40
+    void RenderChildren(class FCanvas* canvas, class UUIScreenObject* widget) override; // 0x10c, 822f4c18
     TArray<class UUIScene*> ActiveScenes{NoInit};
     class UUITexture* CurrentMouseCursor;
     BITFIELD bRenderCursor : 1;
@@ -7577,7 +8014,7 @@ class UGameUISceneClient : public UUISceneClient
     FLOAT LatestDeltaTime;
     class UTexture* DefaultUITexture[3];
     BITFIELD bRenderDebugInfo : 1;
-    FMap_Mirror InitialPressedKeys;
+    TMap<INT, TArray<FName>> InitialPressedKeys{NoInit};
 
     void execCanUnpauseInternalUI(FFrame& Stack, RESULT_DECL);
     void execRequestInputProcessingUpdate(FFrame& Stack, RESULT_DECL);
@@ -7587,12 +8024,13 @@ class UGameUISceneClient : public UUISceneClient
     void execGetTransientScene(FFrame& Stack, RESULT_DECL);
 };
 
-class UGameViewportClient : public UObject
+template <> inline constexpr size_t SuperAlignment<UObject, UGameViewportClient> = alignof(void*);
+class UGameViewportClient : public UObject, public FViewportClient, public FExec
 {
     DECLARE_CLASS(UGameViewportClient, UObject, UEngine, 0x8, "Engine", "Engine")
 
-    void* VfTable_FViewportClient;
-    void* VfTable_FExec;
+    void GetViewportSize(FVector2D& out_ViewportSize); // 8237ac50
+    virtual FString ConsoleCommand(const FString& command); // 0xc8, 8237a748
     void* Viewport;
     void* ViewportFrame;
     TArray<class UInteraction*> GlobalInteractions{NoInit};
@@ -7688,6 +8126,7 @@ class UInput : public UInteraction
 {
     DECLARE_CLASS(UInput, UInteraction, UObject, 0xc, "Engine", "Input")
 
+    virtual void ResetInput(); // 0xe8, 82383a10
     TArray<FKeyBind> Bindings{NoInit};
     TArray<FName> PressedKeys{NoInit};
     BYTE CurrentEvent;
@@ -7739,6 +8178,13 @@ class USequenceVariable : public USequenceObject
     virtual UObject** GetObjectRef(INT index) { return nullptr; } // 0x118, 82790788
     virtual void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) {} // 0x128, 82482408
     virtual void PostPopulateValue(USequenceOp* op, FSeqVarLink& link) {} // 0x12c, 82482408
+    virtual INT* GetIntRef() { return nullptr; } // 0x100, 82790788
+    virtual INT* GetBoolRef() { return nullptr; } // 0x104, 82790788
+    virtual FLOAT* GetFloatRef() { return nullptr; } // 0x108, 82790788
+    virtual FString* GetStringRef() { return nullptr; } // 0x114, 82790788
+    virtual FString GetValueStr() { return TEXT("Undefined"); } // 0x11c, 821b5860
+    virtual UBOOL SupportsProperty(UProperty* property) { return 0; } // 0x120, 82790788
+    virtual void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) {} // 0x124, 82482408
     FName VarName{NoInit};
 };
 
@@ -8366,6 +8812,8 @@ class ULevelStreaming : public UObject
 {
     DECLARE_CLASS(ULevelStreaming, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual UBOOL ShouldBeLoaded(const FVector& viewLocation) { return 1; } // 0xc8, 823e2388
+    virtual UBOOL ShouldBeVisible(const FVector& viewLocation); // 0xcc, 82379498
     FName PackageName{NoInit};
     class ULevel* LoadedLevel;
     FVector Offset;
@@ -8389,6 +8837,7 @@ class ULevelStreamingDistance : public ULevelStreaming
 {
     DECLARE_CLASS(ULevelStreamingDistance, ULevelStreaming, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldBeLoaded(const FVector& viewLocation) override; // 0xc8, 82379610
     FVector Origin;
     FLOAT MaxDistance;
 };
@@ -8397,6 +8846,8 @@ class ULevelStreamingKismet : public ULevelStreaming
 {
     DECLARE_CLASS(ULevelStreamingKismet, ULevelStreaming, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldBeLoaded(const FVector& viewLocation) override; // 0xc8, 82379600
+    UBOOL ShouldBeVisible(const FVector& viewLocation) override; // 0xcc, 823795c0
     BITFIELD bShouldBeLoaded : 1;
     BITFIELD bShouldBeVisible : 1;
 };
@@ -8411,6 +8862,7 @@ class ALevelStreamingVolume : public AVolume
 {
     DECLARE_CLASS(ALevelStreamingVolume, AVolume, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 823b3538
     void Serialize(FArchive& ar) override;
     TArray<class ULevelStreaming*> StreamingLevels{NoInit};
     BITFIELD bEditorPreVisOnly : 1;
@@ -8434,6 +8886,9 @@ class ALiftCenter : public ANavigationPoint
 {
     DECLARE_CLASS(ALiftCenter, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    void AddReachSpecs(AScout* scout, UBOOL bOnlyChanged = 0) override; // 0x28c, 823ad358
+    void ReviewPath(APawn* scout) override; // 0x2a0, 823ad2a0
+    void FindBase() override; // 0xd0, 823acc60
     class AInterpActor* MyLift;
     FLOAT MaxDist2D;
     FVector LiftOffset;
@@ -8446,6 +8901,7 @@ class ALiftExit : public ANavigationPoint
 {
     DECLARE_CLASS(ALiftExit, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    void ReviewPath(APawn* scout) override; // 0x2a0, 823acc18
     class ALiftCenter* MyLiftCenter;
     BITFIELD bExitOnly : 1;
 };
@@ -8474,11 +8930,11 @@ class ULineBatchComponent : public UPrimitiveComponent
     FLOAT DefaultLifeTime;
 };
 
-class UPlayer : public UObject
+template <> inline constexpr size_t SuperAlignment<UObject, UPlayer> = alignof(void*);
+class UPlayer : public UObject, public FExec
 {
     DECLARE_CLASS(UPlayer, UObject, UObject, 0xc, "Engine", "Engine")
 
-    void* VfTable_FExec;
     class APlayerController* Actor;
     INT CurrentNetSpeed;
     INT ConfiguredInternetSpeed;
@@ -8493,6 +8949,8 @@ class ULocalPlayer : public UPlayer
 {
     DECLARE_CLASS(ULocalPlayer, UPlayer, UEngine, 0xc, "Engine", "Engine")
 
+    void SendSplitJoin(); // 8237e658
+    UBOOL SpawnPlayActor(const FString& URL, FString& outError); // 8237e538
     INT ControllerId;
     class UGameViewportClient* ViewportClient;
     FVector2D Origin;
@@ -8531,6 +8989,17 @@ class UMaterialExpression : public UObject
 {
     DECLARE_CLASS(UMaterialExpression, UObject, UMaterial, 0x1, "Engine", "Engine")
 
+    // an expression that this one reads goes away
+    virtual void RemoveReference(UMaterialExpression* expression) {} // 0xc8, 82482408
+    virtual INT Compile(class FMaterialCompiler* compiler) { return -1; } // 0xcc, 822ba090
+    virtual void GetOutputs(TArray<struct FExpressionOutput>& outputs) const; // 0xd0, 824b4c20
+    virtual INT GetWidth() const { return 112; } // 0xd4, 824b82c8
+    virtual INT GetHeight() const; // 0xd8, 824b4c98
+    virtual UBOOL UsesLeftGutter() const { return 0; } // 0xdc, 82790788
+    virtual UBOOL UsesRightGutter() const { return 0; } // 0xe0, 82790788
+    virtual FString GetCaption() const { return TEXT("Expression"); } // 0xe4, 824b4d20
+    virtual INT GetLabelPadding() const { return 0; } // 0xe8, 82790788
+    virtual INT CompilerError(class FMaterialCompiler* compiler, const TCHAR* message); // 0xec, 824b4d58
     INT EditorX;
     INT EditorY;
     BITFIELD bRealtimePreview : 1;
@@ -8542,6 +9011,9 @@ class UMaterialExpressionAbs : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionAbs, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b88b8
+    FString GetCaption() const override { return TEXT("Abs"); } // 824b8938
     FExpressionInput Input;
 };
 
@@ -8549,6 +9021,9 @@ class UMaterialExpressionAdd : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionAdd, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5800
+    FString GetCaption() const override { return TEXT("Add"); } // 824b58a0
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8557,6 +9032,9 @@ class UMaterialExpressionAppendVector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionAppendVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6f18
+    FString GetCaption() const override { return TEXT("AppendVector"); } // 824b6fb8
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8565,6 +9043,9 @@ class UMaterialExpressionBumpOffset : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionBumpOffset, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6ef0
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6d20
+    FString GetCaption() const override { return TEXT("BumpOffset"); } // 824b6eb8
     FExpressionInput Coordinate;
     FExpressionInput Height;
     FLOAT HeightRatio;
@@ -8575,12 +9056,17 @@ class UMaterialExpressionCameraVector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionCameraVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6480
+    FString GetCaption() const override { return TEXT("Camera Vector"); } // 824b6498
 };
 
 class UMaterialExpressionCeil : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionCeil, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b70a8
+    FString GetCaption() const override { return TEXT("Ceil"); } // 824b7128
     FExpressionInput Input;
 };
 
@@ -8588,6 +9074,9 @@ class UMaterialExpressionClamp : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionClamp, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5dc0
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5f60
+    FString GetCaption() const override { return TEXT("Clamp"); } // 824b60a8
     FExpressionInput Input;
     FExpressionInput Min;
     FExpressionInput Max;
@@ -8597,6 +9086,7 @@ class UMaterialExpressionComment : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionComment, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    FString GetCaption() const override { return TEXT("Comment"); } // 824b8d78
     INT PosX;
     INT PosY;
     INT SizeX;
@@ -8608,6 +9098,9 @@ class UMaterialExpressionComponentMask : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionComponentMask, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6338
+    FString GetCaption() const override { return TEXT("Component Mask"); } // 824b63c8
     FExpressionInput Input;
     BITFIELD R : 1;
     BITFIELD G : 1;
@@ -8619,6 +9112,8 @@ class UMaterialExpressionCompound : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionCompound, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b8e28
+    FString GetCaption() const override; // 824b8db0
     TArray<class UMaterialExpression*> MaterialExpressions{NoInit};
     FString Caption{NoInit};
     BITFIELD bExpanded : 1;
@@ -8628,6 +9123,8 @@ class UMaterialExpressionConstant : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionConstant, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5df8
+    FString GetCaption() const override { return TEXT("Constant"); } // 824b5e10
     FLOAT R;
 };
 
@@ -8635,6 +9132,8 @@ class UMaterialExpressionConstant2Vector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionConstant2Vector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5e48
+    FString GetCaption() const override { return TEXT("Constant 2 Vector"); } // 824b5e68
     FLOAT R;
     FLOAT G;
 };
@@ -8643,6 +9142,8 @@ class UMaterialExpressionConstant3Vector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionConstant3Vector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5ea0
+    FString GetCaption() const override { return TEXT("Constant 3 Vector"); } // 824b5ec8
     FLOAT R;
     FLOAT G;
     FLOAT B;
@@ -8652,6 +9153,8 @@ class UMaterialExpressionConstant4Vector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionConstant4Vector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5f00
+    FString GetCaption() const override { return TEXT("Constant 4 Vector"); } // 824b5f28
     FLOAT R;
     FLOAT G;
     FLOAT B;
@@ -8662,6 +9165,9 @@ class UMaterialExpressionCosine : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionCosine, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6c28
+    FString GetCaption() const override { return TEXT("Cosine"); } // 824b6ce8
     FExpressionInput Input;
     FLOAT Period;
 };
@@ -8670,6 +9176,9 @@ class UMaterialExpressionCrossProduct : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionCrossProduct, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6260
+    FString GetCaption() const override { return TEXT("Cross Product"); } // 824b6300
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8678,6 +9187,11 @@ class UMaterialExpressionTextureSample : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionTextureSample, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b4ff8
+    INT Compile(FMaterialCompiler* compiler) override; // 824b4e10
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("Texture Sample"); } // 824b5010
+    INT GetLabelPadding() const override { return 8; } // 827deed8
     class UTexture* Texture;
     FExpressionInput Coordinates;
 };
@@ -8686,6 +9200,10 @@ class UMaterialExpressionDepthBiasBlend : public UMaterialExpressionTextureSampl
 {
     DECLARE_CLASS(UMaterialExpressionDepthBiasBlend, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b7778
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7218
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b7600
+    FString GetCaption() const override { return TEXT("DepthBiasBlend"); } // 824b7740
     BITFIELD bNormalize : 1;
     FLOAT BiasScale;
     FExpressionInput Bias;
@@ -8695,6 +9213,10 @@ class UMaterialExpressionDepthBiasedAlpha : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDepthBiasedAlpha, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b7908
+    INT Compile(FMaterialCompiler* compiler) override; // 824b77b0
+    FString GetCaption() const override { return TEXT("DepthBiasedAlpha"); } // 824b78d0
+    INT GetLabelPadding() const override { return 8; } // 827deed8
     BITFIELD bNormalize : 1;
     FLOAT BiasScale;
     FExpressionInput Alpha;
@@ -8705,6 +9227,11 @@ class UMaterialExpressionDepthBiasedBlend : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDepthBiasedBlend, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b7af0
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7930
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("DepthBiasedBlend"); } // 824b7ab8
+    INT GetLabelPadding() const override { return 8; } // 827deed8
     BITFIELD bNormalize : 1;
     FLOAT BiasScale;
     FExpressionInput RGB;
@@ -8716,6 +9243,9 @@ class UMaterialExpressionDesaturation : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDesaturation, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7b28
+    FString GetCaption() const override { return TEXT("Desaturation"); } // 824b3440
     FExpressionInput Input;
     FExpressionInput Percent;
     FLinearColor LuminanceFactors;
@@ -8725,12 +9255,18 @@ class UMaterialExpressionDestColor : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDestColor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5a50
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("DestColor"); } // 824b5a68
 };
 
 class UMaterialExpressionDestDepth : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDestDepth, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5aa0
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b8c10
+    FString GetCaption() const override { return TEXT("DestDepth"); } // 824b5ac0
     BITFIELD bNormalize : 1;
 };
 
@@ -8738,6 +9274,9 @@ class UMaterialExpressionDivide : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDivide, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5af8
+    FString GetCaption() const override { return TEXT("Divide"); } // 824b5b98
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8746,6 +9285,9 @@ class UMaterialExpressionDotProduct : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionDotProduct, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6188
+    FString GetCaption() const override { return TEXT("Dot Product"); } // 824b6228
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8754,12 +9296,17 @@ class UMaterialExpressionFlipBookSample : public UMaterialExpressionTextureSampl
 {
     DECLARE_CLASS(UMaterialExpressionFlipBookSample, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b56d0
+    FString GetCaption() const override { return TEXT("FlipBook Sample"); } // 824b57c8
 };
 
 class UMaterialExpressionFloor : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionFloor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6ff0
+    FString GetCaption() const override { return TEXT("Floor"); } // 824b7070
     FExpressionInput Input;
 };
 
@@ -8767,6 +9314,9 @@ class UMaterialExpressionFrac : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionFrac, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7160
+    FString GetCaption() const override { return TEXT("Frac"); } // 824b71e0
     FExpressionInput Input;
 };
 
@@ -8774,6 +9324,9 @@ class UMaterialExpressionFresnel : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionFresnel, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b4ff8
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8ea0
+    FString GetCaption() const override { return TEXT("Fresnel"); } // 824b37f8
     FLOAT Exponent;
     FExpressionInput Normal;
 };
@@ -8782,6 +9335,9 @@ class UMaterialExpressionIf : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionIf, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b8790
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8598
+    FString GetCaption() const override { return TEXT("If"); } // 824b8758
     FExpressionInput A;
     FExpressionInput B;
     FExpressionInput AGreaterThanB;
@@ -8793,12 +9349,17 @@ class UMaterialExpressionLightVector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionLightVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8308
+    FString GetCaption() const override { return TEXT("Light Vector"); } // 824b8320
 };
 
 class UMaterialExpressionLinearInterpolate : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionLinearInterpolate, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5dc0
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5ca8
+    FString GetCaption() const override { return TEXT("Linear Interpolat"); } // 824b5d88
     FExpressionInput A;
     FExpressionInput B;
     FExpressionInput Alpha;
@@ -8808,18 +9369,26 @@ class UMaterialExpressionMeshEmitterVertexColor : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionMeshEmitterVertexColor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b58d8
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("MeshEmit VertColor"); } // 824b5940
 };
 
 class UMaterialExpressionMeshSubUV : public UMaterialExpressionTextureSample
 {
     DECLARE_CLASS(UMaterialExpressionMeshSubUV, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8018
+    FString GetCaption() const override { return TEXT("Mesh SubUV"); } // 824b82d0
 };
 
 class UMaterialExpressionMultiply : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionMultiply, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5978
+    FString GetCaption() const override { return TEXT("Multiply"); } // 824b5a18
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8828,6 +9397,9 @@ class UMaterialExpressionNormalize : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionNormalize, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7c40
+    FString GetCaption() const override { return TEXT("Normalize"); } // 824b3b30
     FExpressionInput VectorInput;
 };
 
@@ -8835,6 +9407,9 @@ class UMaterialExpressionOneMinus : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionOneMinus, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b87e8
+    FString GetCaption() const override { return TEXT("1-x"); } // 824b8880
     FExpressionInput Input;
 };
 
@@ -8842,6 +9417,9 @@ class UMaterialExpressionPanner : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionPanner, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6520
+    FString GetCaption() const override { return TEXT("Panner"); } // 824b66c0
     FExpressionInput Coordinate;
     FExpressionInput Time;
     FLOAT SpeedX;
@@ -8852,12 +9430,17 @@ class UMaterialExpressionParticleSubUV : public UMaterialExpressionTextureSample
 {
     DECLARE_CLASS(UMaterialExpressionParticleSubUV, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7d40
+    FString GetCaption() const override { return TEXT("Particle SubUV"); } // 824b7fe0
 };
 
 class UMaterialExpressionPixelDepth : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionPixelDepth, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8468
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b8c10
+    FString GetCaption() const override { return TEXT("PixelDepth"); } // 824b8488
     BITFIELD bNormalize : 1;
 };
 
@@ -8865,6 +9448,9 @@ class UMaterialExpressionPower : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionPower, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b84c0
+    FString GetCaption() const override { return TEXT("Power"); } // 824b8560
     FExpressionInput Base;
     FExpressionInput Exponent;
 };
@@ -8873,12 +9459,17 @@ class UMaterialExpressionReflectionVector : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionReflectionVector, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b64d0
+    FString GetCaption() const override { return TEXT("Reflection Vector"); } // 824b64e8
 };
 
 class UMaterialExpressionRotator : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionRotator, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b66f8
+    FString GetCaption() const override { return TEXT("Rotator"); } // 824b6af0
     FExpressionInput Coordinate;
     FExpressionInput Time;
     FLOAT CenterX;
@@ -8890,6 +9481,8 @@ class UMaterialExpressionScalarParameter : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionScalarParameter, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7c20
+    FString GetCaption() const override { return TEXT("Scalar parameter"); } // 824b3ee8
     FName ParameterName{NoInit};
     FLOAT DefaultValue;
 };
@@ -8898,6 +9491,10 @@ class UMaterialExpressionSceneDepth : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionSceneDepth, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8ba0
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b8c10
+    FString GetCaption() const override { return TEXT("Scene Depth"); } // 824b8c88
     FExpressionInput Coordinates;
     BITFIELD bNormalize : 1;
 };
@@ -8906,6 +9503,10 @@ class UMaterialExpressionSceneTexture : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionSceneTexture, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8970
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("Scene Texture Sample"); } // 824b8b68
     FExpressionInput Coordinates;
     BYTE SceneTextureType;
 };
@@ -8914,6 +9515,8 @@ class UMaterialExpressionScreenPosition : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionScreenPosition, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8358
+    FString GetCaption() const override { return TEXT("Screen Position"); } // 824b8378
     BITFIELD ScreenAlign : 1;
 };
 
@@ -8921,6 +9524,9 @@ class UMaterialExpressionSine : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionSine, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6b28
+    FString GetCaption() const override { return TEXT("Sine"); } // 824b6bf0
     FExpressionInput Input;
     FLOAT Period;
 };
@@ -8929,6 +9535,9 @@ class UMaterialExpressionSquareRoot : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionSquareRoot, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b83b0
+    FString GetCaption() const override { return TEXT("Square root"); } // 824b8430
     FExpressionInput Input;
 };
 
@@ -8936,6 +9545,9 @@ class UMaterialExpressionSubtract : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionSubtract, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b5048
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5bd0
+    FString GetCaption() const override { return TEXT("Subtract"); } // 824b5c70
     FExpressionInput A;
     FExpressionInput B;
 };
@@ -8944,6 +9556,8 @@ class UMaterialExpressionTextureCoordinate : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionTextureCoordinate, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b60e0
+    FString GetCaption() const override { return TEXT("Texture Coordinate"); } // 824b6150
     INT CoordinateIndex;
     FLOAT Tiling;
 };
@@ -8952,6 +9566,10 @@ class UMaterialExpressionTextureSampleParameter : public UMaterialExpressionText
 {
     DECLARE_CLASS(UMaterialExpressionTextureSampleParameter, UMaterialExpressionTextureSample, UMaterial, 0x0, "Engine", "Engine")
 
+    virtual UBOOL TextureIsValid(UTexture* texture) const { return 0; } // 0xf0, 82790788
+    virtual const TCHAR* GetRequirements() const { return TEXT("Invalid texture type"); } // 0xf4, 824b52a0
+    INT Compile(FMaterialCompiler* compiler) override; // 824b5070
+    FString GetCaption() const override { return TEXT("Parameter TextureSample"); } // 824b5268
     FName ParameterName{NoInit};
 };
 
@@ -8959,6 +9577,9 @@ class UMaterialExpressionTextureSampleParameter2D : public UMaterialExpressionTe
 {
     DECLARE_CLASS(UMaterialExpressionTextureSampleParameter2D, UMaterialExpressionTextureSampleParameter, UMaterial, 0x0, "Engine", "Engine")
 
+    UBOOL TextureIsValid(UTexture* texture) const override; // 824b52e8
+    const TCHAR* GetRequirements() const override { return TEXT("Requires Texture2D"); } // 824b5368
+    FString GetCaption() const override { return TEXT("2D Sample"); } // 824b52b0
 };
 
 class UTextureCube : public UTexture
@@ -8993,18 +9614,26 @@ class UMaterialExpressionTextureSampleParameterCube : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionTextureSampleParameterCube, UMaterialExpressionTextureSampleParameter, UMaterial, 0x0, "Engine", "Engine")
 
+    UBOOL TextureIsValid(UTexture* texture) const override; // 824b54b0
+    const TCHAR* GetRequirements() const override { return TEXT("Requires TextureCube"); } // 824b5530
+    FString GetCaption() const override { return TEXT("Cube Sample"); } // 824b5478
 };
 
 class UMaterialExpressionTextureSampleParameterMovie : public UMaterialExpressionTextureSampleParameter
 {
     DECLARE_CLASS(UMaterialExpressionTextureSampleParameterMovie, UMaterialExpressionTextureSampleParameter, UMaterial, 0x0, "Engine", "Engine")
 
+    UBOOL TextureIsValid(UTexture* texture) const override; // 824b5678
+    const TCHAR* GetRequirements() const override { return TEXT("Requires TextureMovie"); } // 824b56c0
+    FString GetCaption() const override { return TEXT("Movie Sample"); } // 824b5640
 };
 
 class UMaterialExpressionTime : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionTime, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b6418
+    FString GetCaption() const override { return TEXT("Time"); } // 824b6448
     BITFIELD bIgnorePause : 1;
 };
 
@@ -9012,6 +9641,9 @@ class UMaterialExpressionTransform : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionTransform, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    void RemoveReference(UMaterialExpression* expression) override; // 824b6400
+    INT Compile(FMaterialCompiler* compiler) override; // 824b8cc0
+    FString GetCaption() const override { return TEXT("Coordinate Transform"); } // 824b8d40
     FExpressionInput Input;
     BYTE TransformType;
 };
@@ -9020,6 +9652,9 @@ class UMaterialExpressionVectorParameter : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionVectorParameter, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7c00
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("Vector parameter"); } // 824b49e0
     FName ParameterName{NoInit};
     FLinearColor DefaultValue;
 };
@@ -9028,6 +9663,9 @@ class UMaterialExpressionVertexColor : public UMaterialExpression
 {
     DECLARE_CLASS(UMaterialExpressionVertexColor, UMaterialExpression, UMaterial, 0x0, "Engine", "Engine")
 
+    INT Compile(FMaterialCompiler* compiler) override; // 824b7cf0
+    void GetOutputs(TArray<FExpressionOutput>& outputs) const override; // 824b89e0
+    FString GetCaption() const override { return TEXT("Vertex Color"); } // 824b7d08
 };
 
 class AMaterialInstanceActor : public AActor
@@ -9087,6 +9725,8 @@ class UPrimitiveComponentFactory : public UObject
 {
     DECLARE_CLASS(UPrimitiveComponentFactory, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual UBOOL FactoryIsValid() { return 1; } // 0xc8, 823e2388
+    virtual class UPrimitiveComponent* CreatePrimitiveComponent(UObject* inOuter) { return nullptr; } // 0xcc, 82790788
     BITFIELD CollideActors : 1;
     BITFIELD BlockActors : 1;
     BITFIELD BlockZeroExtent : 1;
@@ -9108,6 +9748,7 @@ class UModelComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(UModelComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
 
+    FDecalRenderData* GenerateDecalRenderData(FDecalState* decal) const override; // 0x100, 825c7948
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 8252f8f8
     void GenerateElements(); // 825c4d48
@@ -9240,6 +9881,7 @@ class ANote : public AActor
 {
     DECLARE_CLASS(ANote, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 823b2680
     FString Text{NoInit};
 };
 
@@ -9610,6 +10252,7 @@ class UParticleModule : public UObject
     virtual UBOOL ConvertFloatDistribution(UDistributionFloat* distribution, UDistributionFloat* source, FLOAT percentage); // 0xf4, 824d16a0
     virtual UBOOL ConvertVectorDistribution(UDistributionVector* distribution, UDistributionVector* source, FLOAT percentage); // 0xf8, 824d1980
     virtual UBOOL GenerateLODModuleValues(UParticleModule* source, FLOAT percentage) { return 1; } // 0xf0, 823e2388
+    virtual BYTE GetModuleType() const { return EPMT_General; } // 0xe8, 82790788
     BITFIELD bSpawnModule : 1;
     BITFIELD bUpdateModule : 1;
     BITFIELD bCurvesAsColor : 1;
@@ -9704,12 +10347,17 @@ class UParticleModuleBeamBase : public UParticleModule
 {
     DECLARE_CLASS(UParticleModuleBeamBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
 
+    BYTE GetModuleType() const override { return EPMT_Beam; } // 823820e8
 };
 
 class UParticleModuleBeamNoise : public UParticleModuleBeamBase
 {
     DECLARE_CLASS(UParticleModuleBeamNoise, UParticleModuleBeamBase, UObject, 0x0, "Engine", "Engine")
 
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
+    void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
+    virtual void UpdateNoiseLock(); // 0x104, 824eabe8
+    void PostEditChange(UProperty* property) override;
     BITFIELD bNoise : 1;
     BITFIELD bLowFreq_Enabled : 1;
     BITFIELD bNRScaleEmitterTime : 1;
@@ -9734,6 +10382,12 @@ class UParticleModuleBeamSource : public UParticleModuleBeamBase
 {
     DECLARE_CLASS(UParticleModuleBeamSource, UParticleModuleBeamBase, UObject, 0x0, "Engine", "Engine")
 
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
+    void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
+    DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    void AutoPopulateInstanceProperties(UParticleSystemComponent* component) override;
+    UBOOL ResolveSourceData(struct FParticleBeam2EmitterInstance* beam, struct FBeam2TypeDataPayload* data, const struct FBaseParticle& particle, INT index, UBOOL bSpawning); // 824eaf70
+    void PostEditChange(UProperty* property) override;
     BYTE SourceMethod;
     BYTE SourceTangentMethod;
     FName SourceName{NoInit};
@@ -9750,6 +10404,11 @@ class UParticleModuleBeamTarget : public UParticleModuleBeamBase
 {
     DECLARE_CLASS(UParticleModuleBeamTarget, UParticleModuleBeamBase, UObject, 0x0, "Engine", "Engine")
 
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
+    void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
+    void AutoPopulateInstanceProperties(UParticleSystemComponent* component) override;
+    UBOOL ResolveTargetData(struct FParticleBeam2EmitterInstance* beam, struct FBeam2TypeDataPayload* data, const struct FBaseParticle& particle, INT index, UBOOL bSpawning); // 824eb838
+    void PostEditChange(UProperty* property) override;
     BYTE TargetMethod;
     BYTE TargetTangentMethod;
     FName TargetName{NoInit};
@@ -10001,6 +10660,7 @@ class UParticleModuleOrientationAxisLock : public UParticleModuleOrientationBase
     DECLARE_CLASS(UParticleModuleOrientationAxisLock, UParticleModuleOrientationBase, UObject, 0x0, "Engine", "Engine")
 
     virtual void SetLockAxis(BYTE lockFlags); // 0x104, 824d6368
+    void PostEditChange(UProperty* property) override;
     BYTE LockAxisFlags;
 };
 
@@ -10008,6 +10668,8 @@ class UParticleModuleRequired : public UParticleModule
 {
     DECLARE_CLASS(UParticleModuleRequired, UParticleModule, UObject, 0x0, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override;
+    UBOOL GenerateLODModuleValues(UParticleModule* source, FLOAT percentage) override;
     void PostLoad() override;
     BITFIELD bUseLocalSpace : 1;
     BITFIELD bKillOnDeactivate : 1;
@@ -10159,6 +10821,8 @@ class UParticleModuleSubUVDirect : public UParticleModuleSubUVBase
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
     virtual void UpdateSprite(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x104, 824d8d40
     virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x108, 824d8e58
+    virtual void UpdateSpriteLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x10c
+    virtual void UpdateMeshLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x110
     FRawDistributionVector SubUVPosition{NoInit};
     FRawDistributionVector SubUVSize{NoInit};
 };
@@ -10171,6 +10835,8 @@ class UParticleModuleSubUVSelect : public UParticleModuleSubUVBase
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
     virtual void UpdateSprite(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x104, 824d87c8
     virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x108, 824d8a90
+    virtual void UpdateSpriteLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x10c
+    virtual void UpdateMeshLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x110
     FRawDistributionVector SubImageSelect{NoInit};
 };
 
@@ -10178,12 +10844,20 @@ class UParticleModuleTrailBase : public UParticleModule
 {
     DECLARE_CLASS(UParticleModuleTrailBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
 
+    BYTE GetModuleType() const override { return EPMT_Trail; } // 824ebe10
 };
 
 class UParticleModuleTrailSource : public UParticleModuleTrailBase
 {
     DECLARE_CLASS(UParticleModuleTrailSource, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
 
+    void AutoPopulateInstanceProperties(UParticleSystemComponent* component) override; // 824ec4f8
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
+    DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    void PostEditChange(UProperty* property) override;
+    // where the trail starts and its direction there, also noted in the instance. particle is that of the trail.
+    UBOOL ResolveSourcePoint(struct FParticleTrail2EmitterInstance* trail, struct FBaseParticle& particle, struct FTrail2TypeDataPayload& data, FVector& position, FVector& tangent); // 824ec5d0
+    FVector ResolveSourceOffset(const struct FParticleTrail2EmitterInstance* trail, const struct FTrail2TypeDataPayload& data) const; // 824ecbe0
     BYTE SourceMethod;
     BYTE SelectionMethod;
     FName SourceName{NoInit};
@@ -10198,6 +10872,8 @@ class UParticleModuleTrailSpawn : public UParticleModuleTrailBase
 {
     DECLARE_CLASS(UParticleModuleTrailSpawn, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
 
+    // how many particles the way of the source is good for, what is left of it stays in the instance
+    INT GetSpawnCount(struct FParticleTrail2EmitterInstance* trail); // 824ecc78
     BYTE SpawnMethod;
     class UDistributionFloat* SpawnVelocity;
     FLOAT VelocityScale;
@@ -10210,6 +10886,7 @@ class UParticleModuleTrailTaper : public UParticleModuleTrailBase
 {
     DECLARE_CLASS(UParticleModuleTrailTaper, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
 
+    DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
     BYTE TaperMethod;
     FRawDistributionFloat TaperFactor{NoInit};
 };
@@ -10224,6 +10901,8 @@ class UParticleModuleTypeDataBase : public UParticleModule
     // around the modules that update the particles of an instance
     virtual void PreUpdate(struct FEmitterInstance* owner, INT offset, FLOAT deltaTime) {} // 0x110
     virtual void PostUpdate(struct FEmitterInstance* owner, INT offset, FLOAT deltaTime) {} // 0x114
+    BYTE GetModuleType() const override { return EPMT_TypeData; } // 823e2388
+    virtual void PreSpawn(struct FEmitterInstance* owner, struct FBaseParticle* particle) {} // 0x10c
 };
 
 class UParticleModuleTypeDataBeam : public UParticleModuleTypeDataBase
@@ -10233,6 +10912,7 @@ class UParticleModuleTypeDataBeam : public UParticleModuleTypeDataBase
     void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
     void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;
     DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 824da178
     BYTE BeamMethod;
     BYTE EndPointMethod;
     FRawDistributionFloat Distance{NoInit};
@@ -10252,6 +10932,16 @@ class UParticleModuleTypeDataBeam2 : public UParticleModuleTypeDataBase
 {
     DECLARE_CLASS(UParticleModuleTypeDataBeam2, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
 
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
+    void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
+    DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    void PreSpawn(FEmitterInstance* owner, FBaseParticle* particle) override;
+    void AddModuleCurvesToEditor(UInterpCurveEdSetup* setup) override;
+    FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override;
+    // where the parts of the payload are. offset is that of the type data and is moved behind them.
+    virtual struct FBeam2DataPointers GetDataPointers(FEmitterInstance* owner, struct FBaseParticle& particle, INT& offset); // 0x11c, 824ea310
+    virtual struct FBeam2DataOffsets GetDataPointerOffsets(FEmitterInstance* owner, INT offset); // 0x120, 824ea4c0
+    void PostEditChange(UProperty* property) override;
     BYTE BeamMethod;
     BYTE TaperMethod;
     INT TessellationFactor;
@@ -10298,6 +10988,7 @@ class UParticleModuleTypeDataMesh : public UParticleModuleTypeDataBase
     FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 0x104, 824d9dc0
     void SetToSensibleDefaults() override; // 0x108, 824d9e58
     UBOOL IsAMeshEmitter() const override { return 1; } // 0x118
+    void PostEditChange(UProperty* property) override;
     class UStaticMesh* Mesh;
     BITFIELD CastShadows : 1;
     BITFIELD DoCollisions : 1;
@@ -10309,6 +11000,7 @@ class UParticleModuleTypeDataNxFluid : public UParticleModuleTypeDataBase
 {
     DECLARE_CLASS(UParticleModuleTypeDataNxFluid, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
 
+    FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 0x104, 824e7300
     INT MaxParticles;
     FLOAT RestParticlesPerMeter;
     FLOAT RestDensity;
@@ -10345,6 +11037,7 @@ class UParticleModuleTypeDataSubUV : public UParticleModuleTypeDataBase
     DECLARE_CLASS(UParticleModuleTypeDataSubUV, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
 
     FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 0x104, 824d9ce8
+    void PostEditChange(UProperty* property) override;
     INT SubImages_Horizontal;
     INT SubImages_Vertical;
     BYTE InterpolationMethod;
@@ -10356,6 +11049,7 @@ class UParticleModuleTypeDataTrail : public UParticleModuleTypeDataBase
 {
     DECLARE_CLASS(UParticleModuleTypeDataTrail, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
 
+    FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 824da178
     BITFIELD RenderGeometry : 1;
     BITFIELD RenderLines : 1;
     BITFIELD RenderTessellation : 1;
@@ -10370,6 +11064,11 @@ class UParticleModuleTypeDataTrail2 : public UParticleModuleTypeDataBase
 {
     DECLARE_CLASS(UParticleModuleTypeDataTrail2, UParticleModuleTypeDataBase, UObject, 0x0, "Engine", "Engine")
 
+    DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override;
+    // where the payload is. offset is that of the type data and is moved behind it.
+    virtual struct FTrail2TypeDataPayload* GetDataPointers(FEmitterInstance* owner, struct FBaseParticle& particle, INT& offset); // 0x11c, 824ece68
+    virtual struct FTrail2DataOffsets GetDataPointerOffsets(FEmitterInstance* owner, INT offset); // 0x120, 824ecea8
     INT TessellationFactor;
     FLOAT TessellationFactorDistance;
     FLOAT TessellationStrength;
@@ -10387,6 +11086,9 @@ class UParticleModuleUberBase : public UParticleModule
 {
     DECLARE_CLASS(UParticleModuleUberBase, UParticleModule, UObject, 0x1, "Engine", "Engine")
 
+    // if the modules of the emitter are those that this one stands for, in the same order
+    virtual UBOOL IsCompatible(UParticleEmitter* emitter) { return 0; } // 0x104
+    virtual UBOOL ConvertToUberModule(UParticleEmitter* emitter) { return 0; } // 0x108
     TArray<FName> RequiredModules{NoInit};
 };
 
@@ -10444,6 +11146,10 @@ class UParticleModuleUberRainDrops : public UParticleModuleUberBase
 {
     DECLARE_CLASS(UParticleModuleUberRainDrops, UParticleModuleUberBase, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL IsCompatible(UParticleEmitter* emitter) override;
+    UBOOL ConvertToUberModule(UParticleEmitter* emitter) override;
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
+    void DetermineUnitDirection(FEmitterInstance* owner, FVector& direction); // 824dc830
     void PostLoad() override; // 824db5f8
     FLOAT LifetimeMin;
     FLOAT LifetimeMax;
@@ -10483,6 +11189,8 @@ class UParticleModuleUberRainImpacts : public UParticleModuleUberBase
     void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
     void DetermineUnitDirection(FEmitterInstance* owner, FVector& direction); // 824df228
+    UBOOL IsCompatible(UParticleEmitter* emitter) override;
+    UBOOL ConvertToUberModule(UParticleEmitter* emitter) override;
     FRawDistributionFloat Lifetime{NoInit};
     FRawDistributionVector StartSize{NoInit};
     FRawDistributionVector StartRotation{NoInit};
@@ -10518,6 +11226,8 @@ class UParticleModuleUberRainSplashA : public UParticleModuleUberBase
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
     void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
+    UBOOL IsCompatible(UParticleEmitter* emitter) override;
+    UBOOL ConvertToUberModule(UParticleEmitter* emitter) override;
     FRawDistributionFloat Lifetime{NoInit};
     FRawDistributionVector StartSize{NoInit};
     FRawDistributionVector StartRotation{NoInit};
@@ -10538,6 +11248,8 @@ class UParticleModuleUberRainSplashB : public UParticleModuleUberBase
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
     void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
+    UBOOL IsCompatible(UParticleEmitter* emitter) override;
+    UBOOL ConvertToUberModule(UParticleEmitter* emitter) override;
     FRawDistributionFloat Lifetime{NoInit};
     FRawDistributionVector StartSize{NoInit};
     FRawDistributionVector ColorOverLife{NoInit};
@@ -10736,6 +11448,19 @@ class APawn : public AActor
     void InitRBPhys() override; // 0x1c0, 823bb6a0
     void TermRBPhys(void* scene) override; // 0x1c4, 823bb6e8
     virtual void SetPushesRigidBodies(UBOOL bNewPush); // 0x2ac
+    ANavigationPoint* FindBestAnchor(AActor* testActor, const FVector& testLocation, UBOOL bStartPoint, UBOOL bOnlyCheckVisible, FLOAT& outDist); // 8241da20
+    virtual void MarkEndPoints(ANavigationPoint* endAnchor, AActor* goal, const FVector& goalLocation); // 0x30c, 8241f1f0
+    void CheckForErrors() override; // 0x21c, 823b2ef8
+    virtual FVector GetCoverDestinationOffset(ACoverLink* link) { return {0.f, 0.f, 0.f}; } // 0x314, 8254a730
+    class ANavigationPoint* breadthPathTo(FLOAT (*nodeEval)(ANavigationPoint*, APawn*, FLOAT), ANavigationPoint* start, FLOAT& bestWeight, UBOOL bWeightDetours); // 8241f360
+    virtual class ANavigationPoint* CheckDetour(ANavigationPoint* bestDest, ANavigationPoint* start, UBOOL bWeightDetours); // 0x304, 8241f6c0
+    virtual FLOAT SecondRouteAttempt(ANavigationPoint* anchor, ANavigationPoint* endAnchor, FLOAT (*nodeEval)(ANavigationPoint*, APawn*, FLOAT), FLOAT bestWeight, AActor* goal, const FVector& goalLocation, FLOAT startDist, FLOAT endDist) { return 0.f; } // 0x310
+    void EditorApplyRotation(const FRotator& deltaRotation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x100, 823227d0
+    INT NewBestPathTo(ANavigationPoint* start, ANavigationPoint* end); // 8241cf88
+    class AInventory* eventCreateInventory(class UClass* NewInvClass, UBOOL bNoActivate); // 821fc2c8
+    UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc138
+    virtual UBOOL CheckRelevanceFrom(const FVector& srcLocation) { return 0; } // 0x334, 82790788
+    FLOAT GetNetPriority(const FVector& viewPos, const FVector& viewDir, class APlayerController* viewer, class UActorChannel* channel, FLOAT time, UBOOL bLowBandwidth) override; // 0x108, 823957b0
     virtual UBOOL TermRagdoll(); // 0x2b4, 823bb918
     virtual UBOOL InitRagdoll(); // 0x2b0, 823bb730
     virtual UBOOL IsValidTargetFor(const AController* controller) const; // 0x28c
@@ -11015,6 +11740,7 @@ class UPlayerInput : public UInput
 {
     DECLARE_CLASS(UPlayerInput, UInput, APlayerController, 0xc, "Engine", "Input")
 
+    void ResetInput() override; // 0xe8, 82384e78
     BITFIELD bInvertMouse : 1;
     BITFIELD bWasForward : 1;
     BITFIELD bWasBack : 1;
@@ -11059,6 +11785,7 @@ class UPlayerOwnerDataProvider : public UPlayerDataProvider
 {
     DECLARE_CLASS(UPlayerOwnerDataProvider, UPlayerDataProvider, UObject, 0x8, "Engine", "Engine")
 
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c3628
     class UPlayerDataProvider* PlayerData;
 };
 
@@ -11066,6 +11793,8 @@ class UPlayerOwnerDataStore : public UUIDataStore_GameState
 {
     DECLARE_CLASS(UPlayerOwnerDataStore, UUIDataStore_GameState, UObject, 0x8, "Engine", "Engine")
 
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c0f90
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c1040
     FPlayerDataProviderTypes ProviderTypes;
     class UPlayerOwnerDataProvider* PlayerData;
     class UCurrentWeaponDataProvider* CurrentWeapon;
@@ -11078,6 +11807,7 @@ class APlayerReplicationInfo : public AReplicationInfo
     DECLARE_CLASS(APlayerReplicationInfo, AReplicationInfo, UObject, 0x800, "Engine", "Engine")
 
     void UpdatePing(FLOAT timeStamp); // 8239c220
+    void eventSetPlayerName(const FString& S);
     FLOAT Score;
     FLOAT Deaths;
     BYTE Ping;
@@ -11128,6 +11858,8 @@ class UPlayerSettingsProvider : public UUISettingsProvider
 {
     DECLARE_CLASS(UPlayerSettingsProvider, UUISettingsProvider, UUIDataStore_PlayerSettings, 0x9, "Engine", "Engine")
 
+    virtual void OnRegister(class ULocalPlayer* playerOwner); // 0xf4, 821b7f48
+    virtual void OnUnregister(); // 0xf8, 822bc600
 };
 
 class APlayerStart : public ANavigationPoint
@@ -11364,6 +12096,8 @@ class AProjectile : public AActor
     void GrowCollision() override; // 0x1b4, 823c34e0
     void processHitWall(FVector hitNormal, AActor* hitActor) override; // 0x190, 823c29c0
     void BoundProjectileVelocity() override; // 0x18c, 823c7728
+    UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc0e0
+    FLOAT GetNetPriority(const FVector& viewPos, const FVector& viewDir, class APlayerController* viewer, class UActorChannel* channel, FLOAT time, UBOOL bLowBandwidth) override; // 0x108, 823959f0
     FLOAT Speed;
     FLOAT MaxSpeed;
     BITFIELD bSwitchToZeroCollision : 1;
@@ -11388,6 +12122,7 @@ class UProscribedReachSpec : public UReachSpec
     DECLARE_CLASS(UProscribedReachSpec, UReachSpec, UObject, 0x0, "Engine", "Engine")
 
     INT CostFor(APawn* p) override; // 0xc8, 823b3df0
+    UBOOL IsProscribed() override { return 1; } // 0xd8, 823e2388
 
     void execCostFor(FFrame& Stack, RESULT_DECL);
 };
@@ -11523,6 +12258,7 @@ class ARB_ConstraintActor : public AActor
 {
     DECLARE_CLASS(ARB_ConstraintActor, AActor, UObject, 0x1, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 8245e840
     void SetDisableCollision(UBOOL newDisableCollision); // 8245ece8
     class AActor* ConstraintActor1;
     class AActor* ConstraintActor2;
@@ -11635,6 +12371,8 @@ class ARB_LineImpulseActor : public AActor
 {
     DECLARE_CLASS(ARB_LineImpulseActor, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 823bd160
+    void PostEditChange(UProperty* property) override; // 0x44, 823bd140
     void FireLineImpulse(); // 823bd1f8
     FLOAT ImpulseStrength;
     FLOAT ImpulseRange;
@@ -11662,6 +12400,8 @@ class ARB_RadialForceActor : public AActor
 {
     DECLARE_CLASS(ARB_RadialForceActor, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 823bd5e0
+    void PostEditChange(UProperty* property) override; // 0x44, 823bd678
     class UDrawSphereComponent* RenderComponent;
     FLOAT ForceStrength;
     FLOAT ForceRadius;
@@ -11688,6 +12428,7 @@ class ARB_RadialImpulseActor : public AActor
 {
     DECLARE_CLASS(ARB_RadialImpulseActor, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 823bd538
     class UDrawSphereComponent* RenderComponent;
     class URB_RadialImpulseComponent* ImpulseComponent;
     BYTE ImpulseCount;
@@ -11750,6 +12491,8 @@ class ARoute : public AInfo
 {
     DECLARE_CLASS(ARoute, AInfo, UObject, 0x0, "Engine", "Engine")
 
+    void CheckForErrors() override; // 0x21c, 823afa00
+    void GetActorReferences(TArray<FNavReference*>& actorRefs, UBOOL bIsRemovingLevel) override; // 0x284, 823af958
     BYTE RouteType;
     TArray<FNavReference> NavList{NoInit};
 };
@@ -11849,6 +12592,11 @@ class USceneDataStore : public UUIDataStore
 {
     DECLARE_CLASS(USceneDataStore, UUIDataStore, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeDataStore() override; // 0xf8, 822bf5e0
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822bf670
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 0xd4, 822bf6a0
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bf6d0
+    class UUIDataProvider* GetDefaultDataProvider() override; // 0xe8, 822bf790
     class UUIScene* OwnerScene;
     class UUIDynamicFieldProvider* SceneDataProvider;
 };
@@ -11879,6 +12627,8 @@ class UUIContainer : public UUIObject
 {
     DECLARE_CLASS(UUIContainer, UUIObject, UObject, 0x0, "Engine", "Engine")
 
+    void ResolveFacePosition(BYTE face) override; // 822d9500
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d9cf8
     class UUIComp_AutoAlignment* AutoAlignment;
 };
 
@@ -11886,6 +12636,11 @@ class UUIPanel : public UUIContainer
 {
     DECLARE_CLASS(UUIPanel, UUIContainer, UObject, 0x0, "Engine", "Engine")
 
+    virtual void SetBackgroundImage(class USurface* newImage); // 0x1dc
+    virtual class UUIStyle_Image* GetBackgroundStyle(); // 0x1e0
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d9590
+    void Render_Widget(FCanvas* canvas) override; // 822d9670
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d9748
     class UUITexture* PanelBackground;
     FTextureCoordinates Coordinates;
 
@@ -11899,6 +12654,19 @@ class UUIComp_DrawString : public UUIComponent
     void RefreshValue(); // 822fe8f8
     virtual FString GetValue(UBOOL bReturnProcessedText); // 0xd0, 822fe760
     virtual void SetValue(const FString& newText); // 0xcc, 822fe808
+    virtual void SetSubscriberOwner(const FScriptInterface& newOwner); // 0xd4
+    virtual UBOOL GetFormattingParameters(BYTE face, FRenderParameters& parameters); // 0xd8
+    virtual void ReapplyFormatting(); // 0xdc
+    virtual void GetResolvedDataStores(TArray<class UUIDataStore*>& dataStores); // 0xe0
+    virtual void ApplyFormatting(FRenderParameters& parameters, UBOOL ignoreMarkup); // 0xe4
+    virtual void InternalRender_String(FCanvas* canvas, FRenderParameters& parameters); // 0xe8
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 822fc668
+    void ResolveFacePosition(BYTE face); // 822fc9e0
+    void SetStringStyle(class UUIStyle_Combo* style); // 822fdfa0
+    void Render_String(FCanvas* canvas); // 822fe018
+    void NotifyDataStoresChanged(TArray<class UUIDataStore*> detached, TArray<class UUIDataStore*> attached); // 822fe4d8
+    void PostEditChangeChain(FEditPropertyChain& chain); // 822fe9e8
+    void PostEditChange(class UProperty* property) override; // 822feb08
     FScriptInterface SubscriberOwner;
     class UUIString* ValueString;
     class UClass* StringClass;
@@ -11920,9 +12688,26 @@ class UUIComp_DrawStringEditbox : public UUIComp_DrawString
 {
     DECLARE_CLASS(UUIComp_DrawStringEditbox, UUIComp_DrawString, UUIObject, 0x0, "Engine", "Engine")
 
+    INT SetCaretPosition(INT position); // 822fef58
+    void ResolveCaretStyle(class UUIState* state); // 822ff518
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 822fecb0
+    void Serialize(FArchive& ar) override; // 822fecd0
+    void FinishDestroy() override; // 822fed28
+    void SetSubscriberOwner(const FScriptInterface& newOwner) override; // 0xd4, 822fed90
+    void ReapplyFormatting() override; // 0xdc, 822fedc8
+    void ApplyFormatting(FRenderParameters& parameters, UBOOL ignoreMarkup) override; // 0xe4, 822fee08
+    void InternalRender_String(class FCanvas* canvas, FRenderParameters& parameters) override; // 0xe8, 822fee70
+    FString GetValue(UBOOL bReturnProcessedText) override; // 0xd0, 822fef10
+    void SetValue(const FString& newText) override; // 0xcc, 822fefe0
+    void PostEditChangeChain(FEditPropertyChain& chain); // 822ff790
+    void CalculateFirstVisibleCharacter(); // 822ff050
+    FLOAT GetHiddenTextWidth(FRenderParameters parameters) const; // 822ff1c8
+    FLOAT GetTextWidthBeforeCaret(FRenderParameters parameters) const; // 822ff2a8
+    void CreateCaretNode(); // 822ff3c0
+    UBOOL GetCaretMarkup(FString& markup); // 822ff620
     FString UserText{NoInit};
     FUIStringCaretParameters StringCaret{NoInit};
-    void* CaretNode;
+    struct FUIStringNode* CaretNode;
     INT FirstCharacterPosition;
     BITFIELD bRecalculateFirstCharacter : 1;
     FLOAT CaretOffset;
@@ -11934,11 +12719,42 @@ class UUIDataStoreSubscriber : public UInterface
 
 };
 
-class UUIEditBox : public UUIObject
+template <> inline constexpr size_t SuperAlignment<UUIObject, UUIEditBox> = alignof(void*);
+class UUIEditBox : public UUIObject, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUIEditBox, UUIObject, UObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIDataStorePublisher;
+    UObject* GetUObjectInterface() override { return this; }
+    UBOOL DeleteCharacter(INT playerIndex); // 822d7c50
+    void SetValue(const FString& newText, INT playerIndex); // 822d8dc8
+    virtual void NotifySubmitText(INT playerIndex); // 0x1e0, 822d8770
+    virtual void SetBackgroundImage(class USurface* newImage); // 0x1e4, 822d8d08
+    virtual class UUIStyle_Combo* GetTextStyle(); // 0x1e8, 822d8a50
+    virtual class UUIStyle_Image* GetBackgroundStyle(); // 0x1ec, 822d8ad8
+    virtual UBOOL ProcessControlKey(const FInputEventParameters& event); // 0x1f4, 822d7dd0
+    virtual UBOOL IsValidCharacter(TCHAR character) const; // 0x1f8, 822d83b8
+    virtual INT FindPreviousWord(INT position); // 0x1fc, 822d84b0
+    virtual INT FindNextWord(INT position); // 0x200, 822d8570
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d7498
+    void PostEditChange(class UProperty* property) override; // 822d7770
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d78a8
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d7988
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822d79e8
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822d7a98
+    void ResolveFacePosition(BYTE face) override; // 822d7ab0
+    void Render_Widget(FCanvas* canvas) override; // 822e0ed0
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d7b08
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d7d58
+    UBOOL ProcessInputChar(INT playerIndex, TCHAR character) override; // 822d80d8
+    void RefreshFormatting() override; // 822d8688
+    void RefreshPosition() override;
+    void NotifyValueChanged(INT playerIndex) override; // 822d86b0
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d8e80
+    FString GetDataStoreBinding(INT bindingIndex) const override; // 822d8ef0
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d8f28
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d8f70
+    void ClearBoundDataStores() override; // 822d8fe0
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d9130
     class UUITexture* EditBoxBackground;
     FTextureCoordinates Coordinates;
     FUIDataStoreBinding DataSource{NoInit};
@@ -11961,11 +12777,25 @@ class UUIEditBox : public UUIObject
     void execSetBackgroundImage(FFrame& Stack, RESULT_DECL);
 };
 
-class UUIImage : public UUIObject
+template <> inline constexpr size_t SuperAlignment<UUIObject, UUIImage> = alignof(void*);
+class UUIImage : public UUIObject, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUIImage, UUIObject, UObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIDataStorePublisher;
+    UObject* GetUObjectInterface() override { return this; }
+    virtual void SetImage(class USurface* newImage); // 0x1e0, 822d54b8
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d5070
+    void Render_Widget(FCanvas* canvas) override; // 822d5150
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d5228
+    void RefreshPosition() override; // 822d5340
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d55b0
+    FString GetDataStoreBinding(INT bindingIndex) const override; // 822d6f90
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d5620
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d7178
+    void ClearBoundDataStores() override; // 822d56d8
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d5828
+    void PostEditChange(class UProperty* property) override; // 822d58b0
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d59d0
     FUIDataStoreBinding ImageDataSource{NoInit};
     class UUITexture* Image;
     FTextureCoordinates Coordinates;
@@ -11983,6 +12813,8 @@ class USequenceAction : public USequenceOp
 {
     DECLARE_CLASS(USequenceAction, USequenceOp, UObject, 0x1, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8234ea30
+    virtual void PreActorHandle(class AActor* actor) {} // 0x128, 82482408
     FName HandlerName{NoInit};
     BITFIELD bCallHandler : 1;
     TArray<class UObject*> Targets{NoInit};
@@ -11992,6 +12824,7 @@ class USeqAct_ActivateRemoteEvent : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_ActivateRemoteEvent, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357d78
     class AActor* Instigator;
     FName EventName{NoInit};
 };
@@ -12001,6 +12834,10 @@ class USeqAct_Latent : public USequenceAction
     DECLARE_CLASS(USeqAct_Latent, USequenceAction, UObject, 0x1, "Engine", "Engine")
 
     virtual void AbortFor(class AActor* latentActor); // 0x12c, 8234ecf0
+    void PreActorHandle(class AActor* actor) override; // 0x128, 8234ec90
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 8234ed60
+    void DeActivated() override; // 0x110, 8234ee88
+    void Activated() override; // 0x10c, 82351d30
     TArray<class AActor*> LatentActors{NoInit};
     BITFIELD bAborted : 1;
 
@@ -12011,6 +12848,11 @@ class USeqAct_ActorFactory : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_ActorFactory, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82351e08
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82351e50
+    void DeActivated() override; // 0x110, 823521c0
+    virtual void OnSpawned(class AActor* actor); // 0x130, 823520e0
+    void CheckToggle(); // 82342888
     BITFIELD bEnabled : 1;
     BITFIELD bIsSpawning : 1;
     BITFIELD bCheckSpawnCollision : 1;
@@ -12028,12 +12870,15 @@ class USeqAct_ActorFactoryEx : public USeqAct_ActorFactory
 {
     DECLARE_CLASS(USeqAct_ActorFactoryEx, USeqAct_ActorFactory, UObject, 0x0, "Engine", "Engine")
 
+    void UpdateDynamicLinks() override; // 0x11c, 823521d0
+    void OnSpawned(class AActor* actor) override; // 0x130, 82352748
 };
 
 class USeqAct_AIMoveToActor : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_AIMoveToActor, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82354e10
     BITFIELD bInterruptable : 1;
 };
 
@@ -12041,6 +12886,7 @@ class USeqAct_ApplySoundNode : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_ApplySoundNode, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823547c8
     class USoundCue* PlaySound;
     class USoundNode* ApplyNode;
 };
@@ -12049,12 +12895,16 @@ class USeqAct_AttachToEvent : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_AttachToEvent, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82354a80
 };
 
 class USeqAct_CameraLookAt : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_CameraLookAt, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357ff0
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82358018
+    void DeActivated() override; // 0x110, 82358058
     BITFIELD bAffectCamera : 1;
     BITFIELD bAlwaysFocus : 1;
     BITFIELD bAdjustCamera : 1;
@@ -12087,6 +12937,7 @@ class USeqAct_CommitMapChange : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_CommitMapChange, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82356c20
 };
 
 class USeqAct_CrossFadeMusicTracks : public USequenceAction
@@ -12108,6 +12959,8 @@ class USeqAct_Delay : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_Delay, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353b10
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82353b38
     void PostLoad() override;
     BITFIELD bDelayActive : 1;
     FLOAT DefaultDuration;
@@ -12120,6 +12973,9 @@ class USeqAct_DelaySwitch : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_DelaySwitch, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 82342ac0
+    void Activated() override; // 0x10c, 82342ca8
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82342d98
     INT LinkCount;
     INT CurrentIdx;
     FLOAT SwitchDelay;
@@ -12130,6 +12986,9 @@ class USeqAct_FinishSequence : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_FinishSequence, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82352980
+    void PostEditChange(UProperty* property) override; // 0x44, 82352a80
+    void OnCreated() override; // 0xe0, 82352ae0
     FString OutputLabel{NoInit};
 };
 
@@ -12137,6 +12996,7 @@ class USeqAct_ForceGarbageCollection : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_ForceGarbageCollection, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 823581d0
     BITFIELD bWasGCTriggered : 1;
     INT FrameDelay;
     INT NumFramesToDelay;
@@ -12146,6 +13006,8 @@ class USeqAct_ForceMaterialMipsResident : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_ForceMaterialMipsResident, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82358380
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82358500
     FLOAT ForceDuration;
     TArray<class UMaterialInstance*> ForceMaterials{NoInit};
     FLOAT RemainingTime;
@@ -12156,6 +13018,7 @@ class USeqAct_Gate : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Gate, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82342378
     BITFIELD bOpen : 1;
 };
 
@@ -12163,6 +13026,7 @@ class USeqAct_GetDistance : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_GetDistance, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823552b8
     FLOAT Distance;
 };
 
@@ -12170,6 +13034,7 @@ class USeqAct_GetProperty : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_GetProperty, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82355860
     FName PropertyName{NoInit};
 };
 
@@ -12177,6 +13042,7 @@ class USeqAct_GetVelocity : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_GetVelocity, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823555a8
     FLOAT Velocity;
 };
 
@@ -12226,6 +13092,10 @@ class USeqAct_IsInObjectList : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_IsInObjectList, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823512d8
+    void DeActivated() override; // 0x110, 82351638
+    UBOOL TestForAllObjects(); // 82351338
+    UBOOL TestForAnyObject(); // 823514b8
     BITFIELD bCheckForAllObjects : 1;
     BITFIELD bObjectFound : 1;
 };
@@ -12234,6 +13104,8 @@ class USeqAct_LevelStreamingBase : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_LevelStreamingBase, USeqAct_Latent, UObject, 0x1, "Engine", "Engine")
 
+    void ActivateLevel(class ULevelStreamingKismet* level); // 823561b0
+    UBOOL UpdateLevel(class ULevelStreamingKismet* level); // 823562a8
     BITFIELD bMakeVisibleAfterLoad : 1;
     BITFIELD bShouldBlockOnLoad : 1;
 };
@@ -12242,6 +13114,8 @@ class USeqAct_LevelStreaming : public USeqAct_LevelStreamingBase
 {
     DECLARE_CLASS(USeqAct_LevelStreaming, USeqAct_LevelStreamingBase, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82356328
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82356368
     class ULevelStreamingKismet* Level;
     FName LevelName{NoInit};
 };
@@ -12250,6 +13124,8 @@ class USeqAct_LevelVisibility : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_LevelVisibility, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82356448
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82356528
     class ULevelStreamingKismet* Level;
     FName LevelName{NoInit};
 };
@@ -12258,6 +13134,7 @@ class USeqAct_Log : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Log, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82352c48
     BITFIELD bOutputToScreen : 1;
     BITFIELD bIncludeObjComment : 1;
 };
@@ -12272,6 +13149,9 @@ class USeqAct_ModifyObjectList : public USeqAct_SetSequenceVariable
 {
     DECLARE_CLASS(USeqAct_ModifyObjectList, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82350fd8
+    void DeActivated() override; // 0x110, 82351288
+    void ModifyList(INT operation); // 82351088
     INT ListEntriesCount;
 };
 
@@ -12287,6 +13167,8 @@ class USeqAct_MultiLevelStreaming : public USeqAct_LevelStreamingBase
 {
     DECLARE_CLASS(USeqAct_MultiLevelStreaming, USeqAct_LevelStreamingBase, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82356370
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 823563d0
     TArray<FLevelStreamingNameCombo> Levels{NoInit};
 };
 
@@ -12294,6 +13176,7 @@ class USeqAct_Nuke : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Nuke, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357730
 };
 
 class USeqAct_PlayFaceFXAnim : public USequenceAction
@@ -12309,6 +13192,9 @@ class USeqAct_PlaySound : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_PlaySound, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82354178
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82354588
+    void DeActivated() override; // 0x110, 82354778
     class USoundCue* PlaySound;
     FLOAT ExtraDelay;
     FLOAT SoundDuration;
@@ -12324,6 +13210,7 @@ class USeqAct_Possess : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Possess, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82351d88
     class APawn* PawnToPossess;
     BITFIELD bKillOldPawn : 1;
     BITFIELD bTryToLeaveVehicle : 1;
@@ -12333,6 +13220,9 @@ class USeqAct_PrepareMapChange : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_PrepareMapChange, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82356938
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82356b18
+    void DeActivated() override; // 0x110, 82356ba0
     FName MainLevelName{NoInit};
     TArray<FName> InitiallyLoadedSecondaryLevelNames{NoInit};
     BITFIELD bIsHighPriority : 1;
@@ -12342,6 +13232,8 @@ class USeqAct_Switch : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Switch, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 82345610
+    void Activated() override; // 0x10c, 823457f8
     INT LinkCount;
     INT IncrementAmount;
     BITFIELD bLooping : 1;
@@ -12353,12 +13245,15 @@ class USeqAct_RandomSwitch : public USeqAct_Switch
 {
     DECLARE_CLASS(USeqAct_RandomSwitch, USeqAct_Switch, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82345a40
 };
 
 class USeqAct_RangeSwitch : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_RangeSwitch, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 82343950
+    void Activated() override; // 0x10c, 82343b98
     TArray<FSwitchRange> Ranges{NoInit};
 };
 
@@ -12372,6 +13267,7 @@ class USeqAct_SetBool : public USeqAct_SetSequenceVariable
 {
     DECLARE_CLASS(USeqAct_SetBool, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823548c8
     BITFIELD DefaultValue : 1;
 };
 
@@ -12379,6 +13275,7 @@ class USeqAct_SetCameraTarget : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_SetCameraTarget, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82351c60
     class AActor* CameraTarget;
 };
 
@@ -12410,6 +13307,7 @@ class USeqAct_SetFloat : public USeqAct_SetSequenceVariable
 {
     DECLARE_CLASS(USeqAct_SetFloat, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override { Target = Value; } // 0x10c, 823452f8
     FLOAT Target;
     FLOAT Value;
 };
@@ -12418,6 +13316,7 @@ class USeqAct_SetInt : public USeqAct_SetSequenceVariable
 {
     DECLARE_CLASS(USeqAct_SetInt, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override { Target = Value; } // 0x10c, 82345388
     INT Target;
     INT Value;
 };
@@ -12434,6 +13333,7 @@ class USeqAct_SetMatInstScalarParam : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_SetMatInstScalarParam, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357f80
     class UMaterialInstanceConstant* MatInst;
     FName ParamName{NoInit};
     FLOAT ScalarValue;
@@ -12443,6 +13343,7 @@ class USeqAct_SetMatInstTexParam : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_SetMatInstTexParam, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357fa0
     class UMaterialInstanceConstant* MatInst;
     class UTexture* NewTexture;
     FName ParamName{NoInit};
@@ -12452,6 +13353,7 @@ class USeqAct_SetMatInstVectorParam : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_SetMatInstVectorParam, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357fc8
     class UMaterialInstanceConstant* MatInst;
     FName ParamName{NoInit};
     FLinearColor VectorValue;
@@ -12478,6 +13380,7 @@ class USeqAct_SetObject : public USeqAct_SetSequenceVariable
 {
     DECLARE_CLASS(USeqAct_SetObject, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82354a30
     class UObject* DefaultValue;
     class UObject* Value;
 };
@@ -12499,6 +13402,7 @@ class USeqAct_SetString : public USeqAct_SetSequenceVariable
 {
     DECLARE_CLASS(USeqAct_SetString, USeqAct_SetSequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override { Target = Value; } // 0x10c, 82345530
     FString Target{NoInit};
     FString Value{NoInit};
 };
@@ -12507,6 +13411,8 @@ class USeqAct_Timer : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Timer, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82345c98
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82345cd0
     FLOAT ActivationTime;
     FLOAT Time;
 };
@@ -12515,18 +13421,21 @@ class USeqAct_Toggle : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Toggle, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8234eee0
 };
 
 class USeqAct_ToggleDynamicChannel : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_ToggleDynamicChannel, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8234f0d0
 };
 
 class USeqAct_Trace : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Trace, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82357890
     BITFIELD bTraceActors : 1;
     BITFIELD bTraceWorld : 1;
     FVector TraceExtent;
@@ -12540,6 +13449,7 @@ class USeqAct_WaitForLevelsVisible : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_WaitForLevelsVisible, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82356560
     TArray<FName> LevelNames{NoInit};
     BITFIELD bShouldBlockOnLoad : 1;
 };
@@ -12554,12 +13464,14 @@ class USeqCond_CompareBool : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_CompareBool, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353c18
 };
 
 class USeqCond_CompareFloat : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_CompareFloat, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823460f0
     FLOAT ValueA;
     FLOAT ValueB;
 };
@@ -12568,6 +13480,7 @@ class USeqCond_CompareInt : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_CompareInt, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82346228
     INT ValueA;
     INT ValueB;
 };
@@ -12576,18 +13489,21 @@ class USeqCond_CompareObject : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_CompareObject, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353188
 };
 
 class USeqCond_GetServerType : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_GetServerType, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353d10
 };
 
 class USeqCond_Increment : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_Increment, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82346480
     INT IncrementAmount;
     INT ValueA;
     INT ValueB;
@@ -12597,6 +13513,7 @@ class USeqCond_IncrementFloat : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_IncrementFloat, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 823465c0
     FLOAT IncrementAmount;
     FLOAT ValueA;
     FLOAT ValueB;
@@ -12606,12 +13523,14 @@ class USeqCond_IsInCombat : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_IsInCombat, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353ee0
 };
 
 class USeqCond_IsLoggedIn : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_IsLoggedIn, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82346790
     INT NumNeededLoggedIn;
 };
 
@@ -12619,12 +13538,15 @@ class USeqCond_IsSameTeam : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_IsSameTeam, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353d78
 };
 
 class USeqCond_SwitchClass : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_SwitchClass, USequenceCondition, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82353368
+    void UpdateDynamicLinks() override; // 0x11c, 82353580
     TArray<FSwitchClassInfo> ClassArray{NoInit};
 };
 
@@ -12684,6 +13606,7 @@ class USeqEvent_ProjectileLanded : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_ProjectileLanded, USequenceEvent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr) override; // 0x128, 82356fc0
     FLOAT MaxDistance;
 };
 
@@ -12698,6 +13621,7 @@ class USeqEvent_RigidBodyCollision : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_RigidBodyCollision, USequenceEvent, UObject, 0x0, "Engine", "Engine")
 
+    void CheckRBCollisionActivate(const struct FRigidBodyCollisionInfo& originator, const struct FRigidBodyCollisionInfo& instigator, const TArray<FRigidBodyContactInfo>& contacts, FLOAT impactVelocity); // 823bcdc8
     FLOAT MinCollisionVelocity;
 };
 
@@ -12705,12 +13629,16 @@ class USeqEvent_SeeDeath : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_SeeDeath, USequenceEvent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr) override; // 0x128, 82356d70
 };
 
 class USeqEvent_SequenceActivated : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_SequenceActivated, USequenceEvent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL CheckActivateSimple(); // 823551e8
+    void PostEditChange(UProperty* property) override; // 0x44, 82352a80
+    void OnCreated() override; // 0xe0, 82352ae0
     FString InputLabel{NoInit};
 };
 
@@ -12733,6 +13661,7 @@ class USeqEvent_Used : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_Used, USequenceEvent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr) override; // 0x128, 82352b28
     BITFIELD bAimToInteract : 1;
     FLOAT InteractDistance;
     FString InteractText{NoInit};
@@ -12759,6 +13688,11 @@ class USeqVar_Bool : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_Bool, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    INT* GetBoolRef() override { return &bValue; } // 0x104, 82345110
+    FString GetValueStr() override; // 0x11c, 823441f0
+    UBOOL SupportsProperty(UProperty* property) override; // 0x120, 82344248
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x124, 8234fa48
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x128, 8234fb70
     INT bValue;
 };
 
@@ -12766,6 +13700,7 @@ class USeqVar_External : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_External, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void OnConnect(USequenceObject* object, INT linkIndex) override; // 0xd0, 823516d8
     void PostLoad() override;
     class UClass* ExpectedType;
     FString VariableLabel{NoInit};
@@ -12775,6 +13710,11 @@ class USeqVar_Float : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_Float, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT* GetFloatRef() override { return &FloatValue; } // 0x108, 82345110
+    FString GetValueStr() override; // 0x11c, 82344440
+    UBOOL SupportsProperty(UProperty* property) override; // 0x120, 82344488
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x124, 8234fc40
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x128, 8234fe48
     FLOAT FloatValue;
 };
 
@@ -12782,6 +13722,11 @@ class USeqVar_Int : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_Int, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    INT* GetIntRef() override { return &IntValue; } // 0x100, 82345110
+    FString GetValueStr() override; // 0x11c, 82344798
+    UBOOL SupportsProperty(UProperty* property) override; // 0x120, 823447d8
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x124, 8234ffe8
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x128, 823501d8
     INT IntValue;
 };
 
@@ -12791,6 +13736,7 @@ class USeqVar_Object : public USequenceVariable
 
     UObject** GetObjectRef(INT index) override { return index ? nullptr : &ObjValue; } // 0x118, 821fcc28
     void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x128, 823505e8
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x124, 82350378
     class UObject* ObjValue;
 };
 
@@ -12812,6 +13758,8 @@ class USeqVar_Named : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_Named, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    void OnConnect(USequenceObject* object, INT linkIndex) override; // 0xd0, 82351838
+    FString GetValueStr() override; // 0x11c, 823518d8
     void PostLoad() override;
     class UClass* ExpectedType;
     FName FindVarName{NoInit};
@@ -12823,6 +13771,9 @@ class USeqVar_ObjectList : public USeqVar_Object
     DECLARE_CLASS(USeqVar_ObjectList, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
 
     UObject** GetObjectRef(INT index) override; // 0x118, 82350d80
+    void OnCreated() override; // 0xe0, 82350d48
+    FString GetValueStr() override; // 0x11c, 82350db8
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     TArray<class UObject*> ObjList{NoInit};
 };
 
@@ -12830,6 +13781,8 @@ class USeqVar_ObjectVolume : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_ObjectVolume, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
 
+    UObject** GetObjectRef(INT index) override; // 0x118, 82350ac8
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     FLOAT LastUpdateTime;
     TArray<class UObject*> ContainedObjects{NoInit};
     TArray<class UClass*> ExcludeClassList{NoInit};
@@ -12840,6 +13793,8 @@ class USeqVar_Player : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_Player, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
 
+    UObject** GetObjectRef(INT index) override; // 0x118, 823509b8
+    FString GetValueStr() override; // 0x11c, 82344da8
     TArray<class UObject*> Players{NoInit};
     BITFIELD bAllPlayers : 1;
     INT PlayerIdx;
@@ -12849,6 +13804,9 @@ class USeqVar_RandomFloat : public USeqVar_Float
 {
     DECLARE_CLASS(USeqVar_RandomFloat, USeqVar_Float, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT* GetFloatRef() override; // 0x108, 82344668
+    FString GetValueStr() override; // 0x11c, 823446d0
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     FLOAT Min;
     FLOAT Max;
 };
@@ -12857,6 +13815,9 @@ class USeqVar_RandomInt : public USeqVar_Int
 {
     DECLARE_CLASS(USeqVar_RandomInt, USeqVar_Int, UObject, 0x0, "Engine", "Engine")
 
+    INT* GetIntRef() override; // 0x100, 823449b8
+    FString GetValueStr() override; // 0x11c, 82344a28
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     INT Min;
     INT Max;
 };
@@ -12865,6 +13826,11 @@ class USeqVar_String : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_String, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    FString* GetStringRef() override { return &StrValue; } // 0x114, 82345110
+    FString GetValueStr() override { return StrValue; } // 0x11c, 82344f00
+    UBOOL SupportsProperty(UProperty* property) override; // 0x120, 82344f38
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x124, 82350788
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x128, 823508b8
     FString StrValue{NoInit};
 };
 
@@ -12879,6 +13845,15 @@ class USeqVar_Union : public USequenceVariable
 {
     DECLARE_CLASS(USeqVar_Union, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    INT* GetIntRef() override { return &IntValue; } // 0x100, 8234f318
+    INT* GetBoolRef() override { return &BoolValue; } // 0x104, 8234f320
+    FLOAT* GetFloatRef() override { return &FloatValue; } // 0x108, 8234f328
+    FString* GetStringRef() override { return &StringValue; } // 0x114, 8234f330
+    UObject** GetObjectRef(INT index) override { return &ObjectValue; } // 0x118, 8234f338
+    FString GetValueStr() override; // 0x11c, 8234f340
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x124, 8234f420
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override; // 0x128, 8234f4d0
+    void PostPopulateValue(USequenceOp* op, FSeqVarLink& link) override; // 0x12c, 8234f580
     TArray<class UClass*> SupportedVariableClasses{NoInit};
     INT IntValue;
     INT BoolValue;
@@ -12898,6 +13873,7 @@ class USessionSettingsProvider : public UUISettingsProvider
 {
     DECLARE_CLASS(USessionSettingsProvider, UUISettingsProvider, UUIDataStore_SessionSettings, 0x9, "Engine", "Engine")
 
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c3450
     class UClass* ProviderClientClass;
     class UClass* ProviderClientMetaClass;
     class UClass* ProviderClient;
@@ -13164,6 +14140,7 @@ class USoundNodeConcatenator : public USoundNode
 {
     DECLARE_CLASS(USoundNodeConcatenator, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    INT GetMaxChildNodes() override { return -1; } // 822ba090
     void PostLoad() override;
     TArray<FLOAT> InputVolume{NoInit};
 };
@@ -13179,6 +14156,8 @@ class USoundNodeDistanceCrossFade : public USoundNode
 {
     DECLARE_CLASS(USoundNodeDistanceCrossFade, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246eab0
+    INT GetMaxChildNodes() override { return -1; } // 822ba090
     void PostLoad() override; // 8246e990
     TArray<FDistanceDatum> CrossFadeInput{NoInit};
 };
@@ -13187,6 +14166,7 @@ class USoundNodeLooping : public USoundNode
 {
     DECLARE_CLASS(USoundNodeLooping, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246dc78
     FRawDistributionFloat LoopCount{NoInit};
 };
 
@@ -13194,6 +14174,7 @@ class USoundNodeMature : public USoundNode
 {
     DECLARE_CLASS(USoundNodeMature, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    INT GetMaxChildNodes() override { return -1; } // 822ba090
     TArray<UBOOL> IsMature{NoInit};
 };
 
@@ -13201,6 +14182,7 @@ class USoundNodeMixer : public USoundNode
 {
     DECLARE_CLASS(USoundNodeMixer, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    INT GetMaxChildNodes() override { return -1; } // 822ba090
     void PostLoad() override;
     TArray<FLOAT> InputVolume{NoInit};
 };
@@ -13237,6 +14219,7 @@ class USoundNodeRandom : public USoundNode
 {
     DECLARE_CLASS(USoundNodeRandom, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    INT GetMaxChildNodes() override { return -1; } // 822ba090
     TArray<FLOAT> Weights{NoInit};
     BITFIELD bRandomizeWithoutReplacement : 1;
     TArray<UBOOL> HasBeenUsed{NoInit};
@@ -13247,6 +14230,7 @@ class USoundNodeWave : public USoundNode
 {
     DECLARE_CLASS(USoundNodeWave, USoundNode, UObject, 0x100, "Engine", "Engine")
 
+    INT GetMaxChildNodes() override { return 0; } // 82790788
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 8246f0f0
     FLOAT Volume;
@@ -13310,6 +14294,7 @@ class AStaticMeshActor : public AActor
     DECLARE_CLASS(AStaticMeshActor, AActor, UObject, 0x0, "Engine", "Engine")
 
     void PostBeginPlay() override; // 0x17c, 823a1cb8
+    void CheckForErrors() override; // 0x21c, 823b2bc8
     class UStaticMeshComponent* StaticMeshComponent;
     BYTE LODType;
 };
@@ -13318,6 +14303,8 @@ class UStaticMeshComponentFactory : public UMeshComponentFactory
 {
     DECLARE_CLASS(UStaticMeshComponentFactory, UMeshComponentFactory, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL FactoryIsValid() override; // 0xc8, 823b7568
+    class UPrimitiveComponent* CreatePrimitiveComponent(UObject* inOuter) override; // 0xcc, 823b6f28
     class UStaticMesh* StaticMesh;
 };
 
@@ -13327,6 +14314,22 @@ class AVehicle : public APawn
 
     UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 82390770
     UBOOL IgnoreBlockingBy(const AActor* other) const override; // 0xf4, 82322618
+    UBOOL moveToward(const FVector& dest, AActor* goalActor) override; // 0x2c8, 823b7b00
+    void rotateToward(FVector focalPoint) override; // 0x2d0, 823b91e8
+    void setMoveTimer(FVector moveDir) override; // 0x2c4, 823b79b8
+    void performPhysics(FLOAT deltaSeconds) override; // 0x184, 823b9490
+    FVector GetTargetLocation(class AActor* requestedBy) override; // 0xe0, 823b9af0
+    void MarkEndPoints(ANavigationPoint* endAnchor, AActor* goal, const FVector& goalLocation) override; // 0x30c, 823b95b8
+    virtual UBOOL HasDriver(); // 0x340, 823b9ad8
+    virtual UBOOL IsStuck(); // 0x344, 823b7a70
+    virtual UBOOL AdjustRise(FLOAT zDiff, UBOOL bLand, FLOAT distance, AActor* goalActor); // 0x348, 823b87f0
+    virtual void SteerTo(FVector direction); // 0x34c, 823b89f0
+    virtual UBOOL CanLandNear(AActor* goalActor, FLOAT distance, FLOAT zDiff) { return 0; } // 0x350, 82790788
+    virtual FLOAT GetMaxRiseSpeed() { return 100.f; } // 0x354, 82211e68
+    UBOOL IsRelevancyOwnerFor(AActor* replicatedActor, AActor* actorOwner) override; // 0x168, 823b9b40
+    FLOAT SecondRouteAttempt(ANavigationPoint* anchor, ANavigationPoint* endAnchor, FLOAT (*nodeEval)(ANavigationPoint*, APawn*, FLOAT), FLOAT bestWeight, AActor* goal, const FVector& goalLocation, FLOAT startDist, FLOAT endDist) override; // 0x310, 823b97d0
+    UBOOL eventContinueOnFoot();
+    UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc3d8
     class APawn* Driver;
     BITFIELD bDriving : 1;
     BITFIELD bDriverIsVisible : 1;
@@ -13592,6 +14595,7 @@ class ATerrain : public AInfo
     DECLARE_CLASS(ATerrain, AInfo, UObject, 0x0, "Engine", "Engine")
 
     UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 824bc108
+    void CheckForErrors() override; // 0x21c, 824bc110
     void CalcLayerBounds(); // 824bdb18
     void Serialize(FArchive& ar) override;
     TArray<WORD> Heights{NoInit};
@@ -13637,6 +14641,12 @@ class UTerrainComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(UTerrainComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
 
+    void Attach() override; // 0xd0, 825ad698
+    void UpdateTransform() override; // 0xd4, 825ad810
+    void Detach() override; // 0xd8, 825ad818
+    FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 825ae7b8
+    void UpdatePatchBatches(); // 825ad420
+    FDecalRenderData* GenerateDecalRenderData(FDecalState* decal) const override; // 0x100, 824c2c48
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 824c06f0
     void BuildPatchBounds(); // 824c27c8
@@ -13822,6 +14832,7 @@ class ATrigger : public AActor
     DECLARE_CLASS(ATrigger, AActor, UObject, 0x0, "Engine", "Engine")
 
     UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823232c0
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 82323358
     class UCylinderComponent* CylinderComponent;
     BITFIELD bRecentlyTriggered : 1;
     FLOAT AITriggerDelay;
@@ -13842,6 +14853,11 @@ class UUIAction : public USequenceAction
 {
     DECLARE_CLASS(UUIAction, USequenceAction, UObject, 0x1, "Engine", "Engine")
 
+    class UUIScreenObject* GetOwner() const; // 8233b158
+    void InitializeLinkedVariableValues() override; // 0x118, 8233b1b0
+    void Activated() override; // 0x10c, 8233b2f8
+    void DeActivated() override; // 0x110, 8233b368
+    void OnReceivedImpulse(USequenceOp* activator) override; // 0x114, 8233b400
     INT PlayerIndex;
     INT GamepadID;
     BITFIELD bAutoTargetOwner : 1;
@@ -13863,12 +14879,14 @@ class UUIAction_ActivateState : public UUIAction_ChangeState
 {
     DECLARE_CLASS(UUIAction_ActivateState, UUIAction_ChangeState, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233b4b8
 };
 
 class UUIAction_ActivateLevelEvent : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ActivateLevelEvent, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d758
     FName EventName{NoInit};
 };
 
@@ -13883,6 +14901,7 @@ class UUIAction_DataStoreField : public UUIAction_DataStore
 {
     DECLARE_CLASS(UUIAction_DataStoreField, UUIAction_DataStore, UObject, 0x1, "Engine", "Engine")
 
+    UBOOL ResolveDataStoreMarkup(class UUIDataProvider*& owner, FString& field, INT& arrayIndex); // 8233be28
     class UUIScene* TargetScene;
     FString DataFieldMarkupString{NoInit};
 };
@@ -13891,12 +14910,14 @@ class UUIAction_AddDataField : public UUIAction_DataStoreField
 {
     DECLARE_CLASS(UUIAction_AddDataField, UUIAction_DataStoreField, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233c388
 };
 
 class UUIAction_Scene : public UUIAction
 {
     DECLARE_CLASS(UUIAction_Scene, UUIAction, UObject, 0x1, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233b788
     class UUIScene* Scene;
 };
 
@@ -13904,12 +14925,14 @@ class UUIAction_CloseScene : public UUIAction_Scene
 {
     DECLARE_CLASS(UUIAction_CloseScene, UUIAction_Scene, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233b930
 };
 
 class UUIAction_CreateOnlineGame : public UUIAction
 {
     DECLARE_CLASS(UUIAction_CreateOnlineGame, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233cf68
     FName DataStoreName{NoInit};
     FString MapName{NoInit};
 };
@@ -13918,12 +14941,14 @@ class UUIAction_DeactivateState : public UUIAction_ChangeState
 {
     DECLARE_CLASS(UUIAction_DeactivateState, UUIAction_ChangeState, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233b620
 };
 
 class UUIAction_FindOnlineGames : public UUIAction
 {
     DECLARE_CLASS(UUIAction_FindOnlineGames, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d070
     FName DataStoreName{NoInit};
 };
 
@@ -13931,6 +14956,7 @@ class UUIAction_GetCellValue : public UUIAction_DataStore
 {
     DECLARE_CLASS(UUIAction_GetCellValue, UUIAction_DataStore, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233c4c0
     INT CollectionIndex;
     FName CellFieldName{NoInit};
     FString CellFieldMarkup{NoInit};
@@ -13943,6 +14969,7 @@ class UUIAction_GetDatafieldValue : public UUIAction_DataStoreField
 {
     DECLARE_CLASS(UUIAction_GetDatafieldValue, UUIAction_DataStoreField, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233c190
     FString DataFieldStringValue{NoInit};
     class USurface* DataFieldImageValue;
     TArray<INT> DataFieldArrayValue{NoInit};
@@ -13953,6 +14980,7 @@ class UUIAction_GetLastFocused : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetLastFocused, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233cbb8
     class UUIScreenObject* Parent;
     class UUIScreenObject* LastFocused;
 };
@@ -13967,12 +14995,14 @@ class UUIAction_GetListIndex : public UUIAction_GetValue
 {
     DECLARE_CLASS(UUIAction_GetListIndex, UUIAction_GetValue, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233bbf8
 };
 
 class UUIAction_GetListItemCount : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetListItemCount, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d190
     INT ItemCount;
 };
 
@@ -13980,6 +15010,7 @@ class UUIAction_GetLoggedInPlayerCount : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetLoggedInPlayerCount, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d700
     INT TotalLoggedIn;
     INT NumOnlineEnabled;
     INT NumLocalOnly;
@@ -13990,6 +15021,7 @@ class UUIAction_GetNATType : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetNATType, UUIAction, UObject, 0x4, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d610
     BITFIELD bAlwaysOpen : 1;
 };
 
@@ -13997,6 +15029,7 @@ class UUIAction_GetPrivilegeLevel : public UUIAction
 {
     DECLARE_CLASS(UUIAction_GetPrivilegeLevel, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233c980
     INT PlayerID;
     BYTE PrivMode;
 };
@@ -14005,6 +15038,8 @@ class UUIAction_JoinOnlineGame : public UUIAction
 {
     DECLARE_CLASS(UUIAction_JoinOnlineGame, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233cd20
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 8233cef0
     FOnlineGameSearchResult PendingGameJoin;
     class AWorldInfo* CachedWorldInfo;
     BITFIELD bIsDone : 1;
@@ -14015,6 +15050,7 @@ class UUIAction_MoveListItem : public UUIAction
 {
     DECLARE_CLASS(UUIAction_MoveListItem, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233cc70
     INT ElementIndex;
     INT MoveCount;
 };
@@ -14023,6 +15059,7 @@ class UUIAction_OpenScene : public UUIAction_Scene
 {
     DECLARE_CLASS(UUIAction_OpenScene, UUIAction_Scene, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233b838
     class UUIScene* OpenedScene;
 };
 
@@ -14030,6 +15067,7 @@ class UUIAction_PlayUISoundCue : public UUIAction
 {
     DECLARE_CLASS(UUIAction_PlayUISoundCue, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233ca60
     FString SoundCueName{NoInit};
 };
 
@@ -14037,24 +15075,29 @@ class UUIAction_PublishValue : public UUIAction_DataStore
 {
     DECLARE_CLASS(UUIAction_PublishValue, UUIAction_DataStore, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233baa8
 };
 
 class UUIAction_RefreshBindingValue : public UUIAction_DataStore
 {
     DECLARE_CLASS(UUIAction_RefreshBindingValue, UUIAction_DataStore, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233ba20
 };
 
 class UUIAction_RefreshStats : public UUIAction
 {
     DECLARE_CLASS(UUIAction_RefreshStats, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d358
 };
 
 class UUIAction_SaveProfileSettings : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SaveProfileSettings, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d498
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336258
     BITFIELD bIsDone : 1;
     BITFIELD bWroteProfile : 1;
 };
@@ -14063,6 +15106,7 @@ class UUIAction_SetDatafieldValue : public UUIAction_DataStoreField
 {
     DECLARE_CLASS(UUIAction_SetDatafieldValue, UUIAction_DataStoreField, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233bfe8
     FString DataFieldStringValue{NoInit};
     class USurface* DataFieldImageValue;
     TArray<INT> DataFieldArrayValue{NoInit};
@@ -14073,6 +15117,7 @@ class UUIAction_SetFocus : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetFocus, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233cb48
 };
 
 class UUIAction_ShowDeviceSelectionUI : public UUIAction
@@ -14080,6 +15125,8 @@ class UUIAction_ShowDeviceSelectionUI : public UUIAction
     DECLARE_CLASS(UUIAction_ShowDeviceSelectionUI, UUIAction, UObject, 0x0, "Engine", "Engine")
 
     virtual void WriteToVariables(); // 0x12c, 8233c828
+    void Activated() override; // 0x10c, 823365b8
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336610
     INT SizeNeeded;
     BITFIELD bForceShowUI : 1;
     BITFIELD bIsDone : 1;
@@ -14094,12 +15141,15 @@ class UUIAction_ShowGamercardForServerHost : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ShowGamercardForServerHost, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 8233d208
 };
 
 class UUIAction_ShowKeyboardUI : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ShowKeyboardUI, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82336838
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336888
     FString TitleText{NoInit};
     FString DefaultText{NoInit};
     FString DescriptionText{NoInit};
@@ -14112,6 +15162,8 @@ class UUIAction_ShowLoginUI : public UUIAction
 {
     DECLARE_CLASS(UUIAction_ShowLoginUI, UUIAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override; // 0x10c, 82336900
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82336958
     BITFIELD bIsDone : 1;
     BITFIELD bShowOnlineOnly : 1;
 };
@@ -14126,6 +15178,13 @@ class UUIButton : public UUIObject
 {
     DECLARE_CLASS(UUIButton, UUIObject, UObject, 0x0, "Engine", "Engine")
 
+    virtual void SetImage(class USurface* newImage); // 0x1dc
+    virtual class UUIStyle_Image* GetBackgroundStyle(); // 0x1e0
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d5ac0
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822db570
+    void Render_Widget(FCanvas* canvas) override; // 822d5ba0
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d5c78
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d5d40
     class UUITexture* ButtonBackground;
     FTextureCoordinates Coordinates;
     FName ClickedCue{NoInit};
@@ -14139,11 +15198,25 @@ class UUIEvent_OnClick : public UUIEvent
 
 };
 
-class UUICheckbox : public UUIButton
+template <> inline constexpr size_t SuperAlignment<UUIButton, UUICheckbox> = alignof(void*);
+class UUICheckbox : public UUIButton, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUICheckbox, UUIButton, UObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIDataStorePublisher;
+    UObject* GetUObjectInterface() override { return this; }
+    void SetValue(UBOOL bShouldBeChecked, INT playerIndex); // 822d6ed8
+    virtual void SetCheckImage(class USurface* newImage); // 0x1e8, 822d6ca8
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822d6888
+    void Render_Widget(FCanvas* canvas) override; // 822d6970
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d6a78
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d6b88
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override;
+    FString GetDataStoreBinding(INT bindingIndex) const override;
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d6fc8
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override;
+    void ClearBoundDataStores() override; // 822d7198
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d72e8
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d73a0
     FUIDataStoreBinding ValueDataSource{NoInit};
     class UUITexture* CheckedImage;
     FTextureCoordinates CheckCoordinates;
@@ -14165,17 +15238,25 @@ class UUIComp_AutoAlignment : public UUIComponent
     DECLARE_CLASS(UUIComp_AutoAlignment, UUIComponent, UUIObject, 0x0, "Engine", "Engine")
 
     void Serialize(FArchive& ar) override;
+    void AlignHorizontally(class UUIObject* container, BYTE alignment); // 82301510
+    void AlignVertically(class UUIObject* container, BYTE alignment); // 82301970
+    void PostEditChange(class UProperty* property) override; // 82301dd0
     BYTE Vertical;
     BYTE Horizontal;
     BYTE HorzAlignment;
     BYTE VertAlignment;
 };
 
-class UUIComp_DrawImage : public UUIComponent
+template <> inline constexpr size_t SuperAlignment<UUIComponent, UUIComp_DrawImage> = alignof(void*);
+class UUIComp_DrawImage : public UUIComponent, public IUIStyleResolver
 {
     DECLARE_CLASS(UUIComp_DrawImage, UUIComponent, UUIObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIStyleResolver;
+    UObject* GetUObjectInterface() override { return this; }
+    virtual void SetImage(class USurface* newImage); // 0xcc, 822fc1b8
+    virtual void RenderComponent(FCanvas* canvas, FRenderParameters parameters); // 0xd0, 822fc448
+    virtual UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource); // 0xd4, 822fc4d0
+    UBOOL NotifyResolveStyle(class UUISkin* activeSkin, UBOOL bClearExisting, class UUIState* state, FName styleProperty) override; // 822fc248
     class UUITexture* ImageRef;
     FTextureCoordinates ImageCoordinates;
     FUIStyleReference ImageStyle{NoInit};
@@ -14208,6 +15289,28 @@ class UUIComp_ListPresenter : public UUIComp_ListComponentBase
 
     virtual UBOOL OnProcessInputEvent(FInputEventParameters& eventParms) { return {}; } // 0xcc, 82790788
     void PostLoad() override; // 82301420
+    virtual INT InsertElement(INT index, INT element); // 0xd0, 822ffe90
+    virtual INT RemoveElement(INT index); // 0xd4, 823000f0
+    virtual UBOOL SwapElements(INT indexA, INT indexB); // 0xd8, 82300160
+    virtual UBOOL GetElementState(INT index, class UClass*& stateClass); // 0xdc, 823001d0
+    virtual void RefreshSchema(); // 0xe0, 822ffb78
+    virtual UBOOL SetCellStyle(class UUIStyle* style, INT state, INT column); // 0xe4, 82300278
+    virtual void ResolveCellStyles(INT state); // 0xe8, 82300460
+    virtual void ApplyCellStyles(INT state); // 0xec, 82300540
+    virtual void RenderItems(class FCanvas* canvas); // 0xf0, 82300a78
+    virtual void ReapplyFormatting(); // 0xf4, 82300630
+    virtual UBOOL GetRenderRegion(FRenderParameters& parameters); // 0xf8, 82300668
+    virtual void UpdateMaxVisibleItems(const FRenderParameters& parameters); // 0xfc, 823006d0
+    virtual void FormatItems(FRenderParameters& parameters); // 0x100, 823007b8
+    virtual void FormatItem(INT index, FRenderParameters& parameters); // 0x104, 82300868
+    virtual void RenderItem(class FCanvas* canvas, INT index, FRenderParameters& parameters); // 0x108, 82300be8
+    virtual UBOOL SetCellField(FName field, INT column); // 0x10c, 822ff8e8
+    virtual UBOOL InsertCellField(INT column, FName field); // 0x110, 822ff9d0
+    virtual UBOOL RemoveCell(INT column); // 0x114, 822ffb28
+    virtual UBOOL RemoveCellField(FName field); // 0x118, 822ffa90
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 82300f70
+    void PostEditChangeChain(FEditPropertyChain& chain); // 823011c0
+    void PostEditChange(class UProperty* property) override; // 823012c0
     FUIElementCellSchema ElementSchema{NoInit};
     TArray<FUIListItem> ListItems{NoInit};
     class UUITexture* SelectionOverlay;
@@ -14223,6 +15326,9 @@ class UUITexture : public UUIRoot
 {
     DECLARE_CLASS(UUITexture, UUIRoot, UObject, 0x0, "Engine", "Engine")
 
+    virtual void CalculateExtent(FLOAT& width, FLOAT& height) const; // 0xcc, 822f6b80
+    virtual void Render_Texture(class FCanvas* canvas, const FRenderParameters& parameters); // 0xd4, 822f69b8
+    virtual void CalculateExtent(FVector2D& extent) const; // 0xd0, 822f6b68
     FUIStyleDataContainer ImageStyleData;
     class USurface* ImageTexture;
 
@@ -14252,6 +15358,8 @@ class UUIConfigFileProvider : public UUIConfigProvider
 {
     DECLARE_CLASS(UUIConfigFileProvider, UUIConfigProvider, UObject, 0x8, "Engine", "Engine")
 
+    void InitializeProvider(class FConfigFile* file); // 822bf7a8
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bf900
     TArray<class UUIConfigSectionProvider*> Sections{NoInit};
     FString ConfigFileName{NoInit};
 };
@@ -14260,6 +15368,8 @@ class UUIConfigSectionProvider : public UUIConfigProvider
 {
     DECLARE_CLASS(UUIConfigSectionProvider, UUIConfigProvider, UUIConfigFileProvider, 0x8, "Engine", "Engine")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822bfa30
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bfb68
     FString SectionName{NoInit};
 };
 
@@ -14271,12 +15381,23 @@ class UUISkin : public UUIDataStore
     UBOOL AddUISoundCue(FName soundCueName, class USoundCue* soundToPlay); // 8235f530
     class UUITexture* GetCursorResource(FName cursorName); // 8235f420
     void Serialize(FArchive& ar) override;
+    FSTYLE_ID FindStyleID(FName styleTag) const; // 8235f388
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 8235fdb8
+    void Initialize(); // 8235f068
+    UBOOL ParseStringModifier(const FString& modifier, FUIStringNodeModifier& node) override; // 0xe4, 8235fc38
+    FName GetDataStoreID() const override; // 0x108, 8235eb68
+    virtual void GetLookupTables(TMap<FGuid, class UUIStyle*>& stylesById, TMap<FName, class UUIStyle*>& stylesByTag, TMap<FName, class USoundCue*>& sounds); // 0x10c, 8235f290
+    virtual class UUIStyle* CreateStyle(class UClass* styleClass, FName styleTag, class UUIStyle* archetype = nullptr, UBOOL bAddToSkin = 1); // 0x110, 8235f738
+    virtual class UUIStyle* ReplaceStyle(class UUIStyle* style); // 0x114, 8235f8b8
+    virtual UBOOL DeleteStyle(class UUIStyle* style); // 0x118, 8235fa58
+    virtual UBOOL AddStyle(class UUIStyle* style); // 0x11c, 8235fb60
+    UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override { return 0; } // 0xdc, 82790788
     TArray<class UUIStyle*> Styles{NoInit};
     TArray<FUISoundCue> SoundCues{NoInit};
-    FScriptMap StyleLookupTable{NoInit};
-    FScriptMap StyleNameMap{NoInit};
+    TMap<FGuid, class UUIStyle*> StyleLookupTable{NoInit};
+    TMap<FName, class UUIStyle*> StyleNameMap{NoInit};
     TMap<FName, FUIMouseCursor> CursorMap{NoInit};
-    FScriptMap SoundCueMap{NoInit};
+    TMap<FName, class USoundCue*> SoundCueMap{NoInit};
 
     void execGetSkinSoundCues(FFrame& Stack, RESULT_DECL);
     void execGetUISoundCue(FFrame& Stack, RESULT_DECL);
@@ -14290,54 +15411,85 @@ class UUICustomSkin : public UUISkin
 {
     DECLARE_CLASS(UUICustomSkin, UUISkin, UObject, 0x0, "Engine", "Engine")
 
-    FScriptMap WidgetStyleMap{NoInit};
+    UBOOL DeleteStyle(class UUIStyle* style) override; // 0x118, 8235ff90
+    TMap<FGuid, FGuid> WidgetStyleMap{NoInit};
 };
 
 class UUIDataProvider_OnlinePlayerDataBase : public UUIDataProvider
 {
     DECLARE_CLASS(UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider, UObject, 0x9, "Engine", "Engine")
 
+    virtual void OnRegister(class ULocalPlayer* playerOwner); // 0xf0, 821b7f48
+    virtual void OnUnregister(); // 0xf4, 822bc600
     class ULocalPlayer* Player;
 };
 
-class UUIDataProvider_OnlineClanMates : public UUIDataProvider_OnlinePlayerDataBase
+template <> inline constexpr size_t SuperAlignment<UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider_OnlineClanMates> = alignof(void*);
+class UUIDataProvider_OnlineClanMates : public UUIDataProvider_OnlinePlayerDataBase, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataProvider_OnlineClanMates, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
 
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bac58
 };
 
-class UUIDataProvider_OnlineFriends : public UUIDataProvider_OnlinePlayerDataBase
+template <> inline constexpr size_t SuperAlignment<UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider_OnlineFriends> = alignof(void*);
+class UUIDataProvider_OnlineFriends : public UUIDataProvider_OnlinePlayerDataBase, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataProvider_OnlineFriends, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
 
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bafd0
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 822badd8
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822bafc0
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c45e8
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c49c8
     TArray<FOnlineFriend> FriendsList{NoInit};
 };
 
-class UUIDataProvider_OnlinePlayers : public UUIDataProvider_OnlinePlayerDataBase
+template <> inline constexpr size_t SuperAlignment<UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider_OnlinePlayers> = alignof(void*);
+class UUIDataProvider_OnlinePlayers : public UUIDataProvider_OnlinePlayerDataBase, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataProvider_OnlinePlayers, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
 
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bb148
 };
 
 class UUIDataProvider_OnlineProfileSettings : public UUIDataProvider_OnlinePlayerDataBase
 {
     DECLARE_CLASS(UUIDataProvider_OnlineProfileSettings, UUIDataProvider_OnlinePlayerDataBase, UObject, 0x8, "Engine", "Engine")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5570
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c5620
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c56a0
+    FScriptInterface ResolveListElementProvider(const FString& fieldName); // 822c58b0
+    void BindProfileSettings(class UOnlineProfileSettings* settings); // 822c5998
     class UOnlineProfileSettings* Profile;
     FName ProviderName{NoInit};
     BITFIELD bWasErrorLastRead : 1;
     TArray<FProfileSettingsArrayProvider> ProfileSettingsArrayProviders{NoInit};
 };
 
-class UUIDataProvider_OnlineProfileSettingsArray : public UUIDataProvider
+template <> inline constexpr size_t SuperAlignment<UUIDataProvider, UUIDataProvider_OnlineProfileSettingsArray> = alignof(void*);
+class UUIDataProvider_OnlineProfileSettingsArray : public UUIDataProvider, public IUIListElementProvider, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataProvider_OnlineProfileSettingsArray, UUIDataProvider, UObject, 0x8, "Engine", "Engine")
 
-    void* VfTable_IUIListElementProvider;
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    UBOOL IsMatch(const TCHAR* fieldName);
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5c48
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c5d10
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c4478
+    FScriptInterface ResolveListElementProvider(const FString& fieldName); // 0xf0, 822c5d88
+    TArray<FName> GetElementProviderTags() override; // 822c5fa0
+    INT GetElementCount(FName fieldName) override; // 822c5fe8
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c6098
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c4518
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c4518
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 822c4508
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822c5e20
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5eb8
     class UOnlineProfileSettings* ProfileSettings;
     INT ProfileSettingId;
     FName ProfileSettingsName{NoInit};
@@ -14348,17 +15500,36 @@ class UUIDataProvider_Settings : public UUIDynamicDataProvider
 {
     DECLARE_CLASS(UUIDataProvider_Settings, UUIDynamicDataProvider, UObject, 0x8, "Engine", "Engine")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c3818
+    FString GenerateFillerData(const FString& dataTag) override; // 822c39d0
+    FScriptInterface ResolveListElementProvider(const FString& fieldName); // 822c3b18
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c3d90
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c4038
+    UBOOL BindSettings(class USettings* settings, UBOOL bIsInList); // 822c4110
     class USettings* Settings;
     TArray<FSettingsArrayProvider> SettingsArrayProviders{NoInit};
     BITFIELD bIsAListRow : 1;
 };
 
-class UUIDataProvider_SettingsArray : public UUIDataProvider
+template <> inline constexpr size_t SuperAlignment<UUIDataProvider, UUIDataProvider_SettingsArray> = alignof(void*);
+class UUIDataProvider_SettingsArray : public UUIDataProvider, public IUIListElementProvider, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataProvider_SettingsArray, UUIDataProvider, UObject, 0x8, "Engine", "Engine")
 
-    void* VfTable_IUIListElementProvider;
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    UBOOL IsMatch(const TCHAR* fieldName); // 822c5b28
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c4310
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c4400
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c4478
+    FScriptInterface ResolveListElementProvider(const FString& fieldName); // 0xf0, 822c5d88
+    TArray<FName> GetElementProviderTags() override; // 822c5fa0
+    INT GetElementCount(FName fieldName) override; // 822c5fe8
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c6098
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c4518
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c4518
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 822c4508
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822c5e20
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c5eb8
     class USettings* Settings;
     INT SettingsId;
     FName SettingsName{NoInit};
@@ -14369,14 +15540,32 @@ class UUIDataStore_Fonts : public UUIDataStore
 {
     DECLARE_CLASS(UUIDataStore_Fonts, UUIDataStore, UObject, 0x8, "Engine", "Engine")
 
+    UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override { return 0; } // 0xdc, 82790788
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bf210
+    UBOOL ParseStringModifier(const FString& modifier, FUIStringNodeModifier& node) override; // 0xe4, 822bf430
 };
 
-class UUIDataStore_GameResource : public UUIDataStore
+template <> inline constexpr size_t SuperAlignment<UUIDataStore, UUIDataStore_GameResource> = alignof(void*);
+class UUIDataStore_GameResource : public UUIDataStore, public IUIListElementProvider
 {
     DECLARE_CLASS(UUIDataStore_GameResource, UUIDataStore, UObject, 0xc, "Engine", "Game")
 
+    UObject* GetUObjectInterface() override { return this; }
     void Serialize(FArchive& ar) override;
-    void* VfTable_IUIListElementProvider;
+    virtual void InitializeListElementProviders(); // 0x10c, 822bfd80
+    INT FindProviderTypeIndex(FName providerTag) const; // 822c0590
+    TArray<FName> GetElementProviderTags() override; // 822c05f0
+    INT GetElementCount(FName fieldName) override; // 822c06b8
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c0710
+    UBOOL IsElementEnabled(FName fieldName, INT collectionIndex) override; // 822c0848
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c08f8
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c0990
+    void LoadDependentClasses() override; // 0xf4, 822c0a28
+    void InitializeDataStore() override; // 0xf8, 822c0ae8
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 0x104, 822c0af8
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c0b98
+    void AddReferencedObjects(TArray<class UObject*>& objects) override; // 0xa0, 822c0d00
+    void PostReloadConfig(class UProperty* property) override; // 0x70, 822c0dd8
     TArray<FGameResourceDataProvider> ElementProviderTypes{NoInit};
     TMap<FName, class UUIResourceDataProvider*> ListElementProviders{NoInit};
 };
@@ -14385,12 +15574,19 @@ class UUIDataStore_Gamma : public UUIDataStore
 {
     DECLARE_CLASS(UUIDataStore_Gamma, UUIDataStore, UObject, 0x8, "Engine", "Engine")
 
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c6e70
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c6f10
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c7008
+    void OnCommit() override; // 822c70d8
 };
 
 class UUIDataStore_Images : public UUIDataStore
 {
     DECLARE_CLASS(UUIDataStore_Images, UUIDataStore, UObject, 0x8, "Engine", "Engine")
 
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822beee0
+    UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override; // 0xdc, 822bbf88
+    FName GetDataStoreID() const override; // 0x108, 822bb950
 };
 
 class UUIDataStore_Settings : public UUIDataStore
@@ -14399,12 +15595,26 @@ class UUIDataStore_Settings : public UUIDataStore
 
 };
 
-class UUIDataStore_OnlineGameSearch : public UUIDataStore_Settings
+template <> inline constexpr size_t SuperAlignment<UUIDataStore_Settings, UUIDataStore_OnlineGameSearch> = alignof(void*);
+class UUIDataStore_OnlineGameSearch : public UUIDataStore_Settings, public IUIListElementProvider, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataStore_OnlineGameSearch, UUIDataStore_Settings, UObject, 0x9, "Engine", "Game")
 
-    void* VfTable_IUIListElementProvider;
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    virtual void BuildSearchResults(); // 0x10c, 822c67e0
+    void InitializeDataStore() override; // 822c61f0
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c62e0
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c63c8
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c63f0
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 822c6418
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 822c64e8
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822bafc0
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c6578
+    TArray<FName> GetElementProviderTags() override; // 822c6628
+    INT GetElementCount(FName fieldName) override; // 822c6670
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c66a8
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c6778
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override;
     class UClass* GameSearchClass;
     class UClass* DefaultGameSettingsClass;
     class UClass* SearchResultsProviderClass;
@@ -14422,16 +15632,34 @@ class UUIDataStore_OnlineGameSettings : public UUIDataStore_Settings
 {
     DECLARE_CLASS(UUIDataStore_OnlineGameSettings, UUIDataStore_Settings, UObject, 0x9, "Engine", "Game")
 
+    void InitializeDataStore() override; // 822c3650
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c36f0
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c3758
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 822c3780
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 822c37a8
     class UClass* GameSettingsClass;
     class UUIDataProvider_Settings* Provider;
     class UOnlineGameSettings* GameSettings;
 };
 
-class UUIDataStore_OnlinePlayerData : public UUIDataStore
+template <> inline constexpr size_t SuperAlignment<UUIDataStore, UUIDataStore_OnlinePlayerData> = alignof(void*);
+class UUIDataStore_OnlinePlayerData : public UUIDataStore, public IUIListElementProvider
 {
     DECLARE_CLASS(UUIDataStore_OnlinePlayerData, UUIDataStore, UObject, 0xc, "Engine", "Engine")
 
-    void* VfTable_IUIListElementProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    void LoadDependentClasses() override; // 822c4a40
+    void InitializeDataStore() override; // 822c4ac8
+    void OnRegister(class ULocalPlayer* playerOwner) override; // 822c4c10
+    void OnUnregister(class ULocalPlayer* playerOwner) override; // 822c4d18
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 822c4da8
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c4f78
+    TArray<FName> GetElementProviderTags() override; // 822c5108
+    INT GetElementCount(FName fieldName) override; // 823e2388
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c5170
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 822c5310
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c5438
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 822c5478
     class UUIDataProvider_OnlineFriends* FriendsProvider;
     class UUIDataProvider_OnlinePlayers* PlayersProvider;
     class UUIDataProvider_OnlineClanMates* ClanMatesProvider;
@@ -14444,12 +15672,25 @@ class UUIDataStore_OnlinePlayerData : public UUIDataStore
     class UUIDataProvider_OnlineProfileSettings* ProfileProvider;
 };
 
-class UUIDataStore_OnlineStats : public UUIDataStore
+template <> inline constexpr size_t SuperAlignment<UUIDataStore, UUIDataStore_OnlineStats> = alignof(void*);
+class UUIDataStore_OnlineStats : public UUIDataStore, public IUIListElementProvider, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIDataStore_OnlineStats, UUIDataStore, UObject, 0x9, "Engine", "Engine")
 
-    void* VfTable_IUIListElementProvider;
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    virtual void SortResultsByRank(); // 0x10c, 822c6e00
+    void InitializeDataStore() override; // 822c6910
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 821c3178
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 821c3250
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 821c3320
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 822c6a38
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822bafc0
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 822c6b38
+    TArray<FName> GetElementProviderTags() override; // 822c6db8
+    INT GetElementCount(FName fieldName) override; // 821c33d8
+    UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 822c6ce0
+    FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 821c33e8
+    FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override;
     TArray<class UClass*> StatsReadClasses{NoInit};
     FName StatsReadName{NoInit};
     FName PlayerNickName{NoInit};
@@ -14468,6 +15709,9 @@ class UUIDataStore_PlayerSettings : public UUIDataStore_Settings
 {
     DECLARE_CLASS(UUIDataStore_PlayerSettings, UUIDataStore_Settings, UObject, 0xc, "Engine", "Game")
 
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c1240
+    void InitializeDataStore() override; // 0xf8, 822c1340
+    void OnRegister(class ULocalPlayer* playerOwner) override; // 0xfc, 822c13e0
     TArray<FString> PlayerSettingsProviderClassNames{NoInit};
     TArray<class UClass*> PlayerSettingsProviderClasses{NoInit};
     TArray<class UPlayerSettingsProvider*> PlayerSettings{NoInit};
@@ -14486,6 +15730,8 @@ class UUIDataStore_SessionSettings : public UUIDataStore_Settings
 {
     DECLARE_CLASS(UUIDataStore_SessionSettings, UUIDataStore_Settings, UObject, 0xc, "Engine", "Game")
 
+    void InitializeDataStore() override; // 0xf8, 822c1070
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c1240
     TArray<FString> SessionSettingsProviderClassNames{NoInit};
     TArray<class UClass*> SessionSettingsProviderClasses{NoInit};
     TArray<class USessionSettingsProvider*> SessionSettings{NoInit};
@@ -14495,6 +15741,12 @@ class UUIDataStore_Strings : public UUIDataStore
 {
     DECLARE_CLASS(UUIDataStore_Strings, UUIDataStore, UObject, 0x8, "Engine", "Engine")
 
+    class UUIConfigFileProvider* CreateLocProvider(const FString& fileName); // 822be838
+    void InitializeDataStore() override; // 0xf8, 822be938
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822beb70
+    UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override; // 0xdc, 822bbf88
+    FString GenerateFillerData(const FString& dataTag) override; // 0xec, 822becc0
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822becf8
     TArray<class UUIConfigFileProvider*> LocFileProviders{NoInit};
 };
 
@@ -14511,6 +15763,11 @@ class UUIDynamicFieldProvider : public UUIDataProvider
     virtual UBOOL ClearFields(UBOOL bReinitializeRuntimeFields); // 0xf8, 822c2c98
     virtual INT FindFieldIndex(FName fieldName); // 0xf4, 822c2c20
     virtual UBOOL RemoveField(FName fieldName); // 0xf0, 822c2b80
+    virtual void InitializeRuntimeFields(); // 0xfc, 822c28c8
+    virtual UBOOL AddField(FName fieldName, INT* insertPosition); // 0x100, 822c2960
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c3160
+    UBOOL SetFieldValue(const FString& fieldName, const FUIProviderScriptFieldValue& value, INT arrayIndex) override; // 0xd4, 822c3230
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c32f8
     TArray<FUIProviderScriptFieldValue> PersistentDataFields{NoInit};
     TArray<FUIProviderScriptFieldValue> RuntimeDataFields{NoInit};
 
@@ -14526,6 +15783,13 @@ class UUIStyle_Data : public UUIRoot
 {
     DECLARE_CLASS(UUIStyle_Data, UUIRoot, UObject, 0x1, "Engine", "Engine")
 
+    virtual void Created(class UUIState* addedToState) {} // 0xcc, 82482408
+    virtual void ResolveExternalReferences(class UUISkin* activeSkin) {} // 0xd0, 82482408
+    virtual void ValidateStyleData() {} // 0xd4, 82482408
+    virtual UBOOL IsDirty() const; // 0xd8, 82360e30
+    virtual void SetDirtiness(UBOOL bIsDirty); // 0xdc, 82360e40
+    virtual UBOOL MatchesStyleData(class UUIStyle_Data* other) const; // 0xe0, 82360e50
+    virtual UBOOL IsReferencingStyle(const class UUIStyle* style) const { return 0; } // 0xe4, 82790788
     FString UIEditorControlClass{NoInit};
     FLinearColor StyleColor;
     BITFIELD bEnabled : 1;
@@ -14537,6 +15801,13 @@ class UUIStyle_Combo : public UUIStyle_Data
     DECLARE_CLASS(UUIStyle_Combo, UUIStyle_Data, UObject, 0x0, "Engine", "Engine")
 
     void PostLoad() override; // 82361458
+    void Created(class UUIState* addedToState) override; // 0xcc, 82361078
+    void ResolveExternalReferences(class UUISkin* activeSkin) override; // 0xd0, 823611b0
+    void ValidateStyleData() override; // 0xd4, 823611f8
+    UBOOL IsDirty() const override; // 0xd8, 823612e0
+    void SetDirtiness(UBOOL bIsDirty) override; // 0xdc, 82361340
+    UBOOL MatchesStyleData(class UUIStyle_Data* other) const override; // 0xe0, 82361258
+    UBOOL IsReferencingStyle(const class UUIStyle* style) const override; // 0xe4, 823613b8
     FStyleDataReference ImageStyle;
     FStyleDataReference TextStyle;
 };
@@ -14547,7 +15818,22 @@ class UUIString : public UUIRoot
 
     FString GetValue(UBOOL bReturnProcessedText); // 82388088
     UBOOL SetValue(const FString& inputString, UBOOL bIgnoreMarkup); // 82388028
-    TArray<void*> Nodes{NoInit};
+    UBOOL SetStringStyle(class UUIStyle_Combo* style); // 82386ac0
+    void FormatString(FRenderParameters& parameters, UBOOL bIgnoreMarkup); // 82386f90
+    void Render_String(class FCanvas* canvas, FRenderParameters& parameters); // 82387a38
+    virtual class UUIState* GetStringState(); // 0xcc, 82386b98
+    virtual void AdjustNodes(struct FStringFormatState& state) {} // 0xd0, 82482408
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 823853d0
+    void Serialize(FArchive& ar) override; // 82385438
+    void FinishDestroy() override; // 823854a0
+    void SetValue(struct FUIStringNode* node); // 82388c60
+    void ClearNodes(); // 82388210
+    class UUIDataStore* ResolveDataStore(FName tag); // 823854e8
+    UBOOL ParseString(const FString& text, UBOOL bIgnoreMarkup, TArray<struct FUIStringNode*>& nodes, FUIStringNodeModifier* modifier = nullptr); // 823882d8
+    void RefreshNodeStyles(); // 82386be8
+    FLOAT GetDefaultLineHeight(); // 823867f8
+    void UnwrapNodes(); // 82386e28
+    TArray<struct FUIStringNode*> Nodes{NoInit};
     class UUIStyle_Combo* DefaultStringStyle;
     BYTE StringClipMode;
     BYTE StringClipAlignment;
@@ -14561,6 +15847,7 @@ class UUIEditboxString : public UUIString
 {
     DECLARE_CLASS(UUIEditboxString, UUIString, UUIEditBox, 0x8, "Engine", "Engine")
 
+    void AdjustNodes(struct FStringFormatState& state) override; // 0xd0, 823889a0
 };
 
 class UUIEvent_ValueChanged : public UUIEvent
@@ -14573,21 +15860,28 @@ class UUIEvent_CheckValueChanged : public UUIEvent_ValueChanged
 {
     DECLARE_CLASS(UUIEvent_CheckValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233aae8
 };
 
 class UUIEvent_ListIndexChanged : public UUIEvent_ValueChanged
 {
     DECLARE_CLASS(UUIEvent_ListIndexChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233ae58
     INT PreviousIndex;
     INT CurrentIndex;
 };
 
-class UUIEvent_MetaObject : public UUIEvent
+template <> inline constexpr size_t SuperAlignment<UUIEvent, UUIEvent_MetaObject> = alignof(void*);
+class UUIEvent_MetaObject : public UUIEvent, public FCallbackEventDevice
 {
     DECLARE_CLASS(UUIEvent_MetaObject, UUIEvent, UObject, 0x8, "Engine", "Engine")
 
-    void* VfTable_FCallbackEventDevice;
+    void FinishDestroy() override; // 0x28, 8233a150
+    void SaveInputActions(); // 8233a1b8
+    void RebuildOutputLinks(); // 8233a2d8
+    void GetInputActionText(const FInputKeyAction& action, FString& text); // 8233a418
+    void Send(DWORD type) override; // 8233a718
 };
 
 class UUIEvent_ProcessInput : public UUIEvent
@@ -14595,6 +15889,7 @@ class UUIEvent_ProcessInput : public UUIEvent
     DECLARE_CLASS(UUIEvent_ProcessInput, UUIEvent, UObject, 0x8, "Engine", "Engine")
 
     void Serialize(FArchive& ar) override;
+    void AddReferencedObjects(TArray<class UObject*>& objects) override; // 0xa0, 8233a730
     TMap<FName, FInputKeyAction> ActionMap{NoInit};
 };
 
@@ -14602,6 +15897,7 @@ class UUIEvent_ProgressBarValueChanged : public UUIEvent_ValueChanged
 {
     DECLARE_CLASS(UUIEvent_ProgressBarValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233ac90
 };
 
 class UUIEvent_Scene : public UUIEvent
@@ -14614,6 +15910,7 @@ class UUIEvent_SliderValueChanged : public UUIEvent_ValueChanged
 {
     DECLARE_CLASS(UUIEvent_SliderValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233abc8
 };
 
 class UUIEvent_SubmitData : public UUIEvent
@@ -14626,6 +15923,7 @@ class UUIEvent_SubmitListData : public UUIEvent_SubmitData
 {
     DECLARE_CLASS(UUIEvent_SubmitListData, UUIEvent_SubmitData, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233b078
     INT SelectedItem;
 };
 
@@ -14633,6 +15931,7 @@ class UUIEvent_SubmitTextData : public UUIEvent_SubmitData
 {
     DECLARE_CLASS(UUIEvent_SubmitTextData, UUIEvent_SubmitData, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233afb0
     FString Value{NoInit};
     BITFIELD bClearValue : 1;
 };
@@ -14641,6 +15940,7 @@ class UUIEvent_TextValueChanged : public UUIEvent_ValueChanged
 {
     DECLARE_CLASS(UUIEvent_TextValueChanged, UUIEvent_ValueChanged, UObject, 0x0, "Engine", "Engine")
 
+    void InitializeLinkedVariableValues() override; // 0x118, 8233ad90
 };
 
 class UUIEventContainer : public UInterface
@@ -14649,11 +15949,18 @@ class UUIEventContainer : public UInterface
 
 };
 
-class UUIResourceDataProvider : public UUIPropertyDataProvider
+template <> inline constexpr size_t SuperAlignment<UUIPropertyDataProvider, UUIResourceDataProvider> = alignof(void*);
+class UUIResourceDataProvider : public UUIPropertyDataProvider, public IUIListElementCellProvider
 {
     DECLARE_CLASS(UUIResourceDataProvider, UUIPropertyDataProvider, UObject, 0x9, "Engine", "Engine")
 
-    void* VfTable_IUIListElementCellProvider;
+    UObject* GetUObjectInterface() override { return this; }
+    void GetElementCellTags(TArray<FName>& cellTags) override; // 822c1628
+    UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 822c1718
+    UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex = -1) override; // 822c1818
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822c1ba0
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c1cc0
+    UBOOL GetDataStoreValue(const FString& markup, FUIProviderFieldValue& value) override; // 0xdc, 822bbf88
 };
 
 class UUIInputConfiguration : public UUIRoot
@@ -14664,12 +15971,18 @@ class UUIInputConfiguration : public UUIRoot
     TArray<FUIAxisEmulationDefinition> AxisEmulationDefinitions{NoInit};
 };
 
-class UUIInteraction : public UInteraction
+template <> inline constexpr size_t SuperAlignment<UInteraction, UUIInteraction> = alignof(void*);
+class UUIInteraction : public UInteraction, public FExec
 {
     DECLARE_CLASS(UUIInteraction, UInteraction, UGameViewportClient, 0xc, "Engine", "Engine")
 
     UBOOL PlayUISound(FName soundCueName, INT playerIndex); // 822f0740
-    void* VfTable_FExec;
+    static INT GetPlayerIndex(INT controllerId); // 822f0450
+    static INT GetPlayerIndex(const class ULocalPlayer* player); // 822f0548
+    UBOOL InputChar(INT controllerId, TCHAR character) override; // 0xdc, 822f0b60
+    void Tick(FLOAT deltaTime) override; // 0xd0, 822f1418
+    UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed) override; // 0xd4, 822f0810
+    UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xd8, 822f0850
     void* VfTable_FGlobalDataStoreClientManager;
     class UClass* SceneClientClass;
     class UGameUISceneClient* SceneClient;
@@ -14682,7 +15995,7 @@ class UUIInteraction : public UInteraction
     FLOAT UIJoystickDeadZone;
     FLOAT UIAxisMultiplier;
     FLOAT AxisRepeatDelay;
-    FScriptMap AxisEmulationDefinitions{NoInit};
+    TMap<FName, FUIAxisEmulationDefinition> AxisEmulationDefinitions{NoInit};
     FUIAxisEmulationData AxisInputEmulation[4]{NoInit, NoInit, NoInit, NoInit};
 
     void execCreateScene(FFrame& Stack, RESULT_DECL);
@@ -14694,12 +16007,26 @@ class UUIInteraction : public UInteraction
     void execGetPlayerCount(FFrame& Stack, RESULT_DECL);
 };
 
-class UUILabel : public UUIObject
+template <> inline constexpr size_t SuperAlignment<UUIObject, UUILabel> = alignof(void*);
+class UUILabel : public UUIObject, public IUIDataStoreSubscriber, public IUIStringRenderer
 {
     DECLARE_CLASS(UUILabel, UUIObject, UObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIDataStoreSubscriber;
-    void* VfTable_IUIStringRenderer;
+    UObject* GetUObjectInterface() override { return this; }
+    void SetValue(const FString& newText); // 822d4860
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822d4858
+    void ResolveFacePosition(BYTE face) override; // 822d48f8
+    void Render_Widget(FCanvas* canvas) override; // 822d4948
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d4a38
+    void RefreshFormatting() override; // 822d4b28
+    void RefreshPosition() override; // 822d8648
+    void SetTextAlignment(BYTE horizontal, BYTE vertical) override; // 822d4b50
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d4b80
+    FString GetDataStoreBinding(INT bindingIndex) const override; // 822d4bf8
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d4c30
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d4c98
+    void ClearBoundDataStores() override; // 822d4cc0
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d4dd8
     FUIDataStoreBinding DataSource{NoInit};
     class UUIComp_DrawString* StringRenderComponent;
     class UUIComp_DrawImage* LabelBackground;
@@ -14713,11 +16040,30 @@ class UUILabel : public UUIObject
     void execSetValue(FFrame& Stack, RESULT_DECL);
 };
 
-class UUILabelButton : public UUIButton
+template <> inline constexpr size_t SuperAlignment<UUIButton, UUILabelButton> = alignof(void*);
+class UUILabelButton : public UUIButton, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUILabelButton, UUIButton, UObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIDataStorePublisher;
+    UObject* GetUObjectInterface() override { return this; }
+    virtual void SetTextAlignment(BYTE horizontal, BYTE vertical); // 0x1e4, 822d6858
+    virtual class UUIStyle_Text* GetCaptionStyle(); // 0x1ec, 822d64a0
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822d6138
+    void PostEditChange(class UProperty* property) override; // 822ded08
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d6270
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822d62d0
+    void ResolveFacePosition(BYTE face) override; // 822d62e8
+    void Render_Widget(FCanvas* canvas) override; // 822d6340
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822d6390
+    void RefreshFormatting() override; // 822d6478
+    void RefreshPosition() override;
+    class UUIStyle_Image* GetBackgroundStyle() override; // 822d8ad8
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822d6560
+    FString GetDataStoreBinding(INT bindingIndex) const override;
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822d65d0
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822d6638
+    void ClearBoundDataStores() override; // 822d6660
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822d6778
     FUIDataStoreBinding CaptionDataSource{NoInit};
     class UUIComp_DrawString* StringRenderComponent;
 
@@ -14737,12 +16083,62 @@ class UUILayerBase : public UUIRoot
 
 };
 
-class UUIList : public UUIObject
+template <> inline constexpr size_t SuperAlignment<UUIObject, UUIList> = alignof(void*);
+class UUIList : public UUIObject, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUIList, UUIObject, UObject, 0x0, "Engine", "Engine")
 
+    UObject* GetUObjectInterface() override { return this; }
+    UBOOL CanSelectElement(INT elementIndex); // 8233f648
+    UBOOL IsElementEnabled(INT elementIndex); // 8233f5d0
+    virtual UBOOL SetTopIndex(INT newTopIndex, UBOOL bClampValue); // 0x1e4, 8233ecd0
+    virtual UBOOL SetIndex(INT newIndex, UBOOL bClampValue, UBOOL bSkipNotification); // 0x1e0, 8233eb20
+    virtual INT GetItemCount(); // 0x1dc, 8233e288
+    UBOOL ScrollVertical(FLOAT positionChange, UBOOL bPositionMaxed); // 82340558
     void PostLoad() override; // 82341670
-    void* VfTable_IUIDataStorePublisher;
+    virtual UBOOL MoveElement(INT elementIndex, INT moveCount); // 0x214, 8233e8b8
+    INT GetTotalColumnCount() const;
+    INT GetTotalRowCount() const;
+    virtual FScriptInterface ResolveDataProvider(); // 0x1ec, 8233f6c0
+    virtual UBOOL RefreshDataProvider(UBOOL bForce); // 0x1f0, 8233f770
+    virtual UBOOL PopulateList(); // 0x1f4, 8233f868
+    virtual INT AddElement(INT element, INT insertIndex = -1); // 0x1f8, 8233e350
+    virtual INT RemoveElement(INT element); // 0x1fc, 8233e5a0
+    virtual INT RemoveElementAtIndex(INT elementIndex); // 0x200, 8233e5f0
+    virtual INT AddElements(const TArray<INT>& elements, INT insertIndex = -1); // 0x204, 8233e450
+    virtual INT RemoveElements(const TArray<INT>& elements); // 0x208, 8233e6d8
+    virtual void RemoveAllElements(); // 0x20c, 8233e800
+    virtual UBOOL MoveElementByValue(INT element, INT moveCount); // 0x210, 8233e858
+    virtual UBOOL SwapElementsByValue(INT elementA, INT elementB); // 0x218, 8233e9a8
+    virtual UBOOL SwapElementsByIndex(INT indexA, INT indexB); // 0x21c, 8233ea10
+    virtual INT FindItemIndex(INT element); // 0x220, 8233eae0
+    virtual UBOOL CalculateHitCell(const FVector2D& point, FCellHitDetectionInfo& hit); // 0x224, 82340f28
+    virtual UBOOL NavigateIndex(UBOOL bIncrement, UBOOL bFullPage, UBOOL bHorizontal); // 0x228, 8233ede8
+    virtual void NotifySubmitSelection(INT playerIndex); // 0x22c, 8233f370
+    void SetElementSelected(INT elementIndex, UBOOL bSelected); // 8233f0b8
+    void NotifyIndexChanged(INT previousIndex, INT playerIndex); // 8233f1f0
+    class UUIState* GetElementState(INT elementIndex); // 8233f4c0, the state the widget has for the element, or its own
+    UBOOL ShouldDisplayDataBindings() const; // 82340208
+    void SetupScrollbar(); // 82340310
+    TArray<INT> GetSelectedItems() const; // 8233e290
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 8233fd50
+    void ResolveFacePosition(BYTE face) override; // 8233fd68
+    void Render_Widget(FCanvas* canvas) override; // 8233fe88
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 8233feb0
+    void ToggleStyleDirtiness(UBOOL bDirty, class UUIState* state) override; // 82340040
+    UBOOL UsesStyle(class UUIStyle* style) override; // 82340148
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 82340270
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 82340690
+    void RefreshFormatting() override; // 82340770
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 823407c0
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 82341238
+    void PostEditChange(class UProperty* property) override; // 82341428
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 8233f960
+    FString GetDataStoreBinding(INT bindingIndex) const override; // 8233f9d0
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 8233fa08
+    void GetBoundDataStores(TArray<UUIDataStore*>& boundDataStores) override; // 8233fb30
+    void ClearBoundDataStores() override; // 8233fb50
+    UBOOL SaveSubscriberValue(TArray<UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 8233fca0
     FUIScreenValue RowHeight;
     FUIScreenValue ColumnWidth;
     FUIScreenValue CellSpacing;
@@ -14818,6 +16214,21 @@ class UUINumericEditBox : public UUIEditBox
 {
     DECLARE_CLASS(UUINumericEditBox, UUIEditBox, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL SetNumericValue(FLOAT newValue); // 822e1988
+    void DecrementValue(class UUINumericEditBoxButton* sender, INT playerIndex); // 822e18e0
+    void IncrementValue(class UUINumericEditBoxButton* sender, INT playerIndex); // 822e1838
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822e0c68
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822e0fd0
+    void ResolveFacePosition(BYTE face) override; // 822e1020
+    UBOOL IsValidCharacter(TCHAR character) const override; // 822e10d8
+    void PostEditChange(class UProperty* property) override; // 822e10e0
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822e10e8
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822e11f0
+    void NotifySubmitText(INT playerIndex) override; // 822e1468
+    UBOOL ApplyTypedValue(); // 822e17a0
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822e1a88
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822e1ba8
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822e1bc8
     FUIStyleReference IncrementStyle{NoInit};
     FUIStyleReference DecrementStyle{NoInit};
     class UUINumericEditBoxButton* IncrementButton;
@@ -14840,16 +16251,36 @@ class UUINumericEditBoxButton : public UUIButton
 {
     DECLARE_CLASS(UUINumericEditBoxButton, UUIButton, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ProcessInputAxis(const FInputEventParameters& event) override; // 822e1400
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822e1cb8
+    void Render_Widget(FCanvas* canvas) override; // 822e1db0
     FScriptDelegate __OnButtonClicked__Delegate{NoInit};
     FScriptDelegate __OnButtonReleased__Delegate{NoInit};
     FScriptDelegate __OnButtonDragged__Delegate{NoInit};
 };
 
-class UUIProgressBar : public UUIObject
+template <> inline constexpr size_t SuperAlignment<UUIObject, UUIProgressBar> = alignof(void*);
+class UUIProgressBar : public UUIObject, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUIProgressBar, UUIObject, UObject, 0x0, "Engine", "Engine")
 
-    void* VfTable_IUIDataStorePublisher;
+    UObject* GetUObjectInterface() override { return this; }
+    FLOAT GetValue(UBOOL bPercentageValue); // 822de5d0
+    UBOOL SetValue(FLOAT newValue, UBOOL bPercentageValue); // 822de4f0
+    void SetBackgroundImage(class USurface* newImage); // 822df1c8
+    void SetFillImage(class USurface* newImage); // 822de040
+    void SetOverlayImage(class USurface* newImage); // 822de298
+    void Render_Widget(FCanvas* canvas) override; // 822de630
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822de860
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822deab0
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822dec18
+    void NotifyValueChanged(INT playerIndex) override; // 822ded10
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822dedd0
+    FString GetDataStoreBinding(INT bindingIndex) const override; // 822dee48
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822dee80
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822def80
+    void ClearBoundDataStores() override; // 822defa0
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822df0f0
     class UUITexture* Background;
     class UUITexture* BarFill;
     class UUITexture* Overlay;
@@ -14880,11 +16311,15 @@ class UUISafeRegionPanel : public UUIContainer
 {
     DECLARE_CLASS(UUISafeRegionPanel, UUIContainer, UObject, 0x0, "Engine", "Engine")
 
+    virtual void AlignPanel(); // 0x1dc, 822d9aa0
+    void ResolveFacePosition(BYTE face) override; // 822d9a30
+    void PostEditChange(class UProperty* property) override; // 822d9af0
     BYTE RegionType;
     TArray<FLOAT> RegionPercentages{NoInit};
 };
 
-class UUIScene : public UUIScreenObject
+template <> inline constexpr size_t SuperAlignment<UUIScreenObject, UUIScene> = alignof(void*);
+class UUIScene : public UUIScreenObject, public FCallbackEventDevice
 {
     DECLARE_CLASS(UUIScene, UUIScreenObject, UObject, 0x0, "Engine", "Engine")
 
@@ -14899,14 +16334,45 @@ class UUIScene : public UUIScreenObject
     void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 0x148, 822ce8b8
     INT NumResolvedFaces() override; // 0x164, 82172710
     UBOOL IsFaceResolved(BYTE face) override; // 0x168, 82172728
-    void* VfTable_FCallbackEventDevice;
+    void PreSave() override; // 0x14, 822d0400
+    void PostRename() override; // 0x48, 822d02f0
+    void PostDuplicate() override; // 0x4c, 822d0218
+    void InitializePlayerTracking() override; // 0xd4, 822ce738
+    void CreatePlayerData(INT playerIndex, class ULocalPlayer* addedPlayer) override; // 0xcc, 822ce790
+    void RemovePlayerData(INT playerIndex, class ULocalPlayer* removedPlayer) override; // 0xd0, 822ce808
+    void RefreshFormatting() override; // 0x17c, 822cf3d0
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 0x18c, 822d0068
+    virtual class AWorldInfo* GetWorldInfo(); // 0x1a0, 822ce5e0
+    virtual void NotifySceneActivated(UBOOL bInitialActivation); // 0x1a4, 822cf248
+    virtual void Tick(FLOAT deltaTime); // 0x1a8, 822cf4a0
+    void Send(DWORD type, class FViewport* viewport, DWORD message) override; // 822d0198, from FCallbackEventDevice
+    using FCallbackEventDevice::Send;
+    class USceneDataStore* GetSceneDataStore(); // 822ce8f8
+    void LoadSceneDataValues(); // 822ce978
+    void SaveSceneDataValues(UBOOL bUnbindSubscribers = 0); // 822cea48
+    void UnbindSubscribers(); // 822ced08
+    class UUIScene* GetPreviousScene(UBOOL bRequireMatchingPlayerOwner = 0); // 822ceed0
+    void Activate(); // 822cefc0
+    void Deactivate(); // 822cf0f0
+    void RebuildDockingStack(); // 822cf4b0
+    void ResolveScenePositions(); // 822cf600
+    void RefreshWidgetStyles(); // 822cf6d8
+    void SceneActivated(UBOOL bInitialActivation); // 822c89b0
+    UBOOL SubscribeInputEvent(FName key, class UUIScreenObject* subscriber, INT playerIndex); // 822cf888
+    UBOOL UnsubscribeInputEvent(FName key, class UUIScreenObject* subscriber, INT playerIndex); // 822cfaa0
+    UBOOL GetInputEventSubscribers(FName key, INT playerIndex, FInputEventSubscription** subscription); // 822cfb90
+    UBOOL PreprocessInput(INT controllerId, DWORD& inputMode, INT& playerIndex); // 822cfc00
+    UBOOL InputKey(INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed); // 822cfce8
+    UBOOL InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime); // 822cfe48
+    UBOOL InputChar(INT controllerId, TCHAR character); // 822cff70
+    class UUIDataStore* ResolveDataStore(FName dataStoreTag, class ULocalPlayer* playerOwner = nullptr); // 822d0110
     FName SceneTag{NoInit};
     class UUISceneClient* SceneClient;
     class USceneDataStore* SceneData;
     class ULocalPlayer* PlayerOwner;
     TArray<FUIDockingNode> DockingStack{NoInit};
     TArray<class UUIObject*> RenderStack{NoInit};
-    FMap_Mirror InputSubscriptions;
+    TMap<FName, TArray<FInputEventSubscription>> InputSubscriptions{NoInit};
     INT LastPlayerIndex;
     BITFIELD bUpdateDockingStack : 1;
     BITFIELD bUpdateScenePositions : 1;
@@ -14949,6 +16415,27 @@ class UUIScrollbar : public UUIObject
     void SetNudgeSizePixels(INT nudgePixels); // 822dc9f0
     void SetMarkerPosition(FLOAT positionPercentage); // 822dc968
     FLOAT GetScrollZoneExtent(); // 822db000
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822db350
+    void SetBackgroundImage(class USurface* newImage); // 822dd450
+    void Render_Widget(FCanvas* canvas) override; // 822db498
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822db570
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822db5b0
+    void RefreshFormatting() override; // 822db640
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822db650
+    INT LimitMarkerMovement(INT pixels); // 822db850
+    void ScrollMarker(INT pixels); // 822dbf88
+    void SetMarkerSize(FLOAT sizePercentage); // 822dc910
+    void UpdateMarkerPosition(); // 822dca78
+    void UpdateMarkerSize(); // 822dcf10
+    void DragMarker(); // 822dd030
+    void SetMousePosition(const FIntPoint& position);
+    void ScrollPage(); // 822dd340
+    void ResolveFacePosition(BYTE face) override; // 822dd548
+    void SetupDocking(UBOOL bAlways); // 822dd608
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822ddbb8
+    void PostEditChangeChain(FEditPropertyChain& chain) override; // 822ddc78
+    void PostEditChange(class UProperty* property) override; // 822dddc8
+    void EnableCornerPadding(UBOOL bEnable);
     class UUITexture* Background;
     FTextureCoordinates BackgroundCoordinates;
     class UUINumericEditBoxButton* IncrementButton;
@@ -14990,6 +16477,21 @@ class UUIScrollFrame : public UUIContainer
 {
     DECLARE_CLASS(UUIScrollFrame, UUIContainer, UObject, 0x0, "Engine", "Engine")
 
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d9b40
+    void ResolveFacePosition(BYTE face) override; // 822d9cb0
+    void Render_Widget(FCanvas* canvas) override; // 822d9d00
+    void PostRender_Widget(FCanvas* canvas) override; // 822d9e30
+    INT InsertChild(class UUIObject* newChild, INT insertIndex, UBOOL bRenameExisting) override; // 822d9f38
+    void NotifyAddedChild(class UUIScreenObject* widgetOwner, class UUIObject* newChild) override; // 822d9f80
+    void NotifyRemovedChild(class UUIScreenObject* widgetOwner, class UUIObject* oldChild) override; // 822da000
+    void RefreshFormatting() override; // 822da068
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822da078
+    void SetBackgroundImage(class USurface* newImage); // 822da080
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822da190
+    void ResolveRegion(); // 822da290
+    void UpdateScrollbars(); // 822da7e0
+    void ScrollRegion(FLOAT positionChange, BYTE orientation, UBOOL bPositionMaxed); // 822daca8
+    FLOAT GetScrollDistance(BYTE orientation, FLOAT positionChange, UBOOL bPositionMaxed); // 822dae28
     class UUITexture* Background;
     FTextureCoordinates BackgroundCoordinates;
     BITFIELD bDisplayBackground : 1;
@@ -15004,12 +16506,24 @@ class UUIScrollFrame : public UUIContainer
     void execInsertChild(FFrame& Stack, RESULT_DECL);
 };
 
-class UUISequence : public USequence
+template <> inline constexpr size_t SuperAlignment<USequence, UUISequence> = alignof(void*);
+class UUISequence : public USequence, public IUIEventContainer
 {
     DECLARE_CLASS(UUISequence, USequence, UObject, 0x0, "Engine", "Engine")
 
-    void GetUIEvents(TArray<class UUIEvent*>& events, class UClass* limitClass) const; // 82338030
-    void* VfTable_IUIEventContainer;
+    UObject* GetUObjectInterface() override { return this; }
+    class UUIScreenObject* GetOwner(); // 82337fe0
+    void CreateLogFile() override; // 0x13c, 82337d48
+    void GetUIEvents(TArray<class UUIEvent*>& events, class UClass* limitClass = nullptr) override; // 82338030
+    UBOOL CalculateSequenceLoadFlags(); // 823383b0
+    UBOOL AddSequenceObject(class USequenceObject* object, UBOOL bRecurse = 0) override; // 0x128, 82338170
+    void RemoveSequenceObject(class USequenceObject* object) override; // 0x12c, 823382b8
+    void RemoveSequenceObjects(const TArray<class USequenceObject*>& objects) override; // 82338360
+    void InitializeSequence() override; // 0x138, 82337cd0
+    virtual UBOOL AddNestedUISequence(class UUISequence* sequence); // 0x150, 82337e68
+    virtual UBOOL RemoveNestedUISequence(class UUISequence* sequence); // 0x154, 82337f30
+    virtual UBOOL IsStandaloneSequenceOp(class USequenceObject* object); // 0x158, 82338368
+    UBOOL IsUsedByStandaloneOp(class USequenceObject* object); // 823386d8
     TArray<class UUIEvent*> UIEvents{NoInit};
 
     void execRemoveSequenceObjects(FFrame& Stack, RESULT_DECL);
@@ -15019,12 +16533,37 @@ class UUISequence : public USequence
     void execGetOwner(FFrame& Stack, RESULT_DECL);
 };
 
-class UUISlider : public UUIObject
+template <> inline constexpr size_t SuperAlignment<UUIObject, UUISlider> = alignof(void*);
+class UUISlider : public UUIObject, public IUIDataStorePublisher
 {
     DECLARE_CLASS(UUISlider, UUIObject, UObject, 0x0, "Engine", "Engine")
 
+    UObject* GetUObjectInterface() override { return this; }
+    FLOAT GetValue(UBOOL bPercentageValue); // 822de5d0
+    UBOOL SetValue(FLOAT newValue, UBOOL bPercentageValue); // 822df770
     void PostLoad() override; // 822e0ba0
-    void* VfTable_IUIDataStorePublisher;
+    void SetBackgroundImage(class USurface* newImage);
+    void SetBarImage(class USurface* newImage); // 822df2c0
+    void SetMarkerImage(class USurface* newImage); // 822df518
+    FLOAT GetMarkerPosition(); // 822df828
+    UBOOL GetCursorPosition(FLOAT& part); // 822df968
+    void NotifyValueChanged(INT playerIndex) override; // 822dfa88
+    UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) override; // 822deaa8
+    void SetDataStoreBinding(const FString& markupText, INT bindingIndex) override; // 822dfb48
+    FString GetDataStoreBinding(INT bindingIndex) const override; // 822dfbc0
+    UBOOL RefreshSubscriberValue(INT bindingIndex) override; // 822dfbf8
+    void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 822dfd18
+    void ClearBoundDataStores() override; // 822dfd38
+    UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 822dfe88
+    void OnStyleResolved(class UUIStyle* style, FName styleProperty, INT arrayIndex, UBOOL bChanged) override; // 822dff60
+    UBOOL SetResourceProperty(class UProperty* property, class UObject*& resource) override; // 822e0280
+    void PostEditChangeChain(FEditPropertyChain& chain) override;
+    void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822e03e8
+    void ResolveFacePosition(BYTE face) override; // 822e0448
+    void Render_Widget(FCanvas* canvas) override; // 822e04a0
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822e0768
+    UBOOL ProcessInputAxis(const FInputEventParameters& event) override; // 822e0a88
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override; // 822e0b30
     class UUITexture* Background;
     class UUITexture* SliderBar;
     class UUITexture* Marker;
@@ -15064,14 +16603,25 @@ class UUISlider : public UUIObject
     void execSetBackgroundImage(FFrame& Stack, RESULT_DECL);
 };
 
-class UUIState : public UUIRoot
+template <> inline constexpr size_t SuperAlignment<UUIRoot, UUIState> = alignof(void*);
+class UUIState : public UUIRoot, public IUIEventContainer
 {
     DECLARE_CLASS(UUIState, UUIRoot, UObject, 0x1, "Engine", "Engine")
 
+    UObject* GetUObjectInterface() override { return this; }
     void PostLoad() override; // 822f7118
     virtual UBOOL ActivateState(class UUIScreenObject* target, INT playerIndex); // 0xd4, 822f72d0
     virtual UBOOL DeactivateState(class UUIScreenObject* target, INT playerIndex); // 0xd8, 822f7470
-    void* VfTable_IUIEventContainer;
+    virtual void Created(); // 0xcc, 822f6f88
+    virtual void CreateStateSequence(FName sequenceName = NAME_None); // 0xd0, 822f6fd0
+    virtual void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed); // 0xdc, 822f75c8
+    virtual void OnDeactivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPopped); // 0xe0, 822f7680
+    virtual void AddInputAction(const FInputKeyAction& action); // 0xe4, 822f7788
+    virtual void RemoveInputAction(const FInputKeyAction& action); // 0xe8, 822f7828
+    void GetUIEvents(TArray<class UUIEvent*>& events, class UClass* limitClass = nullptr) override; // 822f7880
+    UBOOL AddSequenceObject(class USequenceObject* object, UBOOL bRecurse = 0) override; // 822f78a8
+    void RemoveSequenceObject(class USequenceObject* object) override; // 822f78e0
+    void RemoveSequenceObjects(const TArray<class USequenceObject*>& objects) override; // 822f7908
     class UUIStateSequence* StateSequence;
     TArray<FInputKeyAction> StateInputActions{NoInit};
     TArray<FInputKeyAction> DisabledInputActions{NoInit};
@@ -15089,36 +16639,48 @@ class UUIState_Active : public UUIState
 {
     DECLARE_CLASS(UUIState_Active, UUIState, UObject, 0x0, "Engine", "Engine")
 
+    void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7920
+    void OnDeactivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPopped) override; // 0xe0, 822f7978
 };
 
 class UUIState_Disabled : public UUIState
 {
     DECLARE_CLASS(UUIState_Disabled, UUIState, UObject, 0x0, "Engine", "Engine")
 
+    void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7b30
 };
 
 class UUIState_Enabled : public UUIState
 {
     DECLARE_CLASS(UUIState_Enabled, UUIState, UObject, 0x0, "Engine", "Engine")
 
+    void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7bc0
 };
 
 class UUIState_Focused : public UUIState
 {
     DECLARE_CLASS(UUIState_Focused, UUIState, UObject, 0x0, "Engine", "Engine")
 
+    void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f79e8
+    void OnDeactivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPopped) override; // 0xe0, 822f7a90
 };
 
 class UUIState_Pressed : public UUIState
 {
     DECLARE_CLASS(UUIState_Pressed, UUIState, UObject, 0x0, "Engine", "Engine")
 
+    void OnActivate(class UUIScreenObject* target, INT playerIndex, UBOOL bPushed) override; // 0xdc, 822f7ae0
 };
 
 class UUIStateSequence : public UUISequence
 {
     DECLARE_CLASS(UUIStateSequence, UUISequence, UObject, 0x0, "Engine", "Engine")
 
+    class UUIState* GetOwnerState(); // 82338820
+    UBOOL QueueSequenceOp(class USequenceOp* op, UBOOL bPushTop) override; // 0x130, 82338968
+    UBOOL ReferencesSequenceObject(class USequenceObject* object, TArray<class USequenceObject*>* referencers = nullptr) override; // 0x148, 82338a08
+    UBOOL IsStandaloneSequenceOp(class USequenceObject* object) override; // 0x158, 82338990
+    UBOOL IsStateInputAction(class UUIAction* action); // 823388b0
 
     void execGetOwnerState(FFrame& Stack, RESULT_DECL);
 };
@@ -15138,6 +16700,11 @@ class UUIStyle : public UUIRoot
     void PostLoad() override; // 82360410
     class UUIStyle_Data* GetStyleForState(class UUIState* state) const; // 82360768
     void ReloadStyle(UObject* style, UObject* archetype); // 823606d0
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 0xa0, 823601c0
+    class UUIStyle_Data* AddNewState(class UUIState* state); // 82360978
+    UBOOL IsDirty(class UUIState* state = nullptr) const; // 82360b80
+    UBOOL IsReferencingStyle(const UUIStyle* style) const; // 82360c98
+    UBOOL IsDefaultStyle() const; // 82360d38
     FSTYLE_ID StyleID;
     FName StyleTag{NoInit};
     FString StyleName{NoInit};
@@ -15152,6 +16719,7 @@ class UUIStyle_Image : public UUIStyle_Data
 {
     DECLARE_CLASS(UUIStyle_Image, UUIStyle_Data, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL MatchesStyleData(class UUIStyle_Data* other) const override; // 0xe0, 82360fd0
     class USurface* DefaultImage;
     FTextureCoordinates Coordinates;
     FUIImageAdjustmentData AdjustmentType[2];
@@ -15161,6 +16729,8 @@ class UUIStyle_Text : public UUIStyle_Data
 {
     DECLARE_CLASS(UUIStyle_Text, UUIStyle_Data, UObject, 0x0, "Engine", "Engine")
 
+    void ValidateStyleData() override; // 0xd4, 82360f80
+    UBOOL MatchesStyleData(class UUIStyle_Data* other) const override; // 0xe0, 82360eb0
     class UFont* StyleFont;
     FUITextAttributes Attributes;
     BYTE Alignment[2];
@@ -15176,6 +16746,7 @@ class UUIToggleButton : public UUIButton
 {
     DECLARE_CLASS(UUIToggleButton, UUIButton, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ProcessInputKey(const FInputEventParameters& event) override; // 822d7490
 };
 
 class AVolumePathNode : public APathNode
@@ -15185,6 +16756,9 @@ class AVolumePathNode : public APathNode
     UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823aef18
     UBOOL CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance) override; // 0x2b8, 823aef10
     void AddReachSpecs(AScout* scout, UBOOL bOnlyChanged = 0) override; // 0x28c, 823ae638
+    UBOOL CanPrunePath(INT index) override; // 0x298, 823aefa0
+    void ReviewPath(APawn* scout) override {} // 0x2a0, 82482408
+    void InitForPathFinding() override; // 0x290, 823adf78
 };
 
 class UWallTransReachSpec : public UForcedReachSpec
@@ -15261,6 +16835,8 @@ class AWorldInfo : public AZoneInfo
     void NotifyMatchStarted(UBOOL bShouldActivateLevelStartupEvents, UBOOL bShouldActivateLevelBeginningEvents, UBOOL bShouldActivateLevelLoadedEvents); // 823a2208
     class APostProcessVolume* GetPostProcessSettings(const FVector& viewLocation, FPostProcessSettings& settings); // 823a22b8
     class AReverbVolume* GetReverbSettings(const FVector& viewLocation, FReverbSettings& settings); // 823a23a8
+    void CheckForErrors() override; // 0x21c, 823b1dd0
+    void PostEditChange(UProperty* property) override; // 0x44, 823a1f18
     virtual void SetStandbyCheatDetection(UBOOL bShouldEnable, FLOAT standbyTimeout); // 0x290, 82379428
     void CommitMapChange(UBOOL bShouldSkipLevelStartupEvent, UBOOL bShouldSkipLevelBeginningEvent); // 823783f8
     void SeamlessTravel(const FString& URL); // 823793a8

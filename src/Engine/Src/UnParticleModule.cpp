@@ -6,6 +6,9 @@
 
 const FParticleEmitterInstanceType FEmitterInstance::StaticType = {TEXT("FParticleEmitterInstance"), nullptr};
 const FParticleEmitterInstanceType FParticleMeshEmitterInstance::StaticType = {TEXT("FParticleMeshEmitterInstance"), &FEmitterInstance::StaticType};
+const FParticleEmitterInstanceType FParticleSpriteEmitterInstance::StaticType = {TEXT("FParticleSpriteEmitterInstance"), &FEmitterInstance::StaticType};
+const FParticleEmitterInstanceType FParticleSpriteNxFluidEmitterInstance::StaticType = {TEXT("FParticleSpriteNxFluidEmitterInstance"),
+                                                                                        &FParticleSpriteEmitterInstance::StaticType};
 const FParticleEmitterInstanceType FParticleSubUVEmitterInstance::StaticType = {TEXT("FParticleSpriteSubUVEmitterInstance"), &FEmitterInstance::StaticType};
 
 using FStructPropertyIterator = TFieldIterator<UStructProperty, 0>;
