@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "EngineClasses.h"
+#include "UnClass.h"
 
 // takes a component out while its values change and puts it back at the end
 struct FComponentReattachContext {
@@ -33,4 +34,24 @@ struct FComponentReattachContext {
         Component->Owner = Owner;
         Component->Attach();
     }
+};
+
+// does the same with every component there is
+class FGlobalComponentReattachContext {
+public:
+    // 8252be98
+    FGlobalComponentReattachContext()
+    {
+        for (FObjectIterator it(UActorComponent::StaticClass()); it; ++it)
+            Contexts.AddItem(new FComponentReattachContext(static_cast<UActorComponent*>(*it)));
+    }
+    // 82457710
+    ~FGlobalComponentReattachContext()
+    {
+        for (INT i = 0; i < Contexts.Num(); i++)
+            delete Contexts(i);
+    }
+
+private:
+    TArray<FComponentReattachContext*> Contexts;
 };

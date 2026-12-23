@@ -122,7 +122,7 @@ void UWorld::StaticConstructor()
     Class->EmitObjectReference(OffsetIn(this, &CurrentLevel));
     Class->EmitObjectReference(OffsetIn(this, &CurrentLevelPendingVisibility));
     Class->EmitObjectReference(OffsetIn(this, &NetDriver));
-    Class->EmitObjectArrayReference(OffsetIn(this, &ExtraReferencedObjects));
+    Class->EmitObjectArrayReference(OffsetIn(this, &SpawnedThisTick));
     Class->EmitObjectReference(OffsetIn(this, &LineBatcher));
     Class->EmitObjectReference(OffsetIn(this, &PersistentLineBatcher));
     Class->EmitObjectReference(OffsetIn(this, &PersistentFaceFXAnimSet));

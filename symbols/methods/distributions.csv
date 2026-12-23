@@ -1,0 +1,164 @@
+class,declaration
+DistributionFloat,"virtual FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) { return 0.f; } // 0xcc, 825147c0"
+DistributionFloat,"virtual UBOOL CanBeBaked() const { return bCanBeBaked; } // 0xd0, 82472f00"
+DistributionFloat,"UBOOL NeedsLoadForClient() const override { return !CanBeBaked() || IsTemplate(this, RF_ClassDefaultObject | RF_ArchetypeObject); } // 8254a590 and 8254a690"
+DistributionFloat,UBOOL NeedsLoadForServer() const override { return NeedsLoadForClient(); } // 8254a710
+DistributionFloat,void PostEditChange(UProperty* property) override { bIsDirty = 1; } // 8254a720
+DistributionFloat,"// ---- the curve editor's view of the values: keys along the time, one sub curve for each component"
+DistributionFloat,"virtual INT GetNumKeys() { return 0; } // 0x0 of the curve interface, 82790788"
+DistributionFloat,virtual INT GetNumSubCurves() { return 0; } // 0x4
+DistributionFloat,"virtual FLOAT GetKeyIn(INT key) { return 0.f; } // 0x8, 825147c0"
+DistributionFloat,"virtual FLOAT GetKeyOut(INT sub, INT key) { return 0.f; } // 0xc"
+DistributionFloat,"virtual FColor GetKeyColor(INT sub, INT key, FColor color) { return color; } // 0x10, 8240fd40"
+DistributionFloat,"virtual FLOAT EvalSub(INT sub, FLOAT time) { return 0.f; } // 0x14"
+DistributionFloat,virtual BYTE GetKeyInterpMode(INT key) { return 0; } // 0x18
+DistributionFloat,"virtual void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) { arrive = leave = 0.f; } // 0x1c, 8251b700"
+DistributionFloat,"virtual void GetInRange(FLOAT& minIn, FLOAT& maxIn) { minIn = maxIn = 0.f; } // 0x20, 8254a748"
+DistributionFloat,"virtual void GetOutRange(FLOAT& minOut, FLOAT& maxOut) { minOut = maxOut = 0.f; } // 0x24, 8254a748"
+DistributionFloat,"virtual INT CreateNewKey(FLOAT time) { return -1; } // 0x28, 822ba090"
+DistributionFloat,virtual void DeleteKey(INT key) {} // 0x2c
+DistributionFloat,"virtual INT SetKeyIn(INT key, FLOAT time) { return key; } // 0x30, 8247ef50. the key's new index"
+DistributionFloat,"virtual void SetKeyOut(INT sub, INT key, FLOAT value) {} // 0x34"
+DistributionFloat,"virtual void SetKeyInterpMode(INT key, BYTE mode) {} // 0x38"
+DistributionFloat,"virtual void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) {} // 0x3c"
+DistributionVector,"// lastExtreme picks the side of a distribution that only uses its extremes, 0 is random"
+DistributionVector,"virtual FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) { return FVector{}; } // 0xcc, 8254a730"
+DistributionVector,"virtual void GetRange(FVector& minOut, FVector& maxOut) { minOut = maxOut = FVector{}; } // 0xd0, 8254a760"
+DistributionVector,"virtual UBOOL CanBeBaked() const { return bCanBeBaked; } // 0xd4, 82472f00"
+DistributionVector,"UBOOL NeedsLoadForClient() const override { return !CanBeBaked() || IsTemplate(this, RF_ClassDefaultObject | RF_ArchetypeObject); } // 8254a590 and 8254a690"
+DistributionVector,UBOOL NeedsLoadForServer() const override { return NeedsLoadForClient(); } // 8254a710
+DistributionVector,void PostEditChange(UProperty* property) override { bIsDirty = 1; } // 8254a720
+DistributionVector,"// ---- the curve editor's view of the values: keys along the time, one sub curve for each component"
+DistributionVector,"virtual INT GetNumKeys() { return 0; } // 0x0 of the curve interface, 82790788"
+DistributionVector,virtual INT GetNumSubCurves() { return 0; } // 0x4
+DistributionVector,"virtual FLOAT GetKeyIn(INT key) { return 0.f; } // 0x8, 825147c0"
+DistributionVector,"virtual FLOAT GetKeyOut(INT sub, INT key) { return 0.f; } // 0xc"
+DistributionVector,"virtual FColor GetKeyColor(INT sub, INT key, FColor color) { return color; } // 0x10, 8240fd40"
+DistributionVector,"virtual FLOAT EvalSub(INT sub, FLOAT time) { return 0.f; } // 0x14"
+DistributionVector,virtual BYTE GetKeyInterpMode(INT key) { return 0; } // 0x18
+DistributionVector,"virtual void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) { arrive = leave = 0.f; } // 0x1c, 8251b700"
+DistributionVector,"virtual void GetInRange(FLOAT& minIn, FLOAT& maxIn) { minIn = maxIn = 0.f; } // 0x20, 8254a748"
+DistributionVector,"virtual void GetOutRange(FLOAT& minOut, FLOAT& maxOut) { minOut = maxOut = 0.f; } // 0x24, 8254a748"
+DistributionVector,"virtual INT CreateNewKey(FLOAT time) { return -1; } // 0x28, 822ba090"
+DistributionVector,virtual void DeleteKey(INT key) {} // 0x2c
+DistributionVector,"virtual INT SetKeyIn(INT key, FLOAT time) { return key; } // 0x30, 8247ef50. the key's new index"
+DistributionVector,"virtual void SetKeyOut(INT sub, INT key, FLOAT value) {} // 0x34"
+DistributionVector,"virtual void SetKeyInterpMode(INT key, BYTE mode) {} // 0x38"
+DistributionVector,"virtual void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) {} // 0x3c"
+DistributionFloatConstant,"FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) override;"
+DistributionFloatConstant,INT GetNumKeys() override;
+DistributionFloatConstant,INT GetNumSubCurves() override;
+DistributionFloatConstant,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionFloatConstant,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionFloatConstant,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionFloatConstant,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionFloatUniform,"FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) override;"
+DistributionFloatUniform,INT GetNumKeys() override;
+DistributionFloatUniform,INT GetNumSubCurves() override;
+DistributionFloatUniform,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionFloatUniform,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionFloatUniform,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionFloatUniform,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionFloatConstantCurve,"FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) override;"
+DistributionFloatConstantCurve,INT GetNumKeys() override;
+DistributionFloatConstantCurve,INT GetNumSubCurves() override;
+DistributionFloatConstantCurve,FLOAT GetKeyIn(INT key) override;
+DistributionFloatConstantCurve,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionFloatConstantCurve,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionFloatConstantCurve,BYTE GetKeyInterpMode(INT key) override;
+DistributionFloatConstantCurve,"void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) override;"
+DistributionFloatConstantCurve,"void GetInRange(FLOAT& minIn, FLOAT& maxIn) override;"
+DistributionFloatConstantCurve,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionFloatConstantCurve,INT CreateNewKey(FLOAT time) override;
+DistributionFloatConstantCurve,void DeleteKey(INT key) override;
+DistributionFloatConstantCurve,"INT SetKeyIn(INT key, FLOAT time) override;"
+DistributionFloatConstantCurve,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionFloatConstantCurve,"void SetKeyInterpMode(INT key, BYTE mode) override;"
+DistributionFloatConstantCurve,"void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) override;"
+DistributionFloatUniformCurve,"FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) override;"
+DistributionFloatUniformCurve,"virtual FVector2D GetMinMaxValue(FLOAT time = 0.f, UObject* data = nullptr); // 0xd4, 8251b820"
+DistributionFloatUniformCurve,INT GetNumKeys() override;
+DistributionFloatUniformCurve,INT GetNumSubCurves() override;
+DistributionFloatUniformCurve,FLOAT GetKeyIn(INT key) override;
+DistributionFloatUniformCurve,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionFloatUniformCurve,"FColor GetKeyColor(INT sub, INT key, FColor color) override;"
+DistributionFloatUniformCurve,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionFloatUniformCurve,BYTE GetKeyInterpMode(INT key) override;
+DistributionFloatUniformCurve,"void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) override;"
+DistributionFloatUniformCurve,"void GetInRange(FLOAT& minIn, FLOAT& maxIn) override;"
+DistributionFloatUniformCurve,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionFloatUniformCurve,INT CreateNewKey(FLOAT time) override;
+DistributionFloatUniformCurve,void DeleteKey(INT key) override;
+DistributionFloatUniformCurve,"INT SetKeyIn(INT key, FLOAT time) override;"
+DistributionFloatUniformCurve,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionFloatUniformCurve,"void SetKeyInterpMode(INT key, BYTE mode) override;"
+DistributionFloatUniformCurve,"void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) override;"
+DistributionFloatParameterBase,"FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) override;"
+DistributionFloatParameterBase,"// the value of the parameter from the object that uses the distribution, false when it has none of that name"
+DistributionFloatParameterBase,"virtual UBOOL GetParamValue(UObject* data, FName name, FLOAT& value) { return 0; } // 0xd4"
+DistributionFloatParticleParameter,"UBOOL GetParamValue(UObject* data, FName name, FLOAT& value) override;"
+DistributionFloatSoundParameter,"UBOOL GetParamValue(UObject* data, FName name, FLOAT& value) override;"
+DistributionVectorConstant,"FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) override;"
+DistributionVectorConstant,"void GetRange(FVector& minOut, FVector& maxOut) override;"
+DistributionVectorConstant,INT GetNumKeys() override;
+DistributionVectorConstant,INT GetNumSubCurves() override;
+DistributionVectorConstant,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionVectorConstant,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionVectorConstant,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionVectorConstant,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionVectorConstant,"FColor GetKeyColor(INT sub, INT key, FColor color) override;"
+DistributionVectorUniform,"FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) override;"
+DistributionVectorUniform,"void GetRange(FVector& minOut, FVector& maxOut) override;"
+DistributionVectorUniform,"virtual FVector GetMinValue(); // 0xd8, 8251d030"
+DistributionVectorUniform,"virtual FVector GetMaxValue(); // 0xdc, 8251d1c8"
+DistributionVectorUniform,INT GetNumKeys() override;
+DistributionVectorUniform,INT GetNumSubCurves() override;
+DistributionVectorUniform,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionVectorUniform,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionVectorUniform,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionVectorUniform,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionVectorUniform,"FColor GetKeyColor(INT sub, INT key, FColor color) override;"
+DistributionVectorConstantCurve,"FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) override;"
+DistributionVectorConstantCurve,"void GetRange(FVector& minOut, FVector& maxOut) override;"
+DistributionVectorConstantCurve,INT GetNumKeys() override;
+DistributionVectorConstantCurve,INT GetNumSubCurves() override;
+DistributionVectorConstantCurve,FLOAT GetKeyIn(INT key) override;
+DistributionVectorConstantCurve,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionVectorConstantCurve,"FColor GetKeyColor(INT sub, INT key, FColor color) override;"
+DistributionVectorConstantCurve,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionVectorConstantCurve,BYTE GetKeyInterpMode(INT key) override;
+DistributionVectorConstantCurve,"void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) override;"
+DistributionVectorConstantCurve,"void GetInRange(FLOAT& minIn, FLOAT& maxIn) override;"
+DistributionVectorConstantCurve,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionVectorConstantCurve,INT CreateNewKey(FLOAT time) override;
+DistributionVectorConstantCurve,void DeleteKey(INT key) override;
+DistributionVectorConstantCurve,"INT SetKeyIn(INT key, FLOAT time) override;"
+DistributionVectorConstantCurve,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionVectorConstantCurve,"void SetKeyInterpMode(INT key, BYTE mode) override;"
+DistributionVectorConstantCurve,"void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) override;"
+DistributionVectorUniformCurve,"FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) override;"
+DistributionVectorUniformCurve,"void GetRange(FVector& minOut, FVector& maxOut) override;"
+DistributionVectorUniformCurve,"virtual FTwoVectors GetMinMaxValue(FLOAT time = 0.f, UObject* data = nullptr); // 0xd8, 8251db90"
+DistributionVectorUniformCurve,// makes the mirrored and the locked components of a pair of values
+DistributionVectorUniformCurve,"virtual void LockAndMirror(FTwoVectors& value); // 0xe4, 8251e648"
+DistributionVectorUniformCurve,INT GetNumKeys() override;
+DistributionVectorUniformCurve,INT GetNumSubCurves() override;
+DistributionVectorUniformCurve,FLOAT GetKeyIn(INT key) override;
+DistributionVectorUniformCurve,"FLOAT GetKeyOut(INT sub, INT key) override;"
+DistributionVectorUniformCurve,"FColor GetKeyColor(INT sub, INT key, FColor color) override;"
+DistributionVectorUniformCurve,"FLOAT EvalSub(INT sub, FLOAT time) override;"
+DistributionVectorUniformCurve,BYTE GetKeyInterpMode(INT key) override;
+DistributionVectorUniformCurve,"void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) override;"
+DistributionVectorUniformCurve,"void GetInRange(FLOAT& minIn, FLOAT& maxIn) override;"
+DistributionVectorUniformCurve,"void GetOutRange(FLOAT& minOut, FLOAT& maxOut) override;"
+DistributionVectorUniformCurve,INT CreateNewKey(FLOAT time) override;
+DistributionVectorUniformCurve,void DeleteKey(INT key) override;
+DistributionVectorUniformCurve,"INT SetKeyIn(INT key, FLOAT time) override;"
+DistributionVectorUniformCurve,"void SetKeyOut(INT sub, INT key, FLOAT value) override;"
+DistributionVectorUniformCurve,"void SetKeyInterpMode(INT key, BYTE mode) override;"
+DistributionVectorUniformCurve,"void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) override;"
+DistributionVectorParameterBase,"FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) override;"
+DistributionVectorParameterBase,"virtual UBOOL GetParamValue(UObject* data, FName name, FVector& value) { return 0; } // 0xd8"
+DistributionVectorParticleParameter,"UBOOL GetParamValue(UObject* data, FName name, FVector& value) override;"
+ParticleSystemComponent,"UBOOL GetFloatParameter(FName name, FLOAT& value); // 8244f1f8"
+ParticleSystemComponent,"UBOOL GetVectorParameter(FName name, FVector& value); // inlined"

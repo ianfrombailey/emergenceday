@@ -29,6 +29,13 @@ public:
     // copies the data to dest, or to new memory when that is null. single use data moves there.
     void GetCopy(void** dest);                       // 8254b110
     void* Realloc(INT elementCount);                 // 8254b270, for data that is locked
+    void Lock()                                      // to write, in its callers
+    {
+        MakeSureBulkDataIsLoaded();
+        LockStatus = 2;
+        if (AttachedAr)
+            AttachedAr->DetachBulkData(this, 0);
+    }
     void Unlock();                                   // 8254b2e8
     void RemoveBulkData();                           // 8254b348
     void Serialize(FArchive& ar, UObject* owner);    // 8254b588

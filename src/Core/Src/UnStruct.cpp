@@ -974,7 +974,7 @@ void FObjectInstancingGraph::AddComponent(UObject* source, UObject* copy)
 }
 
 // 824113f8
-static FName TemplateNameOf(const UComponent* component)
+FName TemplateNameOf(const UComponent* component)
 {
     return component->TemplateName != NAME_None ? component->TemplateName : component->GetFName();
 }

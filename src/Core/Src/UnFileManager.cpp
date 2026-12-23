@@ -8,7 +8,7 @@
 
 #include "UnConfig.h"
 #include "UnMisc.h"
-#include "UnOutputDevice.h"
+#include "UnOutputDevices.h"
 
 // 8245d088: the screen for a disc that cannot be read. it does not come back.
 static void ShowDirtyDisc() { NOT_PORTED(0x8245d088); }
@@ -184,21 +184,18 @@ UBOOL FArchiveFileWriter::Close()
 // 8249cce8
 DWORD FFileManagerGeneric::Copy(const TCHAR* to, const TCHAR* from, UBOOL replace, UBOOL evenIfReadOnly, UBOOL, void* shown)
 {
-    static struct : FOutputDevice {
-        void Serialize(const TCHAR*, DWORD) override {}
-    } quiet; // 82bbde00
     FCopyProgress* progress = static_cast<FCopyProgress*>(shown);
     if (progress && !progress->Poll(0.f))
         return COPY_Canceled;
 
     const FString source(from), target(to);
-    std::unique_ptr<FArchive> reader(CreateFileReader(*source, 0, &quiet));
+    std::unique_ptr<FArchive> reader(CreateFileReader(*source, 0, GNull));
     if (!reader)
         return COPY_ReadFail;
     DWORD result = COPY_OK;
     const INT size = reader->TotalSize();
     std::unique_ptr<FArchive> writer(CreateFileWriter(*target,
-        (replace ? 0 : FILEWRITE_NoReplaceExisting) | (evenIfReadOnly ? FILEWRITE_EvenIfReadOnly : 0), &quiet));
+        (replace ? 0 : FILEWRITE_NoReplaceExisting) | (evenIfReadOnly ? FILEWRITE_EvenIfReadOnly : 0), GNull));
     if (!writer) {
         result = COPY_WriteFail;
     } else {

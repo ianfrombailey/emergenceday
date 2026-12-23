@@ -1,4 +1,5 @@
 #include "UnShader.h"
+#include "UnMaterial.h"
 #include "UnLinker.h"
 #include "UnRenderResource.h"
 
@@ -14,7 +15,8 @@ FShaderType::FShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*co
 {
     List = this;
 }
-FVertexFactoryType::FVertexFactoryType(const TCHAR* name, INT minPackageVersion) : Name(name), MinPackageVersion(minPackageVersion), Next(List)
+FVertexFactoryType::FVertexFactoryType(const TCHAR* name, INT minPackageVersion, UBOOL usedWithMaterials, FShouldCache shouldCache)
+    : Name(name), bUsedWithMaterials(usedWithMaterials), ShouldCache(shouldCache), MinPackageVersion(minPackageVersion), Next(List)
 {
     List = this;
 }
@@ -237,7 +239,7 @@ void UShaderCache::Serialize(FArchive& ar)
             GGlobalShaderMap[p] = map;
             for (INT i = 0; i < map->Pairs.Num(); i++)
                 if (map->Pairs(i).Value.Reference)
-                    NOT_DECOMPILED(0x8257a5a8); // a shader is a render resource, not written yet
+                    BeginInitResource(map->Pairs(i).Value.Reference);
         }
     }
 
@@ -247,4 +249,57 @@ void UShaderCache::Serialize(FArchive& ar)
             for (INT i = 0; i < maps.Pairs.Num(); i++)
                 maps.Pairs(i).Value.Reference->Serialize(ar);
         }
+}
+
+UShaderCache* GShaderCache;
+void UShaderCache::Flush(const FGuid& id, DWORD platform)
+{
+    for (DWORD i = 0; i < NumShaderPlatforms; i++)
+        if (platform == NumShaderPlatforms || platform == i) {
+            MaterialShaderMaps[i].Remove(id); // 82537820
+            bDirty = 1;
+        }
+}
+
+UBOOL FMeshMaterialShaderMap::IsComplete(DWORD platform, const FMaterial* material, const FVertexFactoryType* type) const
+{
+    UBOOL complete = 1;
+    for (FShaderType* shader = FShaderType::GetFirst(); shader; shader = shader->GetNext()) {
+        const FMeshMaterialShaderType* mesh = shader->GetMeshMaterialShaderType();
+        if (mesh && mesh->ShouldCache(platform, material, type) && material->ShouldCache(platform, shader, type)
+            && type->ShouldCache(platform, material, shader) && !Shaders.FindRef(shader))
+            complete = 0;
+    }
+    return complete;
+}
+UBOOL FMaterialShaderMap::IsComplete(const FMaterial* material) const
+{
+    UBOOL complete = 1;
+    for (FVertexFactoryType* type = FVertexFactoryType::GetFirst(); type; type = type->GetNext()) {
+        if (!type->bUsedWithMaterials)
+            continue;
+        const FMeshMaterialShaderMap* map = GetMeshShaderMap(type);
+        if (!map || !map->IsComplete(Platform, material, type)) {
+            complete = 0;
+            break;
+        }
+    }
+    for (FShaderType* shader = FShaderType::GetFirst(); shader; shader = shader->GetNext()) {
+        const FMaterialShaderType* own = shader->GetMaterialShaderType();
+        if (own && own->ShouldCache(Platform, material) && material->ShouldCache(Platform, shader, nullptr) && !Shaders.FindRef(shader))
+            return 0;
+    }
+    return complete;
+}
+static void BeginInitShaders(const FShaderMap& map)
+{
+    for (INT i = 0; i < map.Pairs.Num(); i++)
+        if (map.Pairs(i).Value)
+            BeginInitResource(map.Pairs(i).Value);
+}
+void FMaterialShaderMap::BeginInit()
+{
+    BeginInitShaders(Shaders);
+    for (INT i = 0; i < MeshShaderMaps.Num(); i++)
+        BeginInitShaders(MeshShaderMaps(i).Shaders);
 }

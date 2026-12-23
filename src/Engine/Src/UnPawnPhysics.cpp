@@ -778,3 +778,56 @@ void APawn::physWalking(FLOAT deltaTime, INT iterations)
     if (Controller)
         Controller->PostPhysWalking(deltaTime);
 }
+
+// 823bb730: the physics take the mesh over, and the pawn collides with it
+UBOOL APawn::InitRagdoll()
+{
+    if (bDeleteMe || !Mesh || !Mesh->PhysicsAsset)
+        return 0;
+    if (Physics == PHYS_RigidBody && Mesh == CollisionComponent)
+        return 1;
+    if (Mesh->Owner != this)
+        return 0;
+    if (Physics == PHYS_RigidBody)
+        SetPhysics(PHYS_Falling);
+    PreRagdollCollisionComponent = CollisionComponent;
+    CollisionComponent = Mesh;
+    Mesh->PhysicsWeight = 1.f;
+    if (!Mesh->bHasPhysicsAssetInstance) {
+        Mesh->UpdateSkelPose(0.f, 1);
+        Mesh->InitArticulated(Mesh->bSkelCompFixed);
+    }
+    Mesh->bHasPhysicsAssetInstance = 1;
+    if (Mesh->PhysicsAssetInstance)
+        for (INT i = 0; i < Mesh->PhysicsAssetInstance->Bodies.Num(); i++)
+            Mesh->PhysicsAssetInstance->Bodies(i)->SetFixed(0);
+    SetPhysics(PHYS_RigidBody);
+    Mesh->WakeRigidBody();
+    return 1;
+}
+
+// 823bb918
+UBOOL APawn::TermRagdoll()
+{
+    if (bDeleteMe || !Mesh || !Mesh->PhysicsAsset || Mesh != CollisionComponent || Mesh->Owner != this)
+        return 0;
+    UPrimitiveComponent* const before = PreRagdollCollisionComponent;
+    CollisionComponent = before && before->bAttached && before->Owner == this ? before : CylinderComponent;
+    PreRagdollCollisionComponent = nullptr;
+    Mesh->PhysicsWeight = 0.f;
+    if (Mesh->bHasPhysicsAssetInstance)
+        Mesh->TermArticulated(nullptr);
+    Mesh->bHasPhysicsAssetInstance = 0;
+    if (Physics == PHYS_RigidBody)
+        SetPhysics(PHYS_Falling);
+    return 1;
+}
+
+// 8247b338
+UBOOL ASVehicle::HasWheelsOnGround()
+{
+    for (INT i = 0; i < Wheels.Num(); i++)
+        if (Wheels(i)->bWheelOnGround)
+            return 1;
+    return 0;
+}

@@ -7,7 +7,7 @@ in link order, from the output of tools/layout-dump.
     gen_classes.py <layouts.json> --check <Package>...  also writes size and offset asserts to stdout
 
 native functions in symbols/natives.csv are declared in their class, and symbols/native_classes.csv gives the arguments of
-DECLARE_CLASS. symbols/member_types.csv has the c++ types of members, owner is the script name of the class or struct. symbols/methods/*.csv have the c++ methods of a class, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
+DECLARE_CLASS. symbols/member_types.csv has the c++ types of members, owner is the script name of the class or struct. symbols/methods/*.csv have the c++ methods of a class, or of a struct when the name has its F, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
 hand-written types is included first. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
 UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. vtable pointer members other than UObject's own stay as pointers until the C++ base they belong to is known.
 """
@@ -135,7 +135,7 @@ class Generator:
         if id(s) not in self.kept:
             self.kept[id(s)] = False
             sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
-            self.kept[id(s)] = bool(sup and self.struct_keeps(sup)) or any(self.keeps(self.type(p, [])) for p in s["properties"])
+            self.kept[id(s)] = any("(ENoInit)" in d for d in self.virtuals.get(self.names[id(s)], [])) or bool(sup and self.struct_keeps(sup)) or any(self.keeps(self.type(p, [])) for p in s["properties"])
         return self.kept[id(s)]
 
     def no_init_constructor(self, s):
@@ -216,7 +216,9 @@ class Generator:
             name = self.names[id(s)]
             sup = self.db.find("struct", s["super"], s["superOuter"]) if s["super"] else None
             align = "alignas(16) " if s["name"] in ALIGN16 else "alignas(4) " if s["name"] == "Color" else ""
-            if self.struct_keeps(s):
+            if name in self.virtuals:
+                rows = rows + [""] + [f"    {line}" for line in self.virtuals[name]]
+            elif self.struct_keeps(s):
                 rows = rows + self.no_init_constructor(s)
             head = [f"struct {align}{name}" + (f" : {self.names[id(sup)]}" if sup else ""), "{"]
             # no member may go into the unused bytes at the end of the super. a super of plain numbers has none.

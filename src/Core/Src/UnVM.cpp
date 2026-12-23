@@ -9,7 +9,7 @@
 #include "UnMisc.h"
 
 INT GScriptEntry;                       // 82c0e8dc
-TArray<uintptr_t>* GScriptCallTracker;  // 82bf7c84
+FScriptCallTracker* GScriptCallTracker;
 static INT DuplicateNative;             // 82bf7c7c
 static INT DuplicateCast;               // 82bf7c80
 Native GCasts[0xff];                    // 82be3dc0
@@ -53,8 +53,7 @@ BYTE GRegisterCast(INT code, Native function)
 // zeroed memory for a value, freed when the function that asks for it returns
 #define STACK_VALUE(size) memset(__builtin_alloca_with_align((size) + 1, 128), 0, (size) + 1)
 
-// 826117c8
-static QWORD Cycles() { return static_cast<QWORD>(std::chrono::steady_clock::now().time_since_epoch().count()); }
+QWORD appCycles() { return static_cast<QWORD>(std::chrono::steady_clock::now().time_since_epoch().count()); }
 
 // notes which function was called and how long it ran: a pointer, and at the end the time with bit 0 set
 struct FScriptCallRecorder {
@@ -64,14 +63,14 @@ struct FScriptCallRecorder {
         if (!GScriptCallTracker)
             return;
         Function = function;
-        Start = Cycles();
+        Start = appCycles();
         GScriptCallTracker->AddItem(reinterpret_cast<uintptr_t>(function));
     }
     // 823180d8
     ~FScriptCallRecorder()
     {
         if (GScriptCallTracker && Function)
-            GScriptCallTracker->AddItem((static_cast<uintptr_t>(Cycles() - Start) & ~static_cast<uintptr_t>(3)) | 1);
+            GScriptCallTracker->AddItem((static_cast<uintptr_t>(appCycles() - Start) & ~static_cast<uintptr_t>(3)) | 1);
     }
 
     UFunction* Function = nullptr;

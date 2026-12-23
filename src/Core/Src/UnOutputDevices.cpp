@@ -13,6 +13,9 @@ UBOOL GIsGuarded;
 UBOOL GIsRunning;
 TCHAR GErrorHist[16384];
 
+static FOutputDeviceNull NullDevice;
+FOutputDevice* const GNull = &NullDevice;
+
 // lines that only control the console window
 static UBOOL IsForConsoleOnly(DWORD event) { return event == NAME_Color || event == NAME_Title; }
 

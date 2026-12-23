@@ -138,13 +138,6 @@ void AActor::physicsRotation(FLOAT deltaTime)
     }
 }
 
-static FMatrix MakeTransform(const FRotator& rotation, const FVector& origin)
-{
-    FMatrix m = MakeRotationMatrix(rotation);
-    MatrixRow(m, 3) = origin;
-    return m;
-}
-
 // 82321008: only for a base without a bone
 void AActor::UpdateRelativeRotation()
 {
@@ -315,4 +308,103 @@ void AActor::stepUp(const FVector& gravDir, const FVector& desiredDir, const FVe
         }
     }
     GWorld->MoveActor(this, down, Rotation, 0, hit);
+}
+
+void AActor::eventFellOutOfWorld(UClass* dmgType) { ProcessEvent(FindFunctionChecked(ENGINE_FellOutOfWorld), &dmgType); }
+void AActor::eventOutsideWorldBounds() { ProcessEvent(FindFunctionChecked(ENGINE_OutsideWorldBounds), nullptr); }
+
+constexpr FLOAT WorldExtent = 262144.f;
+
+// 82321320
+void AActor::CheckStillInWorld()
+{
+    const AWorldInfo* const worldInfo = GWorld->GetWorldInfo();
+    const FLOAT killZ = worldInfo->bSoftKillZ && Physics == PHYS_Falling ? worldInfo->KillZ - worldInfo->SoftKill : worldInfo->KillZ;
+    if (Location.Z < killZ) {
+        eventFellOutOfWorld(worldInfo->KillZDamageType);
+        return;
+    }
+    if (!CollisionComponent || !CollisionComponent->bAttached)
+        return;
+    const FVector lo = CollisionComponent->Bounds.Origin - CollisionComponent->Bounds.BoxExtent;
+    const FVector hi = CollisionComponent->Bounds.Origin + CollisionComponent->Bounds.BoxExtent;
+    if (lo.X < -WorldExtent || hi.X > WorldExtent || lo.Y < -WorldExtent || hi.Y > WorldExtent || lo.Z < -WorldExtent || hi.Z > WorldExtent) {
+        eventOutsideWorldBounds();
+        SetCollision(0, 0, bIgnoreEncroachers);
+        SetPhysics(PHYS_None);
+    }
+}
+
+// 82392878: the velocity that throws something from start to destination. it aims flat or steep by desiredZPct and
+// follows the arc for walls, and gives a throw in the right direction when no arc fits
+UBOOL AActor::SuggestTossVelocity(FVector* tossVelocity, const FVector& destination, const FVector& start, FLOAT tossSpeed, FLOAT baseTossZ, FLOAT desiredZPct, const FVector& collisionSize, FLOAT terminalVelocity)
+{
+    const FVector way = destination - start;
+    const FLOAT distance = std::sqrt(way.X * way.X + way.Y * way.Y);
+    if (distance == 0.f || tossSpeed == 0.f) {
+        *tossVelocity = MakeVector(0.f, 0.f, tossSpeed);
+        return 0;
+    }
+    const FLOAT gravity = PhysicsVolume ? PhysicsVolume->GetGravityZ() : GWorld->GetWorldInfo()->GetGravityZ();
+    // the upward speed that arrives at the height of the destination
+    const auto upSpeed = [&](FLOAT flatSpeed) {
+        const FLOAT time = distance / flatSpeed;
+        return way.Z / time - time * gravity - baseTossZ;
+    };
+
+    const FLOAT desiredPct = 1.f - desiredZPct, maxTossSq = tossSpeed * tossSpeed;
+    FLOAT pct = desiredPct, flat = pct * tossSpeed, up = upSpeed(flat);
+    if (terminalVelocity == 0.f)
+        terminalVelocity = GetTerminalVelocity();
+    const FLOAT maxSpeedSq = std::min(maxTossSq, terminalVelocity * terminalVelocity);
+    if (pct == 1.f) {
+        while (pct > 0.f && up * up + flat * flat > maxSpeedSq) {
+            pct -= 0.05f;
+            flat = pct * tossSpeed;
+            up = upSpeed(flat);
+        }
+    } else {
+        while (pct < 1.f && up * up + flat * flat > maxSpeedSq) {
+            pct += 0.05f;
+            flat = pct * tossSpeed;
+            up = upSpeed(flat);
+        }
+    }
+
+    const FVector direction = MakeVector(way.X / distance, way.Y / distance, 0.f);
+    if (up * up + flat * flat > maxSpeedSq * 1.2f) {
+        *tossVelocity = SafeNormal(MakeVector(direction.X * flat, direction.Y * flat, up)) * tossSpeed;
+        return 0;
+    }
+
+    FCheckResult hit;
+    do {
+        UBOOL bClear = 1;
+        if (pct > 0.f) {
+            const FVector velocity = MakeVector(direction.X * flat, direction.Y * flat, up + baseTossZ);
+            // in the game a thin line along the lower edge is enough
+            const UBOOL bThin = GWorld->PersistentLevel->Actors.Num() && GWorld->GetWorldInfo()->bBegunPlay;
+            FVector from = start;
+            for (FLOAT part = 0.125f; bClear && part <= 1.f; part += 0.125f) {
+                const FLOAT time = part / flat * distance;
+                FVector to = start + velocity * time;
+                to.Z += time * time * gravity - (bThin ? collisionSize.Z : 0.f);
+                bClear = GWorld->SingleLineCheck(hit, this, to, from, TRACE_AllBlocking, bThin ? MakeVector(0.f, 0.f, 0.f) : collisionSize);
+                from = to;
+            }
+        }
+        if (bClear) {
+            *tossVelocity = MakeVector(direction.X * flat, direction.Y * flat, up);
+            return 1;
+        }
+        if (pct >= desiredPct)
+            break;
+        pct -= 0.1f;
+        flat = pct * tossSpeed;
+        up = upSpeed(flat);
+    } while (up * up + flat * flat <= maxTossSq);
+
+    flat = tossSpeed * 0.7f;
+    *tossVelocity = MakeVector(direction.X * flat, direction.Y * flat, upSpeed(flat));
+    return 0;
 }

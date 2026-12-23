@@ -118,6 +118,23 @@ void WaitForFence(INT& fence, DWORD pending)
         appSleep(0);
 }
 
+FPendingCleanupObjects* GPendingCleanupObjects;
+FPendingCleanupObjects::~FPendingCleanupObjects()
+{
+    for (INT i = 0; i < Num(); i++)
+        (*this)(i)->FinishCleanup();
+}
+void BeginCleanup(FDeferredCleanupInterface* object)
+{
+    if (!GIsThreadedRendering) {
+        object->FinishCleanup();
+        return;
+    }
+    if (!GPendingCleanupObjects)
+        GPendingCleanupObjects = new FPendingCleanupObjects;
+    GPendingCleanupObjects->AddItem(object);
+}
+
 FRingBuffer GRenderCommandBuffer(256 * 1024);
 
 FRingBuffer::FRingBuffer(INT size)

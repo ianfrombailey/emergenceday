@@ -5,6 +5,19 @@
 
 class NxShape;
 
+// what a query wants, and what a hit has.
+enum NxRaycastBit : u32
+{
+    NX_RAYCAST_SHAPE = 0x1,
+    NX_RAYCAST_IMPACT = 0x2,
+    NX_RAYCAST_NORMAL = 0x4,
+    NX_RAYCAST_FACE_INDEX = 0x8,
+    NX_RAYCAST_DISTANCE = 0x10,
+    NX_RAYCAST_UV = 0x20,
+    NX_RAYCAST_FACE_NORMAL = 0x40,
+    NX_RAYCAST_MATERIAL = 0x80,
+};
+
 struct NxRaycastHit
 {
     NxShape* shape = nullptr;                           // 00

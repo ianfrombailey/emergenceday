@@ -1,4 +1,5 @@
 // the native data that components, actors, sounds, fonts and sequence actions keep in a package next to their properties.
+#include <cmath>
 #include "EngineClasses.h"
 #include "EngineEnums.h"
 #include "UnLinker.h"
@@ -299,6 +300,18 @@ void UUIDataStore_GameResource::Serialize(FArchive& ar)
 }
 
 // 825a5020: each four planes become a row of x, y, z and w. the first plane of the last group fills up what is missing.
+UBOOL FConvexVolume::IntersectBox(const FVector& origin, const FVector& extent) const
+{
+    for (INT i = 0; i < PermutedPlanes.Num(); i += 4)
+        for (INT k = 0; k < 4; k++) {
+            const FLOAT x = (&PermutedPlanes(i).X)[k], y = (&PermutedPlanes(i + 1).X)[k], z = (&PermutedPlanes(i + 2).X)[k];
+            const FLOAT distance = origin.X * x + origin.Y * y + origin.Z * z - (&PermutedPlanes(i + 3).X)[k];
+            const FLOAT reach = extent.X * std::fabs(x) + extent.Y * std::fabs(y) + extent.Z * std::fabs(z);
+            if (distance > reach)
+                return 0;
+        }
+    return 1;
+}
 void FConvexVolume::Init()
 {
     PermutedPlanes.Empty((Planes.Num() + 3) / 4 * 4);

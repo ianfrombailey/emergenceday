@@ -1,35 +1,27 @@
 // functions the movement code calls that are not decompiled yet.
 #include "UnNavigation.h"
+#include "UnNetwork.h"
 
-UBOOL AActor::IsOverlapping(AActor* other, FCheckResult* hit) { NOT_DECOMPILED(0x823214f0); }
-UBOOL AActor::SuggestTossVelocity(FVector* tossVelocity, const FVector& destination, const FVector& start, FLOAT tossSpeed, FLOAT baseTossZ, FLOAT desiredZPct, const FVector& collisionSize, FLOAT terminalVelocity) { NOT_DECOMPILED(0x82392878); }
-UBOOL APawn::ValidAnchor() { NOT_DECOMPILED(0x8241d8c0); }
 FLOAT APawn::findPathToward(AActor* goal, FVector goalLocation, NodeEvaluator nodeEval, FLOAT bestWeight, UBOOL bWeightDetours, FLOAT maxPathLength, UBOOL bReturnPartial) { NOT_DECOMPILED(0x8241e678); }
-UReachSpec* ANavigationPoint::GetReachSpecTo(ANavigationPoint* nav) { NOT_DECOMPILED(0x823a3e88); }
 UBOOL APawn::IsValidTargetFor(const AController* c) const { NOT_DECOMPILED(0x823977b0); }
-void AActor::PostBeginPlay() { NOT_DECOMPILED(0x823a1cc8); }
 FBox AActor::GetComponentsBoundingBox(UBOOL bNonColliding) { NOT_DECOMPILED(0x82321240); }
-UBOOL UPrimitiveComponent::LineCheck(FCheckResult& result, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags) { NOT_DECOMPILED(0x823e2388); }
-INT UReachSpec::CostFor(APawn* p) { NOT_DECOMPILED(0x823b3920); }
-void UReachSpec::PrepareForMove(AController* c) { NOT_DECOMPILED(0x823b43d0); }
-UBOOL UReachSpec::NavigationOverlapCheck(const FBox& box) { NOT_DECOMPILED(0x823b53f0); }
-UBOOL AVolume::Encompasses(FVector point) { NOT_DECOMPILED(0x823c6730); }
-FCheckResult* UWorld::MultiLineCheck(FMemStack& mem, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags, AActor* source, ULightComponent* light) { NOT_DECOMPILED(0x823a02f0); }
-UBOOL UWorld::FarMoveActor(AActor* actor, const FVector& dest, UBOOL bTest, UBOOL bNoCheck, UBOOL bAttachedMove) { NOT_DECOMPILED(0x8239e048); }
-AActor* UWorld::SpawnActor(UClass* actorClass, FName name, const FVector& location, const FRotator& rotation, AActor* templ, UBOOL bNoCollisionFail, UBOOL bRemoteOwned, AActor* owner, APawn* instigator, UBOOL bNoFail) { NOT_DECOMPILED(0x8239c928); }
-void AActor::physProjectile(FLOAT deltaTime, INT iterations) { NOT_DECOMPILED(0x823c72e0); }
-void AActor::physInterpolating(FLOAT deltaTime) { NOT_DECOMPILED(0x823c96c0); }
+UBOOL UPrimitiveComponent::LineCheck(FCheckResult& result, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags) { return 1; } // 823e2388
 void AActor::physRigidBody(FLOAT deltaTime) { NOT_DECOMPILED(0x823ba838); }
-UBOOL UWorld::MoveActor(AActor* actor, const FVector& delta, const FRotator& newRotation, DWORD moveFlags, FCheckResult& hit) { NOT_DECOMPILED(0x8239e3f8); }
-UBOOL UWorld::DestroyActor(AActor* actor, UBOOL bNetForce, UBOOL bShouldModifyLevel) { NOT_DECOMPILED(0x8239ced8); }
-UBOOL USeqEvent_Touch::CheckTouchActivate(AActor* originator, AActor* instigator, UBOOL bTest) { NOT_DECOMPILED(0x8234e7b8); }
-UBOOL USeqEvent_Touch::CheckUnTouchActivate(AActor* originator, AActor* instigator, UBOOL bTest) { NOT_DECOMPILED(0x8234e8d8); }
 void UPrimitiveComponent::SetRBFixed(UBOOL bFixed) { NOT_DECOMPILED(0x824161f8); }
 void UPrimitiveComponent::WakeRigidBody(FName boneName) { NOT_DECOMPILED(0x824143b0); }
-void AActor::ProcessState(FLOAT deltaSeconds) { NOT_DECOMPILED(0x82370288); }
-UBOOL APortalTeleporter::TransformActor(AActor* actor) { NOT_DECOMPILED(0x8250c6c0); }
-UBOOL UWorld::FindSpot(const FVector& extent, FVector& location) { NOT_DECOMPILED(0x8239dc90); }
 UBOOL ModelLineCheck(UModel* model, FCheckResult& hit, AActor* owner, const FMatrix* toWorld, FVector end, FVector start, FVector extent, DWORD flags) { NOT_DECOMPILED(0x82570220); }
-void AActor::CheckStillInWorld() { NOT_DECOMPILED(0x82321320); }
-UBOOL AProjectile::ShrinkCollision(AActor* hitActor, const FVector& startLocation) { NOT_DECOMPILED(0x823c3260); }
-void AProjectile::GrowCollision() { NOT_DECOMPILED(0x823c34e0); }
+void UInterpTrackMove::GetLocationAtTime(UInterpTrackInst* trackInst, FLOAT time, FVector& pos, FRotator& rot) { NOT_DECOMPILED(0x824097d0); }
+UBOOL ModelPointCheck(UModel* model, FCheckResult& hit, AActor* owner, const FMatrix* toWorld, FVector location, FVector extent) { NOT_DECOMPILED(0x8256ea38); }
+UBOOL UPrimitiveComponent::PointCheck(FCheckResult& result, const FVector& location, const FVector& extent, DWORD traceFlags) { return 1; } // 823e2388
+void DrawWireBox(ULineBatchComponent* lines, const FBox& box, FColor color) { NOT_DECOMPILED(0x823e9f28); }
+void DrawDebugLine(ULineBatchComponent* lines, const FVector& start, const FVector& end, FColor color) { NOT_DECOMPILED(0); } // slot 0x10 of the interface at 0x260 of lines
+void NetDriverActorDestroyed(UNetDriver* driver, AActor* actor) { NOT_DECOMPILED(0x825672b8); } // slot 0xec, 824f6b40 in UTcpNetDriver
+BYTE NetConnectionState(UNetConnection* connection) { NOT_DECOMPILED(0); } // 0x68 of the connection
+void CloseChannel(UChannel* channel) { NOT_DECOMPILED(0x824facf8); } // slot 0xd0
+UBOOL TermRBBody(URB_BodyInstance* body, void* scene) { NOT_DECOMPILED(0x8245a988); }
+void UPrimitiveComponent::InitComponentRBPhys(UBOOL bFixed) { NOT_DECOMPILED(0x82416138); }
+void USequence::NotifyMatchStarted(UBOOL, UBOOL, UBOOL) { NOT_DECOMPILED(0x8234b2a0); }
+UBOOL ModelFastLineCheck(UModel* model, INT node, const FVector& end, const FVector& start, BYTE bOutside) { NOT_DECOMPILED(0x8256ecb8); }
+void UpdateConstraintFramesFromActor(ARB_ConstraintActor* constraint) { NOT_DECOMPILED(0x8245e310); }
+void UGameEngine::SetClientTravel(const TCHAR* nextURL, BYTE travelType) { NOT_DECOMPILED(0x82426c38); }
+void URB_BodyInstance::SetFixed(UBOOL bNewFixed) { NOT_DECOMPILED(0x8245ab88); }

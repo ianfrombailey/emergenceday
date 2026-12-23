@@ -29,11 +29,8 @@ UBOOL IsWorldInTick();
 INT GetWorldTickGroup();
 // ULevel at 0x164
 UBOOL IsLevelBusy(const UObject* level);
-UBOOL SkeletalMeshIsCPUSkinned(const USkeletalMesh* mesh);
 // 8257da60 for skinning on the cpu, 8257f5f0 for the gpu
 class FSkeletalMeshObject* CreateSkeletalMeshObject(USkeletalMeshComponent* component, UBOOL bCPUSkinned);
-// the render thread deletes the object when it is done with it
-void BeginCleanup(class FSkeletalMeshObject* object);
 // the bones of a lod, FStaticLODModel at 0x24
 const TArray<BYTE>& GetLODRequiredBones(const USkeletalMesh* mesh, INT lodIndex);
 FBox CalcGeomAABB(const FKAggregateGeom& geom, const FMatrix& bone, const FVector& scale);

@@ -76,8 +76,5 @@ void FLightMap1D::InitRHI() { NOT_DECOMPILED(0x825293b0); }
 void FLightMap1D::Cleanup()
 {
     BeginReleaseResource(this);
-    if (GIsThreadedRendering)
-        NOT_DECOMPILED(0x82445500); // deleted once the render thread is past it
-    else
-        delete this;
+    BeginCleanup(this);
 }

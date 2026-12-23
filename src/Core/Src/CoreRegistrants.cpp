@@ -249,7 +249,6 @@ void AutoInitializeRegistrantsCore(INT& lookup)
     ULinkerSave::StaticClass();
     UMapProperty::StaticClass();
     UNameProperty::StaticClass();
-    UObject::StaticClass();
     UObjectProperty::StaticClass();
     UObjectRedirector::StaticClass();
     UObjectSerializer::StaticClass();

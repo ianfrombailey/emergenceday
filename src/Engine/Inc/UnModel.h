@@ -100,6 +100,24 @@ public:
     void InitRHI() override { NOT_DECOMPILED(0x825c4c20); }
 };
 
+// the points of the nodes once as they are and once pushed away from the light
+class FModelShadowVertexBuffer : public FVertexBuffer {
+public:
+    explicit FModelShadowVertexBuffer(UModel* model) : Model(model) {}
+    void InitRHI() override { NOT_DECOMPILED(0x825c4cd8); }
+
+private:
+    UModel* Model;
+};
+
+// triangles with 32 bit indices, made on the console
+class FRawIndexBuffer32 : public FIndexBuffer {
+public:
+    TArray<INT> Indices; // 0x18
+
+    void InitRHI() override { NOT_DECOMPILED(0x825921e0); }
+};
+
 class UModel : public UObject {
     DECLARE_CLASS(UModel, UObject, UObject, 0x10000000, "Engine", "Engine")
 
@@ -114,8 +132,11 @@ class UModel : public UObject {
     TArray<INT> LeafHulls;              // 0x90
     TArray<INT> Leaves;                 // 0x9c
     TArray<INT> PortalNodes;            // 0xa8
+    TMap<UMaterialInstance*, FRawIndexBuffer32*> MaterialIndexBuffers; // 0xb4
     FModelVertexBuffer VertexBuffer;    // 0xd0
+    FLocalVertexFactory VertexFactory;  // 0xfc
     TArray<FMeshEdge> Edges;            // 0x1ec
+    FModelShadowVertexBuffer ShadowVertexBuffer{ this }; // 0x1f8
     INT ReleaseResourcesFence = 0;      // 0x2dc
     INT NumVertices;                    // 0x2e4
     UBOOL RootOutside = 1;              // 0x2e8
@@ -128,6 +149,9 @@ class UModel : public UObject {
     UModel();                              // 8252f210
     void StaticConstructor();              // 8252d298
     void Serialize(FArchive& ar) override; // 8252c930
+    void PostLoad() override;              // 8252cbb0
+    void InitResources();                  // 8252d528
+    void BuildShadowData();                // 8252dc38
     // takes everything out. the surfaces, points and vectors can stay
     void EmptyModel(INT emptySurfInfo, INT emptyPolys); // 8252cde8
 };

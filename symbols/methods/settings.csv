@@ -1,0 +1,21 @@
+class,declaration
+FSettingsData,"FSettingsData() : Type(SDT_Empty), Value1(0), Value2(nullptr) {}"
+FSettingsData,FSettingsData(ENoInit) {}
+FSettingsData,FSettingsData(const FSettingsData& other); // 822f8910
+FSettingsData,FSettingsData& operator=(const FSettingsData& other); // 822f8978
+FSettingsData,~FSettingsData() { Empty(); }
+FSettingsData,void Empty(); // 822f8cc8
+FSettingsData,void SetData(INT value); // 822f8ab8
+FSettingsData,void SetData(QWORD value); // 822f8c60
+FSettingsData,void SetData(const TCHAR* value); // 822f8a00
+FSettingsData,void SetData(DOUBLE value); // 822f8b20
+FSettingsData,void SetData(FLOAT value); // 822f8b80
+FSettingsData,"void SetData(DWORD size, const BYTE* data); // 822f8be0"
+FSettingsData,// each gives zero when the type is another one
+FSettingsData,INT GetInt() const { return Type == SDT_Int32 ? Value1 : 0; }
+FSettingsData,FLOAT GetFloat() const;
+FSettingsData,DOUBLE GetDouble() const;
+FSettingsData,"const TCHAR* GetString() const { return Type == SDT_String && Value2 ? static_cast<const TCHAR*>(Value2) : TEXT(""""); }"
+FSettingsData,FString ToString() const; // 822f8d20
+FSettingsData,UBOOL FromString(const FString& text); // 822f8e88
+UIDataStore_WarfareGameResource,"UBOOL GetMapName(INT index, FString& name); // 82180188"

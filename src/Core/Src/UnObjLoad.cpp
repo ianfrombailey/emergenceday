@@ -21,8 +21,6 @@ TArray<UObject*> UObject::GObjLoaded;
 static FObjectPropagator NullPropagator;
 FObjectPropagator* GObjectPropagator = &NullPropagator;
 
-void UObject::FlushAsyncLoading() { NOT_DECOMPILED(0x8242aff8); }
-
 FString UObject::GetDesc() { return TEXT(""); }
 
 // 822a7cf8
@@ -106,7 +104,7 @@ static INT CompareByLinker(const UObject* a, const UObject* b)
 }
 
 // 822b47e8: the tables of the open files let go of the objects that may be collected
-static void DissociateImportsAndForcedExports()
+void DissociateImportsAndForcedExports()
 {
     if (UObject::GObjImportCount)
         for (INT i = 0; i < UObject::GObjLoaders.Num(); i++) {

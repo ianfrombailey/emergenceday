@@ -31,8 +31,6 @@ void BeginDetachFence(UPrimitiveComponent* component) { BeginFence(component->De
 UBOOL IsWorldInTick() { return GWorld->InTick; }
 INT GetWorldTickGroup() { return GWorld->TickGroup; }
 UBOOL IsLevelBusy(const UObject* level) { return static_cast<const ULevel*>(level)->Field164; }
-UBOOL SkeletalMeshIsCPUSkinned(const USkeletalMesh* mesh) { NOT_DECOMPILED(0x82473bf0); }
 FSkeletalMeshObject* CreateSkeletalMeshObject(USkeletalMeshComponent* component, UBOOL bCPUSkinned) { NOT_DECOMPILED(0x8257da60); }
-void BeginCleanup(FSkeletalMeshObject* object) { NOT_DECOMPILED(0x82445500); }
 const TArray<BYTE>& GetLODRequiredBones(const USkeletalMesh* mesh, INT lodIndex) { return LODModels(const_cast<USkeletalMesh*>(mesh))(lodIndex).RequiredBones; }
 FBox CalcGeomAABB(const FKAggregateGeom& geom, const FMatrix& bone, const FVector& scale) { NOT_DECOMPILED(0x82571168); }

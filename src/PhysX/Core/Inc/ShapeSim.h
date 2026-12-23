@@ -6,13 +6,13 @@
 #include "BroadPhaseVolume.h"
 #include "Pose.h"
 #include "PruningEngine.h"
-#include "PxdBroadPhase.h"
+#include "PxdShape.h"
 
 class Body;
 class ContactPair;
-class LowLevelShape;
 class Scene;
 class ShapeSim;
+struct NxRaycastHit;
 
 enum ShapeSimState : u16
 {
@@ -65,9 +65,11 @@ public:
     virtual void ComputeWorldBounds(NxBounds3& bounds) = 0;     // 1f4
     // 1f8: around the shape in its own frame. pure on the console, each type has its own.
     virtual NxSphere GetLocalSphere() const { return {}; }
+    // 1f0: pure on the console, a compound has none.
+    virtual void GetLocalBounds(NxBounds3& bounds) {}
     // 1c4: the last step of the release.
     virtual void DeleteThis() = 0;
-    virtual void VisualizeCCDSkeleton(NxDebugRenderable& renderable) { NOT_DECOMPILED(0x829bd980); }    // 1c8
+    virtual void Visualize(NxDebugRenderable& renderable) { VisualizeSkeleton(renderable); }     // 1c8
     // the shapes in a compound.
     virtual u32 GetChildCount() const { return 0; }     // 1bc
     virtual ShapeSim* GetChild(u32 index) const { return nullptr; }
@@ -91,7 +93,7 @@ public:
     // the pairs of the actor lose the parts with this shape.
     void RemoveContactParts();
 
-    const NxMat34& GetWorldPose();
+    const NxMat34& GetWorldPose() const;
     // where the shape was before the step.
     const NxMat34& GetPreviousWorldPose();
     const NxBounds3& GetBounds();
@@ -105,16 +107,16 @@ public:
     void RefilterPairs(const ShapeSim* other, bool skinChanged);
 
     ShapeSim* Compound;                                 // 04
-    u32 WorldPoseStamp = 0;                             // 08
-    NxMat34 WorldPose;                                  // 0c
+    mutable u32 WorldPoseStamp = 0;                             // 08
+    mutable NxMat34 WorldPose;                                  // 0c
     u32 PreviousPoseStamp = 0;                          // 3c
     NxMat34 PreviousPose;                               // 40
     Pose Local;                                         // 70
     NpShape* ApiBase;                                   // 8c
     NxShape* ApiShape;                                  // 90: also the array of a shape that is alone
     NxReal SkinWidth;                                   // 94
-    LowLevelShape* PhysicalShape = nullptr;             // 98
-    LowLevelShape* CollisionShape = nullptr;            // 9c
+    PxdHandle PhysicalShape = 0;                        // 98
+    PxdHandle CollisionShape = 0;                       // 9c: the instance
     Pose CollisionLocal;                                // a0
     NxActor* ApiActor;                                  // bc
     u32 BoundsStamp = 0;                                // c0
@@ -138,6 +140,22 @@ public:
 
 protected:
     ~ShapeSim() = default;
+    // makes the shape in the low level and the instance on the body.
+    void CreateLowLevel(const PxdShapeDesc& desc);
+    void CreateInstance(const PxdAtomPose& pose);
+    // the shape as the low level has it: on the mass frame of the body.
+    PxdAtomPose GetInstancePose() const;
+    // 829ef0a8: a plane that is not on a body makes the pose from its equation.
+    virtual PxdAtomPose GetFixedPose() const { return GetInstancePose(); }
+    // the skeleton, and true when the shape itself has to be drawn too.
+    bool VisualizeShape(NxDebugRenderable& renderable);
+    void VisualizeSkeleton(NxDebugRenderable& renderable);
+    u32 GetVisualizationColor() const;
+    // the part of a hit that no type does its own way. the material comes last.
+    void SetHit(NxRaycastHit& hit) const;
+    void SetHitMaterial(NxRaycastHit& hit, u32 hintFlags) const;
+    // from the pruner, or from the local bounds for a shape that is in none.
+    void QueryWorldBounds(NxBounds3& bounds) const;
     // 829bd418: the destructor of the console, DeleteThis calls it first.
     void Dispose();
 
@@ -145,6 +163,31 @@ private:
     void OnLocalPoseSet();
     void UseLocalPoseInWorld();
 };
+
+// half the size of the box around a rotated box.
+inline NxVec3 RotatedExtents(const NxMat33& rotation, const NxVec3& extents)
+{
+    const auto row = [&](int i) {
+        return std::fabs(rotation.m[i][0] * extents.x) + std::fabs(rotation.m[i][1] * extents.y) + std::fabs(rotation.m[i][2] * extents.z);
+    };
+    return {row(0), row(1), row(2)};
+}
+
+inline NxMat33 MatrixFromColumns(const NxVec3& x, const NxVec3& y, const NxVec3& z)
+{
+    NxMat33 matrix;
+    const NxVec3* columns[3] = {&x, &y, &z};
+    for (int i = 0; i < 3; ++i)
+    {
+        matrix.m[0][i] = columns[i]->x;
+        matrix.m[1][i] = columns[i]->y;
+        matrix.m[2][i] = columns[i]->z;
+    }
+    return matrix;
+}
+
+// 829958c8
+void VisualizeCCDSkeleton(const CCDSkeleton& skeleton, NxDebugRenderable& renderable, const NxMat34& pose);
 
 // the functions that every type shares with the interface of the api layer.
 template<class Interface>
@@ -175,5 +218,7 @@ public:
     NxGroupsMask GetGroupsMask() const override { return GroupsMask; }          // 829bd590
     void SetActorFlags(u32 flags) override { ShapeSim::SetActorFlags(flags); }
     void SetActorGroup(u16 group) override { ShapeSim::SetActorGroup(group); }
+    void GetWorldBounds(NxBounds3& bounds) const override { QueryWorldBounds(bounds); }
+    void SetCCDSkeleton(CCDSkeleton* skeleton) override { SetSkeleton(skeleton); }
     CCDSkeleton* GetCCDSkeleton() const override { return Skeleton; }           // 829bcb58
 };

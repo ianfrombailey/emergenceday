@@ -4,6 +4,7 @@
 
 // 82bfa09c
 UWorld* GWorld = nullptr;
+UEngine* GEngine = nullptr;
 
 // 823a24a8
 APhysicsVolume* AActor::GetAPhysicsVolume() { return Cast<APhysicsVolume>(this); }

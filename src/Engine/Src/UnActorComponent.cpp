@@ -3,6 +3,7 @@
 #include "UnAnim.h"
 #include "UnClass.h"
 #include "UnComponentReattach.h"
+#include "UnWorld.h"
 
 // 82bbe1d4: components that are edited wait here for their attach
 static TMap<UActorComponent*, FComponentReattachContext*> EditReattachContexts;
@@ -15,6 +16,30 @@ static INT RemoveAllItems(TArray<T>& array, const T& item)
         if (array(i) == item)
             array.Remove(i--);
     return count - array.Num();
+}
+
+// 823b69b8: a light or a mesh with static shadows changed, so the map has to be built again
+void UActorComponent::MarkLightingRequiringRebuild()
+{
+    const UPrimitiveComponent* primitive = Cast<UPrimitiveComponent>(this);
+    const ULightComponent* light = Cast<ULightComponent>(this);
+    if (!(primitive && primitive->HasStaticShadowing()) && !(light && light->HasStaticShadowing()))
+        return;
+    if (static_cast<UPackage*>(GetOutermost())->PackageFlags & UPackage::PKG_PlayInEditor)
+        return;
+    for (UObject* outer = Outer; outer; outer = outer->Outer)
+        if (Cast<UWorld>(outer)) {
+            GWorld->GetWorldInfo()->SetMapNeedsLightingFullyRebuilt();
+            return;
+        }
+}
+
+void AWorldInfo::SetMapNeedsLightingFullyRebuilt()
+{
+    if (bMapNeedsLightingFullyRebuilt)
+        return;
+    bMapNeedsLightingFullyRebuilt = 1;
+    MarkPackageDirty();
 }
 
 // 823b63f8
@@ -183,4 +208,50 @@ INT UPhysicsAsset::FindConstraintIndex(FName constraintName)
         if (ConstraintSetup(i)->JointName == constraintName)
             return i;
     return -1;
+}
+
+// 823b5cb0
+void AActor::ClearComponents()
+{
+    for (INT i = 0; i < Components.Num(); i++)
+        if (Components(i))
+            Components(i)->ConditionalDetach();
+}
+
+// 823b5f18
+void AActor::UpdateComponents(UBOOL bCollisionUpdate)
+{
+    const FMatrix actorToWorld = LocalToWorld();
+    if (bCollisionUpdate) {
+        if (!CollisionComponent)
+            return;
+        if (CollisionComponent->bAttached)
+            CollisionComponent->ConditionalUpdateTransform(actorToWorld);
+        else
+            CollisionComponent->ConditionalAttach(GWorld->Scene, this, actorToWorld);
+        return;
+    }
+    for (INT i = 0; i < Components.Num(); i++) {
+        UActorComponent* const component = Components(i);
+        if (!component)
+            continue;
+        if (!component->bAttached)
+            component->ConditionalAttach(GWorld->Scene, this, actorToWorld);
+        else if (component->bDirty)
+            component->ConditionalUpdateTransform(actorToWorld);
+    }
+    // what hangs on other components
+    for (INT i = 0; i < AllComponents.Num(); i++)
+        if (AllComponents(i) && AllComponents(i)->bDirty)
+            AllComponents(i)->ConditionalUpdateTransform(actorToWorld);
+}
+
+// 823b60a8
+void AActor::ForceUpdateComponents(UBOOL bCollisionUpdate)
+{
+    for (INT i = 0; i < Components.Num(); i++)
+        if (Components(i))
+            Components(i)->bDirty = 1;
+    if (!IsPendingKill() && !(ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
+        UpdateComponents(bCollisionUpdate);
 }

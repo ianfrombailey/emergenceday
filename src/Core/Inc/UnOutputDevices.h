@@ -94,6 +94,13 @@ private:
     DWORD ErrorType = 0; // 0x08
 };
 
+// takes lines and forgets them (820d3680)
+class FOutputDeviceNull : public FOutputDevice {
+public:
+    void Serialize(const TCHAR*, DWORD) override {}
+};
+extern FOutputDevice* const GNull; // 82bbde00
+
 extern UBOOL GIsGuarded;           // 82bf523c
 extern UBOOL GIsRunning;           // 82bf5240
 extern TCHAR GErrorHist[16384];    // 82bed220

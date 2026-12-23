@@ -108,6 +108,14 @@ struct TArray : FArray {
             Realloc(sizeof(T), DEFAULT_ALIGNMENT);
         }
     }
+    // gives back the room that is not used
+    void Shrink()
+    {
+        if (ArrayMax != ArrayNum) {
+            ArrayMax = ArrayNum;
+            Realloc(sizeof(T), DEFAULT_ALIGNMENT);
+        }
+    }
 
 private:
     void Swap(TArray& other)
@@ -178,6 +186,110 @@ struct FString : TArray<TCHAR> {
     FString Reverse() const;
     // where find starts, or -1
     INT InStr(const TCHAR* find, UBOOL fromRight = 0, UBOOL ignoreCase = 0) const;
+};
+
+// a set that takes and gives back single elements. it walks from the newest to the oldest.
+// the key needs a GetTypeHash.
+template <class T> class TDynamicSet {
+    struct FNode {
+        T Key;
+        FNode** HashLink; // what points at this node in its bucket
+        FNode* HashNext;
+        FNode** Link; // what points at this node in the list
+        FNode* Next;
+    };
+
+public:
+    TDynamicSet() = default;
+    TDynamicSet(const TDynamicSet&) = delete;
+    TDynamicSet& operator=(const TDynamicSet&) = delete;
+    ~TDynamicSet()
+    {
+        while (First)
+            RemoveNode(First);
+        delete[] Hash;
+    }
+
+    INT Num() const { return NumNodes; }
+    UBOOL Contains(const T& key) const { return FindNode(key) != nullptr; }
+    void Add(const T& key)
+    {
+        if (!Hash)
+            Rehash();
+        FNode* node = new FNode{key, nullptr, nullptr, &First, First};
+        if (First)
+            First->Link = &node->Next;
+        First = node;
+        NumNodes++;
+        AddToHash(Hash, node);
+        ConditionalRehash();
+    }
+    void Remove(const T& key)
+    {
+        if (FNode* node = FindNode(key)) {
+            RemoveNode(node);
+            ConditionalRehash();
+        }
+    }
+    template <class F> void ForEach(F&& f) const
+    {
+        for (FNode* node = First; node; node = node->Next)
+            f(node->Key);
+    }
+
+private:
+    FNode* FindNode(const T& key) const
+    {
+        if (Hash)
+            for (FNode* node = Hash[GetTypeHash(key) & (HashSize - 1)]; node; node = node->HashNext)
+                if (node->Key == key)
+                    return node;
+        return nullptr;
+    }
+    void AddToHash(FNode** hash, FNode* node)
+    {
+        FNode*& bucket = hash[GetTypeHash(node->Key) & (HashSize - 1)];
+        node->HashLink = &bucket;
+        node->HashNext = bucket;
+        if (bucket)
+            bucket->HashLink = &node->HashNext;
+        bucket = node;
+    }
+    void RemoveNode(FNode* node)
+    {
+        *node->Link = node->Next;
+        if (node->Next)
+            node->Next->Link = node->Link;
+        *node->HashLink = node->HashNext;
+        if (node->HashNext)
+            node->HashNext->HashLink = node->HashLink;
+        NumNodes--;
+        delete node;
+    }
+    // half as many buckets as elements, and never fewer than eight
+    void ConditionalRehash()
+    {
+        INT size = 1;
+        while (size < NumNodes / 2 + 8)
+            size <<= 1;
+        if (size != HashSize) {
+            HashSize = size;
+            Rehash();
+        }
+    }
+    void Rehash()
+    {
+        FNode** hash = new FNode*[HashSize]();
+        for (FNode* node = First; node; node = node->Next)
+            AddToHash(hash, node);
+        delete[] Hash;
+        Hash = hash;
+    }
+
+    FNode* First = nullptr;
+    INT NumNodes = 0;
+    FNode** Hash = nullptr;
+    INT HashSize = 8;
 };
 
 // 8232b480
@@ -253,6 +365,12 @@ struct TIndirectArray {
     T& operator()(INT index) { return *Items(index); }
     const T& operator()(INT index) const { return *Items(index); }
     T& Add() { return *Items(Items.AddItem(new T())); }
+    void Remove(INT index, INT count = 1)
+    {
+        for (INT i = index; i < index + count; i++)
+            delete Items(i);
+        Items.Remove(index, count);
+    }
     void Empty(INT slack = 0)
     {
         for (INT i = 0; i < Items.Num(); i++)

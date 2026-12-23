@@ -2,6 +2,7 @@
 
 #include <cstdarg>
 #include <chrono>
+#include <ctime>
 #include <cstdlib>
 #include <thread>
 
@@ -130,3 +131,23 @@ FString Localize(const TCHAR* section, const TCHAR* key, const TCHAR* package, c
 void appSleep(DWORD milliseconds) { NOT_PORTED(0x826128b8); }
 
 INT appMsgf(INT, const TCHAR*, ...) { return 1; }
+
+FSystemTime appSystemTime()
+{
+    using namespace std::chrono;
+    const auto now = system_clock::now();
+    const std::time_t seconds = system_clock::to_time_t(now);
+    const std::tm parts = *std::localtime(&seconds);
+    const INT milliseconds = static_cast<INT>(duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+    return {parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_wday, parts.tm_mday, parts.tm_hour, parts.tm_min, parts.tm_sec, milliseconds};
+}
+FGuid appCreateGuid()
+{
+    const FSystemTime time = appSystemTime();
+    FGuid id;
+    id.A = time.Day | time.Hour << 16;
+    id.B = time.Month | time.Second << 16;
+    id.C = time.Milliseconds | time.Minute << 16;
+    id.D = time.Year ^ static_cast<DWORD>(appCycles());
+    return id;
+}

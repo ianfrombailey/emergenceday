@@ -34,7 +34,7 @@ struct FQuantizedDirectionalLightSampleBulkData : FUntypedBulkData {
     void SerializeElement(FArchive& ar, void* data, INT element) override;                   // 82529498
 };
 
-class FLightMap1D : public FLightMap, public FVertexBuffer {
+class FLightMap1D : public FLightMap, public FVertexBuffer, public FDeferredCleanupInterface {
 public:
     UObject* Owner = nullptr;                                         // 0x30
     FQuantizedDirectionalLightSampleBulkData DirectionalSamples;      // 0x34
@@ -46,4 +46,5 @@ public:
     void Cleanup() override;               // 82529950
     FLightMap1D* GetLightMap1D() override { return this; }
     void InitRHI() override;               // 825293b0
+    void FinishCleanup() override { delete this; }
 };

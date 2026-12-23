@@ -1,5 +1,4 @@
-#include "LowLevelShape.h"
-#include "Scene.h"
+// what the shapes call and is not written yet.
+#include "ShapeSim.h"
 
-void LowLevelShape::SetPose(const Pose&) { NOT_DECOMPILED(0x82a41288); }
-Pose GetPlanePose(const ShapeSim&) { NOT_DECOMPILED(0x829ef0a8); return {}; }
+void VisualizeCCDSkeleton(const CCDSkeleton&, NxDebugRenderable&, const NxMat34&) { NOT_DECOMPILED(0x829958c8); }

@@ -14,6 +14,11 @@ FMatrix MatrixInverse(const FMatrix& m);
 // 821bef70: mirrors along an axis of the parent space and flips one of the own axes
 void MirrorMatrix(FMatrix& m, BYTE mirrorAxis, BYTE flipAxis);
 
+// 824c8f58: what turns the normals of planes, without a division
+FMatrix TransposeAdjoint(const FMatrix& m);
+// 82513f90
+FPlane TransformPlane(const FPlane& plane, const FMatrix& m, FLOAT determinant, const FMatrix& transposeAdjoint);
+
 // one of the four rows without its w
 inline FVector& MatrixRow(FMatrix& m, INT row) { return (&m.XPlane)[row]; }
 inline const FVector& MatrixRow(const FMatrix& m, INT row) { return (&m.XPlane)[row]; }
@@ -39,4 +44,11 @@ inline void RemoveScaling(FMatrix& m)
         if (Dot(row, row) > 1e-8f)
             MatrixRow(m, i) = SafeNormal(row);
     }
+}
+
+inline FMatrix MakeTransform(const FRotator& rotation, const FVector& origin)
+{
+    FMatrix m = MakeRotationMatrix(rotation);
+    MatrixRow(m, 3) = origin;
+    return m;
 }

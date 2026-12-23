@@ -110,3 +110,25 @@ FBoneAtom MatrixBoneAtom(const FMatrix& m)
 {
     return MakeBoneAtom(MatrixQuat(m), m.WPlane, 1.f);
 }
+
+FMatrix TransposeAdjoint(const FMatrix& m)
+{
+    const FVector x = MatrixRow(m, 0), y = MatrixRow(m, 1), z = MatrixRow(m, 2);
+    FMatrix result{};
+    MatrixRow(result, 0) = Cross(y, z);
+    MatrixRow(result, 1) = Cross(z, x);
+    MatrixRow(result, 2) = Cross(x, y);
+    result.WPlane.W = 1.f;
+    return result;
+}
+
+FPlane TransformPlane(const FPlane& plane, const FMatrix& m, FLOAT determinant, const FMatrix& transposeAdjoint)
+{
+    FVector normal = SafeNormal(TransformNormal(transposeAdjoint, plane));
+    if (determinant < 0.f)
+        normal = normal * -1.f;
+    FPlane result;
+    static_cast<FVector&>(result) = normal;
+    result.W = Dot(TransformPoint(m, static_cast<const FVector&>(plane) * plane.W), normal);
+    return result;
+}

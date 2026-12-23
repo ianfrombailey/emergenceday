@@ -1,8 +1,27 @@
 add_library(Engine STATIC
     Src/EngineClasses.cpp
     Src/EngineNativeStubs.cpp
+    Src/EmptyNatives.cpp
+    Src/UnActorNatives.cpp
+    Src/UnObjectNatives.cpp
+    Src/UnUINatives.cpp
+    Src/UnUIScreenObject.cpp
+    Src/UnUIObject.cpp
+    Src/UIUnwritten.cpp
+    Src/UnKeyNames.cpp
+    Src/UnSettings.cpp
+    Src/EngineNativeTargets.cpp
     Src/EngineRegistrants.cpp
     Src/MoveUnwritten.cpp
+    Src/UnWorldSpawn.cpp
+    Src/UnSequenceEvent.cpp
+    Src/UnSequenceVariables.cpp
+    Src/UnActorBase.cpp
+    Src/UnActorErrors.cpp
+    Src/UnCamera.cpp
+    Src/UnControllerPlayer.cpp
+    Src/UnURL.cpp
+    Src/UnReachSpec.cpp
     Src/UnController.cpp
     Src/UnControllerNatives.cpp
     Src/UnControllerSenses.cpp
@@ -19,12 +38,18 @@ add_library(Engine STATIC
     Src/UnPhysicsModes.cpp
     Src/UnPawnPhysics.cpp
     Src/UnPawnPhysicsModes.cpp
+    Src/UnNavigationBuild.cpp
     Src/UnNavigationPoint.cpp
     Src/UnLightMap.cpp
     Src/UnClient.cpp
     Src/UnLevel.cpp
     Src/UnNetwork.cpp
     Src/UnMaterial.cpp
+    Src/UnMaterialInstanceConstant.cpp
+    Src/UnConvexHull.cpp
+    Src/UnVertexFactory.cpp
+    Src/UnMeshResources.cpp
+    Src/UnUIStyle.cpp
     Src/UnMeshComponents.cpp
     Src/UnFaceFXAsset.cpp
     Src/UnPostLoad.cpp
@@ -36,6 +61,11 @@ add_library(Engine STATIC
     Src/UnSkeletalMesh.cpp
     Src/UnStaticMesh.cpp
     Src/UnTexture.cpp
+    Src/UnTextureResource.cpp
+    Src/UnRHI.cpp
+    Src/UnLight.cpp
+    Src/UnMapCheck.cpp
+    Src/UnSceneCapture.cpp
     Src/EngineNames.cpp
     Src/UnMatrix.cpp
     Src/UnAnimNode.cpp
@@ -45,6 +75,7 @@ add_library(Engine STATIC
     Src/UnAnimNodeSynch.cpp
     Src/UnAnimTree.cpp
     Src/UnActorComponent.cpp
+    Src/UnLevelActor.cpp
     Src/UnSkeletalComponentBones.cpp
     Src/UnSkeletalComponentUpdate.cpp
     Src/UnPrimitiveComponent.cpp
@@ -54,6 +85,33 @@ add_library(Engine STATIC
     Src/UnMorphNodes.cpp
     Src/UnSkelControl.cpp
     Src/UnAnimUnwritten.cpp
+    Src/UnParticleDistribution.cpp
+    Src/UnParticleEmitter.cpp
+    Src/UnDistributionFloat.cpp
+    Src/UnDistributionVector.cpp
+    Src/UnParticleBeam.cpp
+    Src/UnParticleComponent.cpp
+    Src/UnParticleComponentTick.cpp
+    Src/UnParticleComponentRender.cpp
+    Src/UnParticleModule.cpp
+    Src/UnParticleModuleTools.cpp
+    Src/UnParticleModulesSize.cpp
+    Src/UnParticleModulesLocation.cpp
+    Src/UnParticleModulesMotion.cpp
+    Src/UnParticleModulesSubUV.cpp
+    Src/UnParticleModulesCollision.cpp
+    Src/UnParticleModulesAttractor.cpp
+    Src/UnParticleModulesLocationEmitter.cpp
+    Src/UnParticleModulesPrimitive.cpp
+    Src/UnParticleInstance.cpp
+    Src/UnParticleInstanceTick.cpp
+    Src/UnParticleMeshInstance.cpp
+    Src/UnParticleRenderData.cpp
+    Src/UnParticleModulesUber.cpp
+    Src/UnParticleModulesTypeData.cpp
+    Src/UnParticleModulesBeam.cpp
+    Src/UnParticleModulesTrail.cpp
+    Src/ParticlesUnwritten.cpp
 )
 target_include_directories(Engine PUBLIC Inc)
 target_link_libraries(Engine PUBLIC Core)

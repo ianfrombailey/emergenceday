@@ -10,6 +10,14 @@
 INT appMsgf(INT type, const TCHAR* format, ...);
 
 DOUBLE appSeconds();
+constexpr DOUBLE GSecondsPerCycle = 1e-9; // 82bf5220, the length of a unit of the profile's clock
+
+struct FSystemTime {
+    INT Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds;
+};
+FSystemTime appSystemTime(); // 8245d008
+struct FGuid appCreateGuid();       // 8245d0d0
+QWORD appCycles();           // 826117c8
 
 // 8232e678: a text from the localization files, or the key when it is missing
 FString Localize(const TCHAR* section, const TCHAR* key, const TCHAR* package = TEXT("Core"),

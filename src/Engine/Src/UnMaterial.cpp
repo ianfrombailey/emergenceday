@@ -1,6 +1,12 @@
 #include "UnMaterial.h"
+#include "EngineEnums.h"
 #include <cmath>
+#include "UnClass.h"
+#include "UnComponentReattach.h"
 #include "UnLinker.h"
+#include "UnMisc.h"
+#include "UnScript.h"
+#include "UnWorld.h"
 
 FMaterialUniformExpressionType* FMaterialUniformExpressionType::List;
 
@@ -236,6 +242,244 @@ void UMaterial::Serialize(FArchive& ar)
         else if (!(ar.ArIsLoading && ar.ArVer < 0x138 && IsA(UDecalMaterial::StaticClass())))
             MaterialResource->Serialize(ar);
     }
+    // finds out for older files what the material uses
+    if (ar.ArIsLoading && ar.ArVer < 0x129)
+        bUsesDistortion = HasDistortionInput();
+    if (ar.ArIsLoading && ar.ArVer < 0x14a)
+        bIsMasked = HasMaskInput();
     if (ar.ArIsLoading && ar.ArVer < 0x165)
-        NOT_DECOMPILED(0x8252b5f0); // finds out for older files what the material uses
+        bUsesSceneColor = HasSceneColorExpression();
 }
+
+UBOOL UMaterial::HasDistortionInput() const
+{
+    if (BlendMode == BLEND_Opaque || BlendMode == BLEND_Masked)
+        return 0;
+    if (Distortion.Expression)
+        return 1;
+    return Distortion.UseConstant && !(std::fabs(Distortion.ConstantX) < 0.0001f && std::fabs(Distortion.ConstantY) < 0.0001f);
+}
+UBOOL UMaterial::HasMaskInput() const
+{
+    return BlendMode == BLEND_Masked && (OpacityMask.Expression || (OpacityMask.UseConstant && OpacityMask.Constant < 0.999f));
+}
+UBOOL UMaterial::HasSceneColorExpression() const
+{
+    for (INT i = 0; i < Expressions.Num(); i++)
+        if (Cast<UMaterialExpressionSceneTexture>(Expressions(i)) || Cast<UMaterialExpressionDestColor>(Expressions(i)))
+            return 1;
+    return 0;
+}
+
+void FMaterialUniformExpressionTextureParameter::GetGameThreadTextureValue(UMaterialInstance* instance, UTexture*& value) const
+{
+    value = nullptr;
+    if (!instance->GetTextureParameterValue(ParameterName, value))
+        value = DefaultValue;
+}
+
+void FMaterial::InitShaderMap()
+{
+    if (!(Id.A | Id.B | Id.C | Id.D))
+        Id = appCreateGuid();
+    ShaderMap = FMaterialShaderMap::FindId(Id, 2);
+    if (bValuesAreValid && ShaderMap && ShaderMap->IsComplete(this))
+        ShaderMap->BeginInit();
+}
+void FMaterial::CacheShaders()
+{
+    if (ShaderMap) {
+        if (GShaderCache)
+            GShaderCache->Flush(Id, NumShaderPlatforms);
+        ShaderMap = nullptr;
+    }
+    Id = appCreateGuid();
+    CompileErrors.Empty();
+    Compile(2, ShaderMap, 0);
+}
+UBOOL FMaterial::Compile(DWORD platform, TRefCountPtr<FMaterialShaderMap>& shaderMap, UBOOL bForce) { NOT_DECOMPILED(0x82504678); }
+
+FString FMaterialResource::GetFriendlyName() const { return Material ? Material->GetName() : FString(TEXT("None")); }
+
+const FMaterialInstance* FDefaultMaterialInstance::GetFallback() const
+{
+    if (Material->MaterialResource && Material->MaterialResource->ShaderMap)
+        return nullptr;
+    return GEngine->DefaultMaterial->GetInstance(bSelected);
+}
+const FMaterial* FDefaultMaterialInstance::GetMaterial() const
+{
+    const FMaterialInstance* fallback = GetFallback();
+    return fallback ? fallback->GetMaterial() : Material->MaterialResource;
+}
+UBOOL FDefaultMaterialInstance::GetVectorValue(const FName& name, FLinearColor& value) const
+{
+    if (const FMaterialInstance* fallback = GetFallback())
+        return fallback->GetVectorValue(name, value);
+    if (name != FName(NAME_SelectionColor))
+        return 0;
+    static const FLinearColor selected = { 10.f / 255.f, 5.f / 255.f, 60.f / 255.f, 1.f };
+    value = bSelected ? selected : FLinearColor{ 0.f, 0.f, 0.f, 1.f };
+    return 1;
+}
+UBOOL FDefaultMaterialInstance::GetScalarValue(const FName& name, FLOAT& value) const
+{
+    const FMaterialInstance* fallback = GetFallback();
+    return fallback ? fallback->GetScalarValue(name, value) : 0;
+}
+UBOOL FDefaultMaterialInstance::GetTextureValue(const FName& name, const void*& value) const
+{
+    const FMaterialInstance* fallback = GetFallback();
+    return fallback ? fallback->GetTextureValue(name, value) : 0;
+}
+
+void UMaterialInstance::GetTextures(TArray<UTexture*>& textures)
+{
+    UMaterial* material = GetMaterial();
+    if (!material) {
+        GEngine->DefaultMaterial->GetTextures(textures);
+        return;
+    }
+    const FMaterialResource* resource = material->MaterialResource;
+    for (const FMaterial::FExpressions* expressions : { &resource->Uniform2DTextureExpressions, &resource->UniformCubeTextureExpressions })
+        for (INT i = 0; i < expressions->Num(); i++) {
+            UTexture* texture = nullptr;
+            (*expressions)(i)->GetGameThreadTextureValue(this, texture);
+            textures.AddUniqueItem(texture);
+        }
+}
+
+// 82501de0
+void UMaterialInstance::execGetMaterial(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<UMaterial**>(Result) = GetMaterial();
+}
+// 82501e70
+void UMaterialInstance::execGetPhysicalMaterial(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<UPhysicalMaterial**>(Result) = GetPhysicalMaterial();
+}
+// 822a0bc0
+void UMaterialInstance::execGetVectorParameterValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_NAME(parameterName);
+    P_GET_STRUCT_REF(FLinearColor, value);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = GetVectorParameterValue(parameterName, *value);
+}
+// 822a0cf0
+void UMaterialInstance::execGetScalarParameterValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_NAME(parameterName);
+    P_GET_FLOAT_REF(value);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = GetScalarParameterValue(parameterName, *value);
+}
+// 8229b100
+void UMaterialInstance::execGetTextureParameterValue(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_NAME(parameterName);
+    P_GET_REF(UTexture*, value, nullptr);
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = GetTextureParameterValue(parameterName, *value);
+}
+
+UMaterial::UMaterial()
+{
+    if (!(ObjectFlags & RF_ClassDefaultObject))
+        DefaultMaterialInstances[0] = new FDefaultMaterialInstance(this, 0);
+}
+UMaterial* UMaterial::GetMaterial()
+{
+    if (MaterialResource && MaterialResource->ShaderMap)
+        return this;
+    return GEngine ? GEngine->DefaultMaterial : nullptr;
+}
+UBOOL UMaterial::GetVectorParameterValue(FName parameterName, FLinearColor& value) { return DefaultMaterialInstances[0]->GetVectorValue(parameterName, value); }
+UBOOL UMaterial::GetScalarParameterValue(FName parameterName, FLOAT& value) { return DefaultMaterialInstances[0]->GetScalarValue(parameterName, value); }
+UBOOL UMaterial::GetTextureParameterValue(FName parameterName, UTexture*& value)
+{
+    for (INT i = 0; i < Expressions.Num(); i++) {
+        const auto* expression = Cast<UMaterialExpressionTextureSampleParameter>(Expressions(i));
+        if (expression && expression->ParameterName == parameterName) {
+            value = expression->Texture;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void UMaterial::PreSave()
+{
+    if (IsTemplate(this, RF_ClassDefaultObject | RF_ArchetypeObject))
+        return;
+    ReferencedTextures.Empty();
+    GetTextures(ReferencedTextures);
+}
+void UMaterial::PostLoad()
+{
+    Super::PostLoad();
+    if (Unlit)
+        LightingModel = MLM_Unlit;
+    else if (NonDirectionalLighting)
+        LightingModel = MLM_NonDirectional;
+    Unlit = NonDirectionalLighting = 0;
+    // older files do not have the list of expressions
+    if (GetLinkerVersion() < 0x129 && !Expressions.Num())
+        for (FObjectIterator it(UMaterialExpression::StaticClass()); it; ++it)
+            if (it->Outer == this)
+                Expressions.AddItem(static_cast<UMaterialExpression*>(*it));
+    if (MaterialResource)
+        MaterialResource->InitShaderMap();
+}
+void UMaterial::PreEditChange(UProperty* property)
+{
+    Super::PreEditChange(property);
+    INT fence = 0;
+    BeginFence(fence);
+    WaitForFence(fence);
+}
+void UMaterial::PostEditChange(UProperty* property)
+{
+    Super::PostEditChange(property);
+    bUsesDistortion = HasDistortionInput();
+    bUsesSceneColor = HasSceneColorExpression();
+    bIsMasked = HasMaskInput();
+    if (!MaterialResource)
+        MaterialResource = AllocateResource();
+    if (MaterialResource) {
+        MaterialResource->CacheShaders();
+        FGlobalComponentReattachContext reattach; // everything that is drawn picks up the new shaders
+    }
+}
+void UMaterial::BeginDestroy()
+{
+    Super::BeginDestroy();
+    if (MaterialResource)
+        BeginFence(MaterialResource->ReleaseFence);
+}
+UBOOL UMaterial::IsReadyForFinishDestroy() { return !MaterialResource || !MaterialResource->ReleaseFence; }
+void UMaterial::FinishDestroy()
+{
+    delete MaterialResource;
+    delete DefaultMaterialInstances[0];
+    delete DefaultMaterialInstances[1];
+    Super::FinishDestroy();
+}
+INT UMaterial::GetResourceSize()
+{
+    INT size = 0;
+    TArray<UTexture*> counted;
+    for (INT i = 0; i < Expressions.Num(); i++) {
+        const auto* sample = Cast<UMaterialExpressionTextureSample>(Expressions(i));
+        if (!sample || !sample->Texture || counted.FindItem(sample->Texture) != -1)
+            continue;
+        counted.AddItem(sample->Texture);
+        size += sample->Texture->GetResourceSize();
+    }
+    return size;
+}
+
+FMaterialResource* UDecalMaterial::AllocateResource() { return new FDecalMaterialResource(this); }

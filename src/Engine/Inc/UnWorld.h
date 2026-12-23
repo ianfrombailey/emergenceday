@@ -40,6 +40,11 @@ enum ETraceFlags : DWORD {
 };
 
 FURL DefaultURL(const TCHAR* filename = nullptr); // 8242d688
+// the options of an address are texts such as "Name=Value", their names do not care about case
+void AddURLOption(FURL& url, const TCHAR* option);                                                    // 8242e4b0
+const TCHAR* GetURLOption(const FURL& url, const TCHAR* match, const TCHAR* defaultValue);             // 8242ea20
+void LoadURLConfig(FURL& url, const TCHAR* section, const TCHAR* filename);                            // 8242e7c0
+void SaveURLConfig(const FURL& url, const TCHAR* section, const TCHAR* item, const TCHAR* filename); // 8242e8b0
 
 class ULevelBase : public UObject {
     DECLARE_CLASS(ULevelBase, UObject, UObject, 0x10000001, "Engine", "Engine")
@@ -75,6 +80,7 @@ class ULevel : public ULevelBase {
     TArray<USequence*> GameSequences;                                                // 0xa0
     TMap<UTexture2D*, TArray<FStreamableTextureInstance>> TextureToInstancesMap;     // 0xac
     TMap<UTexture2D*, UBOOL> ForceStreamTextures;                                    // 0xc0
+    INT iFirstDynamicActor;                                                          // 0xd8, the actors before it never go away in play
     TArray<BYTE> CachedPhysBSPData;                                                  // 0xf0
     INT CachedPhysBSPDataVersion;                                                    // 0xfc
     TMap<UStaticMesh*, FCachedPhysSMData> CachedPhysSMDataMap;                       // 0x100, a mesh has one for each scale
@@ -92,7 +98,9 @@ class ULevel : public ULevelBase {
 
     void StaticConstructor();              // 8243ee88
     void Serialize(FArchive& ar) override; // 8243eff0
+    void PostLoad() override;              // 8243fd68
 
+    AWorldInfo* GetWorldInfo() const; // 82440848
     void RemoveFromNavList(ANavigationPoint* nav); // 82440d78
 };
 
@@ -104,6 +112,9 @@ public:
     virtual ~FPrimitiveHashBase() = default;
     virtual void AddPrimitive(UPrimitiveComponent* primitive) = 0;    // 0x08
     virtual void RemovePrimitive(UPrimitiveComponent* primitive) = 0; // 0x0c
+    // the list of what a trace hits, it lives in mem
+    virtual FCheckResult* ActorLineCheck(FMemStack& mem, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags,
+        AActor* source, ULightComponent* light) = 0; // 0x10
     // the list of what a box at location is in, it lives in mem
     virtual FCheckResult* ActorPointCheck(FMemStack& mem, const FVector& location, const FVector& extent, DWORD traceFlags) = 0; // 0x14
     // what an actor would touch with its collision at location
@@ -122,9 +133,12 @@ public:
     virtual ~FNetworkNotify() = default;
 };
 
+DWORD GetTypeHash(const ULightComponent* light);
+
 class UWorld : public UObject, public FNetworkNotify {
     DECLARE_CLASS(UWorld, UObject, UObject, 0x10000000, "Engine", "Engine")
 
+    void* Scene;                        // 0x40, what the renderer draws
     TArray<ULevel*> Levels;             // 0x44, the levels that are visible
     ULevel* PersistentLevel;            // 0x50
     ULevel* CurrentLevel;               // 0x54
@@ -135,18 +149,24 @@ class UWorld : public UObject, public FNetworkNotify {
     FURL URL;                           // 0xd4
     FPrimitiveHashBase* Hash;           // 0x118
     class FNavigationOctree* NavigationOctree; // 0x120
-    TArray<UObject*> ExtraReferencedObjects;   // 0x124
+    TArray<UObject*> SpawnedThisTick;          // 0x124
     UBOOL InTick;                       // 0x130, while the actors are ticked
     UBOOL Ticked;                       // 0x134, flips every frame, actors that were ticked have the same value
     INT TickGroup;                      // 0x138, the group that is ticked now
+    INT PlayerNum;                      // 0x140, how many controllers there have been
     ULineBatchComponent* LineBatcher;           // 0x144
     ULineBatchComponent* PersistentLineBatcher; // 0x148
+    UBOOL bShowLineChecks;              // 0x14c, draws the traces and point checks
+    UBOOL bShowExtentLineChecks;        // 0x150
+    UBOOL bShowPointChecks;             // 0x154
     void* RBPhysScene;                  // 0x158, the scene of the rigid bodies
     UObject* PersistentFaceFXAnimSet;   // 0x164
+    TDynamicSet<ULightComponent*> LightComponents; // 0x17c, the enabled lights in the scene
 
     UWorld() : URL(DefaultURL()) {}        // 8237a5b0
     void StaticConstructor();              // 82373030
     void Serialize(FArchive& ar) override; // 82373150
+    void PostLoad() override;              // 823733a0
 
     // the first actor of the level that always stays
     AWorldInfo* GetWorldInfo() const { return static_cast<AWorldInfo*>(PersistentLevel->Actors(0)); }
@@ -157,9 +177,25 @@ class UWorld : public UObject, public FNetworkNotify {
     // true when nothing is between start and end
     UBOOL SingleLineCheck(FCheckResult& hit, AActor* source, const FVector& end, const FVector& start, DWORD traceFlags,
         const FVector& extent = FVector{}, ULightComponent* light = nullptr); // 823a01b8
+    // true when no level model is between start and end, it does not tell where the hit is
+    UBOOL FastLineCheck(const FVector& end, const FVector& start); // 823a0ed8
+    // the navigation point of the levels in the world that has this id
+    ANavigationPoint* FindNavigationPointByGuid(const FGuid& guid); // 82376a58
     // every hit from start to end, sorted by distance. the list lives in mem
     FCheckResult* MultiLineCheck(FMemStack& mem, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags,
         AActor* source, ULightComponent* light = nullptr); // 823a02f0
+    // true when a box at location is in no level's model, hit.Level is the one it is in
+    UBOOL LevelPointCheck(FCheckResult& hit, AActor* owner, const FVector& location, const FVector& extent); // 823a0f98
+    // true when the level or a mover is in a box at location
+    UBOOL EncroachingWorldGeometry(FCheckResult& hit, const FVector& location, const FVector& extent); // 8239ff18
+    // the same for a trace through the models of the levels
+    UBOOL LevelLineCheck(FCheckResult& hit, AActor* owner, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags); // 823a0c70
+    FCheckResult* MultiPointCheck(FMemStack& mem, const FVector& location, const FVector& extent, DWORD traceFlags); // 8239ffa8
+    // moves location up, down or away from a wall. bNoWay is set when even a flat box does not fit
+    UBOOL AdjustSpot(FVector& location, const FVector& extent, UBOOL& bNoWay); // 8239d8d0
+    // what an actor at a place pushes away or touches. true when something is in the way that does not give in.
+    // an actor that pushes others is left at the place
+    UBOOL CheckEncroachment(AActor* actor, FVector testLocation, FRotator testRotation, UBOOL bTouchNotify); // 8239f500
     // moves location to a near place where the box fits. false when there is none
     UBOOL FindSpot(const FVector& extent, FVector& location); // 8239dc90
     // moves an actor by delta and turns it, as far as it can. true when it could move at all
@@ -167,8 +203,15 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL DestroyActor(AActor* actor, UBOOL bNetForce = 0, UBOOL bShouldModifyLevel = 1); // 8239ced8
     // puts an actor at dest without a move. false when it does not fit there
     UBOOL FarMoveActor(AActor* actor, const FVector& dest, UBOOL bTest = 0, UBOOL bNoCheck = 0, UBOOL bAttachedMove = 0); // 8239e048
+    // takes the actor out of its level. returns how often it was in it
+    INT RemoveActor(AActor* actor, UBOOL bShouldModifyLevel); // 82373b40
+    // destroys what the coming level does not want and forgets the music that plays
+    static void CleanUpForLevelTransition(); // 8239d4e8
+    // logs a player in and gives it its controller. error says why not
+    APlayerController* SpawnPlayActor(UPlayer* player, BYTE remoteRole, const FURL& url, FString& error); // 8239d5d0
     AActor* SpawnActor(UClass* actorClass, FName name, const FVector& location, const FRotator& rotation, AActor* templ = nullptr,
         UBOOL bNoCollisionFail = 0, UBOOL bRemoteOwned = 0, AActor* owner = nullptr, APawn* instigator = nullptr, UBOOL bNoFail = 0); // 8239c928
 };
 
-extern UWorld* GWorld; // 82bfa09c
+extern UWorld* GWorld;   // 82bfa09c
+extern UEngine* GEngine; // 82bed138

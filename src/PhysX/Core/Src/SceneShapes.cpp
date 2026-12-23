@@ -3,6 +3,7 @@
 #include "CompoundShapeSim.h"
 #include "ContactCore.h"
 #include "Scene.h"
+#include "SimpleShapes.h"
 #include "ShapeSim.h"
 #include "SpringAndDamperEffector.h"
 
@@ -27,10 +28,6 @@ u16 GetPairId(const ShapeSim* shape) { return static_cast<u16>(shape->BroadPhase
 }
 
 // the shape types, not written yet.
-ShapeSim* CreatePlaneShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829ef308); return nullptr; }
-ShapeSim* CreateSphereShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829ece70); return nullptr; }
-ShapeSim* CreateBoxShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829ea678); return nullptr; }
-ShapeSim* CreateCapsuleShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829e7818); return nullptr; }
 ShapeSim* CreateWheelShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829dead0); return nullptr; }
 ShapeSim* CreateConvexShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829e44a0); return nullptr; }
 ShapeSim* CreateMeshShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829dde18); return nullptr; }
@@ -43,10 +40,10 @@ ShapeSim* Scene::CreateShape(const ShapeCoreDesc& desc)
     ShapeSim* shape = nullptr;
     switch (desc.type)
     {
-    case NX_SHAPE_PLANE: shape = CreatePlaneShape(desc, this, ShapeIds.Take()); break;
-    case NX_SHAPE_SPHERE: shape = CreateSphereShape(desc, this, ShapeIds.Take()); break;
-    case NX_SHAPE_BOX: shape = CreateBoxShape(desc, this, ShapeIds.Take()); break;
-    case NX_SHAPE_CAPSULE: shape = CreateCapsuleShape(desc, this, ShapeIds.Take()); break;
+    case NX_SHAPE_PLANE: shape = new PlaneShapeSim(static_cast<const PlaneCoreDesc&>(desc), this, ShapeIds.Take()); break;
+    case NX_SHAPE_SPHERE: shape = new SphereShapeSim(static_cast<const SphereCoreDesc&>(desc), this, ShapeIds.Take()); break;
+    case NX_SHAPE_BOX: shape = new BoxShapeSim(static_cast<const BoxCoreDesc&>(desc), this, ShapeIds.Take()); break;
+    case NX_SHAPE_CAPSULE: shape = new CapsuleShapeSim(static_cast<const CapsuleCoreDesc&>(desc), this, ShapeIds.Take()); break;
     case NX_SHAPE_WHEEL: shape = CreateWheelShape(desc, this, ShapeIds.Take()); break;
     case NX_SHAPE_CONVEX: shape = CreateConvexShape(desc, this, ShapeIds.Take()); break;
     case NX_SHAPE_MESH: shape = CreateMeshShape(desc, this, ShapeIds.Take()); break;

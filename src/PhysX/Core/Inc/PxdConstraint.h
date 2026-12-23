@@ -116,6 +116,8 @@ struct PxdForceTorque
 enum NxSdkParameter
 {
     NX_SKIN_WIDTH = 1,
+    NX_VISUALIZE_COLLISION_SHAPES = 39,
+    NX_VISUALIZE_COLLISION_SKELETONS = 51,
 };
 // 82bd2cb8: the parameters of the sdk.
 extern NxReal GNxSdkParameters[];

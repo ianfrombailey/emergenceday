@@ -32,3 +32,11 @@ Terrain,Heights,TArray<WORD>
 Terrain,InfoData,TArray<BYTE>
 Terrain,AlphaMaps,TArray<TArray<BYTE>>
 Terrain,CachedMaterials,class FTerrainMaterial**
+Texture,Resource,class FTextureResource*
+Material,DefaultMaterialInstances,class FMaterialInstance*
+MaterialInstanceConstant,Resources,class FMaterialInstanceConstant*
+ModelComponent,Edges,TArray<INT>
+UIInteraction,WidgetInputAliasLookupTable,"TMap<class UClass*, struct FUIInputAliasClassMap*>"
+UIInputAliasClassMap,StateLookupTable,"TMap<class UClass*, FUIInputAliasMap>"
+UIInputAliasMap,InputAliasLookupTable,"TMap<FName, FName>"
+UISceneClient,RenderViewport,class FViewport*

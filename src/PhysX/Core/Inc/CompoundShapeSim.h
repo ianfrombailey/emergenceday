@@ -20,10 +20,8 @@ public:
     ShapeSim* GetChild(u32 index) const override { return index < Children.Size() ? Children[index] : nullptr; }
     void SetActorFlags(u32 flags) override;
     void SetActorGroup(u16 group) override;
-    void SetCCDSkeleton(CCDSkeleton* skeleton) override { SetSkeleton(skeleton); }
     void GetWorldSphere(NxSphere& sphere) const override;
     NxSphere GetLocalSphere() const override;
-    void GetWorldBounds(NxBounds3& bounds) const override;
     void ComputeWorldBounds(NxBounds3& bounds) override;
     bool Raycast(const NxRay& ray, NxReal maxDistance, u32 hintFlags, NxRaycastHit& hit, bool firstHit) const override;
     // 828f8798: only the single shapes can answer these.
@@ -34,7 +32,7 @@ public:
     bool IsInLowLevel() const override;
     void OnBodyMoved() override;
     void OnMassFrameChanged() override;
-    void VisualizeCCDSkeleton(NxDebugRenderable& renderable) override;
+    void Visualize(NxDebugRenderable& renderable) override;
     void DeleteThis() override 
     {
         Dispose();

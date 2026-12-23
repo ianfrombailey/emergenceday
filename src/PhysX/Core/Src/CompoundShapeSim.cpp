@@ -151,9 +151,6 @@ void CompoundShapeSim::ComputeWorldBounds(NxBounds3& bounds)
     }
 }
 
-// 829be960
-void CompoundShapeSim::GetWorldBounds(NxBounds3&) const { NOT_DECOMPILED(0x829be960); }
-
 // 829c6e08
 void CompoundShapeSim::GetWorldSphere(NxSphere& sphere) const
 {
@@ -225,8 +222,8 @@ void CompoundShapeSim::OnBodyMoved()
 }
 
 // 829c71c8
-void CompoundShapeSim::VisualizeCCDSkeleton(NxDebugRenderable& renderable)
+void CompoundShapeSim::Visualize(NxDebugRenderable& renderable)
 {
     for (ShapeSim* child : Children)
-        child->VisualizeCCDSkeleton(renderable);
+        child->Visualize(renderable);
 }

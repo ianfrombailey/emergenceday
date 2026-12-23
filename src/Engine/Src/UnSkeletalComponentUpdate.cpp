@@ -23,7 +23,7 @@ static UBOOL HasBegunPlay()
 void USkeletalMeshComponent::Attach()
 {
     if (SkeletalMesh)
-        MeshObject = CreateSkeletalMeshObject(this, SkeletalMeshIsCPUSkinned(SkeletalMesh));
+        MeshObject = CreateSkeletalMeshObject(this, SkeletalMesh->IsCPUSkinned());
     Super::Attach();
 
     if (HasBegunPlay() && !Animations && AnimTreeTemplate) {

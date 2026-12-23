@@ -8,6 +8,8 @@ add_library(Core STATIC
     Src/UnClass.cpp
     Src/UnConfig.cpp
     Src/UnDistributions.cpp
+    Src/UnDuplicate.cpp
+    Src/UnReloadObject.cpp
     Src/SystemFiles.cpp
     Src/UnAsyncIO.cpp
     Src/UnBulkData.cpp
@@ -30,9 +32,11 @@ add_library(Core STATIC
     Src/UnNet.cpp
     Src/UnObj.cpp
     Src/UnObjConfig.cpp
+    Src/UnObjExec.cpp
     Src/UnObjGC.cpp
     Src/UnObjInit.cpp
     Src/UnObjLoad.cpp
+    Src/UnAsyncLoading.cpp
     Src/UnObjSerialize.cpp
     Src/UnPackage.cpp
     Src/UnPackageCache.cpp
@@ -48,6 +52,7 @@ add_library(Core STATIC
     Src/UnScript.cpp
     Src/UnState.cpp
     Src/UnSystem.cpp
+    Src/UnParse.cpp
     Src/UnStringNatives.cpp
     Src/UnTemplate.cpp
     Src/UnVM.cpp

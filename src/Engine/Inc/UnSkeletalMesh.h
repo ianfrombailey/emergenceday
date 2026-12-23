@@ -45,6 +45,7 @@ struct FSkelMeshChunk {
 class FSkeletalMeshVertexBuffer : public FVertexBuffer {
 public:
     TArray<FSoftSkinVertex> Vertices; // 0x1c
+    UBOOL bUsedByCPU = 0;             // 0x2c, the mesh is skinned without the device
 
     void InitRHI() override { NOT_DECOMPILED(0x825c4c20); }
 };
@@ -92,6 +93,13 @@ struct FModelElement {
     TArray<UObject*> ShadowMaps;             // 0x14
     TRefCountPtr<FLightMap> LightMap;        // 0x20
     TArray<FGuid> IrrelevantLights;          // 0x24
+    // its part of the index buffer of the material, made after loading
+    class FRawIndexBuffer32* IndexBuffer = nullptr; // 0x30
+    INT FirstIndex = 0;                      // 0x34
+    INT NumTriangles = 0;                    // 0x38
+    DWORD MinVertexIndex = 0;                // 0x3c
+    DWORD MaxVertexIndex = 0;                // 0x40
+    FBox BoundingBox{};                      // 0x44
 };
 
 // the shadow of one light in the vertices of a mesh

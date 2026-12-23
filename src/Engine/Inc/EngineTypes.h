@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreClasses.h"
+#include "EngineEnums.h"
 #include "UnBulkData.h"
 #include "UnMap.h"
 
@@ -16,6 +17,8 @@ struct FConvexVolume {
     TArray<FPlane> PermutedPlanes; // four planes at a time as rows of x, y, z and w
 
     void Init(); // 825a5020
+    // 0 when the whole box is outside of one plane
+    UBOOL IntersectBox(const FVector& origin, const FVector& extent) const; // 825a5768
 };
 FArchive& operator<<(FArchive& ar, FConvexVolume& volume); // 825a5e38
 

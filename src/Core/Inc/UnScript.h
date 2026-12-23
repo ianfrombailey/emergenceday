@@ -6,6 +6,13 @@
 #include "CoreClasses.h"
 #include "UnOutputDevice.h"
 
+// the calls that PROFILESCRIPT wrote down
+struct FScriptCallTracker : TArray<uintptr_t> {
+    INT ExpectedBytes = 0x1000000; // 0x0c
+    void Reset() { Empty(ExpectedBytes * 11 / 40); }
+};
+extern FScriptCallTracker* GScriptCallTracker; // 82bf7c84
+
 class UProperty;
 class UStruct;
 
@@ -210,6 +217,16 @@ struct FFrame : FOutputDevice {
 #define P_GET_STRUCT_OPTX_REF(type, var)                                                                           \
     GRuntimeUCFlags &= ~RUC_SkippedOptionalParm;                                                                   \
     P_GET_STRUCT_REF(type, var)
+
+// an optional parameter passed by reference: null when the script leaves it out
+#define P_GET_OPTX_POINTER(type, var)                                                                              \
+    type var##Temp = {};                                                                                           \
+    GRuntimeUCFlags &= ~RUC_SkippedOptionalParm;                                                                   \
+    GPropAddr = nullptr;                                                                                           \
+    Stack.Step(Stack.Object, &var##Temp);                                                                          \
+    if (GPropObject)                                                                                               \
+        GPropObject->NetDirty(GProperty);                                                                          \
+    type* var = reinterpret_cast<type*>(GPropAddr);
 
 // the jump offset of a short circuit operator: a token, then a 16 bit offset
 #define P_GET_SKIP_OFFSET(var)                                                                                     \

@@ -121,3 +121,21 @@ void InsertItem(TArray<T>& array, INT index, const T& item)
         array(i) = array(i - 1);
     array(index) = value;
 }
+
+extern UBOOL GIsAssociatingLevel; // 82bf7a9c
+
+// goes through the actors of all levels
+class FActorIterator {
+public:
+    FActorIterator(); // 821bcc98
+
+    explicit operator bool() const { return Actor != nullptr; }
+    AActor* operator*() const { return Actor; }
+    AActor* operator->() const { return Actor; }
+    void operator++(); // 821bcb70
+
+private:
+    INT ActorIndex = -1;
+    INT LevelIndex = 0;
+    AActor* Actor = nullptr;
+};

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UnArchive.h"
+#include "UnFile.h"
 #include "UnMap.h"
 #include "UnObjBase.h"
 #include "UnScript.h"
@@ -23,7 +24,8 @@ constexpr DWORD CLASS_IsAUFunction = 0x00080000;
 constexpr DWORD CLASS_IsAUStructProperty = 0x00100000;
 constexpr DWORD CLASS_HasInstancedProps = 0x00200000;
 constexpr DWORD CLASS_HasComponents = 0x00800000;
-constexpr DWORD CLASS_Deprecated = 0x20000000;
+constexpr DWORD CLASS_Deprecated = 0x2000000;
+constexpr DWORD CLASS_TakesNewArchetype = 0x20000000; // its saved components always get their archetype from the class that owns them
 constexpr DWORD CLASS_Intrinsic = 0x10000000;
 constexpr DWORD CLASS_Inherit = 0x12bf866c;
 constexpr BYTE CLASSPLATFORM_Inherit = 0x3c;
@@ -341,6 +343,7 @@ class UPackage : public UObject {
     UBOOL HasBeenFullyLoaded;            // 0x40
     UBOOL ShouldFindExportsInMemoryFirst; // 0x48
     FName FolderName{NoInit};            // 0x4c
+    FLOAT LoadTime = 0.f;                // 0x58, seconds from the start to the end of an async load
     FGuid Guid;                          // 0x5c
     INT FileSize;                        // 0x6c
     TArray<UObject*> NetObjects{NoInit}; // 0x70
@@ -422,6 +425,9 @@ struct FObjectInstancingGraph {
     UComponent* GetInstancedComponent(UComponent* source, UComponent* current, UObject* owner);
 };
 
+// the name of the template a component was made from, or its own
+FName TemplateNameOf(const UComponent* component); // 824113f8
+
 // finds the components in and under an object (0x88 bytes, 820d35f8)
 class FComponentCollector : public FArchive {
 public:
@@ -439,9 +445,36 @@ private:
 };
 
 // keeps the values of objects while the object they take their defaults from changes
-class FReloadObjectArc {
+// keeps the values of objects in memory and gives them back after their defaults have changed (0x1ac bytes, 820f1a40)
+class FReloadObjectArc : public FArchive {
 public:
+    FReloadObjectArc() : Writer(Bytes) {} // 823632b8
+    ~FReloadObjectArc() override;         // 8242f2b0
+
     void SerializeObject(UObject* object); // 8242f450
+
+    using FArchive::operator<<;
+    FArchive& operator<<(UObject*& object) override; // 8242f6e8
+    FArchive& operator<<(FName& name) override;      // 8242f608
+    void Serialize(void* data, INT length) override; // 823633f0
+    INT Tell() override;                             // 82363438
+    INT TotalSize() override { return Bytes.Num(); } // 82363470
+    void Seek(INT position) override;                // 82363478
+
+private:
+    void SetRootObject(UObject* root); // 8242f348
+    void LoadObject(UObject* object);
+
+    INT ReadOffset = 0;                  // 0x68 of the reader at 0x6c
+    FMemoryWriter Writer;                // 0xe0
+    TArray<BYTE> Bytes;                  // 0x154
+    TArray<UObject*> CompleteObjects;    // 0x160, saved with their values
+    TArray<UObject*> ReferencedObjects;  // 0x16c, only pointed at
+    TArray<UObject*> SavedObjects;       // 0x178
+    TArray<UObject*> LoadedObjects;      // 0x184
+    TMap<UObject*, INT> ObjectMap;       // 0x190, where the values of an object start
+    UObject* RootObject = nullptr;       // 0x1a4
+    FObjectInstancingGraph* InstanceGraph = nullptr; // 0x1a8
 };
 extern FReloadObjectArc* GReloadObjectArc; // 82bf5260
 

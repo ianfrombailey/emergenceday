@@ -191,3 +191,42 @@ void AActor::UpdateTimers(FLOAT deltaSeconds)
             Timers.Remove(i--);
     }
 }
+
+void AActor::eventRecoverFromBadStateCode() { ProcessEvent(FindFunctionChecked(ENGINE_RecoverFromBadStateCode), nullptr); }
+
+constexpr DWORD STATE_Simulated = 0x4;
+constexpr INT MaxStateSteps = 1000000, MaxStateChanges = 4;
+
+// 82370288: runs the code of the state until it waits for something
+void AActor::ProcessState(FLOAT deltaSeconds)
+{
+    if (!StateFrame || !StateFrame->Code)
+        return;
+    if (Role < ROLE_AutonomousProxy && !(StateFrame->StateNode->StateFlags & STATE_Simulated))
+        return;
+    if (IsPendingKill())
+        return;
+
+    const UState* state = StateFrame->StateNode;
+    if (StateFrame->LatentAction)
+        (this->*GNatives[StateFrame->LatentAction])(*StateFrame, &deltaSeconds);
+
+    INT numStateChanges = 0, numSteps = 0;
+    BYTE buffer[64];
+    while (!bDeleteMe && StateFrame->Code && !StateFrame->LatentAction && !bBadStateCode) {
+        StateFrame->Step(this, buffer);
+        if (numSteps++ > MaxStateSteps) {
+            bBadStateCode = 1;
+            StateFrame->Code = nullptr;
+        }
+        if (bBadStateCode) {
+            eventRecoverFromBadStateCode();
+            return;
+        }
+        if (StateFrame->StateNode != state) {
+            state = StateFrame->StateNode;
+            if (++numStateChanges > MaxStateChanges)
+                return;
+        }
+    }
+}

@@ -787,7 +787,6 @@ void FCallbackEvent::UnregisterAll(FCallbackEventDevice* device)
         Unregister(type, device);
 }
 
-void FReloadObjectArc::SerializeObject(UObject* object) { NOT_DECOMPILED(0x8242f450); }
 
 // stores or restores the own values of the objects that take theirs from object
 void UObject::ReloadDependentObjects()

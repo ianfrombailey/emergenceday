@@ -19,6 +19,10 @@ struct FMemStack {
     // memory starts at zero, blocks are at least this large. (inlined in 82331b60)
     void Init(INT defaultChunkSize);
     void FreeChunks(FTaggedMemory* newTopChunk);
+    // puts a block for at least so many bytes on top, one that waits when it is large enough
+    void AllocateNewChunk(INT minSize); // 82421d78
+    // memory from the stack, 8 bytes aligned
+    BYTE* PushBytes(INT size);          // 823a26b0
     // gives the blocks that wait back to the allocator
     static void Tick(); // 82421d10
 };

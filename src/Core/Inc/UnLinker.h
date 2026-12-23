@@ -135,12 +135,14 @@ class ULinkerLoad : public ULinker, public FArchive {
     UBOOL Tick(FLOAT timeLimit, UBOOL useTimeLimit); // 82495fb8
 
     void LoadAllObjects();            // 82498720
+    INT GetNumBulkDataLoaders() const { return BulkDataLoaders.Num(); }
     // makes the object of an export or import, or returns the one there is
     UObject* CreateExport(INT index); // 82498aa0
     UObject* CreateImport(INT index); // 824990d0
     // finds the export behind an import
     void VerifyImport(INT index);     // 82497c70
     // gives up the objects of the file and closes it
+    UBOOL IsInitialized() const { return HasFinishedInitialization; }
     virtual void DetachAllBulkData(UBOOL ensureBulkDataIsLoaded);  // 0xc8, 824996b8
     virtual void Detach(UBOOL ensureAllBulkDataIsLoaded);          // 0xcc, 824993a0
     void BeginDestroy() override;                                  // 82499580

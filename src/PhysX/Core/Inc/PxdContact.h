@@ -3,14 +3,13 @@
 
 #include "PxdConstraint.h"
 
-class LowLevelShape;
 
 // 829ef9d0 sets it up. the members in between are numbered as on the console.
 struct PxdContactDesc
 {
     int type = 0;                                       // 00: 1 is the only one
     void* userData = nullptr;                           // 04
-    LowLevelShape* shapes[2] = {};                      // 08
+    PxdHandle shapes[2] = {};                           // 08
     NxReal staticFriction = 0.0f;                       // 10
     NxReal dynamicFriction = 0.0f;                      // 14
     NxReal restitution = 0.0f;                          // 18

@@ -1,6 +1,7 @@
 // a mesh without bones: its levels of detail, collision tree and materials.
 #pragma once
 
+#include "UnVertexFactory.h"
 #include "EngineClasses.h"
 #include "UnRenderResource.h"
 
@@ -63,6 +64,8 @@ struct FStaticMeshTriangleBulkData : FUntypedBulkData {
     void SerializeElement(FArchive& ar, void* data, INT element) override;                 // 8244fc78
 };
 
+class UStaticMesh;
+
 // one level of detail
 struct FStaticMeshRenderData {
     FStaticMeshVertexBuffer VertexBuffer;       // 0x00
@@ -73,8 +76,11 @@ struct FStaticMeshRenderData {
     TArray<FMeshEdge> Edges;                    // 0x88
     TArray<BYTE> ShadowTriangleDoubleSided;     // 0x94
     FStaticMeshTriangleBulkData RawTriangles;   // 0xa0
+    FLocalVertexFactory VertexFactory;             // 0xd0
+    FLocalShadowVertexFactory ShadowVertexFactory; // 0x1c0
 
     void Serialize(FArchive& ar, UObject* owner); // 82450980
+    void InitResources(const UStaticMesh* owner); // 82450e58
 };
 
 struct FStaticMeshLODElement {
@@ -112,6 +118,7 @@ class UStaticMesh : public UObject {
     void StaticConstructor();                  // 824511a0
     void InitializeIntrinsicPropertyValues();  // 82451970
     void Serialize(FArchive& ar) override;     // 82451ca0
+    void PostLoad() override;                  // 82451ee8
     FString GetDesc() override;                // 82452058
 };
 

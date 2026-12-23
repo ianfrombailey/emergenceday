@@ -2,10 +2,12 @@
 #pragma once
 
 #include "EngineClasses.h"
+#include "UnShader.h"
 
 class FMaterialInstance {
 public:
     virtual ~FMaterialInstance() = default;
+    virtual const FMaterial* GetMaterial() const = 0;                                // 0x00
     virtual UBOOL GetVectorValue(const FName& name, FLinearColor& value) const = 0;  // 0x04
     virtual UBOOL GetScalarValue(const FName& name, FLOAT& value) const = 0;         // 0x08
     virtual UBOOL GetTextureValue(const FName& name, const void*& value) const = 0;  // 0x0c
@@ -119,7 +121,7 @@ public:
 
     void Serialize(FArchive& ar) override; // 82502e88
     void GetTextureValue(const FMaterialRenderContext& context, const void*& value) const override; // 82502ee0
-    void GetGameThreadTextureValue(UMaterialInstance*, UTexture*&) const override { NOT_DECOMPILED(0x82502f58); }
+    void GetGameThreadTextureValue(UMaterialInstance* instance, UTexture*& value) const override; // 82502f58
 };
 
 class FMaterialUniformExpressionSine : public FMaterialUniformExpression {
@@ -254,6 +256,7 @@ public:
     TMap<UMaterialExpression*, FString> CompileErrors;            // 0x04
     TMap<UMaterialExpression*, INT> TextureDependencyLengthMap;   // 0x18
     INT MaxTextureDependencyLength = 0;                           // 0x2c
+    TRefCountPtr<FMaterialShaderMap> ShaderMap;                   // 0x30
     FGuid Id{};                                                   // 0x34
     FExpressions UniformVectorExpressions;                        // 0x44
     FExpressions UniformScalarExpressions;                        // 0x50
@@ -265,13 +268,91 @@ public:
     INT Field80 = 0;
     UBOOL bValuesAreValid = 0;                                    // 0x84
 
-    virtual ~FMaterial() = default;
+    virtual ~FMaterial() = default; // 0x48, 824c9230
+    virtual UBOOL ShouldCache(DWORD platform, const FShaderType* shaderType, const FVertexFactoryType* vertexFactoryType) const { return 1; } // 0x00, 823e2388
+    // adds the code of an input to the compiler and gives its number there
+    virtual INT CompileProperty(BYTE property, class FMaterialCompiler* compiler) const = 0; // 0x08
+    virtual UBOOL IsTwoSided() const = 0;                                 // 0x0c
+    virtual UBOOL IsLightFunction() const = 0;                            // 0x10
+    virtual UBOOL IsWireframe() const = 0;                                // 0x14
+    virtual UBOOL IsDistorted() const = 0;                                // 0x18
+    virtual UBOOL IsSpecialEngineMaterial() const = 0;                    // 0x1c
+    virtual UBOOL IsTerrainMaterial() const { return 0; }                 // 0x20
+    virtual UBOOL IsDecalMaterial() const { return 0; }                   // 0x24
+    virtual UBOOL IsUsedWithSkeletalMesh() const { return 0; }            // 0x28
+    virtual UBOOL IsUsedWithParticleSystem() const { return 0; }          // 0x2c
+    virtual UBOOL IsMasked() const = 0;                                   // 0x30
+    virtual BYTE GetBlendMode() const = 0;                                // 0x34
+    virtual BYTE GetLightingModel() const = 0;                            // 0x38
+    virtual FLOAT GetOpacityMaskClipValue() const = 0;                    // 0x3c
+    virtual FString GetFriendlyName() const = 0;                          // 0x40
+
     void Serialize(FArchive& ar); // 825022e0
+    void InitShaderMap();         // 825024f0, takes the shaders that were loaded
+    void CacheShaders();          // 82509de8, compiles them again
+    UBOOL Compile(DWORD platform, TRefCountPtr<FMaterialShaderMap>& shaderMap, UBOOL bForce); // 82504678
 };
 class FMaterialResource : public FMaterial {
 public:
-    INT Field88 = 0;     // 0x88
-    UMaterial* Material; // 0x8c
+    INT ReleaseFence = 0; // 0x88
+    UMaterial* Material;  // 0x8c
 
     explicit FMaterialResource(UMaterial* material) : Material(material) {}
+    INT CompileProperty(BYTE property, FMaterialCompiler* compiler) const override { NOT_DECOMPILED(0x8252ab08); }
+    UBOOL IsTwoSided() const override { return Material->TwoSided; }                           // 825025c0
+    UBOOL IsLightFunction() const override { return Material->bUsedAsLightFunction; }          // 825025e0
+    UBOOL IsWireframe() const override { return Material->Wireframe; }                         // 825025d0
+    UBOOL IsDistorted() const override { return Material->bUsesDistortion; }                   // 82502650
+    UBOOL IsSpecialEngineMaterial() const override { return Material->bUsedAsSpecialEngineMaterial; } // 825025f0
+    UBOOL IsUsedWithSkeletalMesh() const override { return Material->bUsedWithSkeletalMesh; }  // 82502600
+    UBOOL IsUsedWithParticleSystem() const override { return Material->bUsedWithParticleSystem; } // 82502610
+    UBOOL IsMasked() const override { return Material->bIsMasked; }                            // 82502660
+    BYTE GetBlendMode() const override { return Material->BlendMode; }                         // 82502620
+    BYTE GetLightingModel() const override { return Material->LightingModel; }                 // 82502630
+    FLOAT GetOpacityMaskClipValue() const override { return Material->OpacityMaskClipValue; }  // 82502640
+    FString GetFriendlyName() const override;                                                  // 82502670
+};
+class FDecalMaterialResource final : public FMaterialResource {
+public:
+    using FMaterialResource::FMaterialResource;
+    UBOOL IsDecalMaterial() const override { return 1; } // 823e2388
+};
+
+// what a material without parameters gives the shaders. a material that has no shaders shows the default one.
+class FDefaultMaterialInstance final : public FMaterialInstance {
+public:
+    UMaterial* Material; // 0x04
+    UBOOL bSelected;     // 0x08
+
+    FDefaultMaterialInstance(UMaterial* material, UBOOL selected) : Material(material), bSelected(selected) {}
+    const FMaterial* GetMaterial() const override;                                 // 8252aff8
+    UBOOL GetVectorValue(const FName& name, FLinearColor& value) const override;   // 8252b068
+    UBOOL GetScalarValue(const FName& name, FLOAT& value) const override;          // 8252b1a8
+    UBOOL GetTextureValue(const FName& name, const void*& value) const override;   // 8252b240
+
+private:
+    const FMaterialInstance* GetFallback() const;
+};
+
+// the parameters of a constant instance on their way to the render thread
+struct FMaterialInstanceData {
+    UMaterialInstance* Parent = nullptr;     // 0x00
+    TMap<FName, FLinearColor> VectorValues;  // 0x04
+    TMap<FName, FLOAT> ScalarValues;         // 0x18
+    TMap<FName, UTexture*> TextureValues;    // 0x2c
+};
+class FMaterialInstanceConstant final : public FMaterialInstance, public FDeferredCleanupInterface {
+public:
+    UMaterialInstanceConstant* Owner;              // 0x08
+    UBOOL bSelected;                               // 0x0c
+    FMaterialInstanceData Data;                    // 0x10
+    UMaterialInstance* GameThreadParent = nullptr; // 0x50
+
+    FMaterialInstanceConstant(UMaterialInstanceConstant* owner, UBOOL selected) : Owner(owner), bSelected(selected) {}
+    const FMaterial* GetMaterial() const override;                                 // 8241b100
+    UBOOL GetVectorValue(const FName& name, FLinearColor& value) const override;   // 8241b148
+    UBOOL GetScalarValue(const FName& name, FLOAT& value) const override;          // 8241b278
+    UBOOL GetTextureValue(const FName& name, const void*& value) const override;   // 8241b390
+    void FinishCleanup() override { delete this; }                                 // 8241b0c0
+    void SetData(const FMaterialInstanceData& data) { Data = data; }               // 8241b4a8
 };

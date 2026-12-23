@@ -45,6 +45,8 @@ struct FName {
 
     static void StaticInit();
     static void StaticExit();
+    // how full the table of names is
+    static void DisplayHash(class FOutputDevice& out); // 82369bd8
     // the text of a name by index, for messages
     static FString SafeString(INT index);
     static UBOOL SplitNameWithNumber(const TCHAR* name, TCHAR* newName, INT newNameLength, INT& number);

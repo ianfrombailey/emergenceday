@@ -1,0 +1,230 @@
+class,declaration
+ParticleModule,"virtual void Spawn(struct FEmitterInstance* owner, INT offset, FLOAT spawnTime) {} // 0xc8"
+ParticleModule,"virtual void Update(struct FEmitterInstance* owner, INT offset, FLOAT deltaTime) {} // 0xcc"
+ParticleModule,"// the bytes of the module's payload in every particle, and in the instance"
+ParticleModule,virtual DWORD RequiredBytes(struct FEmitterInstance* owner = nullptr) { return 0; } // 0xd0
+ParticleModule,virtual DWORD RequiredBytesPerInstance(struct FEmitterInstance* owner = nullptr) { return 0; } // 0xd4
+ParticleModule,"// between two levels of detail: multiplier is the share of this module, the rest is that of the same module of the lower level"
+ParticleModule,"virtual void SpawnLOD(struct FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) {} // 0xd8"
+ParticleModule,"virtual void UpdateLOD(struct FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) {} // 0xdc"
+ParticleModuleLifetimeBase,virtual FLOAT GetMaxLifetime() { return 0.f; } // 0x104
+ParticleEmitter,class UParticleLODLevel* GetCurrentLODLevel(struct FEmitterInstance* instance); // 824497d8
+ParticleModuleSize,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleSize,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSizeMultiplyLife,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleSizeMultiplyLife,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleSizeMultiplyLife,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSizeMultiplyLife,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSizeMultiplyVelocity,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleSizeMultiplyVelocity,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleSizeMultiplyVelocity,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSizeMultiplyVelocity,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSizeScale,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleSizeScale,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleLifetime,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLifetime,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleLifetime,FLOAT GetMaxLifetime() override;
+ParticleModuleRotation,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleRotation,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleRotationOverLifetime,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleRotationOverLifetime,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleMeshRotation,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleMeshRotation,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleMeshRotationRate,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleMeshRotationRate,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleRotationRate,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleRotationRate,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleRotationRateMultiplyLife,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleRotationRateMultiplyLife,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleRotationRateMultiplyLife,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleRotationRateMultiplyLife,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleColor,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleColor,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleColor,void PostLoad() override;
+ParticleModuleColor,void PostEditChange(UProperty* property) override;
+ParticleModuleColorByParameter,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleColorByParameter,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleColorByParameter,void AutoPopulateInstanceProperties(UParticleSystemComponent* component) override;
+ParticleModuleColorOverLife,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleColorOverLife,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleColorOverLife,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleColorOverLife,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleColorScaleOverLife,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleColorScaleOverLife,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleColorScaleOverLife,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleColorScaleOverLife,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleAcceleration,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleAcceleration,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleAcceleration,DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+ParticleModuleAcceleration,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleAcceleration,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleAccelerationOverLifetime,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleAccelerationOverLifetime,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleVelocity,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleVelocity,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleVelocityInheritParent,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleVelocityInheritParent,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleVelocityOverLifetime,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleVelocityOverLifetime,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleVelocityOverLifetime,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleVelocityOverLifetime,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModule,"virtual void AutoPopulateInstanceProperties(UParticleSystemComponent* component); // 0xec, 824d1468"
+ParticleModule,"// colors of older packages are from 0 to 256, brings the values of a distribution to 0 to 1"
+ParticleModule,"virtual UBOOL ScaleColorDistribution(UDistributionFloat* distribution); // 0xfc, 824d1c98"
+ParticleModule,"virtual UBOOL ScaleColorDistribution(UDistributionVector* distribution); // 0x100, 824d2088"
+ParticleSystem,void UpdateColorModuleClampAlpha(class UParticleModule* module); // 8244c588
+ParticleModule,"virtual void AddModuleCurvesToEditor(class UInterpCurveEdSetup* setup); // 0xe0, 824d1208"
+ParticleModule,void RemoveModuleCurvesFromEditor(class UInterpCurveEdSetup* setup); // 824d13c0
+ParticleModuleColor,void AddModuleCurvesToEditor(UInterpCurveEdSetup* setup) override;
+InterpCurveEdSetup,"void AddCurveToCurrentTab(UObject* curve, const FString& name, const FColor& color, UBOOL colorCurve, UBOOL floatColor, UBOOL clamp, FLOAT low, FLOAT high); // 825282d0"
+InterpCurveEdSetup,void RemoveCurve(UObject* curve); // 825283e8
+ParticleModuleLocation,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLocation,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleLocationDirect,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLocationDirect,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleLocationDirect,DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+ParticleModuleLocationDirect,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleLocationDirect,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModule,"virtual void Render3DPreview(struct FEmitterInstance* owner, struct FPrimitiveDrawInterface* pdi) {} // 0xe4"
+ParticleModule,"// makes the values of a lower level of detail, percentage of those of the source"
+ParticleModule,"virtual UBOOL ConvertFloatDistribution(UDistributionFloat* distribution, UDistributionFloat* source, FLOAT percentage); // 0xf4, 824d16a0"
+ParticleModule,"virtual UBOOL ConvertVectorDistribution(UDistributionVector* distribution, UDistributionVector* source, FLOAT percentage); // 0xf8, 824d1980"
+ParticleModuleLocation,"void Render3DPreview(FEmitterInstance* owner, FPrimitiveDrawInterface* pdi) override; // 824d28c0"
+ParticleModuleSubUV,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleSubUV,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleSubUV,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSubUV,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSubUV,"virtual void SpawnSprite(FEmitterInstance* owner, INT offset, FLOAT spawnTime); // 0x104, 824d7e78"
+ParticleModuleSubUV,"virtual void SpawnMesh(FEmitterInstance* owner, INT offset, FLOAT spawnTime) {} // 0x108"
+ParticleModuleSubUV,"virtual void UpdateSprite(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x10c, 824d8100"
+ParticleModuleSubUV,"virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x110, 824d8300"
+ParticleModuleSubUV,"UBOOL DetermineImageIndex(FEmitterInstance* owner, struct FBaseParticle& particle, BYTE method, INT& image, FLOAT& interp); // 824d8570"
+ParticleModuleSubUVDirect,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleSubUVDirect,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSubUVDirect,"virtual void UpdateSprite(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x104, 824d8d40"
+ParticleModuleSubUVDirect,"virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x108, 824d8e58"
+ParticleModuleSubUVSelect,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleSubUVSelect,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleSubUVSelect,"virtual void UpdateSprite(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x104, 824d87c8"
+ParticleModuleSubUVSelect,"virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x108, 824d8a90"
+ParticleModuleOrientationAxisLock,"virtual void SetLockAxis(BYTE lockFlags); // 0x104, 824d6368"
+ParticleModuleCollision,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleCollision,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleCollision,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleCollision,DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+ParticleSystemComponent,"virtual UBOOL SingleLineCheck(struct FCheckResult& hit, AActor* source, const FVector& end, const FVector& start, DWORD traceFlags, const FVector& extent); // 0x1fc, 8244c7e8"
+ParticleModuleAttractorLine,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleAttractorLine,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleAttractorLine,"void Render3DPreview(FEmitterInstance* owner, FPrimitiveDrawInterface* pdi) override; // 824e4bd0"
+ParticleModuleAttractorParticle,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleAttractorParticle,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleAttractorParticle,DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+ParticleModuleAttractorParticle,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleAttractorPoint,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleAttractorPoint,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleAttractorPoint,"void Render3DPreview(FEmitterInstance* owner, FPrimitiveDrawInterface* pdi) override; // 824e5e60"
+ParticleModuleLocationEmitter,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLocationEmitter,DWORD RequiredBytesPerInstance(FEmitterInstance* owner = nullptr) override;
+ParticleModuleLocationEmitterDirect,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLocationEmitterDirect,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleLocationPrimitiveBase,"// a random direction inside of the allowed sides, not of unit length"
+ParticleModuleLocationPrimitiveBase,"virtual void DetermineUnitDirection(FEmitterInstance* owner, FVector& direction); // 0x104, 824d3ce0"
+ParticleModuleLocationPrimitiveCylinder,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLocationPrimitiveCylinder,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleLocationPrimitiveCylinder,"void Render3DPreview(FEmitterInstance* owner, FPrimitiveDrawInterface* pdi) override; // 824d5350"
+ParticleModuleLocationPrimitiveSphere,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleLocationPrimitiveSphere,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleLocationPrimitiveSphere,"void Render3DPreview(FEmitterInstance* owner, FPrimitiveDrawInterface* pdi) override; // 824d5f10"
+ParticleModuleUberLTISIVCL,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleUberLTISIVCL,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleUberLTISIVCLIL,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleUberLTISIVCLIL,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleUberLTISIVCLILIRSSBLIRR,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleUberLTISIVCLILIRSSBLIRR,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleUberRainSplashA,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleUberRainSplashA,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleUberRainSplashA,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleUberRainSplashA,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleUberRainSplashB,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleUberRainSplashB,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleUberRainSplashB,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleUberRainSplashB,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleUberRainImpacts,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleUberRainImpacts,"void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;"
+ParticleModuleUberRainImpacts,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleUberRainImpacts,"void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleUberRainImpacts,"void DetermineUnitDirection(FEmitterInstance* owner, FVector& direction); // 824df228"
+ParticleModuleTypeDataBase,"virtual struct FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) { return nullptr; } // 0x104"
+ParticleModuleTypeDataBase,virtual void SetToSensibleDefaults() {} // 0x108
+ParticleModuleTypeDataBase,virtual UBOOL IsAMeshEmitter() const { return 0; } // 0x118
+ParticleModuleTypeDataMesh,"FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 0x104, 824d9dc0"
+ParticleModuleTypeDataMesh,"void SetToSensibleDefaults() override; // 0x108, 824d9e58"
+ParticleModuleTypeDataMesh,UBOOL IsAMeshEmitter() const override { return 1; } // 0x118
+ParticleModuleTypeDataSubUV,"FEmitterInstance* CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component) override; // 0x104, 824d9ce8"
+ParticleModuleTypeDataBeam,"void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;"
+ParticleModuleTypeDataBeam,"void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;"
+ParticleModuleTypeDataBeam,DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+ParticleModuleTypeDataBase,// around the modules that update the particles of an instance
+ParticleModuleTypeDataBase,"virtual void PreUpdate(struct FEmitterInstance* owner, INT offset, FLOAT deltaTime) {} // 0x110"
+ParticleModuleTypeDataBase,"virtual void PostUpdate(struct FEmitterInstance* owner, INT offset, FLOAT deltaTime) {} // 0x114"
+StaticMeshComponent,"virtual UMaterialInstance* GetMaterial(INT index, INT level) const; // 0x1ac, 824526c8"
+ParticleSystemComponent,void InitParticles(); // 8244da28
+ParticleSystemComponent,void ResetParticles(UBOOL bEmptyInstances = 0); // 8244dd98
+ParticleSystemComponent,void DeleteInstances();
+ParticleSystemComponent,void InitializeSystem(); // 8244e458
+ParticleSystemComponent,void UpdatePlace();
+ParticleSystemComponent,void UpdateInstances(); // 8244e2c0
+ParticleSystemComponent,UBOOL HasCompleted(); // 8244e350
+ParticleSystemComponent,"void FinishTick(FLOAT deltaTime, UBOOL bDetachPooled);"
+ParticleSystemComponent,void PostLoad() override; // 8244c660
+ParticleSystemComponent,void BeginDestroy() override; // 8244c728
+ParticleSystemComponent,void FinishDestroy() override; // 8244c760
+ParticleSystemComponent,void Serialize(FArchive& ar) override; // 8244c698
+ParticleSystemComponent,void PreEditChange(UProperty* property) override; // 8244cd18
+ParticleSystemComponent,void PostEditChange(UProperty* property) override; // 8244cd60
+ParticleSystemComponent,void Attach() override; // 8244c7f8
+ParticleSystemComponent,void UpdateTransform() override; // 8244c9c8
+ParticleSystemComponent,void Detach() override; // 8244ca18
+ParticleSystemComponent,void Tick(FLOAT deltaTime) override; // 8244d070
+ParticleSystemComponent,void UpdateBounds() override; // 8244cde8
+ParticleSystemComponent,"virtual void UpdateDynamicData(); // 0x200, 8244cb50"
+ParticleSystemComponent,"virtual void UpdateDynamicData(struct FParticleSystemSceneProxy* proxy); // 0x204, 8244cb78"
+ParticleSystemComponent,"virtual void UpdateLODTick(FLOAT deltaTime); // 0x208, 8244d4c8"
+PrimitiveComponent,void PostEditChange(UProperty* property) override; // 823fe148
+ParticleEmitter,"virtual struct FEmitterInstance* CreateInstance(class UParticleSystemComponent* component) { return nullptr; } // 0xc8, 82790788"
+ParticleEmitter,"virtual void SetToSensibleDefaults() {} // 0xcc, 82482408"
+ParticleEmitter,"virtual void UpdateModuleLists(); // 0xd0, 8244ae58"
+ParticleEmitter,"virtual UBOOL AutogenerateLowestLODLevel(UBOOL bDuplicateHighest); // 0xd8, 8244b760"
+ParticleEmitter,"virtual UBOOL CalculateMaxActiveParticleCount(); // 0xdc, 8244b990"
+ParticleEmitter,"void GetLODLevels(INT setting, class UParticleLODLevel*& level, class UParticleLODLevel*& lower) const; // 8244b6c0"
+ParticleEmitter,void PostLoad() override; // 8244aeb8
+ParticleEmitter,void PreEditChange(UProperty* property) override; // 8244b588
+ParticleEmitter,void PostEditChange(UProperty* property) override; // 8244b590
+ParticleSpriteEmitter,struct FEmitterInstance* CreateInstance(class UParticleSystemComponent* component) override; // 8244baf0
+ParticleSpriteEmitter,void SetToSensibleDefaults() override; // 8244bc40
+ParticleSpriteEmitter,void PostLoad() override; // 8244ba08
+ParticleSpriteEmitter,void PostEditChange(UProperty* property) override; // 8244ba60
+ParticleLODLevel,"virtual void UpdateModuleLists(); // 0xc8, 8244a5a8"
+ParticleLODLevel,"virtual UBOOL GenerateFromLODLevel(class UParticleLODLevel* source, FLOAT percentage, UBOOL bGenerateModuleData = 1); // 0xcc, 8244a778"
+ParticleLODLevel,"virtual INT CalculateMaxActiveParticleCount(); // 0xd4, 8244a990"
+ParticleSystem,"virtual UBOOL CalculateMaxActiveParticleCounts(); // 0xdc, 8244c5e8"
+ParticleSystem,void PostLoad() override; // 8244c260
+ParticleSystem,void PostEditChange(UProperty* property) override; // 8244bf40
+ParticleLODLevel,"virtual UBOOL GenerateFromBoundingLODLevels(class UParticleLODLevel* high, class UParticleLODLevel* low); // 0xd0, 8244aca0"
+ParticleEmitter,"virtual void SetLODCount(INT count) {} // 0xd4, 82482408"
+ParticleEmitter,void ConvertOldModules(); // 8244a088
+ParticleEmitter,void ConvertToLODLevels();
+ParticleModule,"virtual UBOOL GenerateLODModuleValues(UParticleModule* source, FLOAT percentage) { return 1; } // 0xf0, 823e2388"
+InterpCurveEdSetup,void ResetTabs(); // 82528480
+PrimitiveComponent,"// whether the kind of this component is shown in the view"
+PrimitiveComponent,"virtual UBOOL IsShown(const struct FSceneView* view) const { return 1; } // 0x110"
+PrimitiveComponent,"virtual UBOOL HasUnlitDistortion() const { return 0; } // 0x11c"
+PrimitiveComponent,"virtual UBOOL HasUnlitTranslucency() const { return 0; } // 0x120"
+PrimitiveComponent,"virtual UBOOL UsesSceneColor() const { return 0; } // 0x124"
+PrimitiveComponent,"virtual struct FPrimitiveSceneProxy* CreateSceneProxy() { return nullptr; } // 0x17c"
+ParticleSystemComponent,"UBOOL IsShown(const FSceneView* view) const override; // 0x110, 8244cdc0"
+ParticleSystemComponent,"UBOOL HasUnlitDistortion() const override; // 0x11c, 82590890"
+ParticleSystemComponent,"UBOOL HasUnlitTranslucency() const override; // 0x120, 82590768"
+ParticleSystemComponent,"UBOOL UsesSceneColor() const override; // 0x124, 825909c8"
+ParticleSystemComponent,"FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 82590ae0"
+Emitter,"void CheckForErrors() override; // 8244a390"

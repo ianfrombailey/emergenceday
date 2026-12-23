@@ -226,3 +226,40 @@ void UCylinderComponent::SetSize(FLOAT newHeight, FLOAT newRadius)
     CollisionHeight = newHeight;
     CollisionRadius = newRadius;
 }
+
+void AActor::eventCollisionChanged() { ProcessEvent(FindFunctionChecked(ENGINE_CollisionChanged), nullptr); }
+
+// 82320a08
+void AActor::SetCollision(UBOOL bNewCollideActors, UBOOL bNewBlockActors, UBOOL bNewIgnoreEncroachers)
+{
+    const UBOOL bOldCollideActors = bCollideActors;
+    if (bCollideActors == bNewCollideActors && bBlockActors == bNewBlockActors && bIgnoreEncroachers == bNewIgnoreEncroachers)
+        return;
+
+    if (bOldCollideActors && !bNewCollideActors) {
+        for (INT i = 0; i < Touching.Num();) {
+            if (Touching(i))
+                Touching(i)->EndTouch(this, 0);
+            else
+                i++;
+        }
+    }
+
+    // the components are in the hash only while the actor collides
+    const UBOOL bReattach = bCollideActors != bNewCollideActors;
+    if (bReattach)
+        for (INT i = 0; i < Components.Num(); i++)
+            if (UPrimitiveComponent* primitive = Cast<UPrimitiveComponent>(Components(i)))
+                primitive->ConditionalDetach();
+
+    bCollideActors = bNewCollideActors;
+    bBlockActors = bNewBlockActors;
+    bIgnoreEncroachers = bNewIgnoreEncroachers;
+    if (bReattach && !IsPendingKill() && !(ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
+        UpdateComponents();
+
+    if (bNewCollideActors && !bOldCollideActors)
+        FindTouchingActors();
+    eventCollisionChanged();
+    bNetDirty = 1;
+}

@@ -35,6 +35,21 @@ void ReleaseResourceAndFlush(FRenderResource* resource); // 8257a8b8
 void BeginFence(INT& fence); // 82445278
 void WaitForFence(INT& fence, DWORD pending = 0); // 824453a0
 
+// something the render thread may still use when the game lets go of it
+class FDeferredCleanupInterface {
+public:
+    virtual void FinishCleanup() = 0; // 0x00
+
+protected:
+    ~FDeferredCleanupInterface() = default;
+};
+// what is to be cleaned up when the render thread is past it
+struct FPendingCleanupObjects : TArray<FDeferredCleanupInterface*> {
+    ~FPendingCleanupObjects(); // 822184a0
+};
+extern FPendingCleanupObjects* GPendingCleanupObjects; // 82bfa394
+void BeginCleanup(FDeferredCleanupInterface* object);  // 82445500
+
 class FVertexBuffer : public FRenderResource {
 public:
     void* VertexBufferRHI = nullptr; // 0x14

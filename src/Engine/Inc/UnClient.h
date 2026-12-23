@@ -18,6 +18,7 @@ class UClient : public UObject, public FExec {
     void StaticConstructor();                 // 824a47e0
     void InitializeIntrinsicPropertyValues(); // 824a4978
     UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override { NOT_DECOMPILED(0x824a49b8); }
+    virtual UAudioDevice* GetAudioDevice() { return nullptr; } // 0xe0, 82790788
 };
 
 class UCodecMovieTheora : public UCodecMovie {

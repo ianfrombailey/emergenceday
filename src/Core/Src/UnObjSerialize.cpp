@@ -248,9 +248,9 @@ void UComponent::PreSerialize(FArchive& ar)
         return;
     }
 
-    // its archetype was not saved, or its class is no longer used
-    const auto deprecated = [this] { return ObjectArchetype->Class->HasAnyClassFlags(CLASS_Deprecated); };
-    if (ObjectArchetype != Class->GetDefaultObject() && !deprecated())
+    // its archetype was not saved, or its class asks for the one of the owner
+    const auto takesNew = [this] { return ObjectArchetype->Class->HasAnyClassFlags(CLASS_TakesNewArchetype); };
+    if (ObjectArchetype != Class->GetDefaultObject() && !takesNew())
         return;
     ar.Preload(TemplateOwnerClass);
     UComponent* source = ResolveSourceDefaultObject();
@@ -261,7 +261,7 @@ void UComponent::PreSerialize(FArchive& ar)
     if (source == ObjectArchetype)
         return;
     ar.Preload(source);
-    if (Class != source->Class && !deprecated())
+    if (Class != source->Class && !takesNew())
         return;
     MarkPackageDirty();
     SetArchetype(source, 1);

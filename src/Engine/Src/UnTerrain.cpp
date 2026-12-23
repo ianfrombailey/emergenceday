@@ -1,4 +1,5 @@
 #include "UnTerrain.h"
+#include "UnWorld.h"
 #include "UnLinker.h"
 #include "UnMisc.h"
 
@@ -20,7 +21,7 @@ FArchive& operator<<(FArchive& ar, FTerrainMaterial& resource)
 {
     if (ar.ArVer > 0x129)
         resource.Serialize(ar);
-    SerializeObject(ar, resource.Material) << resource.Mask;
+    SerializeObject(ar, resource.Terrain) << resource.Mask;
     if (ar.ArVer < 0x129) {
         FGuid id{};
         ar << id;
@@ -30,6 +31,73 @@ FArchive& operator<<(FArchive& ar, FTerrainMaterial& resource)
     else
         ar << resource.MaterialIds;
     return ar;
+}
+
+static const TArray<FTerrainWeightedMaterial>& Layers(const ATerrain* terrain)
+{
+    return reinterpret_cast<const TArray<FTerrainWeightedMaterial>&>(terrain->WeightedMaterials);
+}
+UMaterialInstance* FTerrainMaterial::GetLayerMaterial(INT layer) const
+{
+    const UTerrainMaterial* material = Layers(Terrain)(layer).Material;
+    return material ? material->Material : nullptr;
+}
+// the first layer that knows the parameter gives it
+UBOOL FTerrainMaterial::GetVectorValue(const FName& name, FLinearColor& value) const
+{
+    for (INT i = 0; i < Layers(Terrain).Num(); i++) {
+        UMaterialInstance* material = GetLayerMaterial(i);
+        if (!material)
+            material = GEngine->DefaultMaterial;
+        if (material && material->GetInstance(0)->GetVectorValue(name, value))
+            return 1;
+    }
+    return 0;
+}
+UBOOL FTerrainMaterial::GetScalarValue(const FName& name, FLOAT& value) const
+{
+    for (INT i = 0; i < Layers(Terrain).Num(); i++) {
+        const UMaterialInstance* material = GetLayerMaterial(i);
+        if (material && material->GetInstance(0)->GetScalarValue(name, value))
+            return 1;
+    }
+    return 0;
+}
+UBOOL FTerrainMaterial::GetTextureValue(const FName& name, const void*& value) const
+{
+    static const TCHAR weightMap[] = TEXT("TWeightMap");
+    const FString text = name.ToString();
+    if (const TCHAR* found = appStrstr(*text, weightMap)) {
+        const INT index = appAtoi(found + appStrlen(weightMap));
+        if (index < WeightMaps.Num() && WeightMaps(index) && WeightMaps(index)->Resource) {
+            value = WeightMaps(index)->Resource;
+            return 1;
+        }
+    }
+    for (INT i = 0; i < Layers(Terrain).Num(); i++) {
+        const UMaterialInstance* material = GetLayerMaterial(i);
+        const FMaterialInstance* instance = material ? material->GetInstance(0) : nullptr;
+        if (instance && instance->GetTextureValue(name, value))
+            return 1;
+    }
+    return 0;
+}
+FString FTerrainMaterial::GetFriendlyName() const
+{
+    FString names;
+    for (INT i = 0; i < Mask.NumBits; i++) {
+        if (!(Mask.BitMask & 1ull << i))
+            continue;
+        if (names.Len())
+            names += TEXT("+");
+        if (i >= Layers(Terrain).Num())
+            names += TEXT("***BADMATINDEX***");
+        else if (const UTerrainMaterial* material = Layers(Terrain)(i).Material)
+            names += *material->GetName();
+        else
+            names += TEXT("***NULLMAT***");
+    }
+    return Printf(TEXT("TerrainMaterialResource:%s"), *names);
 }
 
 FArchive& operator<<(FArchive& ar, FTerrainWeightedMaterial& material)

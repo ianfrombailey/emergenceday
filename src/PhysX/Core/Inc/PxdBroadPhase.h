@@ -3,8 +3,6 @@
 
 #include "PxdConstraint.h"
 
-class LowLevelShape;
-
 enum PxdEntityType
 {
     PXD_ENTITY_BOX = 1,
@@ -20,7 +18,7 @@ struct PxdBroadPhaseEntityDesc
     // the center or the shape is at 0c, only one of them is used.
     NxVec3 center;                      // 0c
     NxVec3 extents;                     // 18
-    LowLevelShape* shape = nullptr;
+    PxdHandle shape = 0;
 };
 
 struct PxdOverlap
@@ -69,12 +67,19 @@ protected:
 
 class PxdAtom;
 struct PxdAtomDesc;
+class PxdShape;
+class PxdShapeInstance;
+struct PxdShapeDesc;
 
 class PxdContextObject
 {
 public:
+    virtual PxdShape* CreateShape(const PxdShapeDesc& desc) = 0;                            // 00
+    virtual PxdShapeInstance* CreateShapeInstance(const PxdShapeDesc& desc) = 0;            // 04
     virtual PxdAtom* CreateAtom(const PxdAtomDesc& desc) = 0;                               // 08
     virtual PxdBroadPhaseEntity* CreateEntity(const PxdBroadPhaseEntityDesc& desc) = 0;     // 0c
+    virtual PxdShape* GetShape(PxdHandle handle) = 0;                                       // 20
+    virtual PxdShapeInstance* GetShapeInstance(PxdHandle handle) = 0;                       // 24
     virtual PxdAtom* GetAtom(PxdHandle handle) = 0;                                         // 28
     virtual PxdBroadPhaseEntity* GetEntity(PxdHandle handle) = 0;                           // 2c
     virtual PxdOverlapSource* GetOverlapSource() = 0;                                       // 48

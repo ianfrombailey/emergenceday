@@ -338,6 +338,28 @@ class UDistributionFloat : public UComponent
 {
     DECLARE_CLASS(UDistributionFloat, UComponent, UObject, 0x1, "Core", "Engine")
 
+    virtual FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) { return 0.f; } // 0xcc, 825147c0
+    virtual UBOOL CanBeBaked() const { return bCanBeBaked; } // 0xd0, 82472f00
+    UBOOL NeedsLoadForClient() const override { return !CanBeBaked() || IsTemplate(this, RF_ClassDefaultObject | RF_ArchetypeObject); } // 8254a590 and 8254a690
+    UBOOL NeedsLoadForServer() const override { return NeedsLoadForClient(); } // 8254a710
+    void PostEditChange(UProperty* property) override { bIsDirty = 1; } // 8254a720
+    // ---- the curve editor's view of the values: keys along the time, one sub curve for each component
+    virtual INT GetNumKeys() { return 0; } // 0x0 of the curve interface, 82790788
+    virtual INT GetNumSubCurves() { return 0; } // 0x4
+    virtual FLOAT GetKeyIn(INT key) { return 0.f; } // 0x8, 825147c0
+    virtual FLOAT GetKeyOut(INT sub, INT key) { return 0.f; } // 0xc
+    virtual FColor GetKeyColor(INT sub, INT key, FColor color) { return color; } // 0x10, 8240fd40
+    virtual FLOAT EvalSub(INT sub, FLOAT time) { return 0.f; } // 0x14
+    virtual BYTE GetKeyInterpMode(INT key) { return 0; } // 0x18
+    virtual void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) { arrive = leave = 0.f; } // 0x1c, 8251b700
+    virtual void GetInRange(FLOAT& minIn, FLOAT& maxIn) { minIn = maxIn = 0.f; } // 0x20, 8254a748
+    virtual void GetOutRange(FLOAT& minOut, FLOAT& maxOut) { minOut = maxOut = 0.f; } // 0x24, 8254a748
+    virtual INT CreateNewKey(FLOAT time) { return -1; } // 0x28, 822ba090
+    virtual void DeleteKey(INT key) {} // 0x2c
+    virtual INT SetKeyIn(INT key, FLOAT time) { return key; } // 0x30, 8247ef50. the key's new index
+    virtual void SetKeyOut(INT sub, INT key, FLOAT value) {} // 0x34
+    virtual void SetKeyInterpMode(INT key, BYTE mode) {} // 0x38
+    virtual void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) {} // 0x3c
     void Serialize(FArchive& ar) override;
     void* VfTable_FCurveEdInterface;
     BITFIELD bCanBeBaked : 1;
@@ -348,6 +370,29 @@ class UDistributionVector : public UComponent
 {
     DECLARE_CLASS(UDistributionVector, UComponent, UObject, 0x1, "Core", "Engine")
 
+    // lastExtreme picks the side of a distribution that only uses its extremes, 0 is random
+    virtual FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) { return FVector{}; } // 0xcc, 8254a730
+    virtual void GetRange(FVector& minOut, FVector& maxOut) { minOut = maxOut = FVector{}; } // 0xd0, 8254a760
+    virtual UBOOL CanBeBaked() const { return bCanBeBaked; } // 0xd4, 82472f00
+    UBOOL NeedsLoadForClient() const override { return !CanBeBaked() || IsTemplate(this, RF_ClassDefaultObject | RF_ArchetypeObject); } // 8254a590 and 8254a690
+    UBOOL NeedsLoadForServer() const override { return NeedsLoadForClient(); } // 8254a710
+    void PostEditChange(UProperty* property) override { bIsDirty = 1; } // 8254a720
+    virtual INT GetNumKeys() { return 0; } // 0x0 of the curve interface, 82790788
+    virtual INT GetNumSubCurves() { return 0; } // 0x4
+    virtual FLOAT GetKeyIn(INT key) { return 0.f; } // 0x8, 825147c0
+    virtual FLOAT GetKeyOut(INT sub, INT key) { return 0.f; } // 0xc
+    virtual FColor GetKeyColor(INT sub, INT key, FColor color) { return color; } // 0x10, 8240fd40
+    virtual FLOAT EvalSub(INT sub, FLOAT time) { return 0.f; } // 0x14
+    virtual BYTE GetKeyInterpMode(INT key) { return 0; } // 0x18
+    virtual void GetTangents(INT sub, INT key, FLOAT& arrive, FLOAT& leave) { arrive = leave = 0.f; } // 0x1c, 8251b700
+    virtual void GetInRange(FLOAT& minIn, FLOAT& maxIn) { minIn = maxIn = 0.f; } // 0x20, 8254a748
+    virtual void GetOutRange(FLOAT& minOut, FLOAT& maxOut) { minOut = maxOut = 0.f; } // 0x24, 8254a748
+    virtual INT CreateNewKey(FLOAT time) { return -1; } // 0x28, 822ba090
+    virtual void DeleteKey(INT key) {} // 0x2c
+    virtual INT SetKeyIn(INT key, FLOAT time) { return key; } // 0x30, 8247ef50. the key's new index
+    virtual void SetKeyOut(INT sub, INT key, FLOAT value) {} // 0x34
+    virtual void SetKeyInterpMode(INT key, BYTE mode) {} // 0x38
+    virtual void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) {} // 0x3c
     void Serialize(FArchive& ar) override;
     void* VfTable_FCurveEdInterface;
     BITFIELD bCanBeBaked : 1;

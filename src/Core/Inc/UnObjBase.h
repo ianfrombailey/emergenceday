@@ -74,7 +74,7 @@ enum ENativeConstructor { EC_NativeConstructor };
 template <class TSuper, class TClass> constexpr size_t SuperAlignment = alignof(TSuper);
 template <class TClass> constexpr size_t SuperAlignment<TClass, TClass> = alignof(void*);
 // AfterSuper takes no room. it keeps the members out of the unused bytes at the end of the super, script puts them after those.
-#define DECLARE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                              \
+#define DECLARE_BASE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                              \
 public:                                                                                                                \
     using Super = TSuper;                                                                                              \
     using ThisClass = TClass;                                                                                          \
@@ -91,6 +91,11 @@ private:                                                                        
                                                                                                                        \
 public:                                                                                                                \
     alignas(SuperAlignment<TSuper, TClass>) BYTE AfterSuper[0];
+
+// a class destroys itself while it still is what it was, so that its own clean up runs
+#define DECLARE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                              \
+    DECLARE_BASE_CLASS(TClass, TSuper, TWithin, TFlags, TPackage, TConfig)                                             \
+    ~TClass() override { ConditionalDestroy(); }
 
 #define IMPLEMENT_CLASS(TClass)                                                                                        \
     UClass* TClass::PrivateStaticClass;                                                                                \
@@ -122,10 +127,11 @@ enum EGotoState {
 };
 
 class FOutputDevice;
+template <class K, class V> struct TMap;
 extern FOutputDevice* GError; // 82bed1e8, stops the game
 
 class UObject {
-    DECLARE_CLASS(UObject, UObject, UObject, 0x101, "Core", "Engine")
+    DECLARE_BASE_CLASS(UObject, UObject, UObject, 0x101, "Core", "Engine")
 
     INT Index;               // 0x04, -1 until it is registered
     QWORD ObjectFlags;       // 0x08
@@ -144,6 +150,7 @@ class UObject {
     virtual UBOOL Slot00() const { return 1; }               // 0x00, 1 keeps an object from having a config file of its own
     virtual ~UObject();                                      // 0x08
     static void operator delete(void* memory) { appFree(memory); }
+    virtual void PreSave() {}                                // 0x14
     virtual void Modify(UBOOL alwaysMarkDirty = 0);          // 0x18
     virtual void PostLoad();                                 // 0x1c
     virtual void BeginDestroy();                             // 0x20
@@ -156,6 +163,7 @@ class UObject {
     virtual void PreEditChange(UProperty* property);         // 0x3c, 822a80b0
     virtual void PostEditChange(UProperty* property);        // 0x44, 822a82b0
     virtual void PostRename() {}                             // 0x48
+    virtual void PostDuplicate() {}                          // 0x4c
     virtual void Register();                                 // 0x50
     virtual void LanguageChange();                           // 0x54
     virtual UBOOL NeedsLoadForClient() const { return !(ObjectFlags & RF_NotForClient); } // 0x58
@@ -196,12 +204,20 @@ class UObject {
     // the class and the path. "None" for a null object.
     static FString GetFullName(const UObject* object);
     UObject* GetOutermost();
+    const UObject* GetOutermost() const { return const_cast<UObject*>(this)->GetOutermost(); }
     UBOOL IsA(const UClass* c) const;
 
     void MarkPackageDirty();
     static void ResetLoaders(UObject* outer);
     static void SetLanguage(const TCHAR* language);
-    static void FlushAsyncLoading();
+    static void FlushAsyncLoading(); // 8242aff8
+    // loads a package a little in each frame. the callback gets it when everything in it is ready.
+    using FAsyncCompletionCallback = void (*)(UObject* package, void* argument);
+    static void LoadPackageAsync(const FString& packageName, FAsyncCompletionCallback callback, void* argument); // 8242ac78
+    // -1 when the package is not on its way
+    static FLOAT GetAsyncLoadPercentage(const FString& packageName); // 8242af40
+    static UBOOL IsAsyncLoading();                                   // 82bfc5d8 is not 0
+    static void ProcessAsyncLoading(UBOOL useTimeLimit, FLOAT timeLimit); // 8242b090
     static void EndLoad();
     static void StaticInit();
     // registers the native classes made since the last call
@@ -253,8 +269,11 @@ class UObject {
     virtual UBOOL Rename(const TCHAR* newName = nullptr, UObject* newOuter = nullptr, DWORD flags = 0); // 0x68
     virtual UComponent* FindComponent(FName name, UBOOL recursive = 0); // 0x6c, 822a9618
     // one line about the object, for lists in the editor
+    virtual void StripData() {}                              // 0x78, lets go of what the console does not need
     virtual FString GetDesc();                               // 0x7c, 8236a258
+    virtual INT GetResourceSize() { return 0; }              // 0x90, in bytes
     void CollectComponents(TArray<UComponent*>& components, UBOOL directOnly = 0); // 822a98f0
+    void CollectComponents(TMap<FName, UComponent*>& components); // 822a9818
     // told when its config has been read again
     virtual void PostReloadConfig(UProperty* property) {} // 0x70
     void LoadConfig(UClass* c = nullptr, const TCHAR* file = nullptr, DWORD propagation = 0, UProperty* only = nullptr);
@@ -275,6 +294,12 @@ class UObject {
     static UObject* StaticConstructObject(UClass* c, UObject* outer, FName name = NAME_None, QWORD flags = 0,
         UObject* archetype = nullptr, FOutputDevice* error = GError, UObject* subobjectRoot = nullptr,
         FObjectInstancingGraph* graph = nullptr);
+
+    // a copy of an object and of all inside it, made in destOuter. gives the copy of root, which is source or an object inside it.
+    static UObject* StaticDuplicateObject(UObject* source, UObject* root, UObject* destOuter, const TCHAR* destName,
+        QWORD flagMask = ~0ull); // 822b60c0
+    // console commands about objects, like GET, SET and OBJ LIST. 0 when it is none of them.
+    static UBOOL StaticExec(const TCHAR* cmd, FOutputDevice& out);
 
     // enters the object in the table and the hashes. -1 takes the next free index.
     void AddObject(INT index);
@@ -625,3 +650,8 @@ T* Cast(UObject* object)
 
 // whether the object or one of its outers has one of the flags
 UBOOL IsTemplate(const UObject* object, QWORD flags);
+
+// the object of that path, null when it is not loaded
+UObject* StaticLoadObject(UClass* c, UObject* outer, const TCHAR* path);
+// the same for a class, which has to be base or a child of it
+UClass* StaticLoadClass(UClass* base, UObject* outer, const TCHAR* path);

@@ -1,5 +1,6 @@
 // the name table.
 #include "UnNames.h"
+#include "UnOutputDevice.h"
 
 TArray<FNameEntry*> FName::Names;
 FNameEntry* FName::NameHash[4096];
@@ -170,4 +171,18 @@ INT appAtoi(const TCHAR* text)
             value = 0x80000000ll;
     }
     return static_cast<INT>(negative ? -value : value > INT32_MAX ? INT32_MAX : value);
+}
+
+void FName::DisplayHash(FOutputDevice& out)
+{
+    INT bins = 0, count = 0, size = 0;
+    for (const FNameEntry* entry : NameHash) {
+        if (entry)
+            bins++;
+        for (; entry; entry = entry->HashNext) {
+            count++;
+            size += (appStrlen(entry->Name) + 7) * 2; // as the console allocates it
+        }
+    }
+    out.Logf(TEXT("Hash: %i names, %i/%i hash bins, Mem in bytes %i"), count, bins, 4096, size);
 }

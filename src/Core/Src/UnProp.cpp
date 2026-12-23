@@ -579,11 +579,20 @@ void UObjectProperty::ExportTextItem(FString& text, const BYTE* value, const BYT
 }
 
 // 822b44a0: on the console objects are loaded with the package they are in, so this only looks for them
-static UObject* StaticLoadObject(UClass* c, UObject* outer, const TCHAR* path)
+UObject* StaticLoadObject(UClass* c, UObject* outer, const TCHAR* path)
 {
     FString name(path);
     UObject::ResolveName(outer, name, 1, 1);
     return outer ? UObject::StaticFindObjectFast(c, outer, FName(*name), 0, 0, GIsAsyncLoading ? 0 : RF_AsyncLoading) : nullptr;
+}
+
+// 822b4598
+UClass* StaticLoadClass(UClass* base, UObject* outer, const TCHAR* path)
+{
+    UClass* found = static_cast<UClass*>(StaticLoadObject(UClass::StaticClass(), outer, path));
+    if (found && !found->IsChildOf(base))
+        appErrorf(*LocalizeError(TEXT("LoadClassMismatch")), *UObject::GetFullName(found), *UObject::GetFullName(base));
+    return found;
 }
 
 // 824336e0

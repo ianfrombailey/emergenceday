@@ -172,3 +172,57 @@ UBOOL AVehicle::ReachedBy(APawn* p, const FVector& testPosition, const FVector& 
     }
     return 0;
 }
+
+// moved by physics or a matinee, it pushes others
+static UBOOL IsPusher(const AActor* actor) { return actor->bCollideActors && (actor->Physics == PHYS_RigidBody || actor->Physics == PHYS_Interpolating); }
+
+static UBOOL IsStandingOn(const AActor* actor, const AActor* base)
+{
+    for (; actor; actor = actor->Base)
+        if (actor == base)
+            return 1;
+    return 0;
+}
+
+// the bounds of box against the primitives of shape
+static UBOOL OverlapsPrimitives(const AActor* shape, const AActor* box, FCheckResult& hit)
+{
+    if (!box->CollisionComponent)
+        return 0;
+    const FBoxSphereBounds bounds = box->CollisionComponent->Bounds;
+    for (INT i = 0; i < shape->Components.Num(); i++) {
+        UPrimitiveComponent* const primitive = Cast<UPrimitiveComponent>(shape->Components(i));
+        if (primitive && primitive->CollideActors && primitive->BlockNonZeroExtent && !primitive->PointCheck(hit, bounds.Origin, bounds.BoxExtent)) {
+            hit.Component = primitive;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// 823214f0: volumes and pushers are tested with their real shape, two others as upright cylinders
+UBOOL AActor::IsOverlapping(AActor* other, FCheckResult* hit)
+{
+    if ((IsBrush() && other->IsBrush()) || other == GWorld->GetWorldInfo() || other == this || (IsPusher(this) && IsPusher(other)))
+        return 0;
+    if (IsStandingOn(this, other) || IsStandingOn(other, this) || !bCollideActors || !other->bCollideActors)
+        return 0;
+
+    const UBOOL bThisIsShape = GetAVolume() || (!other->GetAVolume() && IsPusher(this));
+    if (bThisIsShape || other->GetAVolume() || IsPusher(other)) {
+        FCheckResult localHit;
+        return OverlapsPrimitives(bThisIsShape ? this : other, bThisIsShape ? other : this, hit ? *hit : localHit);
+    }
+
+    UCylinderComponent* const a = Cast<UCylinderComponent>(CollisionComponent);
+    UCylinderComponent* const b = Cast<UCylinderComponent>(other->CollisionComponent);
+    if (!a || !b)
+        return 0;
+    const FVector between = (Location + a->Translation) - (b->Translation + other->Location);
+    const FLOAT height = b->CollisionHeight + a->CollisionHeight, radius = b->CollisionRadius + a->CollisionRadius;
+    if (!(between.Z * between.Z < height * height) || !(between.Y * between.Y + between.X * between.X < radius * radius))
+        return 0;
+    if (hit)
+        hit->Component = b;
+    return 1;
+}

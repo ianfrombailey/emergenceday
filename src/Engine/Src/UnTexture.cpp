@@ -3,7 +3,13 @@
 #include "EngineEnums.h"
 #include "UnLightMap.h"
 #include "UnTextureLOD.h"
+#include "UnTextureResource.h"
+#include "UnCountMem.h"
+#include "UnLinker.h"
+#include "UnWorld.h"
+#include <algorithm>
 #include <cstring>
+#include <thread>
 #include "UnConfig.h"
 #include "UnMisc.h"
 #include "UnScript.h"
@@ -318,3 +324,432 @@ void UTextureFlipBook::execSetCurrentFrame(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     SetCurrentFrame(row, column);
 }
+
+// ---- the resource of a texture
+void UTexture::PreSave()
+{
+    if (!DeferCompression)
+        return;
+    Compress();
+    DeferCompression = 0;
+}
+
+void UTexture::PostLoad()
+{
+    Super::PostLoad();
+    RGBE = CompressionSettings == 5;
+    if (IsTemplate(this, RF_ClassDefaultObject | RF_ArchetypeObject))
+        return;
+    CachedCombinedLODBias = GTextureLODSettings.CalculateLODBias(this);
+    // the faces of a cube are read by the cube
+    if (Outer && Outer->IsA(UTextureCube::StaticClass()))
+        return;
+    UpdateResource();
+}
+
+static void BeginReleaseTexture(UTexture* texture)
+{
+    BeginReleaseResource(texture->Resource);
+    BeginFence(texture->Resource->ReleaseFence);
+    texture->bAsyncResourceReleaseHasBeenStarted = 1;
+}
+void UTexture::BeginDestroy()
+{
+    Super::BeginDestroy();
+    if (!UpdateStreamingStatus() && Resource)
+        BeginReleaseTexture(this);
+}
+UBOOL UTexture::IsReadyForFinishDestroy()
+{
+    if (UpdateStreamingStatus())
+        return 0;
+    if (!bAsyncResourceReleaseHasBeenStarted && Resource) {
+        BeginReleaseTexture(this);
+        return 0;
+    }
+    return !Resource || Resource->ReleaseFence == 0;
+}
+void UTexture::FinishDestroy()
+{
+    Super::FinishDestroy();
+    delete Resource;
+    Resource = nullptr;
+}
+
+void UTexture::PreEditChange(UProperty* property)
+{
+    Super::PreEditChange(property);
+    if (Resource)
+        ReleaseResource();
+}
+void UTexture::PostEditChange(UProperty* property)
+{
+    Super::PostEditChange(property);
+    static constexpr const TCHAR* compressionNames[] = { TEXT("RGBE"), TEXT("CompressionNoAlpha"), TEXT("CompressionNone"),
+        TEXT("CompressionNoMipmaps"), TEXT("CompressionFullDynamicRange"), TEXT("CompressionSettings") };
+    bool compress = !property;
+    if (property) {
+        const FString name = property->GetName();
+        for (const TCHAR* other : compressionNames)
+            compress |= appStricmp(*name, other) == 0;
+    }
+    if (compress) {
+        const UBOOL noneBefore = CompressionNone;
+        // these are small, a wait does not pay for them
+        if (LODGroup != 0 && LODGroup != 1 && LODGroup != 3)
+            DeferCompression = 0;
+        if (DeferCompression)
+            CompressionNone = 1;
+        Compress();
+        if (DeferCompression)
+            CompressionNone = noneBefore;
+    }
+    CachedCombinedLODBias = GTextureLODSettings.CalculateLODBias(this);
+    UpdateResource();
+}
+
+void UTexture::ReleaseResource()
+{
+    ReleaseResourceAndFlush(Resource);
+    delete Resource;
+    Resource = nullptr;
+}
+void UTexture::UpdateResource()
+{
+    if (Resource)
+        ReleaseResource();
+    if (HasAnyFlags(RF_ClassDefaultObject))
+        return;
+    Resource = CreateResource();
+    if (Resource)
+        BeginInitResource(Resource);
+}
+
+// ---- 2d
+void UTexture2D::BeginDestroy()
+{
+    Super::BeginDestroy();
+    CancelPendingMipChangeRequest();
+    UnlinkStreaming();
+}
+static const TCHAR* DeferredMark(const UTexture* texture) { return texture->DeferCompression ? TEXT("*") : TEXT(""); }
+FString UTexture2D::GetDesc() { return Printf(TEXT("%dx%d[%s%s]"), SizeX, SizeY, GPixelFormats[Format].Name, DeferredMark(this)); }
+INT UTexture2D::GetResourceSize()
+{
+    INT size = static_cast<INT>(FArchiveCountMem(this).GetMax());
+    for (INT i = 0; i < Mips.Num(); i++)
+        size += Mips(i).Data.GetBulkDataSize();
+    return size;
+}
+INT UTexture2D::GetSize(INT mipCount) const
+{
+    INT size = 0;
+    for (INT i = std::max(0, Mips.Num() - mipCount); i < Mips.Num(); i++)
+        size += Mips(i).Data.GetBulkDataSize();
+    return size;
+}
+void UTexture2D::UpdateResource()
+{
+    while (UpdateStreamingStatus())
+        std::this_thread::yield();
+    Super::UpdateResource();
+}
+
+// a texture without a picture yet, of one mip
+void UTexture2D::Init(INT sizeX, INT sizeY)
+{
+    if (Mips.Num()) {
+        INT fence = 0; // the render thread may still read the old ones
+        BeginFence(fence);
+        WaitForFence(fence);
+        Mips.Empty();
+    }
+    SizeX = sizeX;
+    SizeY = sizeY;
+    Format = PF_A8R8G8B8;
+    FTexture2DMipMap& mip = Mips.Add();
+    mip.SizeX = sizeX;
+    mip.SizeY = sizeY;
+    mip.Data.Lock();
+    mip.Data.Realloc(CalculateImageBytes(sizeX, sizeY, Format));
+    mip.Data.Unlock();
+}
+
+void UTexture2D::LinkStreaming()
+{
+    StreamableTexturesLink.Element = this;
+    StreamableTexturesLink.Next = GStreamableTextures;
+    StreamableTexturesLink.PrevLink = &GStreamableTextures;
+    if (GStreamableTextures)
+        GStreamableTextures->PrevLink = &StreamableTexturesLink.Next;
+    GStreamableTextures = &StreamableTexturesLink;
+    GNumStreamableTextures++;
+}
+void UTexture2D::UnlinkStreaming()
+{
+    FTextureLinkedListMirror& link = StreamableTexturesLink;
+    if (GNextStreamableTexture == &link)
+        GNextStreamableTexture = nullptr;
+    if (link.PrevLink)
+        GNumStreamableTextures--;
+    if (link.Next)
+        static_cast<FTextureLinkedListMirror*>(link.Next)->PrevLink = link.PrevLink;
+    if (link.PrevLink)
+        *static_cast<void**>(link.PrevLink) = link.Next;
+    link.Next = nullptr;
+    link.PrevLink = nullptr;
+}
+
+// a texture streams when its mips can be read from the file of its package later
+FTextureResource* UTexture2D::CreateResource()
+{
+    FString file;
+    bIsStreamable = 0;
+    if (bHasBeenLoadedFromPersistentArchive && GPackageFileCache->FindPackageFile(*GetOutermost()->GetName(), nullptr, file))
+        bIsStreamable = 1;
+    if (GEngine && !GEngine->bUseTextureStreaming)
+        bIsStreamable = 0;
+
+    // the mips of the tail share one block, so they come together
+    const INT tail = std::max(0, Mips.Num() - MipTailBaseIdx);
+    if (Mips.Num() == 0)
+        RequestedMips = 0;
+    else if (bIsStreamable && !NeverStream)
+        RequestedMips = std::max(std::min(Mips.Num(), 7), tail);
+    else
+        RequestedMips = std::max(1, std::max(std::min(Mips.Num() - CachedCombinedLODBias, 13), tail));
+    ResidentMips = RequestedMips;
+
+    UnlinkStreaming();
+    if (bIsStreamable)
+        LinkStreaming();
+    return RequestedMips > 0 ? new FTexture2DResource(this, RequestedMips, file) : nullptr;
+}
+
+UBOOL UTexture2D::UpdateStreamingStatus()
+{
+    if (ResidentMips == RequestedMips)
+        return 0;
+    if (PendingMipChangeRequestStatus.Value == 2) {
+        static_cast<FTexture2DResource*>(Resource)->BeginFinalizeMipCount();
+    } else if (PendingMipChangeRequestStatus.Value == 0) {
+        if (bHasCancelationPending) {
+            RequestedMips = ResidentMips;
+            bHasCancelationPending = 0;
+        } else {
+            ResidentMips = RequestedMips;
+        }
+        return 0;
+    }
+    return 1;
+}
+UBOOL UTexture2D::CancelPendingMipChangeRequest()
+{
+    if (!bHasCancelationPending && PendingMipChangeRequestStatus.Value > 1) {
+        bHasCancelationPending = 1;
+        static_cast<FTexture2DResource*>(Resource)->BeginCancelUpdate();
+    }
+    return bHasCancelationPending;
+}
+
+// ---- cube
+void UTextureCube::PostLoad()
+{
+    Validate();
+    Super::PostLoad();
+}
+void UTextureCube::PostEditChange(UProperty* property)
+{
+    Validate();
+    Super::PostEditChange(property);
+}
+FString UTextureCube::GetDesc()
+{
+    return Printf(TEXT("Cube: %dx%d [%s]%s"), SizeX, SizeY, GPixelFormats[Format].Name, DeferCompression ? TEXT("DC") : TEXT(""));
+}
+FTextureResource* UTextureCube::CreateResource()
+{
+    Validate();
+    return new FTextureCubeResource(this);
+}
+
+// all six faces must be there and be alike. a cube that is not valid is one black pixel.
+void UTextureCube::Validate()
+{
+    bIsCubemapValid = 0;
+    if (FacePosX && FaceNegX && FacePosY && FaceNegY && FacePosZ && FaceNegZ) {
+        Format = FacePosX->Format;
+        SizeX = FacePosX->SizeX;
+        SizeY = FacePosX->SizeY;
+        NumMips = FacePosX->Mips.Num();
+        bool alike = SizeX == SizeY && SizeX > 0;
+        for (INT i = 1; i < 6; i++) {
+            const UTexture2D* face = GetFace(i);
+            alike &= face->Format == Format && face->SizeX == SizeX && face->SizeY == SizeY && face->Mips.Num() == NumMips;
+        }
+        bIsCubemapValid = alike;
+    }
+    if (!bIsCubemapValid) {
+        SizeX = SizeY = NumMips = 1;
+        Format = PF_A8R8G8B8;
+        return;
+    }
+    NumMips = std::min(NumMips, 13);
+    for (INT i = 0; i < 6; i++) {
+        const UTexture2D* face = GetFace(i);
+        const INT count = face->Mips.Num();
+        NumMips = std::min(NumMips, count - GTextureLODSettings.CalculateLODBias(face));
+        if (NumMips > 0 && count - NumMips >= 0)
+            SizeX = std::min(SizeX, face->Mips(count - NumMips).SizeX);
+    }
+}
+
+// ---- flip book
+void UTextureFlipBook::UpdateScales()
+{
+    FrameTime = 1.f / FrameRate;
+    HorizontalScale = 1.f / static_cast<FLOAT>(HorizontalImages);
+    VerticalScale = 1.f / static_cast<FLOAT>(VerticalImages);
+    SetStartFrame();
+}
+void UTextureFlipBook::PostLoad()
+{
+    Super::PostLoad();
+    UpdateScales();
+    if (!bAutoPlay) {
+        bPaused = 1;
+        bStopped = 0;
+    }
+}
+void UTextureFlipBook::PostEditChange(UProperty* property)
+{
+    Super::PostEditChange(property);
+    UpdateScales();
+}
+FString UTextureFlipBook::GetDesc()
+{
+    return Printf(TEXT("%dx%d[%s%s] %dx%d"), SizeX, SizeY, GPixelFormats[Format].Name, DeferredMark(this), HorizontalImages, VerticalImages);
+}
+
+// ---- movie
+static bool IsPowerOfTwo(INT value) { return (value & (value - 1)) == 0; }
+
+// only sizes that are a power of two can repeat
+void UTextureMovie::ClampAddress()
+{
+    if (!IsPowerOfTwo(SizeX))
+        AddressX = TA_Clamp;
+    if (!IsPowerOfTwo(SizeY))
+        AddressY = TA_Clamp;
+}
+void UTextureMovie::InitDecoder()
+{
+    Format = Decoder->GetFormat();
+    const INT size = CalculateImageBytes(SizeX, SizeY, Format);
+    CurrentFrame.Empty(size);
+    CurrentFrame.AddZeroed(size);
+}
+void UTextureMovie::PostLoad()
+{
+    Super::PostLoad();
+    if (!HasAnyFlags(RF_ClassDefaultObject)) {
+        Decoder = static_cast<UCodecMovie*>(StaticConstructObject(DecoderClass, GObjTransientPkg));
+        UBOOL opened = 0;
+        if (Decoder && Linker && MovieStreamSource == MovieStream_File) {
+            opened = Decoder->Open(Linker->Filename, Data.BulkDataOffsetInFile, Data.GetBulkDataSize());
+        } else if (Decoder) {
+            void* movie = nullptr;
+            Data.GetCopy(&movie);
+            opened = Decoder->Open(movie, Data.GetBulkDataSize());
+        }
+        if (!opened) {
+            Decoder = static_cast<UCodecMovie*>(StaticConstructObject(UCodecMovieFallback::StaticClass(), GObjTransientPkg));
+            Decoder->Open(nullptr, 0);
+        }
+        SizeX = Decoder->GetSizeX();
+        SizeY = Decoder->GetSizeY();
+        InitDecoder();
+        Decoder->GetFrameData(CurrentFrame.GetData(), CurrentFrame.Num());
+        Decoder->GetFrame();
+        Stopped = !AutoPlay;
+    }
+    ClampAddress();
+}
+void UTextureMovie::FinishDestroy()
+{
+    if (!HasAnyFlags(RF_ClassDefaultObject))
+        Decoder->Close();
+    Super::FinishDestroy();
+}
+void UTextureMovie::PostEditChange(UProperty* property)
+{
+    Super::PostEditChange(property);
+    ClampAddress();
+}
+FString UTextureMovie::GetDesc()
+{
+    return Printf(TEXT("%dx%d [%s], %.1f sec"), SizeX, SizeY, GPixelFormats[Format].Name, static_cast<DOUBLE>(Decoder->GetDuration()));
+}
+void UTextureMovie::Play() { Paused = Stopped = 0; }
+void UTextureMovie::Pause() { Paused = 1; }
+void UTextureMovie::Stop()
+{
+    TimeIntoMovie = 0.f;
+    TimeSinceLastFrame = 0.f;
+    Stopped = 1;
+    Decoder->ResetStream();
+}
+// copies the picture to memory whose lines are stride bytes apart
+void UTextureMovie::GetFrame(void* dest, INT, DWORD stride)
+{
+    const FPixelFormatInfo& info = GPixelFormats[Format];
+    const DWORD line = static_cast<DWORD>(SizeX) / info.BlockSizeX * info.BlockBytes;
+    const DWORD lines = static_cast<DWORD>(SizeY) / info.BlockSizeY;
+    for (DWORD i = 0; i < lines; i++)
+        memcpy(static_cast<BYTE*>(dest) + i * stride, CurrentFrame.GetData() + i * line, line);
+}
+
+// ---- the movie that is shown when there is no decoder: one pixel that changes its color
+UBOOL UCodecMovieFallback::Open(void*, DWORD)
+{
+    PlaybackDuration = 1.f;
+    CurrentTime = 0.f;
+    return 1;
+}
+UBOOL UCodecMovieFallback::Open(const FString&, DWORD, DWORD) { return Open(nullptr, 0); }
+UBOOL UCodecMovieFallback::GetFrameData(void* dest, DWORD)
+{
+    CurrentTime += 1.f / GetFrameRate();
+    if (CurrentTime > PlaybackDuration)
+        return 0;
+    const FLOAT ratio = PlaybackDuration / CurrentTime;
+    const DWORD green = static_cast<BYTE>(static_cast<INT>((ratio - static_cast<FLOAT>(static_cast<INT>(ratio))) * 255.f));
+    const DWORD color = 0xffff0000 | green << 8;
+    memcpy(dest, &color, sizeof(color));
+    return 1;
+}
+
+// ---- render targets
+static INT LimitTargetSize(INT size, DWORD blockSize)
+{
+    return std::clamp(static_cast<INT>(static_cast<DWORD>(size) / blockSize * blockSize), 1, 2048);
+}
+void UTextureRenderTarget2D::PostEditChange(UProperty* property)
+{
+    SizeX = LimitTargetSize(SizeX, GPixelFormats[Format].BlockSizeX);
+    SizeY = LimitTargetSize(SizeY, GPixelFormats[Format].BlockSizeY);
+    Super::PostEditChange(property);
+}
+FString UTextureRenderTarget2D::GetDesc() { return Printf(TEXT("Render to Texture %dx%d[%s]"), SizeX, SizeY, GPixelFormats[Format].Name); }
+FTextureResource* UTextureRenderTarget2D::CreateResource() { return new FTextureRenderTarget2DResource(this); }
+
+void UTextureRenderTargetCube::PostEditChange(UProperty* property)
+{
+    SizeX = LimitTargetSize(SizeX, GPixelFormats[Format].BlockSizeX);
+    Super::PostEditChange(property);
+}
+FString UTextureRenderTargetCube::GetDesc()
+{
+    return Printf(TEXT("Render to Texture Cube %dx%d[%s]"), SizeX, SizeX, GPixelFormats[Format].Name);
+}
+FTextureResource* UTextureRenderTargetCube::CreateResource() { return new FTextureRenderTargetCubeResource(this); }

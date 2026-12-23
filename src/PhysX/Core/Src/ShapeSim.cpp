@@ -1,10 +1,11 @@
 #include "ShapeSim.h"
 
 #include "Body.h"
-#include "LowLevelShape.h"
 #include "CompoundShapeSim.h"
 #include "ContactPair.h"
+#include "NpShape.h"
 #include "PxdContact.h"
+#include "RaycastHit.h"
 #include "Scene.h"
 
 namespace
@@ -214,18 +215,84 @@ void ShapeSim::UpdateBodyBounds()
 // 829bcd20
 void ShapeSim::OnMassFrameChanged()
 {
-    if (!CollisionShape)
+    if (CollisionShape)
+        PxdShapeSetPose(CollisionShape, OwnerBody || Type != NX_SHAPE_PLANE ? GetInstancePose() : GetFixedPose());
+}
+
+PxdAtomPose ShapeSim::GetInstancePose() const
+{
+    const Pose local = OwnerBody ? Multiply(Inverse(OwnerBody->LocalMassPose), Local) : Local;
+    const Pose pose = Multiply(local, CollisionLocal);
+    return {pose.p, pose.q};
+}
+
+// the end of every type's constructor.
+void ShapeSim::CreateLowLevel(const PxdShapeDesc& desc)
+{
+    PhysicalShape = PxdShapeCreate(OwnerScene->LowLevel, desc);
+    if (PhysicalShape)
+        CreateInstance(GetInstancePose());
+}
+
+void ShapeSim::CreateInstance(const PxdAtomPose& pose)
+{
+    PxdShapeDesc instance;
+    instance.type = PXD_SHAPE_INSTANCE;
+    instance.atom = OwnerBody ? OwnerBody->LowLevelBody : 0;
+    instance.shape = PhysicalShape;
+    instance.pose = pose;
+    CollisionShape = PxdShapeCreate(OwnerScene->LowLevel, instance);
+}
+
+// 829bd298
+u32 ShapeSim::GetVisualizationColor() const { return IsTrigger() ? 0xffff00ff : 0xffffffff; }
+
+bool ShapeSim::VisualizeShape(NxDebugRenderable& renderable)
+{
+    if (!(Flags & NX_SF_VISUALIZATION))
+        return false;
+    VisualizeSkeleton(renderable);
+    return GNxSdkParameters[NX_VISUALIZE_COLLISION_SHAPES] != 0.0f;
+}
+
+// 829bd980
+void ShapeSim::VisualizeSkeleton(NxDebugRenderable& renderable)
+{
+    if (Skeleton && GNxSdkParameters[NX_VISUALIZE_COLLISION_SKELETONS] != 0.0f)
+        VisualizeCCDSkeleton(*Skeleton, renderable, GetWorldPose());
+}
+
+void ShapeSim::SetHit(NxRaycastHit& hit) const
+{
+    hit.shape = ApiShape;
+    hit.u = hit.v = 0.0f;
+    hit.faceID = hit.internalFaceID = 0;
+    hit.flags = NX_RAYCAST_SHAPE | NX_RAYCAST_IMPACT | NX_RAYCAST_DISTANCE;
+}
+
+void ShapeSim::SetHitMaterial(NxRaycastHit& hit, u32 hintFlags) const
+{
+    if (!(hintFlags & NX_RAYCAST_MATERIAL))
         return;
-    if (OwnerBody)
-        CollisionShape->SetPose(Multiply(Multiply(Inverse(OwnerBody->LocalMassPose), Local), CollisionLocal));
-    else if (Type != NX_SHAPE_PLANE)
-        CollisionShape->SetPose(Multiply(Local, CollisionLocal));
-    else
-        CollisionShape->SetPose(GetPlanePose(*this));
+    hit.flags |= NX_RAYCAST_MATERIAL;
+    hit.materialIndex = Material;
+}
+
+// 829be468, 829be960
+void ShapeSim::QueryWorldBounds(NxBounds3& bounds) const
+{
+    if (Prunable.Handle != NO_PRUNER_HANDLE)
+        NOT_DECOMPILED(0x829aac68);
+    NxBounds3 local{{NX_MAX_REAL, NX_MAX_REAL, NX_MAX_REAL}, {-NX_MAX_REAL, -NX_MAX_REAL, -NX_MAX_REAL}};
+    const NxMat34 pose = ApiBase->GetGlobalPose();
+    const_cast<ShapeSim*>(this)->GetLocalBounds(local);
+    const NxVec3 center = pose.Multiply((local.max + local.min) * 0.5f);
+    const NxVec3 extents = RotatedExtents(pose.M, (local.max - local.min) * 0.5f);
+    bounds = {center - extents, center + extents};
 }
 
 // 829bde98
-const NxMat34& ShapeSim::GetWorldPose()
+const NxMat34& ShapeSim::GetWorldPose() const
 {
     if (OwnerBody && OwnerBody->PoseStamp != WorldPoseStamp)
     {
@@ -337,11 +404,11 @@ void ShapeSim::ReleaseShape()
         if (OwnerBody)
             OwnerBody->SetRootShape(nullptr);
     }
-    for (LowLevelShape** shape : {&CollisionShape, &PhysicalShape})
+    for (PxdHandle* shape : {&CollisionShape, &PhysicalShape})
     {
         if (*shape)
-            (*shape)->Release();
-        *shape = nullptr;
+            PxdShapeRelease(*shape);
+        *shape = 0;
     }
     DeleteThis();
 }

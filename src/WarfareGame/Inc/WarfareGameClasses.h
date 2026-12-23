@@ -1667,6 +1667,7 @@ class UWarCamMod_ScreenShake : public UWarCameraModifier
 {
     DECLARE_CLASS(UWarCamMod_ScreenShake, UWarCameraModifier, UObject, 0x0, "WarfareGame", "Camera")
 
+    virtual void UpdateScreenShake(FLOAT deltaTime, FScreenShakeStruct& shake, FTPOV& outPOV); // 0xc8, 821af000
     TArray<FScreenShakeStruct> Shakes{NoInit};
     FScreenShakeStruct TestShake{NoInit};
     FLOAT TargetingAlpha;
@@ -1690,6 +1691,7 @@ class AGUDManager : public AActor
 {
     DECLARE_CLASS(AGUDManager, AActor, UObject, 0x4, "WarfareGame", "Game")
 
+    virtual void ChooseLineToPlay(FGUDEvent event, FGUDLine& line, class AActor*& speaker, class AWarPawn*& addressee, BYTE& action); // 0x288, 8220fb08
     FGUDEventProperties EventProperties[100]{NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit, NoInit};
     TArray<FGUDEvent> QueuedEvents{NoInit};
     BITFIELD bDebugGUDEvents : 1;
@@ -1708,6 +1710,7 @@ class ACoverLink_Dynamic : public ACoverLink
 {
     DECLARE_CLASS(ACoverLink_Dynamic, ACoverLink, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void UpdateCoverLink(); // 0x2d4, 82192f98
     BITFIELD bSkipPathUpdate : 1;
     BITFIELD bAddToPathNetwork : 1;
     BITFIELD bClearPaths : 1;
@@ -1784,6 +1787,7 @@ class AEmit_CameraBlood : public ASpawnedWarEmitter
 {
     DECLARE_CLASS(AEmit_CameraBlood, ASpawnedWarEmitter, UObject, 0x0, "WarfareGame", "Weapon")
 
+    virtual void UpdateLocation(FVector& camLoc, FRotator& camRot, FLOAT camFOVDeg); // 0x288, 821fb518
     FLOAT DistFromCamera;
     class AWarPlayerCamera* Cam;
 
@@ -1802,6 +1806,7 @@ class AHammerOfDawnBeamManagerBase : public AActor
 {
     DECLARE_CLASS(AHammerOfDawnBeamManagerBase, AActor, UObject, 0x1, "WarfareGame", "Engine")
 
+    virtual UBOOL IsAValidHODTarget(FVector& loc); // 0x288, 821fa400
     BITFIELD bEnabled : 1;
     FVector DirectionToDeathRayOriginNorm;
     BITFIELD bPlayerNotifiedOfDisabledStatus : 1;
@@ -1849,6 +1854,8 @@ class AKryllRepulsor : public AActor
 {
     DECLARE_CLASS(AKryllRepulsor, AActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void UpdateFearCost(); // 0x28c, 821f90e8
+    virtual UBOOL Encompasses(FVector testLoc); // 0x288, 821f9090
     FLOAT Radius;
     BITFIELD bEnabled : 1;
     class UDrawSphereComponent* SphereRenderComponent;
@@ -2370,6 +2377,7 @@ class AProj_Grenade : public AWarProjectile
 {
     DECLARE_CLASS(AProj_Grenade, AWarProjectile, UObject, 0x5, "WarfareGame", "Weapon")
 
+    virtual void RunPhysicsSimulationTilEnd(FLOAT grenadeLifeSpan); // 0x288, 821f1f88
     BITFIELD bPerformGravity : 1;
     BITFIELD bIsSimulating : 1;
     BITFIELD bHitPhysicsVolume : 1;
@@ -2445,6 +2453,8 @@ class USeqAct_AIFactory : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_AIFactory, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL CanSpawnAtLocation(FVector& chkLocation, FVector chkExtent, class AActor* spawnPointActor); // 82203188
+    virtual void NotifySpawnerDisabled(class AWarSpawner* spawner); // 0x12c, 82205088
     TArray<FName> InventoryTypeNames{NoInit};
     TArray<FAISpawnInfo> SpawnSets{NoInit};
     TArray<FAITypeInfo> SpawnInfo{NoInit};
@@ -2508,6 +2518,14 @@ class AWarPlayerCamera : public ACamera
 {
     DECLARE_CLASS(AWarPlayerCamera, ACamera, UObject, 0x0, "WarfareGame", "Camera")
 
+    void PreventCameraPenetration(class APawn* p, FVector& worstLocation, FVector& desiredLocation, FLOAT deltaTime, FLOAT& distBlockedPct, FLOAT cameraExtentScale, UBOOL bSingleRayOnly); // 821ae828
+    FLOAT AdjustFOVForViewport(FLOAT inHorizFOV, class APawn* cameraTargetPawn); // 821af3a8
+    FLOAT GetWarCamFOV(class APawn* cameraTargetPawn); // 821b1568
+    FVector GetEffectiveFocusLoc(FVector& camLoc, FVector& focusLoc, FVector& viewOffset); // 821aecc0
+    void EndTurn(); // 821b14f8
+    void AdjustToFocusPoint(class APawn* p, FLOAT deltaTime, FVector& camLoc, FRotator& camRot); // 821b07d8
+    void AdjustToFocusPointKeepingTargetInView(class APawn* p, FLOAT deltaTime, FVector& camLoc, FRotator& camRot, FVector& viewOffset); // 821b0ee8
+    void PlayerUpdateCameraNative(class APawn* p, FLOAT deltaTime, FTViewTarget& outVT); // 821af800
     BITFIELD bResetCameraInterpolation : 1;
     BITFIELD bUseForcedCamFOV : 1;
     BITFIELD bFocusPointSet : 1;
@@ -2587,6 +2605,7 @@ class USeqAct_ChapterComplete : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_ChapterComplete, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual UBOOL CanFire(); // 0x12c, 82208270
     BYTE ChapterCompleted;
 
     void execCanFire(FFrame& Stack, RESULT_DECL);
@@ -2679,6 +2698,8 @@ class USeqAct_DummyWeaponFire : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_DummyWeaponFire, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
 
+    void AlignWeaponMuzzleToActor(class AActor* alignTo, class AActor* aimAt); // 82205b80
+    void SpawnDummyWeapon(class AActor* originActor, class AActor* targetActor); // 82205df0
     INT ShotsToFire;
     BITFIELD bShootUntilStopped : 1;
     BITFIELD bStopped : 1;
@@ -3215,6 +3236,7 @@ class USeqEvt_Input : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvt_Input, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL CheckInputActivate(FName checkButtonName, BYTE checkButtonAction); // 82200888
     BYTE ButtonAction;
     TArray<FString> ButtonNames{NoInit};
     FName ButtonName{NoInit};
@@ -3297,6 +3319,7 @@ class ATurret : public AVehicle
 {
     DECLARE_CLASS(ATurret, AVehicle, UObject, 0x5, "WarfareGame", "Game")
 
+    virtual void UpdateDriver(FLOAT deltaTime); // 0x358, 821fae18
     class AController* Claim;
     TArray<class UClass*> DefaultInventory{NoInit};
     FRotator AimDir;
@@ -3839,6 +3862,7 @@ class UUIDataStore_WarfareGameResource : public UUIDataStore_GameResource
 {
     DECLARE_CLASS(UUIDataStore_WarfareGameResource, UUIDataStore_GameResource, UObject, 0xc, "WarfareGame", "Game")
 
+    UBOOL GetMapName(INT index, FString& name); // 82180188
     void* VfTable_IUIListElementCellProvider;
     TArray<FSceneButtons> ButtonsArray{NoInit};
     FScriptMap ButtonsMap{NoInit};
@@ -4341,6 +4365,7 @@ class UWarAnim_BlendPerBone : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UWarAnim_BlendPerBone, UAnimNodeBlendBase, UObject, 0x0, "WarfareGame", "Engine")
 
+    void SetMaskWeight(INT maskIndex, FLOAT desiredWeight, FLOAT blendTime); // 821a3ae8
     class AWarPawn* WarPawnOwner;
     TArray<FPerBoneMaskInfo> MaskList{NoInit};
     BYTE RotationBlendType;
@@ -4355,6 +4380,7 @@ class UWarAnim_Corpser_BlendClaw : public UAnimNodeBlendMultiBone
 {
     DECLARE_CLASS(UWarAnim_Corpser_BlendClaw, UAnimNodeBlendMultiBone, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual class UAnimNodeSequence* PlayAttackAnim(INT legIdx, FLOAT inTargetWeight, FName animSeqName); // 0x134, 8219b6f8
     TArray<FLOAT> TargetWeight{NoInit};
     TArray<FLOAT> BlendTimeToGo{NoInit};
     TArray<FLOAT> ChildBlendInTime{NoInit};
@@ -4384,6 +4410,7 @@ class UWarAnim_Mirror_Master : public UAnimNodeBlendBase
 {
     DECLARE_CLASS(UWarAnim_Mirror_Master, UAnimNodeBlendBase, UObject, 0x0, "WarfareGame", "Engine")
 
+    void MirrorBodyStanceNode(class UWarAnim_Slot* slotNode, UBOOL bBeginTransition, UBOOL bMirrorAnimation); // 8219a4f8
     FLOAT BlendInTime;
     FLOAT BlendOutTime;
     FLOAT BlendOutTimeToGo;
@@ -4458,6 +4485,8 @@ class UWarAnim_Slot : public UAnimNodeSlot
 {
     DECLARE_CLASS(UWarAnim_Slot, UAnimNodeSlot, UObject, 0x0, "WarfareGame", "Engine")
 
+    void AddToSynchGroup(FName groupName); // 821a26e0
+    void SetActorAnimEndNotification(UBOOL bNewStatus); // 821a2650
     BITFIELD bIsPlayingCustomAnim : 1;
     FLOAT PendingBlendOutTime;
     INT CustomChildIndex;
@@ -4551,6 +4580,12 @@ class UWarCameraMode : public UCameraMode
 {
     DECLARE_CLASS(UWarCameraMode, UCameraMode, UObject, 0x4, "WarfareGame", "Camera")
 
+    virtual FVector GetCameraOriginOffset(class APawn* targetPawn) { return {}; } // 0xd8, 8254a730
+    virtual UBOOL ShouldFollowTarget(class APawn* cameraTarget, FLOAT& pitchInterpSpeed, FLOAT& yawInterpSpeed, FLOAT& rollInterpSpeed); // 0xd4, 821b1708
+    virtual UBOOL LockedToViewTarget(class APawn* cameraTarget); // 0xd0, 821b1608
+    virtual UBOOL UseDirectLookMode(class APawn* cameraTarget); // 0xcc, 821b1688
+    virtual void GetBaseViewOffsets(class APawn* viewedPawn, BYTE viewportConfig, FLOAT deltaTime, FVector& out_Low, FVector& out_Mid, FVector& out_High); // 0xc8, 821b17c0
+    FVector GetViewOffset(class APawn* viewedPawn, FLOAT deltaTime, FRotator& viewRotation); // 821ae3f8
     FVector PawnRelativeOffset;
     FLOAT FOVAngle;
     FLOAT BlendTime;
@@ -4619,6 +4654,7 @@ class UWarCam_CoverTargeting : public UWarCam_Cover
 {
     DECLARE_CLASS(UWarCam_CoverTargeting, UWarCam_Cover, UObject, 0x4, "WarfareGame", "Camera")
 
+    FVector GetCameraOriginOffset(class APawn* targetPawn) override; // 0xd8, 821b2058
     FVector LeanOriginOffset;
     FVector LeanOriginOffsetLow;
 
@@ -4629,6 +4665,7 @@ class UWarCam_Turret : public UWarCameraMode
 {
     DECLARE_CLASS(UWarCam_Turret, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
 
+    void GetBaseViewOffsets(class APawn* viewedPawn, BYTE viewportConfig, FLOAT deltaTime, FVector& out_Low, FVector& out_Mid, FVector& out_High) override; // 0xc8, 821b1cc0
 
     void execGetBaseViewOffsets(FFrame& Stack, RESULT_DECL);
 };
@@ -4645,6 +4682,10 @@ class UWarCam_Vehicle : public UWarCameraMode
 {
     DECLARE_CLASS(UWarCam_Vehicle, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
 
+    UBOOL ShouldFollowTarget(class APawn* cameraTarget, FLOAT& pitchInterpSpeed, FLOAT& yawInterpSpeed, FLOAT& rollInterpSpeed) override; // 0xd4, 821b1728
+    UBOOL LockedToViewTarget(class APawn* cameraTarget) override; // 0xd0, 821b1618
+    UBOOL UseDirectLookMode(class APawn* cameraTarget) override; // 0xcc, 821b1698
+    void GetBaseViewOffsets(class APawn* viewedPawn, BYTE viewportConfig, FLOAT deltaTime, FVector& out_Low, FVector& out_Mid, FVector& out_High) override; // 0xc8, 821b1d58
 
     void execShouldFollowTarget(FFrame& Stack, RESULT_DECL);
     void execUseDirectLookMode(FFrame& Stack, RESULT_DECL);
@@ -4656,6 +4697,7 @@ class UWarCam_VehicleTurret : public UWarCameraMode
 {
     DECLARE_CLASS(UWarCam_VehicleTurret, UWarCameraMode, UObject, 0x4, "WarfareGame", "Camera")
 
+    void GetBaseViewOffsets(class APawn* viewedPawn, BYTE viewportConfig, FLOAT deltaTime, FVector& out_Low, FVector& out_Mid, FVector& out_High) override; // 0xc8, 821b1f08
 
     void execGetBaseViewOffsets(FFrame& Stack, RESULT_DECL);
 };
@@ -4672,6 +4714,7 @@ class UWarCamMod_CameraBone : public UWarCameraModifier
 {
     DECLARE_CLASS(UWarCamMod_CameraBone, UWarCameraModifier, UObject, 0x4, "WarfareGame", "Camera")
 
+    FRotator CalcDeltaRot(FRotator cameraRootRot, FRotator cameraBoneRot, FRotator pawnRot); // 821ae708
     FName CameraBoneName{NoInit};
     FName CameraBoneRootName{NoInit};
     class AWarPawn* Pawn;
@@ -4719,6 +4762,12 @@ class AWarCheckpointManager : public AActor
 {
     DECLARE_CLASS(AWarCheckpointManager, AActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual UBOOL MEMDEBUG_StreamNextChapter(); // 0x2a4, 821bab98
+    virtual UBOOL IsCheckpointInCurrentPMap(); // 0x2a0, 821ba838
+    virtual void ToggleCheckpointMethod() {} // 0x29c, 82482408
+    virtual UBOOL HasCheckpoint() { return 1; } // 0x298, 823e2388
+    virtual void DelayedLoadCheckpoint(class AWarPC* caller); // 0x294, 821b95b0
+    virtual UBOOL GenerateCheckpointData(); // 0x288, 821b8a18
     class AWarCheckpoint* CurrCheckpoint;
     TArray<BYTE> CheckpointData{NoInit};
     INT CheckpointVersion;
@@ -4758,6 +4807,27 @@ class UWarProfileSettings : public UOnlineProfileSettings
 {
     DECLARE_CLASS(UWarProfileSettings, UOnlineProfileSettings, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void DumpAchievementProgress(); // 0x164, 821fa0b0
+    virtual INT UpdateCoopChapter(INT chapter); // 0x160, 821f9fe0
+    virtual void ResetActiveReloadInARowCount(); // 0x15c, 821f9e08
+    virtual UBOOL IncrementActiveReloadInARowCount(); // 0x158, 821f9e80
+    virtual UBOOL IncrementActiveReloadCount(); // 0x154, 821f9f30
+    virtual UBOOL UpdateAroundTheWorld(INT mapContextId); // 0x150, 821f9d68
+    virtual UBOOL IncrementMixItUp(INT netGameType); // 0x14c, 821f9ca8
+    virtual void ResetCantTouchUs(); // 0x148, 821f9c90
+    virtual UBOOL IncrementCantTouchUs(); // 0x144, 821f9c08
+    virtual UBOOL UpdateSeriously(INT amount); // 0x140, 821f9b70
+    virtual UBOOL UpdateRankedStat100(INT rankedStat, INT amount); // 0x13c, 821f9af0
+    virtual UBOOL HasCompletedGame(); // 0x138, 821f9a50
+    virtual UBOOL HasCompletedAct(INT actNum, INT difficulty); // 0x134, 821f9920
+    virtual void UnlockChapterByDifficulty(INT chapterNum, INT difficulty); // 0x130, 821f98b0
+    virtual INT GetNumCycleMaps(); // 0x12c, 821f7ef8
+    virtual INT GetCycleMapIndex(INT cycleIdx); // 0x128, 821f7e58
+    virtual UBOOL IsChapterUnlocked(INT chapterNum); // 0x120, 821f7c50
+    virtual UBOOL ReallyUnlockChapter(INT chapterNum); // 0x11c, 821f7bd0
+    virtual UBOOL GetProfileSettingValueMappingIndex(INT profileSettingId, INT& valueIndex); // 0x118, 82184a70
+    virtual UBOOL GetProfileSettingMappings(INT profileSettingId, TArray<FIdToStringMapping>& values); // 0x114, 821849b8
+    virtual UBOOL GetCycleMap(INT cycleIdx, FString& mapName); // 0x124, 821f7cb8
 
     void execDumpAchievementProgress(FFrame& Stack, RESULT_DECL);
     void execUpdateCoopChapter(FFrame& Stack, RESULT_DECL);
@@ -4803,6 +4873,12 @@ class AWarDestructibleObject : public AActor
 {
     DECLARE_CLASS(AWarDestructibleObject, AActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void DamageSubObject(INT objIdx, INT damage, class AController* eventInstigator, class UClass* damType); // 0x29c, 821f7960
+    virtual void OneTimeInit(); // 0x298, 821f54a0
+    virtual void ApplyDamageMod(INT objIdx, INT modIdx, UBOOL bPartial, class AController* damageInstigator); // 0x294, 821f78a8
+    virtual void SetSubObjectStaticMesh(FDestructibleSubobject& subObj, class UStaticMesh* SM); // 0x290, 821f5640
+    virtual void SetupComponents(); // 0x28c, 821f5350
+    virtual void UnDestroy(); // 0x288, 821f5f30
     class USoundCue* AmbientSoundCue;
     class UAudioComponent* AmbientSoundComponent;
     BITFIELD bComponentsSetUp : 1;
@@ -4840,6 +4916,9 @@ class AWarGame : public AGameInfo
 {
     DECLARE_CLASS(AWarGame, AGameInfo, UObject, 0x5, "WarfareGame", "Game")
 
+    virtual UBOOL ProtectedByRepulsor(FVector testLocation); // 0x294, 821ee0b0
+    virtual void RegisterGameWithLive(); // 0x28c, 821ee140
+    virtual void LoadMultiPlayerSettings(const FString& gameTypeExtension); // 0x290, 821bd778
     INT MinPlayers;
     INT MinRankedPlayers;
     BYTE NumTeams;
@@ -4929,6 +5008,7 @@ class AWarHUD : public AHUD
 {
     DECLARE_CLASS(AWarHUD, AHUD, UObject, 0xc, "WarfareGame", "Game")
 
+    virtual FString RetrieveObjectiveString(const FString& tagName); // 0x288, 821f95c8
     BITFIELD bMinimalHUD : 1;
     BITFIELD bTaccomNoOrders : 1;
     BITFIELD bInMultiplayerMode : 1;
@@ -5080,6 +5160,8 @@ class AWarWeapon : public AWeapon
 {
     DECLARE_CLASS(AWarWeapon, AWeapon, UObject, 0x805, "WarfareGame", "Weapon")
 
+    virtual void GetActiveReloadValues(FLOAT& activeReloadStartTime, FLOAT& preReactionWindowDuration, FLOAT& superSweetSpotDuration, FLOAT& sweetSpotDuration); // 0x28c, 821f49c0
+    virtual void DetermineActiveReloadSuccessOrFailure(); // 0x288, 821f4a88
     FLOAT Range_Melee;
     FLOAT Range_Short;
     FLOAT Range_Medium;
@@ -5283,6 +5365,36 @@ class AWarPC : public AGamePlayerController
 {
     DECLARE_CLASS(AWarPC, AGamePlayerController, UObject, 0x804, "WarfareGame", "Pawn")
 
+    void ShowLoadingMovie(UBOOL bShowMovie, UBOOL bPauseAfterHide, FLOAT pauseDuration); // 821fb228
+    class AWarPawn* GetFrictionTarget(FLOAT maxDistance); // 821f5028
+    void MaintainEnemyList(); // 821f4cd8
+    void InitializeSplitscreen(); // 821f23b0
+    virtual void SetShowCreditsOnWarstartOpen(); // 0x3b8, 821fbbc0
+    void ClientProcessCheckpointLevels(const FString& checkpointPackageName, const FString& persistentLevelName, const FString& checkpointPathname); // 821fb3f8
+    virtual void GetChapterStrings(BYTE eChapter, FString& chapterName, FString& actName); // 0x3b4, 821f26f0
+    virtual void ConeHurt(class AWarPawn* targetPawn, FVector camLoc, FVector hitNormal, FLOAT aimError); // 0x3b0, 821f9520
+    virtual INT ChooseCameraAnim(TArray<FCameraAnimation>& anims); // 0x3ac, 821fb6b0
+    virtual void OnMenuLinkStatusChanged(UBOOL bHasLinkConnection); // 0x3a8, 821f8b78
+    virtual void OnMenuConnectionStatusChanged(BYTE connectionStatus); // 0x3a4, 821f8930
+    virtual void OnLoginChanged(BYTE newStatus); // 0x3a0, 821f82b8
+    virtual INT GetUIPlayerIndex(); // 0x39c, 821f5240
+    virtual void SetPostProcessValues(BYTE preset); // 0x398, 821f52b0
+    virtual void SetGamma(FLOAT gammaValue); // 0x394, 821f5298
+    virtual void Shot_360(); // 0x390, 821f2218
+    virtual void SetDifficultyLevelInsane_Worker(); // 0x38c, 821bd6a8
+    virtual void SetDifficultyLevelHardcore_Worker(); // 0x388, 821bd640
+    virtual void SetDifficultyLevelCasual_Worker(); // 0x384, 821bd5d8
+    virtual void TestIniReload(); // 0x380, 821bd710
+    virtual FString GetMaskedMacAddress(); // 0x37c, 821bdda0
+    virtual void InitWaterMark(); // 0x370, 821bdb60
+    virtual void GetFPS(const FString& pingpong); // 0x36c, 821bde48
+    virtual void GetPlayerLoc(); // 0x368, 821bddd8
+    virtual void AutomatedTesting_TouchActor(const FString& actorName, const FString& mapName); // 0x364, 821be158
+    virtual void DumpChapterpoint(); // 0x360, 821f9698
+    virtual void CleanupBeforeCheckpointOrTransitionNative(); // 0x35c, 821f8e88
+    virtual FString GetCurrMapName(); // 0x358, 821f8dd8
+    virtual void ZoomToMap(const FString& mapName); // 0x354, 821f8da0
+    class AActor* PickBestTargetByDot(FVector2D& outTargetDotDist, FLOAT& outBestDist, const FVector2D& FOVLimits, const FRotator& orientation, const FVector& origin, FLOAT maxRange); // 82190248
     TArray<FPostProcessInfo> PostProcessPresets{NoInit};
     TArray<FObjectiveInfo> Objectives{NoInit};
     class AActor* CameraLookAtFocusActor;
@@ -5524,6 +5636,7 @@ class UWarLeaderboardWriteBase : public UOnlineStatsWrite
 {
     DECLARE_CLASS(UWarLeaderboardWriteBase, UOnlineStatsWrite, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual void UpdateFromPRI(class AWarPRI* PRI); // 0xf0, 821fab98
 
     void execUpdateFromPRI(FFrame& Stack, RESULT_DECL);
 };
@@ -5541,6 +5654,7 @@ class AWarPointOfInterest : public AKeypoint
 {
     DECLARE_CLASS(AWarPointOfInterest, AKeypoint, UObject, 0x800, "WarfareGame", "Engine")
 
+    virtual FString RetrievePOIString(const FString& tagName); // 0x288, 821f9560
     BITFIELD bEnabled : 1;
     BITFIELD bForceLook : 1;
     BITFIELD bForceLookCheckLineOfSight : 1;
@@ -5685,6 +5799,7 @@ class AWarSpawner_EmergenceHole : public AWarSpawner
 {
     DECLARE_CLASS(AWarSpawner_EmergenceHole, AWarSpawner, UObject, 0x0, "WarfareGame", "Engine")
 
+    void ApplySourceMaterial(); // 821addf8
     BITFIELD bForceDirectLightMap : 1;
     BITFIELD bOverrideLightMapResolution : 1;
     BITFIELD bFastOpen : 1;
@@ -5832,6 +5947,7 @@ class UWarSpecialMove_MidLvlJumpOver : public UWarSpecialMove_BaseVariableFall
 {
     DECLARE_CLASS(UWarSpecialMove_MidLvlJumpOver, UWarSpecialMove_BaseVariableFall, UObject, 0x4, "WarfareGame", "Pawn")
 
+    virtual FVector GetIdealCameraOrigin(); // 0xd0, 82208f10
     TArray<FBodyStance> BSList_Jump{NoInit};
     TArray<FBodyStance> BSList_Fall{NoInit};
     TArray<FBodyStance> BSList_Land{NoInit};
@@ -5868,6 +5984,7 @@ class UWarSpecialMove_MantleOverGears : public UWarSpecialMove_MidLvlJumpOver
 {
     DECLARE_CLASS(UWarSpecialMove_MantleOverGears, UWarSpecialMove_MidLvlJumpOver, UObject, 0x4, "WarfareGame", "Pawn")
 
+    FVector GetIdealCameraOrigin() override; // 0xd0, 82208f50
     FLOAT LastRollTime;
     FLOAT SecondsBetweenRolls;
     FLOAT RollChance;
@@ -5881,6 +5998,7 @@ class UWarSpecialMove_MantleOverLocust : public UWarSpecialMove_MidLvlJumpOver
 {
     DECLARE_CLASS(UWarSpecialMove_MantleOverLocust, UWarSpecialMove_MidLvlJumpOver, UObject, 0x4, "WarfareGame", "Pawn")
 
+    FVector GetIdealCameraOrigin() override; // 0xd0, 82208fb8
     BITFIELD bForceMantleVariation : 1;
 
     void execGetIdealCameraOrigin(FFrame& Stack, RESULT_DECL);
@@ -5966,6 +6084,7 @@ class AWarSpectatorPoint : public ACameraActor
 {
     DECLARE_CLASS(AWarSpectatorPoint, ACameraActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    virtual FString RetrieveDisplayString(const FString& tagName); // 0x288, 821f9630
     FString DisplayText{NoInit};
     INT OrderIndex;
 
@@ -6041,6 +6160,15 @@ class AWarVehicle : public AWarVehicleBase
 {
     DECLARE_CLASS(AWarVehicle, AWarVehicleBase, UObject, 0x805, "WarfareGame", "Game")
 
+    virtual void ApplyMorphDamage(FVector hitLocation, INT damage); // 0x398, 82210a18
+    virtual void UpdateDamageMaterial(); // 0x394, 82210d18
+    virtual INT GetBarrelIndex(INT seatIndex); // 0x390, 82211920
+    virtual FVector GetSeatPivotPoint(INT seatIndex); // 0x38c, 82211870
+    virtual void ForceWeaponRotation(INT seatIndex, FRotator newRotation); // 0x388, 82211978
+    virtual INT SeatFiringMode(INT seatIndex, INT newFireMode, UBOOL bReadValue); // 0x384, 82210950
+    virtual INT SeatFlashCount(INT seatIndex, INT newCount, UBOOL bReadValue); // 0x380, 82210888
+    virtual FVector SeatFlashLocation(INT seatIndex, FVector newLoc, UBOOL bReadValue); // 0x37c, 822107b8
+    virtual FRotator SeatWeaponRotation(INT seatIndex, FRotator newRot, UBOOL bReadValue); // 0x378, 822106e8
     BITFIELD bDriverHoldsFlag : 1;
     BITFIELD bCanCarryFlag : 1;
     BITFIELD bTeamLocked : 1;
