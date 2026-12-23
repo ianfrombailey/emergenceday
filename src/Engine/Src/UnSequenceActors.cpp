@@ -527,7 +527,7 @@ static void StopSoundFor(APlayerController* player, USoundCue* sound, AActor* so
 }
 
 // 82200be0: the first wave found from the node down
-static USoundNodeWave* FindWave(USoundNode* first)
+USoundNodeWave* FindWave(USoundNode* first)
 {
     TArray<USoundNode*> nodes;
     nodes.AddItem(first);

@@ -2,13 +2,6 @@
 #include "WarfareGameClasses.h"
 #include "UnClass.h"
 
-void UWarAnim_Slot::execSetRootBoneAxisOption(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d2400); }
-void UWarAnim_Slot::execGetCustomAnimNodeSeq(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d2358); }
-void UWarAnim_Slot::execSetCustomAnim(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d21a0); }
-void UWarAnim_Slot::execStopCustomAnim(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d20e0); }
-void UWarAnim_Slot::execGetPlayedAnimation(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d2020); }
-void UWarAnim_Slot::execPlayCustomAnimByDuration(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d1db8); }
-void UWarAnim_Slot::execPlayCustomAnim(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d1ba0); }
 void UWarGameSettings::execSaveInvertLook(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821d9178); }
 void AWarGameSP::execResetActorChannel(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821cd8e0); }
 void AWarPC::execGetCurrentMovie(FFrame& Stack, RESULT_DECL) { NOT_DECOMPILED(0x821ca470); }

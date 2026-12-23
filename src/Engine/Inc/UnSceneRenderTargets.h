@@ -36,19 +36,51 @@ struct FRenderTargetsRHI {
     TRefCountPtr<FRHISurface> RenderTarget; // 0x2f88
     TRefCountPtr<FRHISurface> DepthStencil; // 0x2f98
     FViewportRHI Viewport{};                // 0x3058
+    FLOAT ViewportOffsetX = 0.f;            // in 0x288c, a part of a pixel. a new viewport clears it.
+    FLOAT ViewportOffsetY = 0.f;            // in 0x2894
+    INT ScissorRect[4]{};                   // 0x3070, left, top, right and bottom
+    UBOOL bScissorEnabled = 0;              // 0x2d40
 };
 extern FRenderTargetsRHI GRenderTargets;
 void RHISetRenderTarget(FRHISurface* surface); // 8222b068, sets the viewport to all of it
 void RHISetDepthStencil(FRHISurface* surface); // 8222b398
+// 8254ee20: both at once, with the direction of the depth. the textures of the last pass are taken off.
+void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& color, const FSurfaceRHIRef& depth);
+extern TRefCountPtr<FRHISurface> GBackBufferSurface; // 82becb9c
+void RHISetScissorRect(FCommandContextRHI* context, UBOOL bEnable, INT minX, INT minY, INT maxX, INT maxY); // 8254e8c8
 void RHISetViewport(const FViewportRHI& viewport); // 8222abf8
+extern INT GUseTiledRendering; // 82bb6bb8, the world is drawn in tiles with more samples
+// the world is drawn once into the depth and then with all samples, a tile at a time
+void RHIBeginTiledDepthPass();  // 8254f4c0
+void RHIBeginTiledRendering();  // 8254f680
+void RHIEndTiledRendering(const FTexture2DRHIRef& depthTexture, const FTexture2DRHIRef& colorTexture); // 8254f850
+void RHIRestoreTiledDepth(const FTexture2DRHIRef& depthTexture); // 8254f9e0, from the texture to the surface
+void RHIAddSampleOffset(); // moves the picture so that it fits the samples of the surface
 
 extern FCommandContextRHI* GDirect3DDevice; // 82becba0
+// what the scene is drawn into
+extern FSurfaceRHIRef GSceneColorSurface; // 82c0de54
+extern FSurfaceRHIRef GSceneDepthSurface; // 82c0de9c
+extern FSurfaceRHIRef GVelocitySurface;   // 82c0df50
+extern FSurfaceRHIRef GShadowDepthSurface;      // 82c0dec0
+extern FSurfaceRHIRef GSceneColorRawSurface;    // 82c0de78, the same memory as the scene color, copied without a change
+extern FSurfaceRHIRef GLightAttenuationSurface; // 82c0df2c, what the shadows leave of a light
 extern INT GCurrentColorExpBias; // 82bfa54c, of the target that is drawn to
+void RHISetViewport(DWORD minX, DWORD minY, DWORD maxX, DWORD maxY); // 8254e848, with all of the depth
+enum EClearFlags : DWORD { Clear_Color = 0xf, Clear_Depth = 0x10, Clear_Stencil = 0x20 };
+void RHIClear(FCommandContextRHI* context, DWORD flags, DWORD stencil, FLOAT depth, const FLinearColor& color); // 8222cc48
+// 8254f3d0: 1 is far for the depth
+void RHIClear(FCommandContextRHI* context, UBOOL bClearColor, const FLinearColor& color, UBOOL bClearDepth, FLOAT depth, UBOOL bClearStencil, DWORD stencil);
+void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable);
 extern INT GScreenWidth;  // 82bb6fec
 extern INT GScreenHeight; // 82bb6ff0
 
 void RHISetBlendState(FCommandContextRHI* context, const FRHIBlendState* state);           // 8254ed40
 void RHISetDepthState(FCommandContextRHI* context, const FRHIDepthState* state);           // 8254eb30
+void RHISetStencilState(FCommandContextRHI* context, const FRHIStencilState* state);       // 8254ebc8
+void RHIBeginHiStencilRecord(FCommandContextRHI* context); // 8254efd8, empties it
+void RHIBeginHiStencilPlayback(FCommandContextRHI* context);
+void RHIEndHiStencil(FCommandContextRHI* context);
 void RHISetRasterizerState(FCommandContextRHI* context, const FRHIRasterizerState* state); // 8254e7a0
 void RHISetSamplerState(FCommandContextRHI* context, FRHIPixelShader* shader, INT index, const FRHISamplerState* state, const FRHITexture* texture); // 8254e9e0
 void RHISetBoundShaderState(FCommandContextRHI* context, const FBoundShaderStateRHIRef& state); // 8254e948
@@ -57,10 +89,23 @@ void RHIDrawPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type, INT nu
 // the vertices are left out when they or the indices do not fit the buffer
 void RHIDrawIndexedPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type, INT minVertex, INT numVertices, INT numPrimitives, const void* indices,
                                INT indexStride, const void* vertices, INT vertexStride); // 8254f2b0
+void RHISetRasterizerStateImmediate(FCommandContextRHI* context, const FRasterizerStateInitializerRHI& initializer); // 8257bd98
+// from the streams that are set
+void RHIDrawPrimitive(FCommandContextRHI* context, EPrimitiveType type, INT firstVertex, INT numPrimitives);
+void RHIDrawIndexedPrimitive(FCommandContextRHI* context, const class FIndexBuffer* indices, EPrimitiveType type, INT firstIndex, INT numPrimitives);
+// four vertices for each particle, written into the command buffer
+void RHIDrawSprites(FCommandContextRHI* context, const struct FDynamicSpriteEmitterData& data, const TArray<struct FParticleOrder>* order);
+void RHIDrawSprites(FCommandContextRHI* context, const struct FDynamicSubUVEmitterData& data, const TArray<struct FParticleOrder>* order);
 // the value in all four parts of the register
 void SetPixelShaderValue(FCommandContextRHI* context, const FShaderParameter& parameter, FLOAT value);
 // also says that the texture was used now
 void SetTextureParameter(FCommandContextRHI* context, FRHIPixelShader* shader, const FShaderParameter& parameter, FTexture* texture);
+
+// 825b3940: a restored picture comes from the texture it was resolved to
+void BeginRenderingSceneColor(UBOOL bRestore);
+void FinishRenderingSceneColor(); // 825b3990, to the texture
+void BeginRenderingLightAttenuation();
+void FinishRenderingLightAttenuation(); // 825b3b88
 
 // a state that is made once for all who name the same values
 template<class RefType, auto Create, auto... Values>
@@ -88,6 +133,11 @@ template<ERasterizerFillMode Fill = FM_Solid, ERasterizerCullMode Cull = CM_None
 using TStaticRasterizerState = TStaticStateRHI<FRasterizerStateRHIRef, RHICreateRasterizerState, Fill, Cull>;
 template<UBOOL Write = 1, ECompareFunction Test = CF_LessEqual>
 using TStaticDepthState = TStaticStateRHI<FDepthStateRHIRef, RHICreateDepthState, Write, Test>;
+template<UBOOL Front = 0, ECompareFunction FrontTest = CF_Always, EStencilOp FrontFail = SO_Keep, EStencilOp FrontDepthFail = SO_Keep, EStencilOp FrontPass = SO_Keep,
+         UBOOL Back = 0, ECompareFunction BackTest = CF_Always, EStencilOp BackFail = SO_Keep, EStencilOp BackDepthFail = SO_Keep, EStencilOp BackPass = SO_Keep,
+         DWORD ReadMask = 0xffffffff, DWORD WriteMask = 0xffffffff, DWORD Ref = 0>
+using TStaticStencilState = TStaticStateRHI<FStencilStateRHIRef, RHICreateStencilState, Front, FrontTest, FrontFail, FrontDepthFail, FrontPass, Back, BackTest, BackFail,
+                                            BackDepthFail, BackPass, ReadMask, WriteMask, Ref>;
 template<EBlendOperation ColorOp = BO_Add, EBlendFactor ColorSource = BF_One, EBlendFactor ColorDest = BF_Zero, EBlendOperation AlphaOp = BO_Add,
          EBlendFactor AlphaSource = BF_One, EBlendFactor AlphaDest = BF_Zero, ECompareFunction AlphaTest = CF_Always, BYTE AlphaRef = 255>
 using TStaticBlendState =

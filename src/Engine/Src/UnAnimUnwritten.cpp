@@ -7,14 +7,11 @@
 #include "UnWorld.h"
 
 AWorldInfo* GetWorldInfo() { return GWorld->GetWorldInfo(); }
-UAudioComponent* CreateAudioComponent(USoundCue* cue, void* scene, AActor* owner, UBOOL bPlay, UBOOL bStopWhenOwnerDestroyed) { NOT_DECOMPILED(0x822e46e8); }
-void PlayAudioComponent(UAudioComponent* component) { NOT_DECOMPILED(0x822e5148); }
 void USkeletalMeshComponent::InitArticulated(UBOOL bFixed) { NOT_DECOMPILED(0x82416ed0); }
 void USkeletalMeshComponent::TermArticulated(void* scene) { NOT_DECOMPILED(0x82416fa0); }
 void USkeletalMeshComponent::InitClothSim(void* physScene) { NOT_DECOMPILED(0x82417600); }
 void* GetWorldPhysScene() { return GWorld->RBPhysScene; }
 UBOOL ReleaseCloth(void* cloth, INT sceneIndex, UBOOL bHardwareScene) { NOT_DECOMPILED(0x82579560); }
-void StopAudioComponent(UAudioComponent* component) { NOT_DECOMPILED(0x822e5258); }
 void MountFaceFXAnimSet(UFaceFXAsset* asset, UFaceFXAnimSet* animSet) { NOT_DECOMPILED(0x824ffe08); }
 void UPrimitiveComponent::UpdateBounds() { NOT_DECOMPILED(0x823fdb90); }
 void UPrimitiveComponent::SetTransformedToWorld() { NOT_DECOMPILED(0x823fef98); }
@@ -31,6 +28,5 @@ void BeginDetachFence(UPrimitiveComponent* component) { BeginFence(component->De
 UBOOL IsWorldInTick() { return GWorld->InTick; }
 INT GetWorldTickGroup() { return GWorld->TickGroup; }
 UBOOL IsLevelBusy(const UObject* level) { return static_cast<const ULevel*>(level)->Field164; }
-FSkeletalMeshObject* CreateSkeletalMeshObject(USkeletalMeshComponent* component, UBOOL bCPUSkinned) { NOT_DECOMPILED(0x8257da60); }
 const TArray<BYTE>& GetLODRequiredBones(const USkeletalMesh* mesh, INT lodIndex) { return LODModels(const_cast<USkeletalMesh*>(mesh))(lodIndex).RequiredBones; }
 FBox CalcGeomAABB(const FKAggregateGeom& geom, const FMatrix& bone, const FVector& scale) { NOT_DECOMPILED(0x82571168); }

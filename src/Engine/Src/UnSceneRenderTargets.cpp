@@ -1,12 +1,17 @@
 // surfaces the device draws to, the states it is given and copies between surfaces and textures.
 #include "UnSceneRenderTargets.h"
 
+#include "UnParticle.h"
+#include "UnParticleRender.h"
+
 #include "UnBatchedElements.h"
 #include "UnMisc.h"
 #include "UnTerrainRender.h"
 
 #include <algorithm>
 #include <cstring>
+
+extern UBOOL GIsTiledScreenshot; // 82bfa0b8
 
 FCommandContextRHI* GDirect3DDevice;
 FRenderTargetsRHI GRenderTargets;
@@ -101,7 +106,79 @@ void RHISetRenderTarget(FRHISurface* surface)
         GRenderTargets.Viewport = {0, 0, surface->SizeX, surface->SizeY, 0.f, 1.f};
 }
 void RHISetDepthStencil(FRHISurface* surface) { GRenderTargets.DepthStencil = surface; }
-void RHISetViewport(const FViewportRHI& viewport) { GRenderTargets.Viewport = viewport; }
+void RHISetViewport(const FViewportRHI& viewport)
+{
+    GRenderTargets.Viewport = viewport;
+    GRenderTargets.ViewportOffsetX = GRenderTargets.ViewportOffsetY = 0.f;
+}
+// the ways the picture can be split into tiles, the console uses two tiles with two samples for a pixel
+constexpr INT TilingMode = 1; // 82bb6b50
+INT GUseTiledRendering = 1;
+void RHIBeginTiledDepthPass() { NOT_PORTED(0x8254f4c0); }
+void RHIBeginTiledRendering() { NOT_PORTED(0x8254f680); }
+void RHIEndTiledRendering(const FTexture2DRHIRef&, const FTexture2DRHIRef&) { NOT_PORTED(0x8254f850); }
+void RHIRestoreTiledDepth(const FTexture2DRHIRef&) { NOT_PORTED(0x8254f9e0); }
+void RHIAddSampleOffset()
+{
+    if (!GUseTiledRendering)
+        return;
+    static constexpr FLOAT OffsetX[] = {-0.125f, -0.25f, -0.25f, -0.25f, 0.f}; // 82bb6b68
+    static constexpr FLOAT OffsetY[] = {-0.125f, 0.25f, 0.25f, 0.25f, 0.f};    // 82bb6b7c
+    GRenderTargets.ViewportOffsetX += OffsetX[TilingMode];
+    GRenderTargets.ViewportOffsetY += OffsetY[TilingMode];
+}
+TRefCountPtr<FRHISurface> GBackBufferSurface;
+FSurfaceRHIRef GSceneColorSurface, GSceneDepthSurface, GVelocitySurface, GShadowDepthSurface, GSceneColorRawSurface, GLightAttenuationSurface;
+void RHIClear(FCommandContextRHI*, DWORD, DWORD, FLOAT, const FLinearColor&) { NOT_PORTED(0x8222cc48); }
+// 8238a598: a channel as it is after the way through eight bits
+static FLOAT QuantizeChannel(FLOAT value)
+{
+    const FLOAT scaled = value * 255.f;
+    return scaled >= 255.f ? 1.f : scaled > 0.f ? static_cast<INT>(scaled) / 255.f : 0.f;
+}
+// 8254f3d0: the console clears the stencil to 0 whatever is asked for
+void RHIClear(FCommandContextRHI* context, UBOOL bClearColor, const FLinearColor& color, UBOOL bClearDepth, FLOAT depth, UBOOL bClearStencil, DWORD)
+{
+    const DWORD flags = (bClearColor ? DWORD(Clear_Color) : 0) | (bClearDepth ? DWORD(Clear_Depth) : 0) | (bClearStencil ? DWORD(Clear_Stencil) : 0);
+    RHIClear(context, flags, 0, GInvertZ ? 1.f - depth : depth,
+             {QuantizeChannel(color.R), QuantizeChannel(color.G), QuantizeChannel(color.B), QuantizeChannel(color.A)});
+}
+void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable) { context->ColorWriteMask = bEnable ? 0xf : 0; }
+// 8254e848
+void RHISetViewport(DWORD minX, DWORD minY, DWORD maxX, DWORD maxY)
+{
+    RHISetViewport({minX, minY, maxX - minX, maxY - minY, GInvertZ ? 1.f : 0.f, GInvertZ ? 0.f : 1.f});
+}
+// off in a tiled screenshot, the tiles do not know where they are in the picture
+void RHISetScissorRect(FCommandContextRHI*, UBOOL bEnable, INT minX, INT minY, INT maxX, INT maxY)
+{
+    GRenderTargets.bScissorEnabled = bEnable && !GIsTiledScreenshot;
+    if (GRenderTargets.bScissorEnabled) {
+        GRenderTargets.ScissorRect[0] = minX;
+        GRenderTargets.ScissorRect[1] = minY;
+        GRenderTargets.ScissorRect[2] = maxX;
+        GRenderTargets.ScissorRect[3] = maxY;
+    }
+}
+// 8254ee20
+void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& color, const FSurfaceRHIRef& depth)
+{
+    RHISetRenderTarget(color.Surface);
+    RHISetDepthStencil(depth.Surface);
+    if (color.Surface == GBackBufferSurface)
+        RHISetViewport({0, 0, static_cast<DWORD>(GScreenWidth), static_cast<DWORD>(GScreenHeight), 0.f, 1.f});
+    // only the depth in floating point is upside down
+    constexpr DWORD FormatDepthFloat = 0x1a220197;
+    GInvertZ = depth.Surface && depth.Surface->DeviceFormat == FormatDepthFloat;
+    if (GInvertZ) {
+        FViewportRHI viewport = GRenderTargets.Viewport;
+        std::swap(viewport.MinZ, viewport.MaxZ);
+        RHISetViewport(viewport);
+    }
+    for (auto& sampler : context->Samplers)
+        sampler.Texture = nullptr;
+    GCurrentColorExpBias = color.Parameters.ColorExpBias;
+}
 
 struct FDeviceRect {
     INT X1, Y1, X2, Y2;
@@ -304,6 +381,15 @@ void RHISetDepthState(FCommandContextRHI* context, const FRHIDepthState* state)
     context->DepthState.ZEnable = state->ZEnable && GRenderTargets.DepthStencil;
     context->DepthState.ZFunc = InvertCompare(state->ZFunc);
 }
+// 8254ebc8
+void RHIBeginHiStencilRecord(FCommandContextRHI* context) { context->HiStencil = FCommandContextRHI::HS_Record; }
+void RHIBeginHiStencilPlayback(FCommandContextRHI* context) { context->HiStencil = FCommandContextRHI::HS_Playback; }
+void RHIEndHiStencil(FCommandContextRHI* context) { context->HiStencil = FCommandContextRHI::HS_Off; }
+void RHISetStencilState(FCommandContextRHI* context, const FRHIStencilState* state)
+{
+    context->StencilState = *state;
+    context->StencilState.StencilEnable = state->StencilEnable && GRenderTargets.DepthStencil;
+}
 // 8254e7a0
 void RHISetRasterizerState(FCommandContextRHI* context, const FRHIRasterizerState* state)
 {
@@ -384,6 +470,42 @@ void RHIDrawIndexedPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type,
     std::memcpy(vertexDest, static_cast<const BYTE*>(vertices) + minVertex * vertexStride, numVertices * vertexStride);
     std::memcpy(indexDest, indices, count * indexStride);
 }
+// 8257bd98: the same registers as with a state object
+void RHISetRasterizerStateImmediate(FCommandContextRHI* context, const FRasterizerStateInitializerRHI& initializer)
+{
+    RHISetRasterizerState(context, RHICreateRasterizerState(initializer));
+}
+static void DeviceDrawVertices(FCommandContextRHI*, DWORD, INT, INT) { NOT_PORTED(0x8222da48); }
+static void DeviceDrawIndexedVertices(FCommandContextRHI*, const FIndexBuffer*, DWORD, INT, INT, INT) { NOT_PORTED(0x8222de50); }
+void RHIDrawPrimitive(FCommandContextRHI* context, EPrimitiveType type, INT firstVertex, INT numPrimitives)
+{
+    DeviceDrawVertices(context, GetDevicePrimitiveType(type), firstVertex, GetVertexCount(type, numPrimitives));
+}
+void RHIDrawIndexedPrimitive(FCommandContextRHI* context, const FIndexBuffer* indices, EPrimitiveType type, INT firstIndex, INT numPrimitives)
+{
+    DeviceDrawIndexedVertices(context, indices, GetDevicePrimitiveType(type), 0, firstIndex, GetVertexCount(type, numPrimitives));
+}
+// a part of 825c3f88
+template <class VertexType, class DataType>
+static void DrawSprites(FCommandContextRHI* context, const DataType& data, const TArray<FParticleOrder>* order)
+{
+    INT count = data.ActiveParticles;
+    if (data.MaxDrawCount >= 0 && data.MaxDrawCount < count)
+        count = data.MaxDrawCount;
+    if (count * 4 * static_cast<INT>(sizeof(VertexType)) > MaxImmediateBytes)
+        return;
+    if (void* dest = DeviceBeginVertices(context, GetDevicePrimitiveType(PT_QuadList), count * 4, sizeof(VertexType)))
+        data.FillVertices(static_cast<VertexType*>(dest), nullptr, order);
+}
+void RHIDrawSprites(FCommandContextRHI* context, const FDynamicSpriteEmitterData& data, const TArray<FParticleOrder>* order)
+{
+    DrawSprites<FParticleSpriteVertex>(context, data, order);
+}
+void RHIDrawSprites(FCommandContextRHI* context, const FDynamicSubUVEmitterData& data, const TArray<FParticleOrder>* order)
+{
+    DrawSprites<FParticleSpriteSubUVVertex>(context, data, order);
+}
+
 void SetPixelShaderValue(FCommandContextRHI* context, const FShaderParameter& parameter, FLOAT value)
 {
     if (!parameter.IsBound())

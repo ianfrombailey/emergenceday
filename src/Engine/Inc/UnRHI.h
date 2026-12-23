@@ -58,6 +58,21 @@ struct FRHIDepthState : FRHIResource {
     UBOOL ZWriteEnable = 0; // 0x08
     DWORD ZFunc = 0;        // 0x0c
 };
+struct FRHIStencilState : FRHIResource {
+    UBOOL StencilEnable = 0;      // 0x04
+    UBOOL TwoSidedEnable = 0;     // 0x08
+    DWORD StencilFunc = 0;        // 0x0c
+    DWORD StencilFail = 0;        // 0x10
+    DWORD StencilZFail = 0;       // 0x14
+    DWORD StencilPass = 0;        // 0x18
+    DWORD BackStencilFunc = 0;    // 0x1c
+    DWORD BackStencilFail = 0;    // 0x20
+    DWORD BackStencilZFail = 0;   // 0x24
+    DWORD BackStencilPass = 0;    // 0x28
+    DWORD StencilReadMask = 0;    // 0x2c, the register takes 8 bits
+    DWORD StencilWriteMask = 0;   // 0x30
+    DWORD StencilRef = 0;         // 0x34
+};
 struct FRHIRasterizerState : FRHIResource {
     DWORD FillMode = 0;             // 0x04
     DWORD CullMode = 0;             // 0x08
@@ -68,6 +83,7 @@ struct FRHIRasterizerState : FRHIResource {
 using FTextureRHIRef = TRefCountPtr<FRHITexture>;
 using FTexture2DRHIRef = TRefCountPtr<FRHITexture2D>;
 using FTextureCubeRHIRef = TRefCountPtr<FRHITextureCube>;
+using FStencilStateRHIRef = TRefCountPtr<FRHIStencilState>;
 using FSamplerStateRHIRef = TRefCountPtr<FRHISamplerState>;
 using FBlendStateRHIRef = TRefCountPtr<FRHIBlendState>;
 using FDepthStateRHIRef = TRefCountPtr<FRHIDepthState>;
@@ -125,6 +141,22 @@ struct FDepthStateInitializerRHI {
     UBOOL bEnableDepthWrite = 1;
     ECompareFunction DepthTest = CF_LessEqual;
 };
+enum EStencilOp { SO_Keep, SO_Zero, SO_Replace, SO_SaturatedIncrement, SO_SaturatedDecrement, SO_Invert, SO_Increment, SO_Decrement };
+struct FStencilStateInitializerRHI {
+    UBOOL bEnableFrontFaceStencil = 0;
+    ECompareFunction FrontFaceStencilTest = CF_Always;
+    EStencilOp FrontFaceStencilFailStencilOp = SO_Keep;
+    EStencilOp FrontFaceDepthFailStencilOp = SO_Keep;
+    EStencilOp FrontFacePassStencilOp = SO_Keep;
+    UBOOL bEnableBackFaceStencil = 0;
+    ECompareFunction BackFaceStencilTest = CF_Always;
+    EStencilOp BackFaceStencilFailStencilOp = SO_Keep;
+    EStencilOp BackFaceDepthFailStencilOp = SO_Keep;
+    EStencilOp BackFacePassStencilOp = SO_Keep;
+    DWORD StencilReadMask = 0xffffffff;
+    DWORD StencilWriteMask = 0xffffffff;
+    DWORD StencilRef = 0;
+};
 enum EBlendOperation { BO_Add, BO_Subtract, BO_Min, BO_Max };
 enum EBlendFactor {
     BF_Zero, BF_One, BF_SourceColor, BF_InverseSourceColor, BF_SourceAlpha, BF_InverseSourceAlpha,
@@ -153,6 +185,7 @@ void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip);
 FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializer& initializer);                  // 8257baa8
 FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& initializer);      // 8257bc38
 FDepthStateRHIRef RHICreateDepthState(const FDepthStateInitializerRHI& initializer);                    // 8257be88
+FStencilStateRHIRef RHICreateStencilState(const FStencilStateInitializerRHI& initializer);              // 8257bfb8
 FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& initializer);                    // 8257c178
 // where a mip lies in the memory of a texture
 void* RHIGetTexture2DMipAddress(FRHITexture2D* texture, DWORD mip);

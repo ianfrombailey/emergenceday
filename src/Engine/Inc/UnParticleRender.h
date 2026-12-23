@@ -1,6 +1,7 @@
 // how the particles reach the device: their vertices, vertex factories and the calls that draw them.
 #pragma once
 
+#include "UnHitProxies.h"
 #include "UnRHI.h"
 #include "UnMaterial.h"
 #include "UnMatrix.h"
@@ -54,16 +55,45 @@ public:
     void InitRHI() override;                                             // 825e0040
 };
 
+constexpr QWORD SHOW_Decals = QWORD(1) << 1;
+constexpr QWORD SHOW_DynamicShadows = QWORD(1) << 5;
+constexpr QWORD SHOW_PostProcess = QWORD(1) << 6;
 constexpr QWORD SHOW_Wireframe = QWORD(1) << 11;
+constexpr QWORD SHOW_Lit = QWORD(1) << 12; // without it the materials show their plain color
 constexpr QWORD SHOW_Lighting = QWORD(1) << 13;
 constexpr QWORD SHOW_Editor = QWORD(1) << 32;
 constexpr QWORD SHOW_Bounds = QWORD(1) << 37;
+constexpr QWORD SHOW_Fog = QWORD(1) << 43;
+constexpr QWORD SHOW_Translucency = QWORD(1) << 49;
+constexpr QWORD SHOW_HitProxies = QWORD(1) << 51;
+constexpr QWORD SHOW_ShadowFrustums = QWORD(1) << 52;
 constexpr QWORD SHOW_NavigationNodes = QWORD(1) << 57;
 constexpr QWORD SHOW_Particles = QWORD(1) << 58;
 
 // the settings of a frame and the point it is seen from
+class FRenderTarget;
+struct FSceneView;
 struct FSceneViewFamily {
+    TArray<FSceneView*> Views;        // 0x00
+    const FRenderTarget* RenderTarget = nullptr; // 0x0c
+    class FSceneInterface* Scene = nullptr;      // 0x10
+    TArray<TArray<FString>>* DynamicShadowStats = nullptr; // 0x24, rows of a table, only when it was asked for
+    UBOOL bResolveScene = 1;                               // 0x28
+    FLOAT CurrentTime;     // 0x1c
+    FLOAT CurrentRealTime; // 0x20
     QWORD ShowFlags; // 0x14
+};
+// deletes its views when it goes
+struct FSceneViewFamilyContext : FSceneViewFamily {
+    ~FSceneViewFamilyContext(); // 82545ba8
+};
+// what a view keeps from one frame to the next
+class FSceneViewStateInterface {
+public:
+    virtual ~FSceneViewStateInterface() = default; // 0x00
+};
+struct FSceneViewState : FSceneViewStateInterface {
+    FLOAT MotionBlurTimeScale; // 0x1a4
 };
 struct FSceneView {
     const FSceneViewFamily* Family; // 0x0
@@ -73,7 +103,33 @@ struct FSceneView {
     FMatrix ViewProjectionMatrix;   // 0x100
     FMatrix InvViewProjectionMatrix; // 0x140
     FVector ViewOrigin;             // 0x180
+    FLOAT NearClippingDistance;     // 0x1bc
+    FLOAT InvDeviceZToWorldZ[4];    // 0x1c0, what makes a distance of the depth in the picture
+    FLOAT SizeX, SizeY;             // 0x24
+    INT RenderTargetX, RenderTargetY; // 0x2c
     FLOAT ViewOriginW;              // 0x18c, 0 for a view without perspective
+    const FSceneViewState* State;   // 0x04
+    FMatrix PrevViewProjectionMatrix; // 0x510
+    FLOAT MotionBlurAmount;         // 0x550
+    FLOAT MotionBlurMaxVelocity;    // 0x554
+    FSynchronizedActorVisibilityHistory* ActorVisibilityHistory = nullptr; // 0x08
+    const UPostProcessChain* PostProcessChain = nullptr;            // 0x10
+    const FPostProcessSettings* PostProcessSettings = nullptr;      // 0x14
+    class FViewElementDrawer* Drawer = nullptr;                     // 0x18
+    FLOAT X = 0.f, Y = 0.f;                                         // 0x1c
+    FLinearColor BackgroundColor{};                                 // 0xc0
+    FLinearColor OverlayColor{};                                    // 0xd0
+    FLinearColor ColorScale{};                                      // 0xe0
+    TArray<const struct FPrimitiveSceneInfo*> HiddenPrimitives;     // 0xf0
+    FConvexVolume ViewFrustum;                                      // 0x190
+    UBOOL bHasNearClippingPlane = 0;                                // 0x1a8
+    FPlane NearClippingPlane{};                                     // 0x1ac
+
+    FSceneView() = default;
+    FSceneView(const FSceneViewFamily* family, FSceneViewStateInterface* state, FSynchronizedActorVisibilityHistory* visibility,
+        AActor* viewActor, const UPostProcessChain* chain, const FPostProcessSettings* settings, FViewElementDrawer* drawer, FLOAT x, FLOAT y,
+        FLOAT sizeX, FLOAT sizeY, const FMatrix& view, const FMatrix& projection, const FLinearColor& background, const FLinearColor& overlay,
+        const FLinearColor& colorScale, const TArray<const FPrimitiveSceneInfo*>& hidden); // 825453f0
 
     // 82545b08: before the division by w
     FPlane WorldToScreen(const FVector& point) const
@@ -106,7 +162,7 @@ struct FMeshElement {
     const void* DynamicIndexData = nullptr;             // 0x10, for sprites the TArray<FParticleOrder> or null
     DWORD DynamicIndexStride = 0;                       // 0x14
     const FMaterialInstance* MaterialInstance = nullptr; // 0x18
-    const void* LightCacheInterface = nullptr;          // 0x1c
+    const struct FLightCacheInterface* LightCacheInterface = nullptr; // 0x1c
     FMatrix LocalToWorld;                               // 0x20
     FMatrix WorldToLocal;                               // 0x60
     FMatrix PreviousLocalToWorld;                       // 0xa0
@@ -139,28 +195,149 @@ enum ELightInteractionType {
 struct FLightInteraction {
     INT Type = LIT_Uncached;                // 0x00
     const UTexture2D* ShadowTexture = nullptr; // 0x04
-    FVector2D ShadowCoordinateBias{};       // 0x08
-    FVector2D ShadowCoordinateScale{};      // 0x10
+    const class FVertexBuffer* ShadowVertexBuffer = nullptr; // 0x04 as well, for a shadow in the vertices
+    FVector2D ShadowCoordinateScale{};      // 0x08
+    FVector2D ShadowCoordinateBias{};       // 0x10
 };
 struct FLightSceneInfo;
 // the light that is baked for a mesh
 struct FLightCacheInterface {
     virtual FLightInteraction GetInteraction(const FLightSceneInfo* light) const = 0; // 0x00
+    virtual class FLightMap* GetLightMap() const { return nullptr; }                  // 0x04
 };
+struct FLightPrimitiveInteraction;
+struct FPrimitiveSceneInfo;
+struct FStaticMesh;
+struct FLightSceneDPGInfoInterface;
+struct FProjectedShadowInitializer;
 struct FLightSceneInfo {
+    explicit FLightSceneInfo(const class ULightComponent* component); // 825c17f0
+    virtual FLOAT GetRadius() const { return 0.f; } // 0x00, 0 when it has no end
+    virtual ~FLightSceneInfo() = default;           // 0x04
+    virtual UBOOL AffectsBounds(const FBoxSphereBounds& bounds) const { return 1; } // 0x08
+    virtual void DetachPrimitive(FPrimitiveSceneInfo* primitive) {} // 0x0c
+    virtual void AttachPrimitive(FPrimitiveSceneInfo* primitive) {} // 0x10
+    // how the shadow of a sphere is drawn, w is its radius. 0 when this light can not cast one.
+    virtual UBOOL GetProjectedShadowInitializer(const FPlane& subject, FProjectedShadowInitializer& initializer) const { return 0; } // 0x14
+    // the part of the target that the light can reach
+    virtual void SetScissorRect(FCommandContextRHI* context, const FSceneView& view) const {} // 0x18
+    virtual FLightSceneDPGInfoInterface* GetDPGInfo(DWORD depthPriorityGroup) { return nullptr; } // 0x1c, each kind of light has its own
+    const FLightSceneDPGInfoInterface* GetDPGInfo(DWORD depthPriorityGroup) const { return const_cast<FLightSceneInfo*>(this)->GetDPGInfo(depthPriorityGroup); } // 0x20
+    // the shaders that multiply the scene with the shadow color of this kind of light, and the bound states they are used with
+    virtual class FShadowProjectionPixelShader* GetModShadowProjectionPixelShader() const { return nullptr; }                   // 0x24
+    virtual class FBranchingShadowProjectionPixelShader* GetBranchingModShadowProjectionPixelShader() const { return nullptr; } // 0x28
+    virtual class FModShadowVolumePixelShader* GetModShadowVolumePixelShader() const { return nullptr; }                        // 0x2c
+    virtual const FBoundShaderStateRHIRef& GetModShadowProjectionBoundShaderState() const = 0;                                  // 0x30
+    // empty until it is used, there is one for each quality
+    FBoundShaderStateRHIRef& GetBranchingModShadowProjectionBoundShaderState() const; // 0x34, 8253c150
+    virtual const FBoundShaderStateRHIRef& GetModShadowVolumeBoundShaderState() const = 0; // 0x38
+
+    // the channels, the levels and the volumes of the light let it reach the primitive
+    UBOOL AffectsPrimitive(const FPrimitiveSceneInfo* primitive) const; // 825c1d10
+    // ends all its interactions
+    void Detach(); // 825c1c40
+
+    const class ULightComponent* LightComponent; // 0x10
     FGuid LightGuid;            // 0x14
     FGuid LightmapGuid;         // 0x24
+    FMatrix WorldToLight;       // 0x40
+    FMatrix LightToWorld;       // 0x80
     FVector Origin;             // 0xb0
-    BYTE bShowsInteractions;    // 0x114
+    FPlane Position;            // 0xc0, w is 0 for a direction
+    FLinearColor Color;         // 0xd0
+    DWORD LightingChannels;     // 0xe0
+    const class ULightEnvironmentComponent* LightEnvironment; // 0xe4
+    FLightPrimitiveInteraction* StaticPrimitiveList = nullptr;  // 0xe8
+    FLightPrimitiveInteraction* DynamicPrimitiveList = nullptr; // 0xec
+    INT NumShadowVolumeInteractions = 0;                        // 0xf0
+    INT Id = -1;                                                // 0xf4, in the scene
+    FVector LightFunctionScale;                                 // 0xf8
+    const FMaterialInstance* LightFunction = nullptr;           // 0x104
+    mutable FBoundShaderStateRHIRef LightFunctionBoundShaderState; // 0x108
+    // 0x110, in this order from the top bit
+    BITFIELD bProjectedShadows : 1; // what moves gets a projected shadow
+    BITFIELD bStaticLighting : 1;
+    BITFIELD bStaticShadowing : 1;
+    BITFIELD bCastDynamicShadow : 1;
+    BITFIELD bCastStaticShadow : 1;
+    BITFIELD bOnlyAffectSameAndSpecifiedLevels : 1;
+    BITFIELD bUseVolumes : 1;
+    BYTE LightType;             // 0x114
+    BYTE LightShadowMode;       // 0x115
+    BYTE ShadowTechnique;       // 0x116, see ShouldUseBranchingShadows
+    INT MinShadowResolution;    // 0x118
+    INT MaxShadowResolution;    // 0x11c
+    FName LevelName;            // 0x120
+    TArray<FName> OtherLevelsToAffect;            // 0x128
+    TArray<FConvexVolume> ExclusionConvexVolumes; // 0x134
+    TArray<FConvexVolume> InclusionConvexVolumes; // 0x140
+    FLinearColor ModShadowColor; // 0x14c
+    mutable FBoundShaderStateRHIRef ModShadowProjectionBoundShaderState;              // 0x15c
+    mutable FBoundShaderStateRHIRef BranchingModShadowProjectionBoundShaderStates[3]; // 0x164, 0x16c, 0x174
+    mutable FBoundShaderStateRHIRef ModShadowVolumeBoundShaderState;                  // 0x17c
 };
 // a light and a primitive that it reaches
 struct FLightPrimitiveInteraction {
-    const FLightSceneInfo* Light;                  // 0x04
-    const FLightPrimitiveInteraction* NextLight;   // 0x1c, of the same primitive
+    FLightPrimitiveInteraction(FLightSceneInfo* light, FPrimitiveSceneInfo* primitive, UBOOL bDynamic, UBOOL bLightMapped); // 825c3310
+    ~FLightPrimitiveInteraction(); // 825c3540
+    FLightPrimitiveInteraction(const FLightPrimitiveInteraction&) = delete;
+    FLightPrimitiveInteraction& operator=(const FLightPrimitiveInteraction&) = delete;
+    static void Create(FLightSceneInfo* light, FPrimitiveSceneInfo* primitive); // 825c31d0
+
+    INT LightId;                    // 0x00
+    FLightSceneInfo* Light;         // 0x04
+    FPrimitiveSceneInfo* Primitive; // 0x08
+    // 0x0c, in this order from the top bit
+    BITFIELD bCastShadow : 1;
+    BITFIELD bLightMapped : 1;
+    BITFIELD bProjectedShadow : 1;
+    BITFIELD bShadowVolume : 1;
+    FLightPrimitiveInteraction** PrevPrimitiveLink; // 0x10, what points to this in the list of the light
+    FLightPrimitiveInteraction* NextPrimitive;      // 0x14, of the same light
+    FLightPrimitiveInteraction** PrevLightLink;     // 0x18, what points to this in the list of the primitive
+    FLightPrimitiveInteraction* NextLight;          // 0x1c, of the same primitive
+
+    UBOOL CountsAsShadowVolume() const { return bShadowVolume && !bProjectedShadow; }
 };
-struct FPrimitiveSceneInfo {
+struct FPrimitiveSceneProxy;
+struct FPrimitiveSceneInfo final : FDeferredCleanupInterface {
+    FPrimitiveSceneInfo(class UPrimitiveComponent* component, FPrimitiveSceneProxy* proxy, class FScene* scene); // 825c3618
+    void FinishCleanup() override { delete this; } // 825c3b98
+    // takes it from its lights and shadow group and frees the proxy and the static meshes
+    void ReleaseSceneResources(); // 825c3a18
+
+    FScene* Scene;                               // 0x04
+    FPrimitiveSceneProxy* Proxy;                 // 0x08
+    const class UPrimitiveComponent* Component;  // 0x0c
+    const AActor* Owner;                         // 0x10
+    TArray<FStaticMesh*> StaticMeshes;           // 0x14
+    INT Id = -1;                                 // 0x20, in the scene
+    // 0x24, in this order from the top bit
+    BITFIELD bStatic : 1;                        // it never moves by itself
+    BITFIELD bCastDynamicShadow : 1;
+    BITFIELD bCastStaticShadow : 1;
+    BITFIELD bAcceptsLights : 1;
+    BITFIELD bAcceptsDynamicLights : 1;
+    BITFIELD bSelfContainedLighting : 1;
+    BITFIELD bUseAsOccluder : 1;
+    BITFIELD bAllowApproximateOcclusion : 1;
     FBoxSphereBounds Bounds;                     // 0x28
-    const FLightPrimitiveInteraction* LightList; // 0x64
+    TArray<TRefCountPtr<class HHitProxy>> HitProxies; // 0x44
+    INT HitProxyId = -1;                         // 0x50
+    DWORD LightingChannels;                      // 0x54
+    const class ULightEnvironmentComponent* LightEnvironment; // 0x58, null when it is off
+    FName LevelName;                             // 0x5c
+    FLightPrimitiveInteraction* LightList = nullptr; // 0x64
+    FLinearColor UpperSkyColor{0.f, 0.f, 0.f, 1.f}; // 0x68, of all sky lights that reach it
+    FLinearColor LowerSkyColor{0.f, 0.f, 0.f, 1.f}; // 0x78
+    FPrimitiveSceneInfo* ShadowParent;               // 0x88
+    FPrimitiveSceneInfo* FirstShadowChild = nullptr; // 0x8c
+    FPrimitiveSceneInfo* NextShadowChild = nullptr;  // 0x90
+};
+// takes the meshes of a primitive that never change
+struct FStaticPrimitiveDrawInterface {
+    virtual void SetHitProxy(HHitProxy* hitProxy) = 0; // 0x00
+    virtual void DrawMesh(const FMeshElement& mesh, FLOAT minDrawDistance, FLOAT maxDrawDistance) = 0; // 0x04
 };
 
 // in which passes a primitive takes part
@@ -175,13 +352,24 @@ struct FPrimitiveViewRelevance {
     BITFIELD bTranslucentRelevance : 1;
     BITFIELD bDistortionRelevance : 1;
     BITFIELD bUsesSceneColor : 1;
-    BITFIELD bUnused : 1;
+    BITFIELD bForceDirectionalLight : 1; // lights without a position reach it even when they are in its light map
 
     FPrimitiveViewRelevance()
         : bStaticRelevance(0), bDynamicRelevance(0), bDecalRelevance(0), bUnrealEdBackgroundDPG(0), bWorldDPG(0), bForegroundDPG(0),
-          bUnrealEdForegroundDPG(0), bTranslucentRelevance(0), bDistortionRelevance(0), bUsesSceneColor(0), bUnused(0)
+          bUnrealEdForegroundDPG(0), bTranslucentRelevance(0), bDistortionRelevance(0), bUsesSceneColor(0), bForceDirectionalLight(0)
     {
     }
+    UBOOL GetDPG(DWORD group) const
+    {
+        switch (group) {
+        case SDPG_UnrealEdBackground: return bUnrealEdBackgroundDPG;
+        case SDPG_World: return bWorldDPG;
+        case SDPG_Foreground: return bForegroundDPG;
+        case SDPG_UnrealEdForeground: return bUnrealEdForegroundDPG;
+        default: return 0;
+        }
+    }
+    UBOOL IsRelevant() const { return bStaticRelevance || bDynamicRelevance; }
     void SetDPG(INT group, UBOOL relevant) // 821a71f8
     {
         switch (group) {
@@ -222,11 +410,16 @@ struct FDecalInteraction {
 struct FPrimitiveSceneProxy {
     explicit FPrimitiveSceneProxy(const UPrimitiveComponent* component); // 823fca80
     virtual ~FPrimitiveSceneProxy();                                      // 0x00, 823fd0b8
+    virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* pdi) {} // 0x08
     virtual void DrawDynamicElements(struct FPrimitiveDrawInterface* pdi, const FSceneView* view, BYTE depthPriorityGroup) {} // 0x0c
     virtual void DrawDecalElements(FCommandContextRHI* context, struct FPrimitiveDrawInterface* opaquePDI,
                                    struct FPrimitiveDrawInterface* translucentPDI, const FSceneView* view, BYTE depthPriorityGroup,
                                    UBOOL bTranslucentReceiverPass) {} // 0x10
+    // the volumes that the light throws behind the primitive
+    virtual void DrawShadowVolumes(class FShadowVolumeDrawInterface* svdi, const FSceneView* view, const FLightSceneInfo* light, BYTE depthPriorityGroup) {} // 0x14
     virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* view) { return {}; } // 0x18
+    // comes before the primitive is drawn in a view
+    virtual void PreRenderView(const FSceneView* view, UBOOL bFirstView) {} // 0x1c
     virtual void GetLightRelevance(const FLightSceneInfo* light, UBOOL& bDynamic, UBOOL& bRelevant, UBOOL& bLightMapped) // 0x20
     {
         bDynamic = 1;
@@ -234,6 +427,7 @@ struct FPrimitiveSceneProxy {
         bLightMapped = 0;
     }
     virtual UBOOL CreateRenderThreadResources() { return 1; }  // 0x24
+    virtual void OnDetachLight(const FLightSceneInfo* light) {} // 0x28
     virtual DWORD GetMemoryFootprint() const = 0;              // 0x30
     virtual UBOOL ReleaseRenderThreadResources() { return 1; } // 0x38
     BYTE GetDepthPriorityGroup(const FSceneView* view) const;  // 82402bf0

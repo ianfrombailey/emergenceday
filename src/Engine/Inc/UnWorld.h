@@ -2,6 +2,7 @@
 #pragma once
 
 #include "EngineClasses.h"
+#include "EngineEnums.h"
 #include "UnModel.h"
 
 class ULightComponent;
@@ -40,6 +41,11 @@ enum ETraceFlags : DWORD {
 };
 
 FURL DefaultURL(const TCHAR* filename = nullptr); // 8242d688
+// an absolute travel keeps the player's own options, a partial one all options and a relative one the address too
+FURL ParseURL(const FURL* base, const TCHAR* text, ETravelType type); // 8242d748
+FString URLToString(const FURL& url, UBOOL bFullyQualified = 0);      // 8242e1e0
+UBOOL IsLocalInternalURL(const FURL& url);                            // 8242e440
+void InitURLDefaults();                                               // 8242d1d8
 // the options of an address are texts such as "Name=Value", their names do not care about case
 void AddURLOption(FURL& url, const TCHAR* option);                                                    // 8242e4b0
 UBOOL HasURLOption(const FURL& url, const TCHAR* option); // 8242e990
@@ -108,6 +114,7 @@ class ULevel : public ULevelBase {
     UBOOL bAreCrossLevelPathsMade = 0; // 0x17c
     UBOOL bAreSequencesStarted = 0;    // 0x180
     UBOOL bIsActorListSorted = 0;      // 0x184
+    INT NumActorsUpdated = 0;          // 0x188, how far the components of the actors are
     UBOOL bIsPhysicsMade = 0;          // 0x18c
     UBOOL bAreBodiesMade = 0;          // 0x190
     INT NumActorsWithBodies = 0;       // 0x194, how far that is
@@ -136,6 +143,7 @@ struct FMemStack;
 class FPrimitiveHashBase {
 public:
     virtual ~FPrimitiveHashBase() = default;
+    virtual void Tick() = 0;                                          // 0x04
     virtual void AddPrimitive(UPrimitiveComponent* primitive) = 0;    // 0x08
     virtual void RemovePrimitive(UPrimitiveComponent* primitive) = 0; // 0x0c
     // the list of what a trace hits, it lives in mem
@@ -143,8 +151,13 @@ public:
         AActor* source, ULightComponent* light) = 0; // 0x10
     // the list of what a box at location is in, it lives in mem
     virtual FCheckResult* ActorPointCheck(FMemStack& mem, const FVector& location, const FVector& extent, DWORD traceFlags) = 0; // 0x14
+    // the actors whose collision, or whose location without the overlap check, is within radius
+    virtual FCheckResult* ActorRadiusCheck(FMemStack& mem, const FVector& location, FLOAT radius, UBOOL bUseOverlapCheck) = 0; // 0x18
     // what an actor would touch with its collision at location
     virtual FCheckResult* ActorEncroachmentCheck(FMemStack& mem, AActor* actor, FVector location, FRotator rotation, DWORD traceFlags) = 0; // 0x1c
+    // the actors a sphere overlaps, those of the owner are left out
+    virtual FCheckResult* ActorOverlapCheck(FMemStack& mem, AActor* owner, const FVector& location, FLOAT radius) = 0; // 0x20
+    virtual UBOOL Exec(const TCHAR* cmd, class FOutputDevice& ar) = 0; // 0x2c
 };
 
 struct FLevelViewportInfo {
@@ -157,11 +170,17 @@ struct FLevelViewportInfo {
 class FNetworkNotify {
 public:
     virtual ~FNetworkNotify() = default;
+    // whether a new player may come in: 0 is no, 1 is yes and 2 is not now
+    virtual INT NotifyAcceptingConnection() { return 0; } // 0x00
+    virtual void NotifyAcceptedConnection(class UNetConnection* connection) {} // 0x04, 82482408
     // whether a channel that the other end opens is wanted
     virtual UBOOL NotifyAcceptingChannel(class UChannel* channel) { return 1; } // 0x08
     virtual class UWorld* NotifyGetWorld() { return nullptr; }                   // 0x0c
     virtual void NotifyReceivedText(class UNetConnection* connection, const TCHAR* text) {} // 0x10
     virtual UBOOL NotifySendingFile(class UNetConnection* connection, FGuid guid) { return 0; } // 0x14
+    // a file from the other end is there, or error says why it is not
+    virtual void NotifyReceivedFile(class UNetConnection* connection, INT packageIndex, const TCHAR* error, UBOOL bSkipped) {} // 0x18
+    virtual void NotifyProgress(const TCHAR* title, const TCHAR* message, FLOAT seconds) {}    // 0x1c
 };
 
 DWORD GetTypeHash(const ULightComponent* light);
@@ -193,7 +212,10 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL bShowPointChecks;             // 0x154
     void* RBPhysScene;                  // 0x158, the scene of the rigid bodies
     FLOAT TimeSinceGarbageCollection;   // 0x160
-    UObject* PersistentFaceFXAnimSet;   // 0x164
+    UDecalManager* DecalManager;        // 0x164
+    UBOOL bIsInitialized = 0;           // 0x168, the search trees and the scene are there
+    TArray<TArray<FString>> DynamicShadowStats;    // 0x16c, rows of a table
+    UBOOL bGatherDynamicShadowStatsSnapshot = 0;   // 0x178, the next frame fills the table
     TDynamicSet<ULightComponent*> LightComponents; // 0x17c, the enabled lights in the scene
     INT AllowLevelLoadOverride = 0;     // 0x18c, above 0 allows loading and under 0 forbids it, whatever else is going on
     UBOOL bDelaySequenceStart = 0;      // 0x190, new levels do not start their sequences while a checkpoint is loaded
@@ -203,6 +225,22 @@ class UWorld : public UObject, public FNetworkNotify {
     void StaticConstructor();              // 82373030
     void Serialize(FArchive& ar) override; // 82373150
     void PostLoad() override;              // 823733a0
+    void FinishDestroy() override;         // 823732e8
+
+    static void CreateNew();                    // 82373738
+    void Init();                                // 82373430
+    void UpdateComponents(UBOOL bCurrentLevelOnly); // 82373ca0
+    UBOOL Exec(const TCHAR* cmd, class FOutputDevice& ar); // 823759a8
+    void SetGameInfo(const FURL& url);          // 82375b40
+    void BeginPlay(const FURL& url, UBOOL bResetTime = 1); // 82375e40
+    void TermWorldRBPhys();                     // 824816a8
+    void Tick(INT tickType, FLOAT deltaTime);   // 823ceab8
+    void CleanupWorld(UBOOL bSessionEnded = 1); // 82376468
+    FLOAT GetRBGravityZ() const;                // 82376b90
+    void WelcomePlayer(UNetConnection* connection); // 82376cc8
+    // 0 while the package is still being loaded
+    UBOOL VerifyPackageInfo(struct FPackageInfo& info); // 82376e68
+    UBOOL Listen(FURL url, FString& error);     // 82378190
 
     // the first actor of the level that always stays
     AWorldInfo* GetWorldInfo() const { return static_cast<AWorldInfo*>(PersistentLevel->Actors(0)); }
@@ -247,6 +285,8 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL FindSpot(const FVector& extent, FVector& location); // 8239dc90
     // moves an actor by delta and turns it, as far as it can. true when it could move at all
     UBOOL MoveActor(AActor* actor, const FVector& delta, const FRotator& newRotation, DWORD moveFlags, FCheckResult& hit); // 8239e3f8
+    INT NotifyAcceptingConnection() override;                                          // 82376be8
+    void NotifyProgress(const TCHAR* title, const TCHAR* message, FLOAT seconds) override; // 82373c88
     UBOOL NotifyAcceptingChannel(UChannel* channel) override;                          // 82376c68
     UWorld* NotifyGetWorld() override { return this; }                                 // 8237a4e0
     void NotifyReceivedText(UNetConnection* connection, const TCHAR* text) override;   // 82377410
@@ -271,6 +311,11 @@ class UWorld : public UObject, public FNetworkNotify {
     AActor* SpawnActor(UClass* actorClass, FName name, const FVector& location, const FRotator& rotation, AActor* templ = nullptr,
         UBOOL bNoCollisionFail = 0, UBOOL bRemoteOwned = 0, AActor* owner = nullptr, APawn* instigator = nullptr, UBOOL bNoFail = 0); // 8239c928
 };
+
+// the change to another world while the connections stay
+UBOOL StartSeamlessTravel(const FURL& url); // 82378480
+void TickSeamlessTravel();                  // 82378650
+void CancelSeamlessTravel();
 
 // what the collector is told before and after it runs
 void PrepareLevelsForCollection(); // 82374e28

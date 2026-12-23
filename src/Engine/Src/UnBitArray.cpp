@@ -16,6 +16,19 @@ FBitArray& FBitArray::operator=(const FBitArray& other)
     }
     return *this;
 }
+void FBitArray::Init(UBOOL value, INT count)
+{
+    appFree(Words);
+    Words = nullptr;
+    NumBits = MaxBits = count;
+    if (!count)
+        return;
+    Words = static_cast<DWORD*>(appMalloc(GetNumBytes(count)));
+    memset(Words, value ? 0xff : 0, GetNumBytes(count));
+    // the bits after the last one stay clear for the iterator
+    if (value && (count & 31))
+        Words[count / 32] = (1u << (count & 31)) - 1;
+}
 INT FBitArray::AddSetBit()
 {
     const INT index = NumBits++;
@@ -30,4 +43,22 @@ void FBitArray::Realloc()
 {
     if (Words || MaxBits)
         Words = static_cast<DWORD*>(appRealloc(Words, GetNumBytes(MaxBits)));
+}
+
+// 82493fe8
+FSetBitIterator::FSetBitIterator(const FBitArray& array) : Words(array.Words), NumWords((array.NumBits + 31) / 32)
+{
+    // AddSetBit keeps the bits after the last one clear
+    if (NumWords)
+        Remaining = Words[0];
+    FindNext();
+}
+void FSetBitIterator::FindNext()
+{
+    while (!Remaining) {
+        if (++WordIndex >= NumWords)
+            return;
+        Remaining = Words[WordIndex];
+    }
+    Index = WordIndex * 32 + __builtin_ctz(Remaining);
 }

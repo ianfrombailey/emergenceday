@@ -420,3 +420,106 @@ void USeqCond_IsLoggedIn::Activated()
     ProcessEvent(FindFunctionChecked(ENGINE_CheckLogins), &loggedIn);
     OutputLinks(loggedIn == 1 ? 0 : 1).bHasImpulse = 1;
 }
+
+template <class T> static INT FindLinkByDesc(const TArray<T>& links, const FString& desc)
+{
+    for (INT i = 0; i < links.Num(); i++)
+        if (links(i).LinkDesc == desc)
+            return i;
+    return -1;
+}
+
+// a link that is gone from the class may still name an editable property: it is made again for a variable that holds its type
+static void AddPropertyLink(USequenceOp* op, const FSeqVarLink& oldLink)
+{
+    UProperty* property = op->Class->FindField<UProperty, CLASS_IsAUProperty>(*oldLink.PropertyName.ToString());
+    if (!property || !(property->PropertyFlags & CPF_Edit))
+        property = op->Class->FindField<UProperty, CLASS_IsAUProperty>(*oldLink.LinkDesc);
+    if (!property || !(property->PropertyFlags & CPF_Edit))
+        return;
+
+    TArray<UClass*> variableClasses;
+    for (FObjectIterator it(UClass::StaticClass()); it; ++it) {
+        auto* const variableClass = static_cast<UClass*>(*it);
+        if (variableClass->IsChildOf(USequenceVariable::StaticClass()))
+            variableClasses.AddItem(variableClass);
+    }
+    for (INT i = 0; i < variableClasses.Num(); i++) {
+        auto* const variable = static_cast<USequenceVariable*>(variableClasses(i)->GetDefaultObject());
+        if (!variable || !variable->SupportsProperty(property))
+            continue;
+        FSeqVarLink& link = op->VariableLinks(op->VariableLinks.AddZeroed());
+        link.LinkDesc = property->GetName();
+        link.PropertyName = property->GetFName();
+        link.ExpectedType = variableClasses(i);
+        link.MinVars = 0;
+        link.MaxVars = 255;
+        link.LinkedVariables = oldLink.LinkedVariables;
+        break;
+    }
+}
+
+// 82347e58: takes the links from the archetype and connects them again as they were, by their descriptions
+void USequenceOp::UpdateObject()
+{
+    Modify(0);
+    USequenceOp* const defaults = Cast<USequenceOp>(ObjectArchetype);
+    auto* const old = static_cast<USequenceOp*>(UObject::StaticConstructObject(Class, UObject::GObjTransientPkg, NAME_None, 0, this));
+    TArray<FSeqOpOutputLink*> incoming;
+    ParentSequence->FindLinksToSeqOp(this, incoming);
+
+    InputLinks = defaults->InputLinks;
+    OutputLinks = defaults->OutputLinks;
+    VariableLinks = defaults->VariableLinks;
+    EventLinks = defaults->EventLinks;
+    UpdateDynamicLinks();
+
+    while (incoming.Num() > 0) {
+        auto& links = incoming(incoming.Num() - 1)->Links;
+        incoming.Remove(incoming.Num() - 1);
+        for (INT i = 0; i < links.Num(); i++) {
+            if (links(i).LinkedOp != this)
+                continue;
+            const INT oldIndex = links(i).InputLinkIdx;
+            const INT index = oldIndex >= 0 && oldIndex < old->InputLinks.Num() ? FindLinkByDesc(InputLinks, old->InputLinks(oldIndex).LinkDesc) : -1;
+            if (index != -1)
+                links(i).InputLinkIdx = index;
+            else
+                links.Remove(i--);
+        }
+    }
+
+    for (INT i = 0; i < old->OutputLinks.Num(); i++) {
+        const FSeqOpOutputLink& oldLink = old->OutputLinks(i);
+        const INT index = oldLink.Links.Num() > 0 ? FindLinkByDesc(OutputLinks, oldLink.LinkDesc) : -1;
+        if (index == -1)
+            continue;
+        FSeqOpOutputLink& link = OutputLinks(index);
+        link.Links = oldLink.Links;
+        link.bHidden = 0;
+        link.ActivateDelay = oldLink.ActivateDelay;
+        link.bDisabled = oldLink.bDisabled;
+        link.bDisabledPIE = oldLink.bDisabledPIE;
+    }
+    for (INT i = 0; i < old->VariableLinks.Num(); i++) {
+        const FSeqVarLink& oldLink = old->VariableLinks(i);
+        if (oldLink.LinkedVariables.Num() <= 0)
+            continue;
+        const INT index = FindLinkByDesc(VariableLinks, oldLink.LinkDesc);
+        if (index == -1) {
+            AddPropertyLink(this, oldLink);
+            continue;
+        }
+        VariableLinks(index).LinkedVariables = oldLink.LinkedVariables;
+        VariableLinks(index).bHidden = 0;
+    }
+    for (INT i = 0; i < old->EventLinks.Num(); i++) {
+        const FSeqEventLink& oldLink = old->EventLinks(i);
+        const INT index = oldLink.LinkedEvents.Num() > 0 ? FindLinkByDesc(EventLinks, oldLink.LinkDesc) : -1;
+        if (index != -1)
+            EventLinks(index).LinkedEvents = oldLink.LinkedEvents;
+    }
+
+    old->ObjectFlags |= RF_PendingKill;
+    ObjInstanceVersion = ObjClassVersion;
+}

@@ -91,6 +91,33 @@ void UObject::ResetLoaders(UObject* outer)
     }
 }
 
+// 822b46c0
+UObject* UObject::LoadPackage(UObject* outer, const TCHAR* filename, DWORD loadFlags)
+{
+    constexpr DWORD LOAD_Throw = 0x8;
+    constexpr DWORD LOAD_Verify = 0x10;
+    if (!*filename)
+        return nullptr;
+    if (++GObjBeginLoadCount == 1)
+        FlushAsyncLoading();
+    const DOUBLE start = appSeconds();
+    ULinkerLoad* const linker = GetPackageLinker(static_cast<UPackage*>(outer), filename, loadFlags | LOAD_Throw, nullptr, nullptr);
+    if (!linker) {
+        EndLoad();
+        return nullptr;
+    }
+    if (!(loadFlags & LOAD_Verify))
+        linker->LoadAllObjects();
+    UPackage* const package = static_cast<UPackage*>(linker->LinkerRoot);
+    EndLoad();
+    if (package) {
+        if (!GObjBeginLoadCount && !(loadFlags & LOAD_Verify))
+            package->LoadTime = static_cast<FLOAT>(appSeconds() - start);
+        ResetLoaders(package);
+    }
+    return package;
+}
+
 // 822b4968: by file, and by the place in the file
 static INT CompareByLinker(const UObject* a, const UObject* b)
 {

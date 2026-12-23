@@ -4,25 +4,22 @@
 #include "UnCanvas.h"
 #include "UnFullScreenMovie.h"
 #include "UnUI.h"
+#include "UnScene.h"
 
-void UPlayerInput::ResetInput() { NOT_DECOMPILED(0x82384e78); }
-void DrawTile(FCanvas*, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, FLOAT, const FMaterialInstance*) { NOT_DECOMPILED(0x823286f8); }
-UBOOL IsInRenderingThread() { NOT_DECOMPILED(0x82445210); }
 FFullScreenMovieSupport* GFullScreenMovie; // 82bd3754
-void FlushRenderingCommands() { NOT_DECOMPILED(0x824453f8); }
+void ReleasePendingResources() { NOT_DECOMPILED(0x825888d0); }
 void NotifyStreamingOfLevelChange() { NOT_DECOMPILED(0); } // slot 0xc of 82be81e4
-void ULevel::IncrementalUpdateComponents(INT) { NOT_DECOMPILED(0x8243ffd8); }
 void ULevel::InitLevelRBPhys() { NOT_DECOMPILED(0x82480d98); }
 void ULevel::TermLevelRBPhys(void*) { NOT_DECOMPILED(0x82481268); }
 
-TArray<FTickable*> FTickable::Objects; // 82c0c974, UWorld::Tick 823ceab8 goes through it
-FTickable::FTickable() { Objects.AddItem(this); }
-
-// 821bce20
-FTickable::~FTickable()
-{
-    for (INT i = Objects.Num() - 1; i >= 0; i--)
-        if (Objects(i) == this)
-            Objects.Remove(i);
-}
-void UAudioDevice::Flush(FSceneInterface*) { NOT_DECOMPILED(0x822e4538); }
+struct FSceneViewFamily;
+class FViewport;
+void TickTextureStreaming(FLOAT) { NOT_DECOMPILED(0x82be81e4); } // slot 0x04 of the object there
+void CaptureViewportMouse(void*, UBOOL) {} // the console has no mouse
+void ResumeRendering() { NOT_DECOMPILED(0x8254ffd0); }
+void StartRenderingThread() { NOT_DECOMPILED(0x82445050); }
+void StopRenderingThread() { NOT_DECOMPILED(0x82445138); }
+FPrimitiveHashBase* CreatePrimitiveHash() { NOT_DECOMPILED(0x8256bb10); }
+void* CreateRBPhysScene(const FVector&) { NOT_DECOMPILED(0x82482718); }
+void DestroyRBPhysScene(void*) { NOT_DECOMPILED(0x82482c58); }
+UBOOL ExecRBCommands(const TCHAR*, FOutputDevice&) { NOT_DECOMPILED(0x82483438); }

@@ -9,5 +9,5 @@ public:
     virtual DWORD GetSizeX() const = 0;
     virtual DWORD GetSizeY() const = 0;
 
-    TRefCountPtr<FRHISurface> RenderTargetSurfaceRHI; // 0x04
+    FSurfaceRHIRef RenderTargetSurfaceRHI; // 0x04
 };

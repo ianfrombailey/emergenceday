@@ -44,6 +44,13 @@ struct FSceneRenderTargets {
     BITFIELD bAllocated : 1;
     DWORD BufferSizeX;
     DWORD BufferSizeY;
+    INT FilterDownsampleFactor;   // 0x0c, of the surfaces for blurs
+    DWORD FilterBufferSizeX;      // 0x10, with a border
+    DWORD FilterBufferSizeY;      // 0x14
+
+    void Allocate(DWORD minSizeX, DWORD minSizeY); // they only grow
+    void InitRHI();    // 825b3bd8
+    void ReleaseRHI(); // 825b4250
 };
 extern FSceneRenderTargets GSceneRenderTargets; // 82c0de14
 

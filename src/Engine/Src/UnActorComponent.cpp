@@ -49,6 +49,9 @@ void UActorComponent::BeginDestroy()
     UObject::BeginDestroy();
 }
 
+// 824114a0: a component goes away with what it is in
+UBOOL UActorComponent::IsPendingKill() const { return Super::IsPendingKill() || Outer->IsPendingKill(); }
+
 // 823b6458
 UBOOL UActorComponent::NeedsLoadForClient() const
 {

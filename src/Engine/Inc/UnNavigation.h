@@ -1,6 +1,7 @@
 // helpers and constants of the movement, path finding and AI code.
 #pragma once
 
+#include "UnArrayItems.h"
 #include "EngineEnums.h"
 #include "EngineNames.h"
 #include "UnClass.h"
@@ -88,16 +89,6 @@ inline UBOOL Supports(const UReachSpec* path, INT radius, INT height, INT moveFl
         && path->MaxLandingVelocity <= maxFallSpeed;
 }
 
-// 822c7780
-template <class T>
-INT AddUniqueItem(TArray<T>& array, const T& item)
-{
-    for (INT i = 0; i < array.Num(); i++)
-        if (array(i) == item)
-            return i;
-    return array.AddItem(item);
-}
-
 // 8233d930: takes out every copy and gives their count
 template <class T>
 INT RemoveItem(TArray<T>& array, const T& item)
@@ -110,17 +101,6 @@ INT RemoveItem(TArray<T>& array, const T& item)
             removed++;
         }
     return removed;
-}
-
-// 821946a0
-template <class T>
-void InsertItem(TArray<T>& array, INT index, const T& item)
-{
-    const T value = item;
-    array.AddZeroed();
-    for (INT i = array.Num() - 1; i > index; i--)
-        array(i) = array(i - 1);
-    array(index) = value;
 }
 
 // one of the two sides of a hit between bodies

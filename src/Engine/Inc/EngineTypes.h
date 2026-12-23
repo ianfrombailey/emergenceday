@@ -25,11 +25,29 @@ struct FConvexVolume {
 };
 FArchive& operator<<(FArchive& ar, FConvexVolume& volume); // 825a5e38
 
-// one wave of a playing sound. only the start of it is known.
+// one wave of a playing sound
 struct FWaveInstance {
     class USoundNodeWave* WaveData;           // 0x00
     class USoundNode* NotifyBufferFinishedHook; // 0x04
     class UAudioComponent* AudioComponent;    // 0x08
+    FLOAT Volume;                             // 0x0c
+    FLOAT PlayPriority;                       // 0x10, the highest ones get a voice
+    FLOAT VoiceCenterChannelVolume;           // 0x14
+    FLOAT VoiceRadioVolume;                   // 0x18
+    INT SoundModeVoice;                       // 0x1c
+    UBOOL bIsMusic;                           // 0x20
+    UBOOL bNoReverb;                          // 0x24
+    FLOAT Pitch;                              // 0x28
+    FVector Velocity;                         // 0x2c
+    FVector Location;                         // 0x38
+    UBOOL bIsFinished;                        // 0x44
+    UBOOL bAlreadyNotifiedHook;               // 0x48
+    UBOOL bUseSpatialization;                 // 0x4c
+    UBOOL bIsRequestingRestart;               // 0x50
+    UBOOL bLoopingSound;                      // 0x54
+    UBOOL bUseSeamlessLooping;                // 0x58
+    DWORD TypeHash;                           // 0x5c
+    QWORD ParentGuid;                         // 0x60, the node above the wave and the number of the input
 };
 
 inline FArchive& operator<<(FArchive& ar, FVector2D& v) { return ar << v.X << v.Y; }                       // 8242eca8

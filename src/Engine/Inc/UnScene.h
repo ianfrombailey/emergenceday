@@ -5,7 +5,12 @@
 
 class UWorld;
 
-// the lists of what is drawn. more calls are known only by their slot.
+// adds lines, sprites and meshes of its own to a view
+class FViewElementDrawer {
+public:
+    virtual void Draw(const struct FSceneView* view, struct FPrimitiveDrawInterface* pdi) = 0; // 0x00
+};
+// the lists of what is drawn
 class FSceneInterface {
 public:
     virtual void AddPrimitive(UPrimitiveComponent* primitive) = 0;    // 0x00
@@ -14,6 +19,10 @@ public:
     virtual void RemoveLight(ULightComponent* light) = 0;            // 0x0c
     virtual void AddSceneCapture(USceneCaptureComponent* capture) = 0;    // 0x10
     virtual void RemoveSceneCapture(USceneCaptureComponent* capture) = 0; // 0x14
+    virtual void AddHeightFog(UHeightFogComponent* fog) = 0;          // 0x18
+    virtual void RemoveHeightFog(UHeightFogComponent* fog) = 0;       // 0x1c
+    virtual void Release() = 0;                                       // 0x20
+    virtual void GetRelevantLights(UPrimitiveComponent* primitive, TArray<const ULightComponent*>* relevantLights) = 0; // 0x24
     virtual UWorld* GetWorld() = 0;                                   // 0x28
 };
 inline FSceneInterface* GetScene(const UActorComponent* component) { return static_cast<FSceneInterface*>(component->Scene); }

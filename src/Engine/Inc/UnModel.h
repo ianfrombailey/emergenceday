@@ -138,6 +138,7 @@ class UModel : public UObject {
     TArray<FMeshEdge> Edges;            // 0x1ec
     FModelShadowVertexBuffer ShadowVertexBuffer{ this }; // 0x1f8
     INT ReleaseResourcesFence = 0;      // 0x2dc
+    UBOOL InvalidSurfaces = 0;          // 0x2e0
     INT NumVertices;                    // 0x2e4
     UBOOL RootOutside = 1;              // 0x2e8
     UBOOL Linked;                       // 0x2ec

@@ -68,8 +68,9 @@ public:
     using FShouldCache = UBOOL (*)(DWORD platform, const FMaterial* material);
     FShouldCache ShouldCache; // 0x54
 
-    FMaterialShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)(), FShouldCache shouldCache)
-        : FShaderType(name, minPackageVersion, construct), ShouldCache(shouldCache) {}
+    FMaterialShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)(), FShouldCache shouldCache,
+        FShader* (*constructCompiled)(const struct FCompiledShaderInitializer&) = nullptr)
+        : FShaderType(name, minPackageVersion, construct, constructCompiled), ShouldCache(shouldCache) {}
     FMaterialShaderType* GetMaterialShaderType() override { return this; }
 };
 // one for each material and layout of vertices
@@ -78,8 +79,9 @@ public:
     using FShouldCache = UBOOL (*)(DWORD platform, const FMaterial* material, const FVertexFactoryType* vertexFactoryType);
     FShouldCache ShouldCache; // 0x54
 
-    FMeshMaterialShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)(), FShouldCache shouldCache)
-        : FShaderType(name, minPackageVersion, construct), ShouldCache(shouldCache) {}
+    FMeshMaterialShaderType(const TCHAR* name, INT minPackageVersion, FShader* (*construct)(), FShouldCache shouldCache,
+        FShader* (*constructCompiled)(const struct FCompiledShaderInitializer&) = nullptr)
+        : FShaderType(name, minPackageVersion, construct, constructCompiled), ShouldCache(shouldCache) {}
     FMeshMaterialShaderType* GetMeshMaterialShaderType() override { return this; }
 };
 
@@ -92,6 +94,15 @@ struct FCompiledShaderInitializer {
     const struct FShaderParameterMap& ParameterMap; // 0x0c
     DWORD NumInstructions;      // 0x10
 };
+
+// what a shader adds to its source before it is compiled
+struct FShaderCompilerEnvironment {
+    TMap<FName, FString> Definitions; // 0x14
+    TArray<DWORD> CompilerFlags;      // 0x28
+
+    void SetDefine(const TCHAR* name, const TCHAR* value) { Definitions.Set(FName(name), FString(value)); } // 825154e0
+};
+constexpr DWORD CFLAG_PreferFlowControl = 0;
 
 class FShader : public FRenderResource, public FDeferredCleanupInterface {
 public:
@@ -149,6 +160,11 @@ struct FCommandContextRHI {
     FRHIBlendState BlendState;
     FRHIDepthState DepthState;
     FRHIRasterizerState RasterizerState;
+    FRHIStencilState StencilState;
+    DWORD ColorWriteMask = 0xf; // 0x2d44, one bit for each channel
+    // 0x28c0, the coarse stencil of the console: it is filled by one draw and rejects blocks of pixels in the next
+    enum EHiStencil : BYTE { HS_Off, HS_Record, HS_Playback };
+    EHiStencil HiStencil = HS_Off;
     struct FSampler {
         const FRHITexture* Texture = nullptr;
         FRHISamplerState State;

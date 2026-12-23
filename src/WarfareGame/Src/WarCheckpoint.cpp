@@ -233,6 +233,28 @@ void FDelayedUnpause::Tick(FLOAT deltaTime)
         delete this;
 }
 
+// runs the game for a moment and holds it again, so that the level is drawn once before the pause (0x1c bytes)
+class FDelayedPauseUnpause : public FDelayedUnpause {
+public:
+    FDelayedPauseUnpause(FLOAT unpauseTime, FLOAT movieTime, FLOAT pauseTime) : FDelayedUnpause(unpauseTime, movieTime), PauseTime(pauseTime), bIsPaused(0) {}
+
+    // 82170190
+    void Tick(FLOAT deltaTime) override
+    {
+        PauseTime -= deltaTime;
+        if (!bIsPaused && PauseTime <= 0.f) {
+            if (GEngine && GEngine->GamePlayers(0) && GEngine->GamePlayers(0)->Actor)
+                SetWarmupPause(GEngine->GamePlayers(0)->Actor, 1);
+            bIsPaused = 1;
+        }
+        FDelayedUnpause::Tick(deltaTime);
+    }
+
+private:
+    FLOAT PauseTime; // 0x14
+    UBOOL bIsPaused; // 0x18
+};
+
 void ProcessCheckpointLevels(AWarCheckpointManager* manager, const FString& packageName, const FString& persistentName, const FString& pathName);
 void LoadCheckpoint(AWarCheckpointManager* manager, UBOOL bIsFirstLoad);
 void StartGameFromOptions();
@@ -337,7 +359,7 @@ void ProcessCheckpointLevels(AWarCheckpointManager* manager, const FString& pack
 
     if (GEngine->Client) {
         if (UAudioDevice* const audio = GEngine->Client->GetAudioDevice())
-            audio->Flush(nullptr);
+            audio->StopAllSounds(0);
         GEngine->Client->ForceClearForceFeedback();
     }
     GWorld->StreamingVolumeUpdateDelay = 0;
@@ -765,3 +787,79 @@ FString USeqVar_WarCheckpoint::GetValueStr()
 
 // 821b53a8
 UBOOL USeqVar_WarCheckpoint::SupportsProperty(UProperty* property) { return property->IsA(UObjectProperty::StaticClass()); }
+
+// 821fb228: a pause time of 0 stands for the one of the ini file
+void AWarPC::ShowLoadingMovie(UBOOL bShowMovie, UBOOL bPauseAfterHide, FLOAT pauseDuration)
+{
+    if (bShowMovie) {
+        if (!GFullScreenMovie->GameThreadIsMoviePlaying(TEXT("Startup.sfd")))
+            GFullScreenMovie->GameThreadPlayMovie(MOVIE_StreamedLoop, TEXT("Startup.sfd"), 0);
+        return;
+    }
+    if (GFullScreenMovie->GameThreadIsMoviePlaying(TEXT("Startup.sfd")) != 1)
+        return;
+    if (!bPauseAfterHide) {
+        GFullScreenMovie->GameThreadStopMovie(0.f);
+        return;
+    }
+    if (pauseDuration <= 0.f)
+        GConfig->GetFloat(TEXT("StreamByURL"), TEXT("PostLoadPause"), pauseDuration, GEngineIni);
+    if (GEngine && GEngine->GamePlayers(0) && GEngine->GamePlayers(0)->Actor) {
+        BITFIELD bDesiredPauseState = 1;
+        SendEvent(GEngine->GamePlayers(0)->Actor, TEXT("ConditionalPause"), &bDesiredPauseState);
+    }
+    new FDelayedPauseUnpause(pauseDuration, pauseDuration + 0.1f, 0.1f);
+}
+
+// 82208270: not before the level has been drawn after the last load
+UBOOL USeqAct_ChapterComplete::CanFire() { return GCheckpointWarmupEnd < appSeconds(); }
+
+// 82207cc8: the first call puts the movie up and asks for the levels, the second one is done
+UBOOL USeqAct_StreamByURL::UpdateOp(FLOAT)
+{
+    constexpr INT LastStage = 100;
+    if (!Cast<UGameEngine>(GEngine)) {
+        Stage = LastStage;
+    } else {
+        if (Stage == 0) {
+            if (GFullScreenMovie->GameThreadIsMovieFinished(TEXT("")))
+                GFullScreenMovie->GameThreadPlayMovie(MOVIE_StreamedLoop, TEXT("Startup.sfd"), 0);
+            for (INT i = 0; i < GEngine->GamePlayers.Num(); i++)
+                if (GEngine->GamePlayers(i) && GEngine->GamePlayers(i)->Actor)
+                    GEngine->GamePlayers(i)->Actor->ForceFeedbackManager->bIsPaused = 1;
+            CheckpointDevice.Register();
+            CheckpointDevice.bStartGame = 1;
+            Stage = LastStage - 2;
+        }
+        Stage++;
+    }
+    if (Stage < LastStage)
+        return 0;
+    if (OutputLinks.Num() != 0 && !OutputLinks(0).bDisabled)
+        OutputLinks(0).bHasImpulse = 1;
+    Stage = 0;
+    if (GEngine && GEngine->GamePlayers(0) && GEngine->GamePlayers(0)->Actor)
+        SetWarmupPause(GEngine->GamePlayers(0)->Actor, 1);
+    return 1;
+}
+
+// 82207e98: the saved game of a chapter becomes the current one
+void UUIAction_SaveCheckpoint::Activated()
+{
+    UUIAction::Activated();
+    const FString prefix(TEXT("LoadChapter="));
+    INT chapter = -1;
+    if (Parameters.Len() > prefix.Len() && Parameters.Left(prefix.Len()) == prefix)
+        chapter = appAtoi(*Parameters.Mid(prefix.Len()));
+    if (chapter != -1) {
+        AWarCheckpointManager* manager = nullptr;
+        for (AController* c = GWorld->GetWorldInfo()->ControllerList; c && !manager; c = c->NextController)
+            if (const AWarPC* const player = Cast<AWarPC>(c))
+                manager = player->WCM;
+        manager->LoadCheckpointData(Printf(TEXT("chapter%d.sav"), chapter));
+        manager->SaveCheckpointData(FString());
+        LastCheckpointData = manager->CheckpointData;
+    }
+    if (!OutputLinks(0).bDisabled)
+        OutputLinks(0).bHasImpulse = 1;
+}

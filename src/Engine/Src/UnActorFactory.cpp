@@ -9,10 +9,12 @@ static UBOOL IsPlaceBlockedByPawn(const FVector* location, const USeqAct_ActorFa
 {
     FMemMark mark(GMem);
     const DWORD traceFlags = factoryData && !factoryData->bCheckSpawnCollision ? TRACE_World : TRACE_AllColliding;
-    for (FCheckResult* hit = GWorld->MultiPointCheck(GMem, *location, MakeVector(36.f, 36.f, 78.f), traceFlags); hit; hit = hit->Next)
-        if (hit->Actor && hit->Actor->IsA(APawn::StaticClass()))
-            return 1;
-    return 0;
+    const FCheckResult* hit = GWorld->MultiPointCheck(GMem, *location, MakeVector(36.f, 36.f, 78.f), traceFlags);
+    while (hit && !(hit->Actor && hit->Actor->IsA(APawn::StaticClass())))
+        hit = hit->Next;
+    const UBOOL blocked = hit != nullptr;
+    mark.Pop();
+    return blocked;
 }
 
 // 82447bd0

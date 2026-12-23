@@ -117,7 +117,6 @@ class FMaterialInstance;
 class FMaterialInstanceConstant;
 class FMaterialResource;
 class FSceneCaptureProbe;
-class FSceneInterface;
 class FTerrainMaterial;
 class FTextureResource;
 class FViewport;
@@ -3160,7 +3159,6 @@ class AActor : public UObject
 
     virtual FMatrix LocalToWorld() const; // 0x12c, 821911e0
     void DetachComponent(class UActorComponent* component); // 823725e0
-    virtual APlayerController* GetAPlayerController() { return nullptr; } // 0x23c
     virtual AController* GetAController() { return nullptr; } // 0x240
     virtual APawn* GetAPawn() { return nullptr; } // 0x248
     UBOOL IsOverlapping(AActor* other, struct FCheckResult* hit = nullptr); // 823214f0
@@ -3295,6 +3293,37 @@ class AActor : public UObject
     virtual INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel); // 0xe4, 823190d8
     virtual void PreNetReceive(); // 0x11c, 8231e3f0
     virtual void PostNetReceive(); // 0x120, 8231e4f0
+    virtual void PostNetReceiveLocation(); // 0x124, 8231eec8
+    virtual void PostNetReceiveBase(AActor* newBase); // 0x128, 8231e828
+    virtual void GetPredictedVelocity(FVector& velocity) { velocity = Velocity; } // 0xe8, 8231a2f0
+    void eventInterpolationStarted(class USeqAct_Interp* InterpAction);
+    void eventInterpolationFinished(class USeqAct_Interp* InterpAction);
+    void eventInterpolationChanged(class USeqAct_Interp* InterpAction);
+    void MarkComponentsAsDirty(); // 823b5dc8
+    void eventBeginAnimControl(const TArray<class UAnimSet*>& animSets);
+    void eventSetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos);
+    void eventFinishAnimControl();
+    virtual void PreviewSetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos) {} // 0x1e4, 82482408
+    virtual void PreviewSetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition) {} // 0x1e0
+    virtual void PreviewUpdateFaceFX(UBOOL bForceAnim, const FString& groupName, const FString& seqName, FLOAT inPosition) {} // 0x1ec
+    virtual void PreviewActorStopFaceFX() {} // 0x1f4
+    virtual class UFaceFXAsset* PreviewGetActorFXAsset() { return nullptr; } // 0x1fc
+    void eventSetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition, UBOOL bFireNotifies); // 8240fe40
+    class UFaceFXAsset* eventGetActorFaceFXAsset();
+    void eventStopActorFaceFXAnim();
+    UBOOL eventPlayActorFaceFXAnim(class UFaceFXAnimSet* animSet, const FString& groupName, const FString& seqName); // 8240fd50
+    virtual void GetAnimControlSlotDesc(TArray<FAnimSlotDesc>& slotDescs) {} // 0x1d8, 82482408
+    virtual void PreviewBeginAnimControl(const TArray<class UAnimSet*>& animSets) {} // 0x1dc, 82482408
+    virtual void PreviewFinishAnimControl() {} // 0x1e8, 82482408
+    virtual void PreviewActorPlayFaceFX(const FString& groupName, const FString& seqName) {} // 0x1f0, 82482408
+    virtual class UAudioComponent* PreviewGetFaceFXAudioComponent() { return nullptr; } // 0x1f8, 82790788
+    void SetTimer(FLOAT rate, UBOOL bLoop, FName funcName, class UObject* object); // 8236ce40
+    virtual void SetHardAttach(UBOOL bNewHardAttach); // 0x140, 82323760
+    void DrawDebugLine(FVector lineStart, FVector lineEnd, BYTE r, BYTE g, BYTE b, UBOOL bPersistentLines); // 82371048
+    void DrawDebugBox(FVector center, FVector extent, BYTE r, BYTE g, BYTE b, UBOOL bPersistentLines); // 823710e0
+    void DrawDebugSphere(FVector center, FLOAT radius, INT segments, BYTE r, BYTE g, BYTE b, UBOOL bPersistentLines); // 82371810
+    void DrawDebugCylinder(FVector start, FVector end, FLOAT radius, INT segments, BYTE r, BYTE g, BYTE b, UBOOL bPersistentLines); // 82371aa0
+    void DrawDebugCone(FVector origin, FVector direction, FLOAT length, FLOAT angleWidth, FLOAT angleHeight, INT numSides, FColor color, UBOOL bPersistentLines); // 82371e90
     virtual FVector GetTargetLocation(class AActor* requestedBy) { return Location; } // 0xe0, 82399a60
     UBOOL ContainsPoint(FVector spot); // 8236fc08
     void AttachComponent(class UActorComponent* newComponent); // 82372538
@@ -3312,6 +3341,7 @@ class AActor : public UObject
     UBOOL IsStatic() const { return bStatic || (bNoDelete && !bMovable); } // 82324840
     virtual void CheckForErrors(); // 0x21c, 823b1f60
     void PlaySound(class USoundCue* cue, UBOOL bNotReplicated, UBOOL bNoRepToOwner, UBOOL bStopWhenOwnerDestroyed, const FVector* location); // 8236ff40
+    virtual class APlayerController* GetAPlayerController() { return nullptr; } // 0x23c, 82790788
     TArray<class UActorComponent*> Components{NoInit};
     TArray<class UActorComponent*> AllComponents{NoInit};
     BYTE Physics;
@@ -3517,8 +3547,8 @@ class UAnimNode : public UObject
     // the anim sets of the component changed: looks the sequences up again
     virtual void AnimSetsUpdated(); // 0xd4, 823d5f90
     virtual void TickAnim(FLOAT deltaSeconds, FLOAT totalWeight) {} // 0xd8
-    virtual UBOOL CanBlendTo() { return 1; } // 0xdc
-    virtual UBOOL CanBlendOutFrom() { return 1; } // 0xe0
+    virtual UBOOL CanBlendOutFrom() { return 1; } // 0xdc
+    virtual UBOOL CanBlendTo() { return 1; } // 0xe0
     virtual void BuildTickArray(TArray<UAnimNode*>& outTickArray) {} // 0xe4
     virtual void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion); // 0xe8, 823d6108
     virtual void OnBecomeRelevant(); // 0xec, 823d5ea0
@@ -3594,6 +3624,7 @@ class UActorComponent : public UComponent
     virtual UBOOL IsValidComponent() const; // 0xe4, 823b67c0
     virtual void InvalidateLightingCache() {} // 0xec, 82482408
     virtual void CacheLighting(const struct FLightingCacheOptions& options) {} // 0xe8, 82482408
+    UBOOL IsPendingKill() const override; // 0x30, 824114a0
     virtual void SetComponentRBFixed(UBOOL bFixed) {} // 0xf4, 82482408
     virtual void CheckForErrors(); // 0xfc, 823b62d8
     void MarkLightingRequiringRebuild(); // 823b69b8
@@ -3761,6 +3792,7 @@ class ULightComponent : public UActorComponent
 {
     DECLARE_CLASS(ULightComponent, UActorComponent, UObject, 0x101, "Engine", "Engine")
 
+    virtual struct FLightSceneInfo* CreateSceneInfo() const { return nullptr; } // 0x100, 82790788
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 8250e380
     virtual void SetLightAffectsClassification(); // 0x120, 8250eb00
@@ -4199,6 +4231,8 @@ class AController : public AActor
     void eventPossess(class APawn* inPawn, UBOOL bVehicleTransition);
     void eventEnemyNotVisible();
     void eventGetPlayerViewPoint(FVector& out_Location, FRotator& out_Rotation); // 8218fdc0
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b568
+    UBOOL eventMoverFinished();
     void Serialize(FArchive& ar) override;
     virtual UBOOL Tick(FLOAT deltaSeconds, INT tickType); // 0x10c, 823cb2d8
     virtual void RouteCache_InsertItem(ANavigationPoint* nav, INT idx); // 0x294
@@ -4306,7 +4340,6 @@ class APlayerController : public AController
 {
     DECLARE_CLASS(APlayerController, AController, UObject, 0x804, "Engine", "Game")
 
-    APlayerController* GetAPlayerController() override { return this; } // 82482408
     UBOOL IsLocalPlayerController() override; // 823962d0
     UBOOL WantsLedgeCheck() override; // 82396510
     // tells the old and the new view target, and the client
@@ -4330,6 +4363,10 @@ class APlayerController : public AController
     UBOOL IsNetRelevantFor(APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc130
     AActor* GetViewTarget() override; // 0x2e4, 8239a5c0
     FLOAT GetNetPriority(const FVector& viewPos, const FVector& viewDir, class APlayerController* viewer, class UActorChannel* channel, FLOAT time, UBOOL bLowBandwidth) override; // 0x108, 82395d80
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b720
+    UBOOL eventNotifyConnectionLost(); // 82379f80
+    void eventClientTravel(const FString& URL, BYTE TravelType, UBOOL bSeamless);
+    void eventNotifyDirectorControl(UBOOL bNowControlling);
     void ServerUpdateLevelVisibility(FName packageName, UBOOL bIsVisible); // 82396770
     void ClientUpdateLevelStreamingStatus(FName packageName, UBOOL bNewShouldBeLoaded, UBOOL bNewShouldBeVisible, UBOOL bNewShouldBlockOnLoad); // 82396620
     UBOOL HasClientLoadedCurrentWorld(); // 8239c4a8
@@ -4347,6 +4384,7 @@ class APlayerController : public AController
     virtual void ClientTravel(const FString& URL, BYTE travelType, UBOOL bSeamless); // 0x324, 8236a1a0
     void eventLevelStreamingStatusChanged(class ULevelStreaming* level, UBOOL bShouldBeLoaded, UBOOL bShouldBeVisible, UBOOL bShouldBlockOnLoad); // 821bc208
     void eventClientPrepareMapChange(FName levelName, UBOOL bFirst, UBOOL bLast); // 821b5d48
+    class APlayerController* GetAPlayerController() override { return this; } // 82482408
     class UPlayer* Player;
     class ACamera* PlayerCamera;
     class UClass* CameraClass;
@@ -4496,6 +4534,7 @@ class UReachSpec : public UObject
     virtual FPlane PathColor(); // 0xdc, 823b47d8
     virtual UBOOL IsForced() { return 0; } // 0xd4, 82790788
     virtual INT AdjustedCostFor(class APawn* p, class ANavigationPoint* anchor, class ANavigationPoint* goal, INT cost); // 0xcc, 823b3ad0
+    virtual void AddToDebugRenderProxy(struct FDebugRenderSceneProxy* proxy); // 0xe0, 823b0f30
     void* NavOctreeObject;
     INT Distance;
     class ANavigationPoint* Start;
@@ -4559,6 +4598,14 @@ class UAudioComponent : public UActorComponent
     void Stop(); // 822e5258
     void Play(); // 822e5148
     void Serialize(FArchive& ar) override;
+    void Attach() override; // 822e4d30
+    void Detach() override; // 822e4de0
+    void FinishDestroy() override; // 822e4d98
+    void SetParentToWorld(const FMatrix& parentToWorld) override; // 822e5110
+    void PostEditChange(UProperty* property) override; // 822e5370
+    void Cleanup(); // 822e4e58
+    void UpdateWaveInstances(FLOAT deltaTime, class UAudioDevice* device, TArray<struct FWaveInstance*>& waves, const TArray<FListenerStruct>& listeners); // 822e54f8
+    UBOOL GetWaveParameter(FName inName, class USoundNodeWave*& outWave) const; // 822e5da8
     class USoundCue* SoundCue;
     class USoundNode* CueFirstNode;
     TArray<FAudioComponentParam> InstanceParameters{NoInit};
@@ -4657,6 +4704,7 @@ class USoundCue : public UObject
     UBOOL IsAudible(const FVector& sourceLocation, const FVector& listenerLocation, AActor* sourceActor, UBOOL& bIsOccluded, UBOOL bCheckOcclusion); // 82471d10
     virtual FLOAT GetCueDuration(); // 0xc8, 82471ef8
     void Serialize(FArchive& ar) override;
+    INT GetResourceSize() override; // 8246e330
     FName SoundGroup{NoInit};
     class USoundNode* FirstNode;
     TMap<class USoundNode*, FSoundNodeEditorData> EditorData{NoInit};
@@ -4679,6 +4727,14 @@ class USoundNode : public UObject
     virtual FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) { return currentMaxDistance; } // 0xd0, 82482408
     virtual void GetAllNodes(TArray<USoundNode*>& nodes); // 0xe0, 8246e640
     virtual INT GetMaxChildNodes() { return 1; } // 0xe4, 823e2388, -1 when there is no limit
+    virtual void NotifyWaveInstanceFinished(struct FWaveInstance* wave) {} // 0xc8
+    virtual UBOOL IsFinished(class UAudioComponent* component) { return 1; } // 0xcc
+    virtual FLOAT GetDuration(); // 0xd4, 8246e780
+    virtual void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves); // 0xd8, 8246e4f8
+    virtual void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes); // 0xdc, 8246e590
+    virtual void CreateStartingConnectors(); // 0xf4, 8246e6e8
+    virtual void InsertChildNode(INT index); // 0xf8, 8246e700
+    virtual void RemoveChildNode(INT index); // 0xfc, 8246e768
     INT NodeUpdateHint;
     TArray<class USoundNode*> ChildNodes{NoInit};
 };
@@ -4703,6 +4759,7 @@ class USoundNodeAttenuation : public USoundNode
     DECLARE_CLASS(USoundNodeAttenuation, USoundNode, UObject, 0x0, "Engine", "Engine")
 
     FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246d830
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
     BYTE DistanceModel;
     FRawDistributionFloat MinRadius{NoInit};
     FRawDistributionFloat MaxRadius{NoInit};
@@ -4717,6 +4774,9 @@ class USoundNodeAmbient : public USoundNode
     FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246d830
     void GetAllNodes(TArray<USoundNode*>& nodes) override; // 82470648
     INT GetMaxChildNodes() override { return 0; } // 82790788
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes) override;
+    void NotifyWaveInstanceFinished(struct FWaveInstance* wave) override;
     BYTE DistanceModel;
     FRawDistributionFloat MinRadius{NoInit};
     FRawDistributionFloat MaxRadius{NoInit};
@@ -4743,6 +4803,10 @@ class USoundNodeAmbientNonLoop : public USoundNodeAmbient
     DECLARE_CLASS(USoundNodeAmbientNonLoop, USoundNodeAmbient, UObject, 0x0, "Engine", "Engine")
 
     void GetAllNodes(TArray<USoundNode*>& nodes) override; // 82470a50
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes) override;
+    void NotifyWaveInstanceFinished(struct FWaveInstance* wave) override;
+    INT PickNextSlot() const; // 82470c18
     FRawDistributionFloat DelayTime{NoInit};
     TArray<FAmbientSoundSlot> SoundSlots{NoInit};
 };
@@ -5109,7 +5173,7 @@ class UAnimNodeSequence : public UAnimNode
     void GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<BYTE>& desiredBones, FBoneAtom& rootMotionDelta, INT& bHasRootMotion) override;
     void SetAnim(FName sequence) override;
     void SetPosition(FLOAT newTime, UBOOL bFireNotifies) override;
-    INT GetNumSliders() const override { return 1; }
+    INT GetNumSliders() const override { return bShowTimeLineSlider; } // 821957e0
     FLOAT GetSliderPosition(INT sliderIndex, INT valueIndex) override;
     void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override;
     FString GetSliderDrawValue(INT sliderIndex) override;
@@ -5339,7 +5403,16 @@ class UAudioDevice : public USubsystem
     void InitSoundGroups(); // 822e3ac0
     void PropagateSoundGroup(const FSoundGroup* group, const FSoundGroupProperties* parent); // 822e39f0
     virtual void Precache(class USoundNodeWave* wave) {} // 0xe0, 82482408
-    virtual void Flush(class FSceneInterface* scene); // 0xd8, 822e4538
+    virtual void StopAllSounds(UBOOL bStopUISounds); // 0xd8, 822e4538
+    virtual void Update(UBOOL bRealtime); // 0xd4, 822e3e00
+    void SetListener(INT viewIndex, const FVector& location, const FVector& up, const FVector& right, const FVector& front); // 822e3d18
+    virtual void SetReverb(const FReverbSettings& previous) {} // 0xe8
+    void PostEditChange(UProperty* property) override; // 822e38d8
+    void Serialize(FArchive& ar) override; // 822e3bf0
+    virtual UBOOL Init(); // 0xcc, 822e3920
+    virtual void Flush(); // 0xd0, 822e48f8
+    virtual void FreeResource(class USoundNodeWave* wave) {} // 0xdc
+    void RemoveComponent(class UAudioComponent* component); // 822e45d8
     INT MaxChannels;
     TArray<class UAudioComponent*> AudioComponents{NoInit};
     TArray<void*> Sources{NoInit};
@@ -5382,6 +5455,7 @@ class AVolume : public ABrush
     void SetVolumes(const TArray<AActor*>& volumes) override {} // 0x170, 82482408
     class AVolume* GetAVolume() override { return this; } // 82482408
     UBOOL IsVolumeBrush() const override { return 1; } // 0x238, 823e2388
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231e180
     class AActor* AssociatedActor;
     INT LocationPriority;
     FString LocationName{NoInit};
@@ -5404,6 +5478,8 @@ class UPathRenderingComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(UPathRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 824cc1c0
+    void UpdateBounds() override; // 0x118, 824cc220
 };
 
 class ANavigationPoint : public AActor
@@ -5568,6 +5644,7 @@ class UPostProcessEffect : public UObject
 {
     DECLARE_CLASS(UPostProcessEffect, UObject, UObject, 0x0, "Engine", "Engine")
 
+    virtual struct FPostProcessSceneProxy* CreateSceneProxy(const FPostProcessSettings* settings) { return nullptr; } // 0xc8
     BITFIELD bShowInEditor : 1;
     BITFIELD bShowInGame : 1;
     BITFIELD bUseWorldSettings : 1;
@@ -5625,6 +5702,7 @@ class ACamera : public AActor
 
     UBOOL IgnoresPlayersOnly() override; // 0x15c, 82421a38
     void AssignViewTarget(AActor* newTarget, FTViewTarget& VT); // 824216c0
+    void eventUpdateCamera(FLOAT deltaTime);
     void SetViewTarget(class AActor* newViewTarget, FLOAT transitionTime); // 824215c8
     virtual void CheckViewTarget(FTViewTarget& VT); // 0x288, 824217e8
     class APlayerController* PCOwner;
@@ -6200,6 +6278,7 @@ class USequenceObject : public UObject
 {
     DECLARE_CLASS(USequenceObject, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual void UpdateObject() { ObjInstanceVersion = ObjClassVersion; } // 0xec, 82171948
     UBOOL IsPendingKill() const override; // 0x30, 82347de0
     void PostEditChange(UProperty* property) override; // 0x44, 8234aa68
     virtual void CheckForErrors() {} // 0xc8, 82482408
@@ -6238,6 +6317,7 @@ class USequenceOp : public USequenceObject
     void GetObjectVars(TArray<UObject**>& objects, const TCHAR* description); // 823491c8
     virtual void PopulateLinkedVariableValues(); // 0x100, 8234a658
     void GetVectorVars(TArray<FVector*>& values, const TCHAR* description = nullptr); // 82349058
+    void UpdateObject() override; // 0xec, 82347e58
     virtual void PublishLinkedVariableValues(); // 0x104, 8234a560
     void GetLinkedObjects(TArray<class USequenceObject*>& out_Objects, class UClass* objectType, UBOOL bRecurse); // 8234a2b8
     UBOOL HasLinkedOps(UBOOL bConsiderInputLinks); // 8234a110
@@ -6343,6 +6423,7 @@ class UConsoleEntry : public UUIObject
 {
     DECLARE_CLASS(UConsoleEntry, UUIObject, UObject, 0x0, "Engine", "Engine")
 
+    void Render_Widget(class FCanvas* canvas) override; // 0x1a4, 822d9218
     class UUILabel* InputText;
     class UUIEditBox* InputBox;
     INT CursorPosition;
@@ -6353,6 +6434,8 @@ class UCoverGroupRenderingComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(UCoverGroupRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 824c9d00
+    void UpdateBounds() override; // 0x118, 824c9a08
 };
 
 class ACoverGroup : public AInfo
@@ -6476,6 +6559,7 @@ class AReplicationInfo : public AInfo
 {
     DECLARE_CLASS(AReplicationInfo, AInfo, UObject, 0x1, "Engine", "Engine")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231be48
 };
 
 class UForcedReachSpec : public UReachSpec
@@ -6756,6 +6840,7 @@ class UDecalLifetime : public UObject
 {
     DECLARE_CLASS(UDecalLifetime, UObject, UObject, 0x1, "Engine", "Engine")
 
+    virtual void Tick(FLOAT deltaTime) {} // 0xc8, 82482408
     FString PolicyName{NoInit};
     TArray<class UDecalComponent*> ManagedDecals{NoInit};
 };
@@ -6764,6 +6849,7 @@ class UDecalLifetimeAge : public UDecalLifetime
 {
     DECLARE_CLASS(UDecalLifetimeAge, UDecalLifetime, UObject, 0x0, "Engine", "Engine")
 
+    void Tick(FLOAT deltaTime) override; // 0xc8, 824f2600
 };
 
 class UDecalLifetimeData : public UObject
@@ -6787,6 +6873,7 @@ class UDecalManager : public UObject
 
     virtual void Disconnect(class UDecalComponent* inDecalComponent); // 0xcc, 824f2570
     virtual void Connect(class UDecalComponent* inDecalComponent); // 0xc8, 824f2518
+    void Init(); // 824f2358
     TArray<class UDecalLifetime*> LifetimePolicies{NoInit};
 
     void execDisconnect(FFrame& Stack, RESULT_DECL);
@@ -6897,6 +6984,7 @@ class APhysicsVolume : public AVolume
     void SetZone(UBOOL bTest, UBOOL bForceRefresh) override; // 0x16c, 823a11d0
     void SetVolumes() override {} // 0x174, 82482408
     void CheckForErrors() override; // 0x21c, 823b24e8
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b8b0
     FVector ZoneVelocity;
     FLOAT GroundFriction;
     FLOAT TerminalVelocity;
@@ -6934,6 +7022,7 @@ class USequence : public USequenceOp
     UBOOL IsEnabled() const; // 8234bea0, this and the sequences around it
     virtual UBOOL QueueSequenceOp(USequenceOp* op, UBOOL bPushTop); // 0x130, 8234d588
     virtual void NotifyMatchStarted(UBOOL bShouldActivateLevelStartupEvents, UBOOL bShouldActivateLevelBeginningEvents, UBOOL bShouldActivateLevelLoadedEvents); // 0x144, 8234b2a0
+    void UpdateObject() override {} // 0xec, 82482408
     void FinishDestroy() override; // 0x28, 8234b448
     void CheckForErrors() override; // 0xc8, 8234b4c8
     void OnExport() override; // 0xcc, 82335028
@@ -6985,6 +7074,7 @@ class UDirectionalLightComponent : public ULightComponent
 {
     DECLARE_CLASS(UDirectionalLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 825153a8
     FPlane GetPosition() const override; // 82515498
     FLOAT TraceDistance;
 };
@@ -7563,7 +7653,15 @@ class UEngine : public USubsystem
     DECLARE_CLASS(UEngine, USubsystem, UObject, 0xd, "Engine", "Engine")
 
     virtual void SetClientTravel(const TCHAR* nextURL, BYTE travelType) {} // 0xd4, 82482408
+    virtual INT ChallengeResponse(INT challenge) { return 0; } // 0xd8
     virtual UBOOL GetPropertyColorationColor(UObject* object, FColor& color) { return 0; } // 0xfc, 82790788
+    virtual void SetProgress(const TCHAR* title, const TCHAR* message, FLOAT seconds) {} // 0xe0, 82482408
+    virtual void SpawnServerActors() {} // 0xe4, 82482408
+    virtual void Init() {} // 0xcc
+    virtual void Tick(FLOAT deltaTime) {} // 0xc8, 82482408
+    UBOOL Exec(const TCHAR* cmd, class FOutputDevice& ar) override; // 82287040
+    void CleanupGameViewport(); // 82286f00
+    virtual void PreExit() {} // 0xd0, 82482408
     class UFont* TinyFont;
     FString TinyFontName{NoInit};
     class UFont* SmallFont;
@@ -7788,6 +7886,23 @@ class UGameEngine : public UEngine
     UBOOL CommitMapChange(UBOOL bShouldSkipLevelStartupEvent, UBOOL bShouldSkipLevelBeginningEvent); // 824272c0
     void CancelPendingMapChange(); // 82428010
     void ConditionalCommitMapChange(); // 82427248
+    void Init() override; // 82422048
+    void PreExit() override; // 82423618
+    void Tick(FLOAT deltaTime) override; // 82428238
+    INT ChallengeResponse(INT challenge) override; // 82421ec0
+    void SetProgress(const TCHAR* title, const TCHAR* message, FLOAT seconds) override; // 82423700
+    void SpawnServerActors() override; // 82429168
+    UBOOL Exec(const TCHAR* cmd, class FOutputDevice& ar) override; // 82423820
+    virtual UBOOL Browse(FURL url, FString& error); // 0x100, 82424c50
+    virtual UBOOL LoadMap(const FURL& url, class UPendingLevel* pending, FString& error); // 0x104, 82425780
+    virtual void CancelPending(); // 0x108, 82424bb8
+    virtual void UpdateConnectingMessage(); // 0x10c, 82421ee0
+    virtual void InitOnlineSubsystem(); // 0x110, 824290b8
+    void RedrawForTransition(); // 82421e50
+    void CleanupPackagesOfMap(FName mapName); // 82429990
+    void LoadPackagesOfMap(FName mapName); // 824295c0
+    void LoadMultiplayerSounds(); // 824254e0
+    void ReserveSoundReferencers(); // 82425318
     class UPendingLevel* GPendingLevel;
     FURL LastURL{NoInit};
     TArray<FString> ServerActors{NoInit};
@@ -7814,8 +7929,11 @@ class AGameInfo : public AInfo
     APlayerController* eventLogin(const FString& Portal, const FString& Options, FString& ErrorMessage); // 823a2840
     void eventAddDefaultInventory(class APawn* P);
     void eventKickIdler(class APlayerController* PC);
+    void eventPreLogin(const FString& Options, const FString& Address, FString& ErrorMessage, FString& FailCode); // 82379dc8
     FString ParseKillMessage(const FString& killerName, const FString& victimName, const FString& deathMessage); // 82370d48
     virtual FString GetNetworkNumber(); // 0x288, 82370c88
+    class UClass* CallSetGameType(const FString& mapName, const FString& options); // 8237a0c0
+    void CallInitGame(const FString& options, FString& error); // 82379fd8
     BITFIELD bRestartLevel : 1;
     BITFIELD bPauseable : 1;
     BITFIELD bTeamGame : 1;
@@ -7905,6 +8023,7 @@ class AGameReplicationInfo : public AReplicationInfo
 {
     DECLARE_CLASS(AGameReplicationInfo, AReplicationInfo, UObject, 0x804, "Engine", "Game")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231c910
     class UClass* GameClass;
     class UCurrentGameDataStore* CurrentGameData;
     BITFIELD bStopCountDown : 1;
@@ -8031,6 +8150,20 @@ class UGameViewportClient : public UObject, public FViewportClient, public FExec
 
     void GetViewportSize(FVector2D& out_ViewportSize); // 8237ac50
     virtual FString ConsoleCommand(const FString& command); // 0xc8, 8237a748
+    void SetViewportFrame(void* frame); // 0xcc, 8237abd0
+    void Precache() override; // 0xd0, 8237d118
+    UBOOL InputKey(FViewport* viewport, INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed) override; // 0xe0, 8237a850
+    UBOOL InputAxis(FViewport* viewport, INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) override; // 0xe8, 8237a8d0
+    UBOOL InputChar(FViewport* viewport, INT controllerId, TCHAR character) override; // 0xf0, 8237a950
+    UForceFeedbackManager* GetForceFeedbackManager(INT controllerId) override; // 0xf4, 8237aa48
+    INT GetCursor(FViewport* viewport, INT x, INT y) override; // 0xfc, 8237ab58
+    void LostFocus(FViewport* viewport) override; // 0x100, 8237d1e0
+    void ReceivedFocus(FViewport* viewport) override; // 0x104, 8237d1f8
+    void CloseRequested(FViewport* viewport) override; // 0x108, 8237d200
+    UBOOL HasSoftwareCursor() override; // 0x114, 8237aab0
+    void UpdateMouseCapture(); // 8237aae0
+    void Draw(FViewport* viewport, FCanvas* canvas) override; // 0xd8, 8237ace8
+    UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 0x118, 8237d260
     void* Viewport;
     void* ViewportFrame;
     TArray<class UInteraction*> GlobalInteractions{NoInit};
@@ -8148,6 +8281,7 @@ class AInterpActor : public ADynamicSMActor
 
     UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823bbda0
     void CheckForErrors() override; // 0x21c, 82322f58
+    void TickSpecial(FLOAT deltaTime) override; // 0x158, 82404e30
     class ANavigationPoint* MyMarker;
     BITFIELD bMonitorMover : 1;
     BITFIELD bMonitorZVelocity : 1;
@@ -8192,6 +8326,9 @@ class UInterpData : public USequenceVariable
 {
     DECLARE_CLASS(UInterpData, USequenceVariable, UObject, 0x0, "Engine", "Engine")
 
+    INT FindGroupByName(FName groupName) const; // 82405138
+    void GetAllEventNames(TArray<FName>& eventNames) const; // 824051a8
+    FString GetValueStr() override; // 0x11c, 824050f0
     FLOAT InterpLength;
     FLOAT PathBuildTime;
     TArray<class UInterpGroup*> InterpGroups{NoInit};
@@ -8204,6 +8341,10 @@ class UInterpGroup : public UObject
 {
     DECLARE_CLASS(UInterpGroup, UObject, UObject, 0x0, "Engine", "Engine")
 
+    virtual void UpdateGroup(FLOAT newPosition, class UInterpGroupInst* groupInst, UBOOL bPreview, UBOOL bJump); // 0xc8, 82407aa8
+    UBOOL HasAnimControlTrack() const; // 82407cd8
+    void UpdateAnimWeights(FLOAT newPosition, UInterpGroupInst* groupInst, UBOOL bPreview); // 82407d60
+    void FindTracksByClass(UClass* trackClass, TArray<class UInterpTrack*>& tracks) const; // 82407ea8
     void PostLoad() override;
     TArray<class UInterpTrack*> InterpTracks{NoInit};
     FName GroupName{NoInit};
@@ -8222,6 +8363,11 @@ class UInterpGroupInst : public UObject
 {
     DECLARE_CLASS(UInterpGroupInst, UObject, UObject, 0x0, "Engine", "Engine")
 
+    virtual void SaveGroupActorState(); // 0xc8, 82407f88
+    virtual void RestoreGroupActorState(); // 0xcc, 82407ff0
+    virtual void InitGroupInst(UInterpGroup* group, AActor* actor); // 0xd0, 82408058
+    virtual void TermGroupInst(UBOOL bDeleteTrackInst); // 0xd4, 824081f0
+    void UpdateAttachedActors(); // 82408328
     class UInterpGroup* Group;
     class AActor* GroupActor;
     TArray<class UInterpTrackInst*> TrackInst{NoInit};
@@ -8237,6 +8383,21 @@ class UInterpTrack : public UObject
 {
     DECLARE_CLASS(UInterpTrack, UObject, UObject, 0x100, "Engine", "Engine")
 
+    virtual void PreviewUpdateTrack(FLOAT newPosition, class UInterpTrackInst* trackInst) {} // 0xec, 82482408
+    virtual void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) {} // 0xf0, 82482408
+    virtual INT GetNumKeyframes() { return 0; } // 0xc8
+    virtual void GetTimeRange(FLOAT& startTime, FLOAT& endTime) { startTime = endTime = 0.f; } // 0xcc
+    virtual FLOAT GetKeyframeTime(INT keyIndex) { return 0.f; } // 0xd0
+    virtual INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) { return -1; } // 0xd4
+    virtual void UpdateKeyframe(INT keyIndex, UInterpTrackInst* trackInst) {} // 0xd8
+    virtual INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder = 1) { return -1; } // 0xdc
+    virtual void RemoveKeyframe(INT keyIndex) {} // 0xe0
+    virtual INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) { return -1; } // 0xe4
+    virtual UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) { return 0; } // 0xe8
+    virtual void PreviewStopPlayback(UInterpTrackInst* trackInst) {} // 0xf4
+    virtual void SetTrackToSensibleDefault() {} // 0x10c
+    virtual FString GetEdHelperClassName() const; // 0xf8, 82408398
+    virtual FColor GetKeyframeColor(INT keyIndex); // 0x104, 82581340
     void* CurveEdVTable;
     class UClass* TrackInstClass;
     FString TrackTitle{NoInit};
@@ -8248,6 +8409,15 @@ class UInterpTrackFloatBase : public UInterpTrack
 {
     DECLARE_CLASS(UInterpTrackFloatBase, UInterpTrack, UObject, 0x1, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 8240a558
+    INT GetNumKeyframes() override; // 0xc8, 824083e0
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 8240a238
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240a288
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240a2c0
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240a350
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240a3b8
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240a4a0
+    FColor GetKeyframeColor(INT keyIndex) override; // 0x104, 82581f68
     FInterpCurveFloat FloatTrack{NoInit};
     FLOAT CurveTension;
 };
@@ -8256,6 +8426,21 @@ class UInterpTrackAnimControl : public UInterpTrackFloatBase
 {
     DECLARE_CLASS(UInterpTrackAnimControl, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
 
+    INT GetNumKeyframes() override; // 0xc8, 8240c0e8
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 8240c0f0
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240c138
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240c3f0
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240c168
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240c2a8
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240c2d8
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240c4b0
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240c8c0
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240c960
+    class UAnimSequence* FindAnimSequenceFromName(FName name); // 8240c678
+    INT CalcChannelIndex(); // 8240cec8
+    void GetAnimForTime(FLOAT time, FName& sequenceName, FLOAT& position); // 8240c700
+    FString GetEdHelperClassName() const override; // 0xf8, 8240cf60
+    FColor GetKeyframeColor(INT keyIndex) override; // 0x104, 8240c658
     void PostLoad() override; // 8240c068
     TArray<class UAnimSet*> AnimSets{NoInit};
     FName SlotName{NoInit};
@@ -8272,6 +8457,15 @@ class UInterpTrackVectorBase : public UInterpTrack
 {
     DECLARE_CLASS(UInterpTrackVectorBase, UInterpTrack, UObject, 0x1, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 8240a848
+    INT GetNumKeyframes() override; // 0xc8, 824083e0
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 824083e8
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240a5a8
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240a5d8
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240a660
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240a6c8
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240a790
+    FColor GetKeyframeColor(INT keyIndex) override; // 0x104, 825820f8
     FInterpCurveVector VectorTrack{NoInit};
     FLOAT CurveTension;
 };
@@ -8280,12 +8474,26 @@ class UInterpTrackColorScale : public UInterpTrackVectorBase
 {
     DECLARE_CLASS(UInterpTrackColorScale, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240e0c0
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240e130
+    void SetTrackToSensibleDefault() override; // 0x10c, 8240e220
 };
 
 class UInterpTrackDirector : public UInterpTrack
 {
     DECLARE_CLASS(UInterpTrackDirector, UInterpTrack, UObject, 0x0, "Engine", "Engine")
 
+    INT GetNumKeyframes() override; // 0xc8, 824083e0
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 8240b540
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240b588
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240b8c0
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240b5b8
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240b6e0
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240b710
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240b808
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240b958
+    FName GetViewedGroupName(FLOAT time, FLOAT& cutTime, FLOAT& transitionTime); // 8240bb50
+    FString GetEdHelperClassName() const override; // 0xf8, 8240bc08
     TArray<FDirectorTrackCut> CutTrack{NoInit};
 };
 
@@ -8293,6 +8501,16 @@ class UInterpTrackEvent : public UInterpTrack
 {
     DECLARE_CLASS(UInterpTrackEvent, UInterpTrack, UObject, 0x0, "Engine", "Engine")
 
+    INT GetNumKeyframes() override; // 0xc8, 824083e0
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 8240aed0
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240af20
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240b220
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240af58
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240b050
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240b080
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240b168
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240b2b8
+    FString GetEdHelperClassName() const override; // 0xf8, 8240b508
     TArray<FEventTrackKey> EventTrack{NoInit};
     BITFIELD bFireEventsWhenForwards : 1;
     BITFIELD bFireEventsWhenBackwards : 1;
@@ -8303,6 +8521,19 @@ class UInterpTrackFaceFX : public UInterpTrack
 {
     DECLARE_CLASS(UInterpTrackFaceFX, UInterpTrack, UObject, 0x0, "Engine", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 8240eb78
+    INT GetNumKeyframes() override; // 0xc8, 8240e338
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 8240e340
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240e388
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240e610
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240e3b8
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240e4d8
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240e500
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240e888
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240e9a8
+    void PreviewStopPlayback(UInterpTrackInst* trackInst) override; // 0xf4, 8240eb08
+    void GetSeqInfoForTime(FLOAT time, FString& groupName, FString& seqName, FLOAT& position); // 8240e770
+    FString GetEdHelperClassName() const override; // 0xf8, 8240eb40
     TArray<class UFaceFXAnimSet*> FaceFXAnimSets{NoInit};
     TArray<FFaceFXTrackKey> FaceFXSeqs{NoInit};
     class UFaceFXAsset* CachedActorFXAsset;
@@ -8312,12 +8543,17 @@ class UInterpTrackFade : public UInterpTrackFloatBase
 {
     DECLARE_CLASS(UInterpTrackFade, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240db90
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240bd38
 };
 
 class UInterpTrackFloatMaterialParam : public UInterpTrackFloatBase
 {
     DECLARE_CLASS(UInterpTrackFloatMaterialParam, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240db90
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240de38
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240dbf0
     FName ParamName{NoInit};
 };
 
@@ -8325,6 +8561,9 @@ class UInterpTrackFloatParticleParam : public UInterpTrackFloatBase
 {
     DECLARE_CLASS(UInterpTrackFloatParticleParam, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240db90
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240de38
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240d9c8
     FName ParamName{NoInit};
 };
 
@@ -8332,6 +8571,11 @@ class UInterpTrackFloatProp : public UInterpTrackFloatBase
 {
     DECLARE_CLASS(UInterpTrackFloatProp, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240a898
+    void UpdateKeyframe(INT keyIndex, UInterpTrackInst* trackInst) override; // 0xd8, 8240a930
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240de38
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240a980
+    FString GetEdHelperClassName() const override; // 0xf8, 8240aa08
     FName PropertyName{NoInit};
 };
 
@@ -8339,12 +8583,17 @@ class UInterpTrackInst : public UObject
 {
     DECLARE_CLASS(UInterpTrackInst, UObject, UObject, 0x0, "Engine", "Engine")
 
+    virtual void SaveActorState(UInterpTrack* track) {} // 0xc8, 82482408
+    virtual void RestoreActorState(UInterpTrack* track) {} // 0xcc, 82482408
+    virtual void InitTrackInst(UInterpTrack* track) {} // 0xd0, 82482408
+    virtual void TermTrackInst(UInterpTrack* track) {} // 0xd4, 82482408
 };
 
 class UInterpTrackInstAnimControl : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstAnimControl, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240d910
     FLOAT LastUpdatePosition;
 };
 
@@ -8352,12 +8601,14 @@ class UInterpTrackInstColorScale : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstColorScale, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void TermTrackInst(UInterpTrack* track) override; // 0xd4, 8240e2a8
 };
 
 class UInterpTrackInstDirector : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstDirector, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void TermTrackInst(UInterpTrack* track) override; // 0xd4, 8240bc40
     class AActor* OldViewTarget;
 };
 
@@ -8365,6 +8616,7 @@ class UInterpTrackInstEvent : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstEvent, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240d910
     FLOAT LastUpdatePosition;
 };
 
@@ -8372,6 +8624,10 @@ class UInterpTrackInstFaceFX : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstFaceFX, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240ed30
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240ed90
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240ebe0
+    void TermTrackInst(UInterpTrack* track) override; // 0xd4, 8240ecc0
     BITFIELD bFirstUpdate : 1;
     FLOAT LastUpdatePosition;
 };
@@ -8380,12 +8636,15 @@ class UInterpTrackInstFade : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstFade, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void TermTrackInst(UInterpTrack* track) override; // 0xd4, 8240be30
 };
 
 class UInterpTrackInstFloatMaterialParam : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstFloatMaterialParam, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240dca0
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240dd48
     FLOAT ResetFloat;
 };
 
@@ -8393,6 +8652,8 @@ class UInterpTrackInstFloatParticleParam : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstFloatParticleParam, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240da78
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240db08
     FLOAT ResetFloat;
 };
 
@@ -8400,6 +8661,9 @@ class UInterpTrackInstFloatProp : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstFloatProp, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240aa40
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240aa78
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240aac8
     void* FloatProp;
     FLOAT ResetFloat;
 };
@@ -8408,6 +8672,8 @@ class UInterpTrackInstMove : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstMove, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void CalcInitialTransform(class UInterpTrackMove* track, UBOOL bAtStart); // 82409eb8
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240a230
     FVector ResetLocation;
     FRotator ResetRotation;
     FMatrix InitialTM;
@@ -8418,6 +8684,10 @@ class UInterpTrackInstSlomo : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstSlomo, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240bfa8
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240bfc8
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240bfe8
+    void TermTrackInst(UInterpTrack* track) override; // 0xd4, 8240c018
     FLOAT OldTimeDilation;
 };
 
@@ -8425,6 +8695,8 @@ class UInterpTrackInstSound : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstSound, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240d910
+    void TermTrackInst(UInterpTrack* track) override; // 0xd4, 8240d928
     FLOAT LastUpdatePosition;
     class UAudioComponent* PlayAudioComp;
 };
@@ -8433,6 +8705,8 @@ class UInterpTrackInstVectorMaterialParam : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstVectorMaterialParam, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240df38
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240e018
     FVector ResetVector;
 };
 
@@ -8440,6 +8714,9 @@ class UInterpTrackInstVectorProp : public UInterpTrackInst
 {
     DECLARE_CLASS(UInterpTrackInstVectorProp, UInterpTrackInst, UObject, 0x0, "Engine", "Engine")
 
+    void SaveActorState(UInterpTrack* track) override; // 0xc8, 8240ad60
+    void RestoreActorState(UInterpTrack* track) override; // 0xcc, 8240adb0
+    void InitTrackInst(UInterpTrack* track) override; // 0xd0, 8240ae18
     void* VectorProp;
     FVector ResetVector;
 };
@@ -8449,6 +8726,20 @@ class UInterpTrackMove : public UInterpTrack
     DECLARE_CLASS(UInterpTrackMove, UInterpTrack, UObject, 0x0, "Engine", "Engine")
 
     virtual void GetLocationAtTime(UInterpTrackInst* trackInst, FLOAT time, FVector& pos, FRotator& rot); // 0x114, 824097d0
+    virtual void GetKeyTransformAtTime(FLOAT time, FVector& pos, FRotator& rot); // 0x110, 82409508
+    void PostEditChange(UProperty* property) override; // 0x44, 824094b0
+    INT GetNumKeyframes() override; // 0xc8, 824083e0
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 824083e8
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240a5a8
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 82408430
+    void UpdateKeyframe(INT keyIndex, UInterpTrackInst* trackInst) override; // 0xd8, 824087d0
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 824090a0
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 82409158
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 82409258
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240a790
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 82409398
+    void SetTrackToSensibleDefault() override; // 0x10c, 824083d0
+    FMatrix GetMoveRefFrame(class UInterpTrackInstMove* trackInst); // 0x118, 82409c58
     FInterpCurveVector PosTrack{NoInit};
     FInterpCurveVector EulerTrack{NoInit};
     FName LookAtGroupName{NoInit};
@@ -8469,12 +8760,27 @@ class UInterpTrackSlomo : public UInterpTrackFloatBase
 {
     DECLARE_CLASS(UInterpTrackSlomo, UInterpTrackFloatBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240db90
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240bea0
+    void SetTrackToSensibleDefault() override; // 0x10c, 8240bf40
 };
 
 class UInterpTrackSound : public UInterpTrackVectorBase
 {
     DECLARE_CLASS(UInterpTrackSound, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
 
+    INT GetNumKeyframes() override; // 0xc8, 8240cf98
+    void GetTimeRange(FLOAT& startTime, FLOAT& endTime) override; // 0xcc, 8240cfa0
+    FLOAT GetKeyframeTime(INT keyIndex) override; // 0xd0, 8240cfe8
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240d308
+    INT SetKeyframeTime(INT keyIndex, FLOAT newTime, UBOOL bUpdateOrder) override; // 0xdc, 8240d018
+    void RemoveKeyframe(INT keyIndex) override; // 0xe0, 8240d150
+    INT DuplicateKeyframe(INT keyIndex, FLOAT newTime) override; // 0xe4, 8240d180
+    UBOOL GetClosestSnapPosition(FLOAT position, TArray<INT>& ignoreKeys, FLOAT& snapPosition) override; // 0xe8, 8240d3d0
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240d898
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240d608
+    void PreviewStopPlayback(UInterpTrackInst* trackInst) override; // 0xf4, 8240d8f8
+    FString GetEdHelperClassName() const override; // 0xf8, 8240d8c0
     void PostLoad() override; // 8240d548
     void SetTrackToSensibleDefault(); // 0x10c, 8240d278
     TArray<FSoundTrackKey> Sounds{NoInit};
@@ -8486,6 +8792,9 @@ class UInterpTrackVectorMaterialParam : public UInterpTrackVectorBase
 {
     DECLARE_CLASS(UInterpTrackVectorMaterialParam, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240ddc8
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240de38
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240de50
     FName ParamName{NoInit};
 };
 
@@ -8493,6 +8802,11 @@ class UInterpTrackVectorProp : public UInterpTrackVectorBase
 {
     DECLARE_CLASS(UInterpTrackVectorProp, UInterpTrackVectorBase, UObject, 0x0, "Engine", "Engine")
 
+    INT AddKeyframe(FLOAT time, class UInterpTrackInst* trackInst) override; // 0xd4, 8240ab80
+    void UpdateKeyframe(INT keyIndex, UInterpTrackInst* trackInst) override; // 0xd8, 8240ac28
+    void PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst) override; // 0xec, 8240de38
+    void UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump) override; // 0xf0, 8240ac88
+    FString GetEdHelperClassName() const override; // 0xf8, 8240ad28
     FName PropertyName{NoInit};
 };
 
@@ -8537,6 +8851,7 @@ class AKActor : public ADynamicSMActor
 
     UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 823bbda0
     void CheckForErrors() override; // 0x21c, 823bbbb0
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231dd20
     BITFIELD bDamageAppliesImpulse : 1;
     BITFIELD bWakeOnLevelStart : 1;
     BITFIELD bCurrentSlide : 1;
@@ -8619,6 +8934,7 @@ class USkeletalMeshComponent : public UMeshComponent
     void UpdateRBBonesFromSpaceBases(UBOOL bMoveUnfixedBodies, UBOOL bTeleport); // 82510678
     void UpdateRBJointMotors(); // 825109f0
     void ApplySkelControl(class USkelControlBase* control, INT boneIndex, TArray<FBoneAtom>& atoms);
+    FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 82476478
     FMatrix GetBoneMatrix(INT boneIndex) const; // 823f14c8
     void SetHasPhysicsAssetInstance(UBOOL bHasInstance); // 824174b0
     void SetClothExternalForce(const FVector& inForce); // 82417ca8
@@ -8754,6 +9070,7 @@ class AKAsset : public AActor
 
     UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 8245cbd8
     void CheckForErrors() override; // 0x21c, 8245c9a8
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231df88
     virtual void SetAssetPhysicsState(UBOOL bWakeBodies); // 0x28c, 823bc938
     virtual void GetAssetPhysicsState(); // 0x288, 823bc700
     class USkeletalMeshComponent* SkeletalMeshComponent;
@@ -8924,6 +9241,10 @@ class ULineBatchComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(ULineBatchComponent, UPrimitiveComponent, UObject, 0x100, "Engine", "Engine")
 
+    void Tick(FLOAT deltaTime) override; // 0xe0, 82441410
+    FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 824414e8
+    virtual void DrawLine(const FVector& start, const FVector& end, FColor color, FLOAT lifeTime, BYTE depthPriority); // 0x1a4, 82441240
+    virtual void DrawLines(const TArray<struct FBatchedLine>& lines); // 0x1a8, 82441340
     void* FPrimitiveDrawInterfaceVfTable;
     void* FPrimitiveDrawInterfaceView;
     TArray<void*> BatchedLines{NoInit};
@@ -8951,6 +9272,11 @@ class ULocalPlayer : public UPlayer
 
     void SendSplitJoin(); // 8237e658
     UBOOL SpawnPlayActor(const FString& URL, FString& outError); // 8237e538
+    void FinishDestroy() override; // 0x28, 8237e730
+    UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 0xc8, 8237f838
+    void ExecMacro(const TCHAR* filename, FOutputDevice& ar); // 82380ad8
+    void UpdatePostProcessSettings(const FVector& viewLocation); // 8237e7c0
+    struct FSceneView* CalcSceneView(struct FSceneViewFamily* family, FVector& viewLocation, FRotator& viewRotation, FViewport* viewport); // 8237edf8
     INT ControllerId;
     class UGameViewportClient* ViewportClient;
     FVector2D Origin;
@@ -9713,6 +10039,11 @@ class AMatineeActor : public AActor
 {
     DECLARE_CLASS(AMatineeActor, AActor, UObject, 0x800, "Engine", "Engine")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231d9d8
+    void PreNetReceive() override; // 0x11c, 8231f890
+    void PostNetReceive() override; // 0x120, 8231f8d8
+    void eventUpdate();
+    void TickSpecial(FLOAT deltaTime) override; // 0x158, 82404de8
     class USeqAct_Interp* InterpAction;
     BITFIELD bIsPlaying : 1;
     BITFIELD bReversePlayback : 1;
@@ -9752,6 +10083,7 @@ class UModelComponent : public UPrimitiveComponent
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 8252f8f8
     void GenerateElements(); // 825c4d48
+    void InitFromModel(class UModel* model, INT zoneIndex, INT componentIndex, DWORD polyFlags, const TArray<WORD>& nodes); // 8252f410
     class UObject* Model;
     INT ZoneIndex;
     INT ComponentIndex;
@@ -11461,6 +11793,13 @@ class APawn : public AActor
     UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc138
     virtual UBOOL CheckRelevanceFrom(const FVector& srcLocation) { return 0; } // 0x334, 82790788
     FLOAT GetNetPriority(const FVector& viewPos, const FVector& viewDir, class APlayerController* viewer, class UActorChannel* channel, FLOAT time, UBOOL bLowBandwidth) override; // 0x108, 823957b0
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231a588
+    void GetPredictedVelocity(FVector& velocity) override; // 0xe8, 8231a310
+    void PreNetReceive() override; // 0x11c, 8231e4d0
+    void PostNetReceiveLocation() override; // 0x124, 8231f1b0
+    void eventStartDriving(class AVehicle* V);
+    void eventStopDriving(class AVehicle* V);
+    void SetHardAttach(UBOOL bNewHardAttach) override; // 0x140, 82323878
     virtual UBOOL TermRagdoll(); // 0x2b4, 823bb918
     virtual UBOOL InitRagdoll(); // 0x2b0, 823bb730
     virtual UBOOL IsValidTargetFor(const AController* controller) const; // 0x28c
@@ -11720,6 +12059,7 @@ class APickupFactory : public ANavigationPoint
     DECLARE_CLASS(APickupFactory, ANavigationPoint, UObject, 0x801, "Engine", "Engine")
 
     UBOOL ReachedBy(APawn* p, const FVector& testPosition, const FVector& dest) override; // 0x210, 823ade38
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231d620
     BITFIELD bOnlyReplicateHidden : 1;
     BITFIELD bPickupHidden : 1;
     BITFIELD bPredictRespawns : 1;
@@ -11740,6 +12080,7 @@ class UPlayerInput : public UInput
 {
     DECLARE_CLASS(UPlayerInput, UInput, APlayerController, 0xc, "Engine", "Input")
 
+    void eventPlayerInput(FLOAT deltaTime);
     void ResetInput() override; // 0xe8, 82384e78
     BITFIELD bInvertMouse : 1;
     BITFIELD bWasForward : 1;
@@ -11808,6 +12149,7 @@ class APlayerReplicationInfo : public AReplicationInfo
 
     void UpdatePing(FLOAT timeStamp); // 8239c220
     void eventSetPlayerName(const FString& S);
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231be68
     FLOAT Score;
     FLOAT Deaths;
     BYTE Ping;
@@ -11875,6 +12217,7 @@ class UPointLightComponent : public ULightComponent
 {
     DECLARE_CLASS(UPointLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 825312e8
     void PostEditChange(UProperty* property) override; // 82531990
     void SetParentToWorld(const FMatrix& parentToWorld) override; // 82531670
     void Attach() override; // 825316b8
@@ -12137,6 +12480,9 @@ class URB_BodyInstance : public UObject
     void SetBoneSpringParams(FLOAT inLinearSpring, FLOAT inLinearDamping, FLOAT inAngularSpring, FLOAT inAngularDamping); // 8245b6b0
     void EnableBoneSpring(UBOOL bInEnableLinear, UBOOL bInEnableAngular, FMatrix& inBoneTarget); // 8245b128
     void SetOnlyCollideWithPawns(UBOOL bNewOnlyPawns); // 8245aca8
+    UBOOL IsDynamicBody() const; // 8245b068, whether there is a body that moves
+    FVector GetUnrealWorldVelocity(); // 8245aee0
+    FMatrix GetUnrealWorldTM(); // 8245add8
     class UPrimitiveComponent* OwnerComponent;
     INT BodyIndex;
     FVector Velocity;
@@ -12485,6 +12831,8 @@ class URouteRenderingComponent : public UPrimitiveComponent
 {
     DECLARE_CLASS(URouteRenderingComponent, UPrimitiveComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 824ccc60
+    void UpdateBounds() override; // 0x118, 824cca70
 };
 
 class ARoute : public AInfo
@@ -13051,6 +13399,23 @@ class USeqAct_Interp : public USeqAct_Latent
     DECLARE_CLASS(USeqAct_Interp, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
     UInterpGroupInst* FindGroupInst(AActor* actor); // 82407440
+    void InitInterp(); // 82406bb8
+    void Play(); // 82406878
+    void UpdateInterp(FLOAT newPosition, UBOOL bPreview, UBOOL bJump); // 824071f8
+    void TermInterp(); // 82406ff0
+    class UInterpData* FindInterpDataFromVariable(); // 824054c0
+    void NotifyLatentActors(); // 82406448
+    void ResetMovementInitialTransforms(); // 82407368
+    UInterpGroupInst* FindFirstGroupInstByName(FName groupName); // 824074c0
+    void FindMovedActors(TArray<AActor*>& actors); // 82407538
+    virtual void StepInterp(FLOAT deltaTime, UBOOL bPreview); // 0x130, 82406928
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82406538
+    void DeActivated() override; // 0x110, 824066a0
+    void CleanUp() override; // 0xfc, 82405068
+    void OnCreated() override; // 0xe0, 824053d8
+    void UpdateObject() override; // 0xec, 824052d0
+    void Activated() override; // 0x10c, 82406148
+    void UpdateConnectorsFromData(); // 82405720
     void AddPlayerToDirectorTracks(class APlayerController* PC); // 824070b0
     void SetPosition(FLOAT newPosition, UBOOL bJump); // 82407610
     void Serialize(FArchive& ar) override;
@@ -13909,6 +14274,10 @@ class USkelControlBase : public UObject
     virtual void GetAffectedBones(INT boneIndex, class USkeletalMeshComponent* component, TArray<INT>& bones) {} // 0xcc
     virtual void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) {} // 0xd0
     virtual FLOAT GetBoneScale(INT boneIndex, class USkeletalMeshComponent* component); // 0xd4, 82196388
+    virtual INT GetWidgetCount() { return 0; } // 0xdc
+    virtual FMatrix GetWidgetTM(INT widgetIndex, class USkeletalMeshComponent* component, INT boneIndex); // 0xe0, 82196390
+    virtual void HandleWidgetDrag(INT widgetIndex, const FVector& drag) {} // 0xe4
+    virtual void DrawSkelControl3D(const struct FSceneView* view, struct FPrimitiveDrawInterface* pdi, class USkeletalMeshComponent* component, INT boneIndex) {} // 0xe8
     virtual FLOAT GetControlAlpha(); // 0xec, 823f84e8
     FName ControlName{NoInit};
     FLOAT ControlStrength;
@@ -13937,6 +14306,12 @@ class USkelControlLimb : public USkelControlBase
 {
     DECLARE_CLASS(USkelControlLimb, USkelControlBase, UObject, 0x0, "Engine", "Engine")
 
+    void GetAffectedBones(INT boneIndex, class USkeletalMeshComponent* component, TArray<INT>& bones) override;
+    void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;
+    INT GetWidgetCount() override { return 2; }
+    FMatrix GetWidgetTM(INT widgetIndex, class USkeletalMeshComponent* component, INT boneIndex) override;
+    void HandleWidgetDrag(INT widgetIndex, const FVector& drag) override;
+    void DrawSkelControl3D(const struct FSceneView* view, struct FPrimitiveDrawInterface* pdi, class USkeletalMeshComponent* component, INT boneIndex) override;
     FVector EffectorLocation;
     BYTE EffectorLocationSpace;
     BYTE JointTargetLocationSpace;
@@ -13954,6 +14329,7 @@ class USkelControlFootPlacement : public USkelControlLimb
 {
     DECLARE_CLASS(USkelControlFootPlacement, USkelControlLimb, UObject, 0x0, "Engine", "Engine")
 
+    void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;
     FLOAT FootOffset;
     BYTE FootUpAxis;
     FRotator FootRotOffset;
@@ -13969,6 +14345,14 @@ class USkelControlLookAt : public USkelControlBase
 {
     DECLARE_CLASS(USkelControlLookAt, USkelControlBase, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT GetControlAlpha() override;
+    void TickSkelControl(FLOAT deltaSeconds, class USkeletalMeshComponent* component) override;
+    void GetAffectedBones(INT boneIndex, class USkeletalMeshComponent* component, TArray<INT>& bones) override;
+    void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;
+    INT GetWidgetCount() override { return 1; }
+    FMatrix GetWidgetTM(INT widgetIndex, class USkeletalMeshComponent* component, INT boneIndex) override;
+    void HandleWidgetDrag(INT widgetIndex, const FVector& drag) override;
+    void DrawSkelControl3D(const struct FSceneView* view, struct FPrimitiveDrawInterface* pdi, class USkeletalMeshComponent* component, INT boneIndex) override;
     FVector TargetLocation;
     BYTE TargetLocationSpace;
     BYTE LookAtAxis;
@@ -13996,6 +14380,10 @@ class USkelControlSingleBone : public USkelControlBase
     DECLARE_CLASS(USkelControlSingleBone, USkelControlBase, UObject, 0x0, "Engine", "Engine")
 
     void GetAffectedBones(INT boneIndex, class USkeletalMeshComponent* component, TArray<INT>& bones) override; // 823f84f0
+    void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;
+    INT GetWidgetCount() override { return bApplyTranslation; }
+    FMatrix GetWidgetTM(INT widgetIndex, class USkeletalMeshComponent* component, INT boneIndex) override;
+    void HandleWidgetDrag(INT widgetIndex, const FVector& drag) override;
     BITFIELD bApplyTranslation : 1;
     BITFIELD bAddTranslation : 1;
     BITFIELD bApplyRotation : 1;
@@ -14012,6 +14400,8 @@ class USkelControlSpline : public USkelControlBase
 {
     DECLARE_CLASS(USkelControlSpline, USkelControlBase, UObject, 0x0, "Engine", "Engine")
 
+    void GetAffectedBones(INT boneIndex, class USkeletalMeshComponent* component, TArray<INT>& bones) override;
+    void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;
     INT SplineLength;
     BYTE SplineBoneAxis;
     BYTE BoneRotMode;
@@ -14025,6 +14415,7 @@ class USkelControlWheel : public USkelControlSingleBone
 {
     DECLARE_CLASS(USkelControlWheel, USkelControlSingleBone, UObject, 0x0, "Engine", "Engine")
 
+    void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;
     FLOAT WheelDisplacement;
     FLOAT WheelMaxRenderDisplacement;
     FLOAT WheelRoll;
@@ -14090,6 +14481,14 @@ class ASkeletalMeshActor : public AActor
 {
     DECLARE_CLASS(ASkeletalMeshActor, AActor, UObject, 0x0, "Engine", "Engine")
 
+    void PreviewBeginAnimControl(const TArray<class UAnimSet*>& animSets) override; // 0x1dc, 82473d88
+    void PreviewSetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition) override; // 0x1e0, 82473e30
+    void PreviewFinishAnimControl() override; // 0x1e8, 82473f08
+    void PreviewUpdateFaceFX(UBOOL bForceAnim, const FString& groupName, const FString& seqName, FLOAT inPosition) override; // 0x1ec, 82473fc8
+    void PreviewActorPlayFaceFX(const FString& groupName, const FString& seqName) override; // 0x1f0, 82474458
+    void PreviewActorStopFaceFX() override; // 0x1f4, 82474468
+    class UAudioComponent* PreviewGetFaceFXAudioComponent() override; // 0x1f8, 82474470
+    class UFaceFXAsset* PreviewGetActorFXAsset() override; // 0x1fc, 82474478
     class USkeletalMeshComponent* SkeletalMeshComponent;
     class ULightEnvironmentComponent* LightEnvironment;
     class UAudioComponent* FacialAudioComp;
@@ -14100,6 +14499,11 @@ class ASkeletalMeshActorMAT : public ASkeletalMeshActor
 {
     DECLARE_CLASS(ASkeletalMeshActorMAT, ASkeletalMeshActor, UObject, 0x0, "Engine", "Engine")
 
+    void GetAnimControlSlotDesc(TArray<FAnimSlotDesc>& slotDescs) override; // 0x1d8, 824747f0
+    void PreviewBeginAnimControl(const TArray<class UAnimSet*>& animSets) override; // 0x1dc, 824748d8
+    void PreviewSetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition) override; // 0x1e0, 82474960
+    void PreviewSetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos) override; // 0x1e4, 824749d8
+    void PreviewFinishAnimControl() override; // 0x1e8, 824749e8
     virtual void MAT_FinishAnimControl(); // 0x294, 82474770
     virtual void MAT_SetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos); // 0x290, 824746b8
     virtual void MAT_SetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition, UBOOL bFireNotifies); // 0x28c, 82474608
@@ -14129,6 +14533,7 @@ class USkyLightComponent : public ULightComponent
 {
     DECLARE_CLASS(USkyLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 82539818
     void PostLoad() override;
     void PostEditChange(UProperty* property) override; // 82539900
     FPlane GetPosition() const override; // 825398d8
@@ -14142,6 +14547,14 @@ class USoundNodeConcatenator : public USoundNode
 
     INT GetMaxChildNodes() override { return -1; } // 822ba090
     void PostLoad() override;
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes) override;
+    UBOOL IsFinished(class UAudioComponent* component) override;
+    void NotifyWaveInstanceFinished(struct FWaveInstance* wave) override;
+    FLOAT GetDuration() override;
+    void CreateStartingConnectors() override;
+    void InsertChildNode(INT index) override;
+    void RemoveChildNode(INT index) override;
     TArray<FLOAT> InputVolume{NoInit};
 };
 
@@ -14149,6 +14562,8 @@ class USoundNodeDelay : public USoundNode
 {
     DECLARE_CLASS(USoundNodeDelay, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    FLOAT GetDuration() override;
     FRawDistributionFloat DelayDuration{NoInit};
 };
 
@@ -14159,6 +14574,10 @@ class USoundNodeDistanceCrossFade : public USoundNode
     FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246eab0
     INT GetMaxChildNodes() override { return -1; } // 822ba090
     void PostLoad() override; // 8246e990
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void CreateStartingConnectors() override;
+    void InsertChildNode(INT index) override;
+    void RemoveChildNode(INT index) override;
     TArray<FDistanceDatum> CrossFadeInput{NoInit};
 };
 
@@ -14167,6 +14586,10 @@ class USoundNodeLooping : public USoundNode
     DECLARE_CLASS(USoundNodeLooping, USoundNode, UObject, 0x0, "Engine", "Engine")
 
     FLOAT MaxAudibleDistance(FLOAT currentMaxDistance) override; // 8246dc78
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    UBOOL IsFinished(class UAudioComponent* component) override;
+    void NotifyWaveInstanceFinished(struct FWaveInstance* wave) override;
+    FLOAT GetDuration() override;
     FRawDistributionFloat LoopCount{NoInit};
 };
 
@@ -14175,6 +14598,8 @@ class USoundNodeMature : public USoundNode
     DECLARE_CLASS(USoundNodeMature, USoundNode, UObject, 0x0, "Engine", "Engine")
 
     INT GetMaxChildNodes() override { return -1; } // 822ba090
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes) override;
     TArray<UBOOL> IsMature{NoInit};
 };
 
@@ -14184,6 +14609,10 @@ class USoundNodeMixer : public USoundNode
 
     INT GetMaxChildNodes() override { return -1; } // 822ba090
     void PostLoad() override;
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void CreateStartingConnectors() override;
+    void InsertChildNode(INT index) override;
+    void RemoveChildNode(INT index) override;
     TArray<FLOAT> InputVolume{NoInit};
 };
 
@@ -14191,6 +14620,7 @@ class USoundNodeModulator : public USoundNode
 {
     DECLARE_CLASS(USoundNodeModulator, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
     FRawDistributionFloat VolumeModulation{NoInit};
     FRawDistributionFloat PitchModulation{NoInit};
 };
@@ -14199,6 +14629,7 @@ class USoundNodeModulatorContinuous : public USoundNode
 {
     DECLARE_CLASS(USoundNodeModulatorContinuous, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
     FRawDistributionFloat VolumeModulation{NoInit};
     FRawDistributionFloat PitchModulation{NoInit};
 };
@@ -14207,6 +14638,7 @@ class USoundNodeOscillator : public USoundNode
 {
     DECLARE_CLASS(USoundNodeOscillator, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
     FRawDistributionFloat Amplitude{NoInit};
     FRawDistributionFloat Frequency{NoInit};
     FRawDistributionFloat Offset{NoInit};
@@ -14220,6 +14652,11 @@ class USoundNodeRandom : public USoundNode
     DECLARE_CLASS(USoundNodeRandom, USoundNode, UObject, 0x0, "Engine", "Engine")
 
     INT GetMaxChildNodes() override { return -1; } // 822ba090
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes) override;
+    void CreateStartingConnectors() override;
+    void InsertChildNode(INT index) override;
+    void RemoveChildNode(INT index) override;
     TArray<FLOAT> Weights{NoInit};
     BITFIELD bRandomizeWithoutReplacement : 1;
     TArray<UBOOL> HasBeenUsed{NoInit};
@@ -14233,6 +14670,12 @@ class USoundNodeWave : public USoundNode
     INT GetMaxChildNodes() override { return 0; } // 82790788
     void Serialize(FArchive& ar) override;
     void PostLoad() override; // 8246f0f0
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    FLOAT GetDuration() override;
+    INT GetResourceSize() override; // 8246efc8
+    void StripData() override; // 8246f0e8
+    void FinishDestroy() override; // 8246f370
+    UBOOL IsLocalizedResource() override; // 8246f190
     FLOAT Volume;
     FLOAT Pitch;
     INT CompressionQualityXbox360;
@@ -14252,6 +14695,8 @@ class USoundNodeWaveParam : public USoundNode
 {
     DECLARE_CLASS(USoundNodeWaveParam, USoundNode, UObject, 0x0, "Engine", "Engine")
 
+    void ParseNodes(USoundNode* parent, INT childIndex, class UAudioComponent* component, TArray<struct FWaveInstance*>& waves) override;
+    void GetNodes(class UAudioComponent* component, TArray<USoundNode*>& nodes) override;
     FName WaveParameterName{NoInit};
 };
 
@@ -14259,6 +14704,7 @@ class USpotLightComponent : public UPointLightComponent
 {
     DECLARE_CLASS(USpotLightComponent, UPointLightComponent, UObject, 0x0, "Engine", "Engine")
 
+    struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 8253a540
     void Attach() override; // 8253a7b0
     UBOOL AffectsBounds(const FBoxSphereBounds& bounds) const override; // 8253a5a0
     FLinearColor GetDirectIntensity(const FVector& point) const override; // 8253a870
@@ -14330,6 +14776,7 @@ class AVehicle : public APawn
     FLOAT SecondRouteAttempt(ANavigationPoint* anchor, ANavigationPoint* endAnchor, FLOAT (*nodeEval)(ANavigationPoint*, APawn*, FLOAT), FLOAT bestWeight, AActor* goal, const FVector& goalLocation, FLOAT startDist, FLOAT endDist) override; // 0x310, 823b97d0
     UBOOL eventContinueOnFoot();
     UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc3d8
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b2e8
     class APawn* Driver;
     BITFIELD bDriving : 1;
     BITFIELD bDriverIsVisible : 1;
@@ -14365,6 +14812,8 @@ class ASVehicle : public AVehicle
 {
     DECLARE_CLASS(ASVehicle, AVehicle, UObject, 0x805, "Engine", "Game")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b490
+    void PostNetReceiveLocation() override { AActor::PostNetReceiveLocation(); } // 0x124, 8247a138
     virtual UBOOL HasWheelsOnGround(); // 0x35c, 8247b338
     virtual void InitVehicleRagdoll(class USkeletalMesh* ragdollMesh, class UPhysicsAsset* ragdollPhysAsset, FVector actorMove); // 0x358, 8247b380
     class USVehicleSimBase* SimObj;
@@ -14428,6 +14877,8 @@ class USVehicleSimBase : public UActorComponent
 {
     DECLARE_CLASS(USVehicleSimBase, UActorComponent, UObject, 0x0, "Engine", "Engine")
 
+    virtual void UpdateVehicle(class ASVehicle* vehicle, FLOAT deltaTime) {} // 0x104, 82482408
+    virtual void ProcessWheel(void* shape, class USVehicleWheel* wheel); // 0x108, 82478fc0
     FLOAT WheelSuspensionStiffness;
     FLOAT WheelSuspensionDamping;
     FLOAT WheelSuspensionBias;
@@ -14553,6 +15004,7 @@ class ATeamInfo : public AReplicationInfo
 {
     DECLARE_CLASS(ATeamInfo, AReplicationInfo, UObject, 0x800, "Engine", "Engine")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231d468
     FString TeamName{NoInit};
     INT Size;
     FLOAT Score;
@@ -16774,6 +17226,7 @@ class AWeapon : public AInventory
 {
     DECLARE_CLASS(AWeapon, AInventory, UObject, 0x5, "Engine", "Game")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231d810
     BYTE CurrentFireMode;
     TArray<BYTE> ShouldFireOnRelease{NoInit};
     TArray<BYTE> WeaponFireTypes{NoInit};
@@ -16837,6 +17290,7 @@ class AWorldInfo : public AZoneInfo
     class AReverbVolume* GetReverbSettings(const FVector& viewLocation, FReverbSettings& settings); // 823a23a8
     void CheckForErrors() override; // 0x21c, 823b1dd0
     void PostEditChange(UProperty* property) override; // 0x44, 823a1f18
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231bc10
     virtual void SetStandbyCheatDetection(UBOOL bShouldEnable, FLOAT standbyTimeout); // 0x290, 82379428
     void CommitMapChange(UBOOL bShouldSkipLevelStartupEvent, UBOOL bShouldSkipLevelBeginningEvent); // 823783f8
     void SeamlessTravel(const FString& URL); // 823793a8

@@ -4,6 +4,10 @@
 
 #include "UnShader.h"
 
+struct FSceneView;
+struct FProjectedShadowInfo;
+struct FLightSceneInfo;
+
 #define DECLARE_SHADER_TYPE(Class)                                             \
 public:                                                                        \
     static FShaderType StaticType;                                             \
@@ -22,6 +26,8 @@ struct FSceneTextureShaderParameters {
     FShaderParameter ScreenPositionScaleBias;
 
     void Bind(const FShaderParameterMap& map); // 825b4328
+    // 825b43b8: the raw colors are the bits of the surface, without a conversion
+    void Set(FCommandContextRHI* context, const FSceneView& view, FShader* shader, UBOOL bilinearFilter = 0, UBOOL rawSceneColor = 0) const;
 };
 FArchive& operator<<(FArchive& ar, FSceneTextureShaderParameters& parameters); // 825b46c8
 
@@ -53,6 +59,7 @@ class FGammaCorrectionVertexShader final : public FPlainShader {
 class FOcclusionQueryVertexShader final : public FShader {
     DECLARE_SHADER_TYPE(FOcclusionQueryVertexShader)
     explicit FOcclusionQueryVertexShader(const FCompiledShaderInitializer& initializer);
+    void SetParameters(FCommandContextRHI* context, const FSceneView& view); // 82491578
     void Serialize(FArchive& ar) override; // 825b8f40
 
     FShaderParameter ViewProjectionMatrix; // 0x50
@@ -90,6 +97,8 @@ class FDepthOfFieldVertexShader final : public FShader {
     FShaderParameter ScreenPositionScaleBias; // 0x50
 };
 
+struct FViewInfo;
+
 class FDistortionApplyScreenVertexShader final : public FShader {
     DECLARE_SHADER_TYPE(FDistortionApplyScreenVertexShader)
     explicit FDistortionApplyScreenVertexShader(const FCompiledShaderInitializer& initializer);
@@ -102,6 +111,7 @@ class FShadowProjectionVertexShader : public FShader {
     DECLARE_SHADER_TYPE(FShadowProjectionVertexShader)
     explicit FShadowProjectionVertexShader(const FCompiledShaderInitializer& initializer); // 825ba260
     void Serialize(FArchive& ar) override; // 825b8f40
+    void SetParameters(FCommandContextRHI* context, const FSceneView& view); // 825ba2d8
 
     FShaderParameter ViewProjectionMatrix; // 0x50
 };
@@ -117,6 +127,7 @@ class TFilterVertexShader final : public FShader {
     DECLARE_SHADER_TYPE(TFilterVertexShader)
     explicit TFilterVertexShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override; // 825b8f40
+    void SetParameters(FCommandContextRHI* context, const FVector2D* offsets);
 
     FShaderParameter SampleOffsets; // 0x50
 };
@@ -126,6 +137,7 @@ class TFilterPixelShader final : public FShader {
     DECLARE_SHADER_TYPE(TFilterPixelShader)
     explicit TFilterPixelShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override; // 825b7398
+    void SetParameters(FCommandContextRHI* context, const FRHISamplerState* state, const FRHITexture* texture, const FLinearColor* weights);
 
     FShaderParameter FilterTexture; // 0x50
     FShaderParameter SampleWeights; // 0x54
@@ -220,6 +232,8 @@ class FShadowProjectionPixelShader : public FShader {
     DECLARE_SHADER_TYPE(FShadowProjectionPixelShader)
     explicit FShadowProjectionPixelShader(const FCompiledShaderInitializer& initializer); // 825ba360
     void Serialize(FArchive& ar) override; // 825babb8
+    virtual void SetParameters(FCommandContextRHI* context, const FSceneView& view, const FProjectedShadowInfo& shadow); // 825ba4e8
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment); // 825ba428
 
     FSceneTextureShaderParameters SceneTextures; // 0x50
     FShaderParameter ScreenToShadowMatrix; // 0x60
@@ -242,6 +256,7 @@ class FHeightFogVertexShader final : public FShader {
     DECLARE_SHADER_TYPE(FHeightFogVertexShader)
     explicit FHeightFogVertexShader(const FCompiledShaderInitializer& initializer); // 825d8688
     void Serialize(FArchive& ar) override; // 825d8c58
+    void SetParameters(FCommandContextRHI* context, const FViewInfo& view); // 825d8770
 
     FShaderParameter ScreenPositionScaleBias; // 0x50
     FShaderParameter FogMinHeight; // 0x54
@@ -254,6 +269,7 @@ class FHeightFogPixelShader final : public FShader {
     DECLARE_SHADER_TYPE(FHeightFogPixelShader)
     explicit FHeightFogPixelShader(const FCompiledShaderInitializer& initializer); // 825d8df0
     void Serialize(FArchive& ar) override; // 825d91a0
+    void SetParameters(FCommandContextRHI* context, const FViewInfo& view); // 825d8f10
 
     FShaderParameter SceneColorTexture; // 0x50
     FShaderParameter SceneDepthTexture; // 0x54
@@ -268,6 +284,7 @@ class FGammaCorrectionPixelShader final : public FShader {
     DECLARE_SHADER_TYPE(FGammaCorrectionPixelShader)
     explicit FGammaCorrectionPixelShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override; // 825d9ea0
+    void SetParameters(FCommandContextRHI* context, const FViewInfo& view);
 
     FShaderParameter SceneColorTexture; // 0x50
     FShaderParameter InverseGamma; // 0x54
@@ -280,7 +297,9 @@ struct FDirectionalLightPolicy {
     struct ModShadowPixelParamsType {
         void Bind(const FShaderParameterMap&) {}
         void Serialize(FArchive&) {}
+        void Set(FCommandContextRHI*, FShader*, const FLightSceneInfo*) const {}
     };
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment); // 82514bc0
 };
 struct FPointLightPolicy {
     struct ModShadowPixelParamsType {
@@ -288,7 +307,9 @@ struct FPointLightPolicy {
         FShaderParameter FalloffExponent;
         void Bind(const FShaderParameterMap& map); // 82531018
         void Serialize(FArchive& ar) { ar << LightPosition << FalloffExponent; }
+        void Set(FCommandContextRHI* context, FShader* shader, const FLightSceneInfo* light) const; // 825311d8
     };
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment); // 82531078
 };
 struct FSpotLightPolicy {
     struct ModShadowPixelParamsType {
@@ -298,7 +319,9 @@ struct FSpotLightPolicy {
         FShaderParameter SpotAngles;
         void Bind(const FShaderParameterMap& map); // 82539e20
         void Serialize(FArchive& ar) { ar << LightPosition << FalloffExponent << SpotDirection << SpotAngles; } // 82539eb0
+        void Set(FCommandContextRHI* context, FShader* shader, const FLightSceneInfo* light) const; // 8253a380
     };
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment); // 82539f18
 };
 
 // multiplies the scene with the color of a shadow
@@ -307,6 +330,8 @@ class TModShadowProjectionPixelShader final : public FShadowProjectionPixelShade
     DECLARE_SHADER_TYPE(TModShadowProjectionPixelShader)
     explicit TModShadowProjectionPixelShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override;
+    void SetParameters(FCommandContextRHI* context, const FSceneView& view, const FProjectedShadowInfo& shadow) override;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment);
 
     FShaderParameter ShadowModulateColor; // 0x6c
     FShaderParameter ScreenToWorld;
@@ -314,11 +339,18 @@ class TModShadowProjectionPixelShader final : public FShadowProjectionPixelShade
 };
 
 // the same for the pixels that a shadow volume marked
+class FModShadowVolumePixelShader : public FShader {
+public:
+    using FShader::FShader;
+    virtual void SetParameters(FCommandContextRHI* context, const FSceneView& view, const FLightSceneInfo* light) = 0; // 0x24
+};
 template <class LightPolicy>
-class TModShadowVolumePixelShader final : public FShader {
+class TModShadowVolumePixelShader final : public FModShadowVolumePixelShader {
     DECLARE_SHADER_TYPE(TModShadowVolumePixelShader)
     explicit TModShadowVolumePixelShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override;
+    void SetParameters(FCommandContextRHI* context, const FSceneView& view, const FLightSceneInfo* light) override;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment);
 
     FSceneTextureShaderParameters SceneTextures; // 0x50
     FShaderParameter ShadowModulateColor;        // 0x60

@@ -13,7 +13,7 @@ public:
     virtual void Slot04() {}                                                                                // 0x04
     virtual void Draw(FViewport* viewport, FCanvas* canvas) {}                                              // 0x08
     virtual void Slot0C() {}                                                                                // 0x0c
-    virtual UBOOL InputKey(FViewport* viewport, INT controllerId, FName key, BYTE eventType) { return 0; }  // 0x10
+    virtual UBOOL InputKey(FViewport* viewport, INT controllerId, FName key, BYTE eventType, FLOAT amountDepressed = 1.f) { return 0; } // 0x10
     virtual void Slot14() {}                                                                                // 0x14
     virtual UBOOL InputAxis(FViewport* viewport, INT controllerId, FName key, FLOAT delta, FLOAT deltaTime) { return 0; } // 0x18
     virtual void Slot1C() {}                                                                                // 0x1c
@@ -22,10 +22,17 @@ public:
     virtual void Slot28() {}                                                                                // 0x28
     // 0 is no cursor and 2 the arrow
     virtual INT GetCursor(FViewport* viewport, INT x, INT y) { return 2; }                                  // 0x2c
-    virtual void Slot30(FViewport* viewport) {}                                                             // 0x30
-    virtual void Slot34(FViewport* viewport) {}                                                             // 0x34
+    virtual void LostFocus(FViewport* viewport) {}                                                          // 0x30
+    virtual void ReceivedFocus(FViewport* viewport) {}                                                      // 0x34
     virtual void CloseRequested(FViewport* viewport) {}                                                     // 0x38
     virtual UBOOL Slot3C() { return 0; }                                                                    // 0x3c, 82790788
     virtual UBOOL Slot40() { return 0; }                                                                    // 0x40, 82790788
-    virtual UBOOL Slot44() { return 0; }                                                                    // 0x44
+    virtual UBOOL HasSoftwareCursor() { return 0; }                                                                    // 0x44
+};
+
+// the window that holds a viewport
+class FViewportFrame {
+public:
+    virtual FViewport* GetViewport() = 0;                                                          // 0x00
+    virtual void Resize(DWORD sizeX, DWORD sizeY, UBOOL bFullscreen, INT posX = -1, INT posY = -1) = 0; // 0x04
 };

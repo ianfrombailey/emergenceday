@@ -744,9 +744,13 @@ struct FDynamicPrimitiveResource {
 struct FPrimitiveDrawInterface {
     const struct FSceneView* View = nullptr; // 0x04
 
+    virtual UBOOL IsHitTesting() const { return 0; }          // 0x00, 82790788
+    virtual void SetHitProxy(class HHitProxy* hitProxy) = 0; // 0x04, of all that is drawn after it
     // the draw interface owns the resource from here on
     virtual void RegisterDynamicResource(FDynamicPrimitiveResource* resource) = 0;                                      // 0x08
+    virtual void DrawSprite(const FVector& position, FLOAT sizeX, FLOAT sizeY, class FTexture* texture, const FLinearColor& color, BYTE depthPriority) = 0; // 0x0c
     virtual void DrawLine(const FVector& start, const FVector& end, const FLinearColor& color, BYTE depthPriority) = 0; // 0x10
+    virtual void DrawPoint(const FVector& position, const FLinearColor& color, FLOAT pointSize, BYTE depthPriority) = 0; // 0x14
     virtual void DrawMesh(const struct FMeshElement& mesh) = 0;                                                         // 0x18
 };
 // x and y are the unit vectors of the plane of the circle, z of the cylinder is its length

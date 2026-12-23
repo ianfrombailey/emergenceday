@@ -4,8 +4,10 @@
 #include "UnMatrix.h"
 #include "UnRenderTarget.h"
 #include "UnRenderingThread.h"
+#include "UnScenePrivate.h"
 #include "UnSceneRenderTargets.h"
 #include "UnTextureResource.h"
+#include "UnTileRenderer.h"
 #include "UnWorld.h"
 
 UBOOL IsInRenderingThread(); // 82445210
@@ -168,4 +170,53 @@ void DrawTriangle2D(FCanvas* canvas, const FVector2D& p0, const FVector2D& uv0, 
     const INT b = AddVertex(elements, p1.X, p1.Y, uv1.X, uv1.Y, color, hitProxyId);
     const INT c = AddVertex(elements, p2.X, p2.Y, uv2.X, uv2.Y, color, hitProxyId);
     elements->AddTriangle(a, b, c, GBlackTexture, blendMode);
+}
+
+// has a view of its own, which goes with the command
+class FDrawTileCommand final : public FRenderCommand {
+public:
+    struct FTile {
+        FLOAT X, Y, SizeX, SizeY, U, V, SizeU, SizeV;
+        const FMaterialInstance* Material;
+        UBOOL bHitTesting;
+        INT HitProxyId;
+    };
+
+    FDrawTileCommand(FViewInfo* view, const FTile& tile) : View(view), Tile(tile) {}
+    // 823289f8
+    DWORD Execute() override
+    {
+        FTileRenderer().DrawTile(GDirect3DDevice, *View, Tile.Material, Tile.X, Tile.Y, Tile.SizeX, Tile.SizeY, Tile.U, Tile.V, Tile.SizeU, Tile.SizeV,
+                                 Tile.bHitTesting, Tile.HitProxyId);
+        delete View->Family;
+        delete View;
+        return sizeof(*this);
+    }
+    const TCHAR* DescribeCommand() const override { return TEXT("DrawTileCommand"); }
+
+private:
+    FViewInfo* View;
+    FTile Tile;
+};
+
+// 823286f8
+void DrawTile(FCanvas* canvas, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT u, FLOAT v, FLOAT sizeU, FLOAT sizeV, const FMaterialInstance* material)
+{
+    canvas->Flush();
+    const AWorldInfo* const info = GWorld->GetWorldInfo();
+    auto* const family = new FSceneViewFamily;
+    family->RenderTarget = canvas->RenderTarget;
+    family->CurrentTime = info->TimeSeconds;
+    family->CurrentRealTime = info->RealTimeSeconds;
+    family->ShowFlags = 0x4023bc200003362; // those of a game
+    family->bResolveScene = 0;
+    const FLinearColor black{0.f, 0.f, 0.f, 1.f}, white{1.f, 1.f, 1.f, 1.f};
+    auto* const view = new FViewInfo(family, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.f, 0.f, static_cast<FLOAT>(canvas->RenderTarget->GetSizeX()),
+                                     static_cast<FLOAT>(canvas->RenderTarget->GetSizeY()), MatrixIdentity, MatrixIdentity, black, white, white,
+                                     TArray<const FPrimitiveSceneInfo*>());
+    const FDrawTileCommand::FTile tile{x, y, sizeX, sizeY, u, v, sizeU, sizeV, material, canvas->HitProxyConsumer != nullptr, canvas->GetHitProxyId()};
+    if (GIsThreadedRendering)
+        EnqueueRenderCommand<FDrawTileCommand>(view, tile);
+    else
+        FDrawTileCommand(view, tile).Execute();
 }

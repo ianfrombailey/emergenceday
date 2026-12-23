@@ -68,7 +68,7 @@ static UBOOL IsEastAsian(TCHAR character)
 }
 
 // 822186e0
-static UBOOL CanBreakBetween(TCHAR last, TCHAR next)
+UBOOL CanBreakBetween(TCHAR last, TCHAR next)
 {
     const UBOOL allowed = next == '\t' || next == '\r' || next == ' ' || next == 0x3000 || IsEastAsian(next) || IsEastAsian(last) || last == '-';
     return allowed && !IsForbiddenAtLineStart(next) && !IsForbiddenAtLineEnd(last);

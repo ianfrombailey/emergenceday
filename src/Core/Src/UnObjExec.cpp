@@ -972,3 +972,64 @@ UBOOL UObject::StaticExec(const TCHAR* cmd, FOutputDevice& out)
     }
     return 0;
 }
+
+// passes over blanks, and over a comment that starts with a semicolon
+static void SkipToNextWord(const TCHAR*& text)
+{
+    const auto isLineEnd = [](TCHAR c) { return c == TEXT('\r') || c == TEXT('\n'); };
+    for (;;) {
+        while (*text == TEXT(' ') || *text == TEXT('\t') || isLineEnd(*text))
+            text++;
+        if (*text != TEXT(';'))
+            return;
+        while (*text && !isLineEnd(*text))
+            text++;
+    }
+}
+
+// 822aa4e0
+UBOOL UObject::ScriptConsoleExec(const TCHAR* cmd, FOutputDevice& ar, UObject* executor)
+{
+    constexpr INT MaxName = 128;
+    constexpr DWORD FUNC_Exec = 0x200;
+    TCHAR word[MaxName];
+    if (!ParseToken(&cmd, word, MaxName, 1))
+        return 0;
+    const FName name(word, FNAME_Find);
+    UFunction* const function = name == NAME_None ? nullptr : FindFunctionChecked(name);
+    if (!function || !(function->FunctionFlags & FUNC_Exec))
+        return 0;
+
+    TArray<BYTE> parms;
+    parms.AddZeroed(function->PropertiesSize);
+    const auto isInput = [](const UProperty* p) { return (p->PropertyFlags & (CPF_Parm | CPF_ReturnParm)) == CPF_Parm; };
+    UBOOL isComplete = 1;
+    INT index = 0;
+    for (FPropertyIterator it(function); it && isInput(*it); ++it, index++) {
+        BYTE* const value = &parms(0) + it->Offset;
+        // a first parameter that takes the caller does not come from the text
+        const UObjectProperty* const object = !index && executor ? Cast<UObjectProperty>(*it) : nullptr;
+        if (object && executor->IsA(object->PropertyClass)) {
+            *reinterpret_cast<UObject**>(value) = executor;
+            continue;
+        }
+        SkipToNextWord(cmd);
+        FString text;
+        // what is left out keeps its zero
+        if (!ParseToken(&cmd, text, 0))
+            continue;
+        const TCHAR* const rest = it->ImportText(*text, value, PPF_Localized, nullptr);
+        if (rest && rest != *text)
+            continue;
+        if (!(it->PropertyFlags & CPF_OptionalParm)) {
+            ar.Logf(*LocalizeError(TEXT("BadProperty"), TEXT("Core")), *name.ToString(), *it->GetName());
+            isComplete = 0;
+        }
+        break;
+    }
+    if (isComplete)
+        ProcessEvent(function, &parms(0));
+    for (FPropertyIterator it(function); it && isInput(*it); ++it)
+        it->DestroyValue(&parms(0) + it->Offset);
+    return 1;
+}

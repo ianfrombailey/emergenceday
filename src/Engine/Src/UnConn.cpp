@@ -64,10 +64,9 @@ UNetConnection::UNetConnection()
 {
 }
 
-void UNetConnection::InitConnection(EConnectionState state, const FURL& url, INT maxPacket, INT packetOverhead)
+void UNetConnection::InitConnection(UNetDriver* driver, FSocket* socket, const sockaddr_in& remoteAddr, EConnectionState state,
+    UBOOL bOpenedLocally, const FURL& url, INT maxPacket, INT packetOverhead)
 {
-    State = state;
-    URL = url;
     MaxPacket = maxPacket;
     PacketOverhead = packetOverhead;
     PacketSimulationSettings = Driver->PacketSimulationSettings;

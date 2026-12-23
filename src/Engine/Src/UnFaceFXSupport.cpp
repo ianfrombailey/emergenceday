@@ -70,7 +70,7 @@ UBOOL USkeletalMeshComponent::PlayFaceFXAnim(UFaceFXAnimSet* animSet, const FStr
         Owner->ProcessEvent(Owner->FindFunctionChecked(ENGINE_GetFaceFXAudioComponent), &parms);
         CachedFaceFXAudioComp = parms.ReturnValue;
         if (CachedFaceFXAudioComp) {
-            StopAudioComponent(CachedFaceFXAudioComp);
+            CachedFaceFXAudioComp->Stop();
             CachedFaceFXAudioComp->SoundCue = static_cast<USoundCue*>(anim->SoundCuePointer);
         }
     }
@@ -83,7 +83,7 @@ void USkeletalMeshComponent::StopFaceFXAnim()
     if (!FaceFXActorInstance)
         return;
     if (CachedFaceFXAudioComp) {
-        StopAudioComponent(CachedFaceFXAudioComp);
+        CachedFaceFXAudioComp->Stop();
         CachedFaceFXAudioComp->SoundCue = nullptr;
         CachedFaceFXAudioComp = nullptr;
     }

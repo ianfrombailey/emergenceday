@@ -74,8 +74,11 @@ public:
 
     // 0x28, clears the target
     virtual void UpdateResource() {}
+    // updates the targets that wait for it, on the rendering thread
+    static void UpdateWaiting();
 
 protected:
+    static FTextureRenderTargetResource* FirstUpdate; // 82c0ec48
     void RemoveFromUpdateList();
 
     // the targets that wait for their update

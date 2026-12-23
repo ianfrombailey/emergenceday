@@ -1,5 +1,6 @@
 // lines, points and triangles that are collected and drawn together.
 #include "UnBatchedElements.h"
+#include "UnParticle.h"
 #include "UnShaderGlobal.h"
 
 #include "UnSceneRenderTargets.h"
@@ -12,6 +13,20 @@ constexpr INT MaxBatchIndices = 0x64000 / 4;
 
 FLinearColor MakeLinearColor(const FColor& color); // 8238a2c0
 
+// 8238a598: as the values are, with no gamma
+static FColor QuantizeColor(const FLinearColor& color)
+{
+    const auto quantize = [](FLOAT value) -> BYTE {
+        const FLOAT scaled = value * 255.f;
+        return scaled >= 255.f ? 255 : scaled > 0.f ? static_cast<BYTE>(scaled) : 0;
+    };
+    FColor result;
+    result.R = quantize(color.R);
+    result.G = quantize(color.G);
+    result.B = quantize(color.B);
+    result.A = quantize(color.A);
+    return result;
+}
 static FBatchedVertex MakeVertex(const FVector& position, FLOAT u, FLOAT v, const FLinearColor& color, INT hitProxyId)
 {
     FBatchedVertex vertex;
@@ -34,6 +49,17 @@ void FBatchedElements::AddLine(const FVector& start, const FVector& end, const F
     const FLinearColor opaque{color.R, color.G, color.B, 1.f};
     LineVertices.AddItem(MakeVertex(start, 0.f, 0.f, opaque, hitProxyId));
     LineVertices.AddItem(MakeVertex(end, 0.f, 0.f, opaque, hitProxyId));
+}
+
+// 8254c6e0
+void FBatchedElements::AddPoint(const FVector& position, FLOAT size, const FLinearColor& color, INT hitProxyId)
+{
+    Points.AddItem({position, size, MakeColor({color.R, color.G, color.B, 1.f}), hitProxyId});
+}
+// 8254cb88
+void FBatchedElements::AddSprite(const FVector& position, FLOAT sizeX, FLOAT sizeY, FTexture* texture, const FLinearColor& color, INT hitProxyId)
+{
+    Sprites.AddItem({position, sizeX, sizeY, texture, QuantizeColor(color), hitProxyId});
 }
 
 // 8254c7b8
@@ -169,25 +195,29 @@ static void SetHitTestingBlendMode(FCommandContextRHI* context, EBlendMode blend
     }
 }
 
-static const FBoundShaderStateRHIRef& GetBoundShaderState(FShader* vertexShader, UBOOL hitTesting)
+FRHIVertexDeclaration* GetSimpleElementVertexDeclaration()
 {
     static FVertexDeclarationRHIRef declaration; // 82bc1064
+    if (!declaration) {
+        // 8254be50
+        const FVertexElement elements[] = {
+            {0, 0x00, VET_Float4, VEU_Position, 0},
+            {0, 0x10, VET_Float2, VEU_TextureCoordinate, 0},
+            {0, 0x18, VET_Float4, VEU_Color, 0},
+            {0, 0x28, VET_Color, VEU_Color, 1},
+        };
+        declaration = RHICreateVertexDeclaration(elements, 4);
+    }
+    return declaration;
+}
+static const FBoundShaderStateRHIRef& GetBoundShaderState(FShader* vertexShader, UBOOL hitTesting)
+{
     static FBoundShaderStateRHIRef states[2];    // 82c0d978, 82c0d980
     FBoundShaderStateRHIRef& state = states[hitTesting != 0];
     if (!state) {
-        if (!declaration) {
-            // 8254be50
-            const FVertexElement elements[] = {
-                {0, 0x00, VET_Float4, VEU_Position, 0},
-                {0, 0x10, VET_Float2, VEU_TextureCoordinate, 0},
-                {0, 0x18, VET_Float4, VEU_Color, 0},
-                {0, 0x28, VET_Color, VEU_Color, 1},
-            };
-            declaration = RHICreateVertexDeclaration(elements, 4);
-        }
         const DWORD strides[MaxVertexElementCount] = {sizeof(FBatchedVertex)};
         FShader* const pixelShader = hitTesting ? static_cast<FShader*>(GetShader<FSimpleElementHitProxyPixelShader>()) : GetShader<FSimpleElementPixelShader>();
-        state = RHICreateBoundShaderState(declaration, strides, vertexShader->GetVertexShader(), pixelShader->GetPixelShader());
+        state = RHICreateBoundShaderState(GetSimpleElementVertexDeclaration(), strides, vertexShader->GetVertexShader(), pixelShader->GetPixelShader());
     }
     return state;
 }
@@ -205,10 +235,10 @@ static void DrawSquare(FCommandContextRHI* context, const FVector& middle, const
 }
 
 // 8254cfa0
-void FBatchedElements::Draw(FCommandContextRHI* context, const FMatrix& transform, DWORD viewSizeX, DWORD viewSizeY, UBOOL hitTesting, FLOAT gamma) const
+UBOOL FBatchedElements::Draw(FCommandContextRHI* context, const FMatrix& transform, DWORD viewSizeX, DWORD viewSizeY, UBOOL hitTesting, FLOAT gamma) const
 {
     if (!LineVertices.Num() && !Points.Num() && !Sprites.Num() && !MeshElements.Num() && !QuadElements.Num())
-        return;
+        return 0;
 
     const FMatrix inverse = MatrixInverse(transform);
     const FVector right = TransformNormal(inverse, FVector{1.f, 0.f, 0.f});
@@ -271,4 +301,5 @@ void FBatchedElements::Draw(FCommandContextRHI* context, const FMatrix& transfor
         RHISetBoundShaderState(context, boundState);
         RHIDrawPrimitiveUP(context, PT_QuadList, element.Vertices.Num() / 4, element.Vertices.GetData(), sizeof(FBatchedVertex));
     }
+    return 1;
 }

@@ -21,6 +21,68 @@ UBOOL UWorld::NotifyAcceptingChannel(UChannel* channel)
 
 UBOOL UWorld::NotifySendingFile(UNetConnection* connection, FGuid guid) { return !NetDriver->ServerConnection; }
 
+// 824f53e8
+UNetDriver::UNetDriver()
+{
+    StatPeriod = 1.f;
+    if (ObjectFlags & RF_ClassDefaultObject)
+        return;
+    RoleProperty = StaticFindObject(UProperty::StaticClass(), AActor::StaticClass(), TEXT("Role"));
+    RemoteRoleProperty = StaticFindObject(UProperty::StaticClass(), AActor::StaticClass(), TEXT("RemoteRole"));
+    MasterMap = static_cast<UPackageMap*>(StaticConstructObject(UPackageMap::StaticClass(), GObjTransientPkg));
+    ProfileStats = ParseParam(GCmdLine, TEXT("profilestats"));
+}
+
+static void LogPackages(FOutputDevice& ar, const UPackageMap& map)
+{
+    for (INT i = 0; i < map.List.Num(); i++) {
+        const FPackageInfo& info = map.List(i);
+        ar.Logf(TEXT("      Package %i: Name - %s, LocalGeneration - %i, RemoteGeneration - %i, BaseIndex - %i, ObjectCount - %i"),
+            i, *info.PackageName.ToString(), info.LocalGeneration, info.RemoteGeneration, info.ObjectBase, info.ObjectCount);
+    }
+}
+
+static void LogChannels(FOutputDevice& ar, const UNetConnection& connection)
+{
+    for (INT i = 0; i < connection.OpenChannels.Num(); i++) {
+        UChannel* const channel = connection.OpenChannels(i);
+        ar.Logf(TEXT("      Channel %i: %s"), channel->ChIndex, *channel->Describe());
+    }
+}
+
+// 824f6328
+UBOOL UNetDriver::Exec(const TCHAR* cmd, FOutputDevice& ar)
+{
+    const auto forEachConnection = [&](auto log) {
+        if (ServerConnection) {
+            ar.Logf(TEXT("   Server %s"), *ServerConnection->LowLevelDescribe());
+            log(*ServerConnection);
+        }
+        for (INT i = 0; i < ClientConnections.Num(); i++) {
+            ar.Logf(TEXT("   Client %s"), *ClientConnections(i)->LowLevelDescribe());
+            log(*ClientConnections(i));
+        }
+    };
+    if (ParseCommand(&cmd, TEXT("SOCKETS"))) {
+        ar.Logf(TEXT("Connections:"));
+        forEachConnection([&](const UNetConnection& connection) { LogChannels(ar, connection); });
+        return 1;
+    }
+    if (ParseCommand(&cmd, TEXT("PACKAGEMAP"))) {
+        ar.Logf(TEXT("Package Map:"));
+        forEachConnection([&](const UNetConnection& connection) { LogPackages(ar, *connection.PackageMap); });
+        return 1;
+    }
+    if (!PacketSimulationSettings.ParseSettings(cmd))
+        return 0;
+    if (ServerConnection)
+        ServerConnection->PacketSimulationSettings = PacketSimulationSettings;
+    else
+        for (INT i = 0; i < ClientConnections.Num(); i++)
+            ClientConnections(i)->PacketSimulationSettings = PacketSimulationSettings;
+    return 1;
+}
+
 UBOOL UNetDriver::InitConnectionClass()
 {
     if (!NetConnectionClass)
@@ -182,10 +244,10 @@ void UNetDriver::NotifyNetObjectRemoved(UObject* object)
         ServerConnection->PackageMap->RemoveClassNetCache(c);
 }
 
-static FString GuidToString(const FGuid& guid) { return Printf(TEXT("%08X%08X%08X%08X"), guid.A, guid.B, guid.C, guid.D); }
+FString GuidToString(const FGuid& guid) { return Printf(TEXT("%08X%08X%08X%08X"), guid.A, guid.B, guid.C, guid.D); }
 
 // 8232e050: 32 hexadecimal digits
-static UBOOL ParseGuid(const TCHAR* text, const TCHAR* match, FGuid& guid)
+UBOOL ParseGuid(const TCHAR* text, const TCHAR* match, FGuid& guid)
 {
     TCHAR digits[256];
     if (!Parse(text, match, digits, 256))

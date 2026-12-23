@@ -198,6 +198,27 @@ FDepthStateRHIRef RHICreateDepthState(const FDepthStateInitializerRHI& initializ
     state->ZFunc = GetDeviceCompare(initializer.DepthTest);
     return state;
 }
+// 8257b990
+static DWORD GetDeviceStencilOp(EStencilOp op) { return op <= SO_Decrement ? op : 0; }
+// 8257bfb8
+FStencilStateRHIRef RHICreateStencilState(const FStencilStateInitializerRHI& initializer)
+{
+    FStencilStateRHIRef state = new FRHIStencilState;
+    state->StencilEnable = initializer.bEnableFrontFaceStencil || initializer.bEnableBackFaceStencil;
+    state->TwoSidedEnable = initializer.bEnableBackFaceStencil;
+    state->StencilFunc = GetDeviceCompare(initializer.FrontFaceStencilTest);
+    state->StencilFail = GetDeviceStencilOp(initializer.FrontFaceStencilFailStencilOp);
+    state->StencilZFail = GetDeviceStencilOp(initializer.FrontFaceDepthFailStencilOp);
+    state->StencilPass = GetDeviceStencilOp(initializer.FrontFacePassStencilOp);
+    state->BackStencilFunc = GetDeviceCompare(initializer.BackFaceStencilTest);
+    state->BackStencilFail = GetDeviceStencilOp(initializer.BackFaceStencilFailStencilOp);
+    state->BackStencilZFail = GetDeviceStencilOp(initializer.BackFaceDepthFailStencilOp);
+    state->BackStencilPass = GetDeviceStencilOp(initializer.BackFacePassStencilOp);
+    state->StencilReadMask = initializer.StencilReadMask;
+    state->StencilWriteMask = initializer.StencilWriteMask;
+    state->StencilRef = initializer.StencilRef;
+    return state;
+}
 // 8257c178
 FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& initializer)
 {

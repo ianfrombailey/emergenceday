@@ -1,4 +1,5 @@
 // how far a sound cue is heard, and the volumes of the sound groups.
+#include "UnAudio.h"
 #include "UnClient.h"
 #include "UnMap.h"
 #include "UnMath.h"
@@ -8,16 +9,6 @@
 namespace {
 
 constexpr FLOAT UnlimitedDistance = 524288.f;
-
-// the highest value of a distribution, a baked table starts with the lowest and the highest one
-FLOAT GetMaxValue(const FRawDistributionFloat& raw)
-{
-    if (raw.LookupTable.Num())
-        return raw.LookupTable(1);
-    FLOAT low = 0.f, high = 0.f;
-    raw.Distribution->GetOutRange(low, high);
-    return high;
-}
 
 typedef TMap<FName, FSoundGroup*> FSoundGroupMap;
 typedef TMap<FName, FSoundGroupProperties> FSoundPropertiesMap;
@@ -29,6 +20,15 @@ FSoundPropertiesMap& PropagatedMap(UAudioDevice* device)
 }
 
 } // namespace
+
+FLOAT GetMaxValue(const FRawDistributionFloat& raw)
+{
+    if (raw.LookupTable.Num())
+        return raw.LookupTable(1);
+    FLOAT low = 0.f, high = 0.f;
+    raw.Distribution->GetOutRange(low, high);
+    return high;
+}
 
 // 8246e640: this node and every one below it
 void USoundNode::GetAllNodes(TArray<USoundNode*>& nodes)

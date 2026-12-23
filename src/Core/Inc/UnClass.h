@@ -610,6 +610,9 @@ extern UBOOL GIsCooking;         // 82bf7a84
 extern UBOOL GIsAsyncLoading;    // 82bf7a88
 extern UBOOL GIsPlayInEditor;    // 82bf7a90
 extern UBOOL GIsGame;            // 82bf7a94, not an editor or a commandlet
+// called before and after a garbage collection
+extern void (*GPreGarbageCollectionCallbacks[10])();
+extern void (*GPostGarbageCollectionCallbacks[10])();
 // in the language of the game
 extern TCHAR GTrueText[64];  // 82bb82c0
 extern TCHAR GFalseText[64]; // 82bb8340

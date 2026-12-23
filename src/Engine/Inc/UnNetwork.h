@@ -10,6 +10,8 @@ class UNetConnection;
 class UChildConnection;
 class UActorChannel;
 class UDownload;
+class FSocket;
+struct sockaddr_in;
 
 extern UBOOL GIsInSeamlessTravel; // 82c0c8f8
 
@@ -84,6 +86,14 @@ public:
     BYTE bReliable = 0;          // 0xa6
 };
 
+FString GuidToString(const FGuid& guid);
+UBOOL ParseGuid(const TCHAR* text, const TCHAR* match, FGuid& guid); // 8232e050
+
+// the map a seamless travel goes to, empty when there is none
+FString GetSeamlessTravelMapName(); // 82379cf0
+// tells the player in the menu that the connection failed
+void ShowUnableToConnect(); // 821fbc60
+
 class UPackageMapLevel : public UPackageMap {
     DECLARE_CLASS(UPackageMapLevel, UPackageMap, UObject, 0x8, "Engine", "Engine")
 
@@ -117,6 +127,7 @@ class UNetDriver : public USubsystem, public FNetObjectNotify {
     INT MaxInternetClientRate;                 // 0x80
     INT NetServerMaxTickRate;                  // 0x84
     UBOOL AllowDownloads;                      // 0x88
+    UBOOL ProfileStats;                        // 0x8c
     UObject* RoleProperty;                     // 0x90
     UObject* RemoteRoleProperty;               // 0x94
     DWORD SendCycles;                          // 0x98
@@ -145,11 +156,15 @@ class UNetDriver : public USubsystem, public FNetObjectNotify {
     FLOAT StandbyCheckTime;                    // 0x110
     FLOAT JoinInProgressStandbyWaitTime;       // 0x114
 
+    UNetDriver(); // 824f53e8
+    UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 824f6328
     void Serialize(FArchive& ar) override;                    // 824f61b8
     void FinishDestroy() override;                            // 824f6250
     virtual UBOOL InitConnectionClass();                      // 0xcc, 824f5d10
     virtual void LowLevelDestroy() {}                         // 0xd0
-    virtual void TickDispatch(FLOAT deltaTime);               // 0xdc, 824f5de8
+    virtual UBOOL InitConnect(FNetworkNotify* notify, FURL& url, FString& error) { return 0; } // 0xdc
+    virtual void TickDispatch(FLOAT deltaTime);               // 0xe8, 824f5de8
+    virtual UBOOL InitListen(FNetworkNotify* notify, FURL& url, FString& error) { return 0; } // 0xe0
     virtual void TickFlush();                                 // 0xe4, 824f5c28
     virtual void NotifyActorDestroyed(AActor* actor);         // 0xec, 824f6b40
     virtual UChildConnection* CreateChild(UNetConnection* parent); // 0xf0, 824f6bd8
@@ -322,6 +337,7 @@ class UNetConnection : public UPlayer, public FOutputDevice {
     INT Challenge = 0;                  // 0xcc
     INT NegotiatedVer = 2327;           // 0xd0
     INT UserFlags = 0;                  // 0xd4
+    FString RequestURL;                 // 0xd8, what the player wants to join with
     FString ValidationResponse;         // 0xf0
     DOUBLE LastReceiveTime;             // 0xfc
     DOUBLE LastSendTime;                // 0x104
@@ -363,6 +379,7 @@ class UNetConnection : public UPlayer, public FOutputDevice {
     TMap<AActor*, UActorChannel*> ActorChannels; // 0x4ed0
     UDownload* Download;                // 0x4ee4
     TArray<FDownloadInfo> DownloadInfo; // 0x4ee8
+    TArray<FPackageInfo> PendingPackageInfos; // 0x4ef4, packages of the server that are not checked yet
     FName ClientWorldPackageName;       // 0x4f00
     TArray<FName> ClientVisibleLevelNames; // 0x4f08
     TArray<FGuid> PendingRemovePackageGuids; // 0x4f14
@@ -393,7 +410,9 @@ class UNetConnection : public UPlayer, public FOutputDevice {
     virtual void HandleClientPlayer(APlayerController* pc);             // 0xf0, 8243e520
     virtual void SetActorDirty(AActor* actor);                          // 0xf4, 823cdb58
     virtual void CleanUp();                                             // 0xf8, 8243bbb0
-    virtual void InitConnection(EConnectionState state, const FURL& url, INT maxPacket, INT packetOverhead); // 0xfc, 8243b8c8
+    // the base takes only the sizes, the classes of real connections store the rest
+    virtual void InitConnection(UNetDriver* driver, FSocket* socket, const sockaddr_in& remoteAddr, EConnectionState state,
+        UBOOL bOpenedLocally, const FURL& url, INT maxPacket = 0, INT packetOverhead = 0); // 0xfc, 8243b8c8
     virtual void ReceivedRawPacket(void* data, INT count);              // 0x100, 8243c8a0
 
     void Close();                                   // 8243bb40
@@ -438,22 +457,36 @@ class UDownload : public UObject {
     DECLARE_CLASS(UDownload, UObject, UObject, 0x1000000d, "Engine", "Engine")
 
     UNetConnection* Connection; // 0x3c
+    INT PackageIndex;           // 0x40, in the package map of the connection
+    FPackageInfo* Info;         // 0x44
     FString DownloadParams;     // 0x48
     UBOOL UseCompression;       // 0x54
-    TCHAR TempFilename[512];    // 0x5c
+    FArchive* RecvFileAr;       // 0x58
+    TCHAR TempFilename[256];    // 0x5c
+    TCHAR Error[256];           // 0x25c
     INT Transferred;            // 0x45c
+    UBOOL bSkippedFile;         // 0x460
+    UBOOL bIsCompressed;        // 0x464
 
-    void StaticConstructor(); // 824f9060
-    virtual void ReceiveFile(UNetConnection* connection, INT packageIndex, const TCHAR* params, UBOOL bCompression) { NOT_DECOMPILED(0x824f9100); } // 0xcc
-    virtual void ReceivedData(BYTE* data, INT count) { NOT_DECOMPILED(0x824f9120); } // 0xd0
-    virtual void Tick() {}                                                         // 0xd4, 82482408
-    virtual void DownloadDone() { NOT_DECOMPILED(0x824f9550); }                    // 0xdc
-    void CleanUp() { NOT_DECOMPILED(0x824f9ec0); }
+    void StaticConstructor();       // 824f9060
+    void FinishDestroy() override; // 824f9f60
+    // leaves a file out that the client can do without
+    virtual UBOOL TrySkipFile();                                                                                   // 0xc8, 824f90c0
+    virtual void ReceiveFile(UNetConnection* connection, INT packageIndex, const TCHAR* params, UBOOL bCompression); // 0xcc, 824f9100
+    virtual void ReceivedData(BYTE* data, INT count);                                                              // 0xd0, 824f9120
+    virtual void Tick() {}                                                                                         // 0xd4, 82482408
+    virtual void DownloadError(const TCHAR* error);                                                                // 0xd8, 824f9548
+    virtual void DownloadDone();                                                                                   // 0xdc, 824f9550
+    void CleanUp();                                                                                                // 824f9ec0
 };
 class UChannelDownload : public UDownload {
     DECLARE_CLASS(UChannelDownload, UDownload, UObject, 0xc, "Engine", "Engine")
 
     UFileChannel* Ch; // 0x468
+
+    void FinishDestroy() override;                                                                          // 824fa350
+    UBOOL TrySkipFile() override;                                                                           // 824fa058
+    void ReceiveFile(UNetConnection* connection, INT packageIndex, const TCHAR* params, UBOOL bCompression) override; // 824fa118
 
     void StaticConstructor();                 // 824f9fa8
     void InitializeIntrinsicPropertyValues(); // 824f9fe0
@@ -465,11 +498,28 @@ class UPendingLevel : public ULevelBase, public FNetworkNotify {
     DECLARE_CLASS(UPendingLevel, ULevelBase, UObject, 0x1, "Engine", "Engine")
 
     UNetDriver* NetDriver; // 0x94
-    FString Error;         // 0xa4
+    UBOOL bSuccessfullyConnected; // 0x98, the server let the player in
+    UBOOL bSentJoinRequest;       // 0x9c
+    INT FilesNeeded;              // 0xa0
+    FString Error;                // 0xa4
 
     void StaticConstructor();              // 824feb38
     void Serialize(FArchive& ar) override; // 824feb70
+    void FinishDestroy() override;         // 824febd8
+    virtual void Tick(FLOAT deltaTime) {}                 // 0xc8, 82482408
+    virtual UNetDriver* GetDriver() { return nullptr; }   // 0xcc, 82790788
+    virtual void SendJoin() {}                            // 0xd0, 82482408
+    virtual UBOOL TrySkipFile() { return 0; }             // 0xd4, 82790788
 };
 class UNetPendingLevel : public UPendingLevel {
     DECLARE_CLASS(UNetPendingLevel, UPendingLevel, UObject, 0x8, "Engine", "Engine")
+
+    void Connect(const FURL& url);                    // 824fed10
+    void ReceiveNextFile(UNetConnection* connection); // 824ff878
+    void Tick(FLOAT deltaTime) override;              // 824ff8d0
+    UNetDriver* GetDriver() override { return NetDriver; } // 824fec98
+    void SendJoin() override;                         // 824ff9c0
+    UBOOL TrySkipFile() override;                     // 824ff478
+    void NotifyReceivedText(UNetConnection* connection, const TCHAR* text) override; // 824fee48
+    void NotifyReceivedFile(UNetConnection* connection, INT packageIndex, const TCHAR* error, UBOOL bSkipped) override; // 824ff4d8
 };

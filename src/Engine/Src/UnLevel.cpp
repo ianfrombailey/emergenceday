@@ -6,25 +6,6 @@ IMPLEMENT_CLASS(ULevelBase)
 IMPLEMENT_CLASS(ULevel)
 IMPLEMENT_CLASS(UWorld)
 
-// read from the config
-static FString DefaultProtocol; // 82c0cab4
-static FString DefaultHost;     // 82c0caf0
-static FString DefaultMap;      // 82c0cacc
-static FString DefaultPortal;   // 82c0cafc
-static INT DefaultPort;         // 82bfa314
-
-FURL DefaultURL(const TCHAR* filename)
-{
-    FURL url;
-    url.Protocol = DefaultProtocol;
-    url.Host = DefaultHost;
-    url.Port = DefaultPort;
-    url.Map = filename ? FString(filename) : DefaultMap;
-    url.Portal = DefaultPortal;
-    url.Valid = 1;
-    return url;
-}
-
 static FArchive& operator<<(FArchive& ar, FURL& url) // 8242d608
 {
     return ar << url.Protocol << url.Host << url.Map << url.Portal << url.Op << url.Port << url.Valid;
@@ -125,7 +106,7 @@ void UWorld::StaticConstructor()
     Class->EmitObjectArrayReference(OffsetIn(this, &SpawnedThisTick));
     Class->EmitObjectReference(OffsetIn(this, &LineBatcher));
     Class->EmitObjectReference(OffsetIn(this, &PersistentLineBatcher));
-    Class->EmitObjectReference(OffsetIn(this, &PersistentFaceFXAnimSet));
+    Class->EmitObjectReference(OffsetIn(this, &DecalManager));
 }
 
 void UWorld::Serialize(FArchive& ar)
@@ -136,7 +117,7 @@ void UWorld::Serialize(FArchive& ar)
         ar << view;
     ar << SaveGameSummary;
     if (ar.ArVer >= 0xe8)
-        ar << PersistentFaceFXAnimSet;
+        ar << reinterpret_cast<UObject*&>(DecalManager);
     if (!ar.ArIsLoading && !ar.ArIsSaving) {
         ar << Levels;
         SerializeObject(ar, CurrentLevel);

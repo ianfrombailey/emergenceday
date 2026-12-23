@@ -1,11 +1,31 @@
 // the actors of a world by tick groups, the levels that streaming volumes ask for and the regular garbage collection.
+#include "UnActorIterator.h"
 #include "UnMap.h"
+#include "UnMemStack.h"
 #include "UnNavigation.h"
+#include "UnNetwork.h"
+#include "UnParticle.h"
+#include "UnTickable.h"
 
 constexpr INT TICK_PlayersOnly = 1;
+constexpr INT TICK_All = 2;
+constexpr INT TG_PreAsyncWork = 0;
 // while and after the physics scene runs
 constexpr INT TG_DuringAsyncWork = 1;
 constexpr INT TG_PostAsyncWork = 2;
+
+constexpr QWORD CPF_Input = 0x4;
+constexpr DWORD CALLBACK_WorldTickFinished = 0x30;
+constexpr FLOAT MIN_FRAME_TIME = 0.0005f;
+constexpr FLOAT MAX_FRAME_TIME = 0.4f;
+
+// the second stack of short lived memory, 82becba4. the start of the engine sets its block size
+FMemStack GEngineMem;
+
+void StartWorldRBPhysFrame(UWorld* world, FLOAT deltaSeconds);               // 82481800
+void WaitRBPhysScene(void* scene);                                           // 82482f10
+void DrawRBPhysDebugLines(void* scene, ULineBatchComponent* lineBatcher);    // 8247ff80
+void WaitRBPhysCommands(void* scene);                                        // 82483040
 
 // what waits for a later group of the frame, 82c0c98c
 struct FDeferredTicks {
@@ -30,52 +50,6 @@ void FDeferredTicks::Reset()
     ResetList(PostActors, 500);
     ResetList(PostComponents, 2000);
 }
-
-// goes through the actors of all levels that can move or go away
-class FDynamicActorIterator {
-public:
-    // 821c29c0
-    FDynamicActorIterator()
-        : ActorIndex(GWorld->Levels(0)->iFirstDynamicActor - 1)
-    {
-        ++*this;
-    }
-
-    explicit operator bool() const { return !bEnd; }
-    AActor* operator*() const { return Actor; }
-
-    // 821e7af0
-    void operator++()
-    {
-        Actor = nullptr;
-        while (!Actor && !bEnd) {
-            const ULevel* level = GWorld->Levels(LevelIndex);
-            if (!IsReady(level) || ++ActorIndex >= level->Actors.Num()) {
-                if (++LevelIndex >= GWorld->Levels.Num()) {
-                    bEnd = 1;
-                    return;
-                }
-                level = GWorld->Levels(LevelIndex);
-                if (!IsReady(level))
-                    continue;
-                ActorIndex = level->iFirstDynamicActor;
-                if (ActorIndex >= level->Actors.Num())
-                    continue;
-            }
-            Actor = level->Actors(ActorIndex);
-            if (Actor && Actor->bStatic)
-                Actor = nullptr;
-        }
-    }
-
-private:
-    static UBOOL IsReady(const ULevel* level) { return !level->Field164 || GIsAssociatingLevel; }
-
-    INT ActorIndex;
-    INT LevelIndex = 0;
-    UBOOL bEnd = 0;
-    AActor* Actor = nullptr;
-};
 
 static UBOOL IsGoingAway(const AActor* actor) { return actor->bDeleteMe || (actor->ObjectFlags & RF_PendingKill); }
 
@@ -306,4 +280,198 @@ void AController::eventGetPlayerViewPoint(FVector& out_Location, FRotator& out_R
     ProcessEvent(FindFunctionChecked(ENGINE_GetPlayerViewPoint), &parms);
     out_Location = parms.out_Location;
     out_Rotation = parms.out_Rotation;
+}
+
+void UPlayerInput::eventPlayerInput(FLOAT deltaTime) { ProcessEvent(FindFunctionChecked(ENGINE_PlayerInput), &deltaTime); }
+void ACamera::eventUpdateCamera(FLOAT deltaTime) { ProcessEvent(FindFunctionChecked(ENGINE_UpdateCamera), &deltaTime); }
+
+static FDeferredTicks GDeferredTicks; // 82c0c98c
+
+static UBOOL HasServerConnection(const UWorld* world) { return world->NetDriver && world->NetDriver->ServerConnection; }
+
+static UBOOL IsServerConnectionPending(const UWorld* world)
+{
+    return HasServerConnection(world) && world->NetDriver->ServerConnection->State != USOCK_Open;
+}
+
+// the components that waited for their group
+static void TickDeferredComponents(const TArray<UActorComponent*>& components, FLOAT deltaSeconds)
+{
+    for (INT i = 0; i < components.Num(); i++)
+        if (!components(i)->IsPendingKill() && components(i)->bAttached)
+            components(i)->Tick(deltaSeconds);
+}
+
+// a pause stops all but the input of the players and what always ticks
+static void TickPaused(UWorld* world, FLOAT deltaSeconds, INT tickType)
+{
+    AWorldInfo* const worldInfo = world->GetWorldInfo();
+    world->SpawnedThisTick.Empty();
+    for (FDynamicActorIterator it; it; ++it) {
+        AActor* const actor = *it;
+        auto* const player = Cast<APlayerController>(actor);
+        if (player && player->PlayerInput) {
+            player->PlayerInput->eventPlayerInput(deltaSeconds);
+            for (FPropertyIterator property(player->PlayerInput->Class); property; ++property)
+                if (property->PropertyFlags & CPF_Input)
+                    *reinterpret_cast<FLOAT*>(reinterpret_cast<BYTE*>(player->PlayerInput) + property->Offset) = 0.f;
+            player->bTicked = world->Ticked;
+        } else if (actor->bAlwaysTick && !IsGoingAway(actor)) {
+            actor->Tick(deltaSeconds, tickType);
+        } else {
+            actor->bTicked = world->Ticked;
+        }
+    }
+    world->TickNewlySpawned(deltaSeconds, tickType);
+
+    if (worldInfo->RealTimeToUnPause != 0.f && worldInfo->RealTimeToUnPause < worldInfo->RealTimeSeconds) {
+        if (GEngine->GamePlayers(0) && GEngine->GamePlayers(0)->Actor) {
+            APlayerController* const player = GEngine->GamePlayers(0)->Actor;
+            UBOOL bDesiredPauseState = 0;
+            player->ProcessEvent(player->FindFunctionChecked(ENGINE_ConditionalPause), &bDesiredPauseState);
+        }
+        worldInfo->RealTimeToUnPause = 0.f;
+    }
+
+    // what is drawn has to stay up to date
+    for (FDynamicActorIterator it; it; ++it) {
+        for (INT i = 0; i < it->AllComponents.Num(); i++) {
+            auto* const particles = Cast<UParticleSystemComponent>(it->AllComponents(i));
+            if (particles && particles->bAttached)
+                particles->UpdateTransform();
+        }
+    }
+}
+
+// the three groups of a frame with the physics between them
+static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
+{
+    const AWorldInfo* const worldInfo = world->GetWorldInfo();
+    if (!worldInfo->bPlayersOnly && GIsGame)
+        for (INT i = 0; i < world->CurrentLevel->GameSequences.Num(); i++)
+            if (USequence* const sequence = world->CurrentLevel->GameSequences(i))
+                sequence->UpdateOp(deltaSeconds);
+
+    world->TickGroup = TG_PreAsyncWork;
+    GDeferredTicks.Reset();
+    world->TickActors(deltaSeconds, tickType, GDeferredTicks);
+    StartWorldRBPhysFrame(world, worldInfo->bPlayersOnly ? 0.f : deltaSeconds);
+
+    world->TickGroup = TG_DuringAsyncWork;
+    world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.DuringActors);
+    TickDeferredComponents(GDeferredTicks.DuringComponents, deltaSeconds);
+    if (world->RBPhysScene) {
+        WaitRBPhysScene(world->RBPhysScene);
+        DrawRBPhysDebugLines(world->RBPhysScene, GWorld->LineBatcher);
+    }
+
+    world->TickGroup = TG_PostAsyncWork;
+    if (world->RBPhysScene)
+        WaitRBPhysCommands(world->RBPhysScene);
+    world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.PostActors);
+    TickDeferredComponents(GDeferredTicks.PostComponents, deltaSeconds);
+
+    // the field is declared for something else, it holds the decal manager
+    const auto* const decals = world->DecalManager;
+    for (INT i = 0; i < decals->LifetimePolicies.Num(); i++)
+        decals->LifetimePolicies(i)->Tick(deltaSeconds);
+}
+
+static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
+{
+    for (INT i = 0; i < FTickable::Objects.Num(); i++) {
+        FTickable* const object = FTickable::Objects(i);
+        if (object->IsTickable() && (!bPaused || object->IsTickableWhenPaused()))
+            object->Tick(deltaSeconds);
+    }
+}
+
+// 823ceab8. the kind of tick that is asked for does not count, the world info decides
+void UWorld::Tick(INT, FLOAT deltaTime)
+{
+    UWorld* const world = GWorld;
+    FMemMark mark(GMem), engineMark(GEngineMem);
+    AWorldInfo* const worldInfo = world->GetWorldInfo();
+    if (GIsGame == 1)
+        GParticleDataManager.Pending.Empty();
+    world->InTick = 1;
+
+    if (world->NetDriver) {
+        world->NetDriver->TickDispatch(deltaTime);
+        if (HasServerConnection(world) && world->NetDriver->ServerConnection->State == USOCK_Closed) {
+            ULocalPlayer* const player = GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0) : nullptr;
+            if (!player || !player->Actor || !player->Actor->eventNotifyConnectionLost())
+                GEngine->SetClientTravel(TEXT("?failed"), TRAVEL_Absolute);
+        }
+    }
+    if (world->Hash)
+        world->Hash->Tick();
+    world->PersistentLineBatcher->Tick(deltaTime);
+
+    worldInfo->RealTimeSeconds += deltaTime;
+    FLOAT deltaSeconds = deltaTime * worldInfo->TimeDilation;
+    if (deltaSeconds < MIN_FRAME_TIME)
+        deltaSeconds = MIN_FRAME_TIME;
+    else if (!(deltaSeconds < MAX_FRAME_TIME))
+        deltaSeconds = MAX_FRAME_TIME;
+    worldInfo->DeltaSeconds = deltaSeconds;
+    if (!world->IsPaused())
+        worldInfo->TimeSeconds += deltaSeconds;
+
+    const INT tickType = worldInfo->bPlayersOnly ? TICK_PlayersOnly : TICK_All;
+    if (worldInfo->bHighPriorityLoading)
+        UObject::ProcessAsyncLoading(1, 0.02f);
+
+    if (!world->IsPaused() && !IsServerConnectionPending(world))
+        TickGroups(world, deltaSeconds, tickType);
+    else if (world->IsPaused())
+        TickPaused(world, deltaSeconds, tickType);
+    TickTickables(deltaSeconds, world->IsPaused());
+
+    for (FDynamicActorIterator it; it; ++it)
+        if (!IsGoingAway(*it) && !(it->ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
+            it->UpdateComponents(0);
+
+    if (!world->IsPaused()) {
+        if (GIsGame && GWorld->GetWorldInfo()->NetMode != NM_Client)
+            world->UpdateStreamingVolumes();
+        for (AController* controller = world->GetWorldInfo()->ControllerList; controller; controller = controller->NextController) {
+            APlayerController* const player = controller->GetAPlayerController();
+            if (player && player->PlayerCamera)
+                player->PlayerCamera->eventUpdateCamera(deltaSeconds);
+        }
+    }
+    GParticleDataManager.Update();
+
+    if (world->NetDriver) {
+        if (UNetConnection* const server = world->NetDriver->ServerConnection) {
+            while (server->PendingPackageInfos.Num() > 0 && world->VerifyPackageInfo(server->PendingPackageInfos(0)))
+                server->PendingPackageInfos.Remove(0);
+        } else {
+            world->TickNetServer(deltaSeconds);
+        }
+        world->NetDriver->TickFlush();
+    }
+
+    TArray<FString>& commands = world->GetWorldInfo()->DeferredExecs;
+    if (commands.Num() > 0) {
+        for (INT i = 0; i < commands.Num(); i++)
+            GEngine->DeferredCommands.AddItem(commands(i));
+        commands.Empty();
+    }
+
+    world->InTick = 0;
+    world->Ticked = !world->Ticked;
+    mark.Pop();
+    engineMark.Pop();
+    GCallbackEvent->Send(CALLBACK_WorldTickFinished);
+
+    if (world->PersistentLevel->Actors.Num() && world->GetWorldInfo()->bBegunPlay) {
+        world->TimeSinceGarbageCollection += deltaSeconds;
+        const FLOAT interval = GEngine->TimeBetweenPurgingPendingKillObjects;
+        if (!UObject::GObjIncrementalPurgeIsInProgress && !UObject::GObjPurgeIsRequired && world->TimeSinceGarbageCollection > interval && interval > 0.f)
+            world->CollectGarbageAndPurgeActors();
+        else
+            UObject::IncrementalPurgeGarbage(1);
+    }
 }

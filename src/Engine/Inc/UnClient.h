@@ -18,6 +18,11 @@ class UClient : public UObject, public FExec {
     void StaticConstructor();                 // 824a47e0
     void InitializeIntrinsicPropertyValues(); // 824a4978
     UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override { NOT_DECOMPILED(0x824a49b8); }
+    virtual void Init(UEngine* engine) {}                      // 0xc8, 82482408
+    virtual void Tick(FLOAT deltaTime) {}                      // 0xcc, 82482408
+    // the window with its viewport, null when there is none
+    virtual void* CreateViewportFrame(FViewportClient* client, const TCHAR* title, INT sizeX, INT sizeY, UBOOL bFullscreen) { return nullptr; } // 0xd4
+    virtual void CloseViewport(FViewport* viewport) {}         // 0xdc
     virtual UAudioDevice* GetAudioDevice() { return nullptr; } // 0xe0, 82790788
     virtual void ForceClearForceFeedback() {}                  // 0xe4, the controllers of all players stop shaking
 };

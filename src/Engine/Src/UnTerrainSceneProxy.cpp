@@ -23,6 +23,7 @@ struct FTerrainBatchInfo {
 struct FTerrainLightCache final : FLightCacheInterface {
     explicit FTerrainLightCache(UTerrainComponent* component); // 825aa3a8
     FLightInteraction GetInteraction(const FLightSceneInfo* light) const override; // 825aa558
+    FLightMap* GetLightMap() const override { return const_cast<FLightMap*>(LightMap); }
 
     TMap<FGuid, FLightInteraction> Interactions; // 0x04
     const FLightMap* LightMap;                   // 0x18
@@ -147,7 +148,7 @@ FTerrainComponentInfo::~FTerrainComponentInfo()
 }
 
 // 825a2100: the entry of the level that an object is in, to colour it by level
-static const ULevelStreaming* GetStreamingLevel(const UObject* level)
+const ULevelStreaming* GetStreamingLevel(const UObject* level)
 {
     const TArray<ULevelStreaming*>& levels = GWorld->GetWorldInfo()->StreamingLevels;
     for (INT i = 0; i < levels.Num(); i++)

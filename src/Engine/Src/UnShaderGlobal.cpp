@@ -355,7 +355,7 @@ void TModShadowProjectionPixelShader<LightPolicy>::Serialize(FArchive& ar)
 
 // 825c06f8
 template <class LightPolicy>
-TModShadowVolumePixelShader<LightPolicy>::TModShadowVolumePixelShader(const FCompiledShaderInitializer& initializer) : FShader(initializer)
+TModShadowVolumePixelShader<LightPolicy>::TModShadowVolumePixelShader(const FCompiledShaderInitializer& initializer) : FModShadowVolumePixelShader(initializer)
 {
     SceneTextures.Bind(initializer.ParameterMap);
     ShadowModulateColor.Bind(initializer.ParameterMap, TEXT("ShadowModulateColor"));

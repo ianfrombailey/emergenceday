@@ -1,7 +1,7 @@
 // objects that are no actors and want to be ticked with the game.
 #pragma once
 
-#include "CoreTypes.h"
+#include "UnTemplate.h"
 
 class FTickable {
 public:

@@ -3,7 +3,6 @@
 
 FLOAT UFont::GetScalingFactor(FLOAT heightTest) { NOT_DECOMPILED(0x82527448); }
 FLOAT UPhysicsAssetInstance::GetTotalMassBelowBone(FName inBoneName, class UPhysicsAsset* inAsset, class USkeletalMesh* inSkelMesh) { NOT_DECOMPILED(0x8245c4e8); }
-FLOAT USoundCue::GetCueDuration() { NOT_DECOMPILED(0x82471ef8); }
 FName UOnlineStats::GetViewName(INT viewId) { NOT_DECOMPILED(0x82448ea8); }
 FQuat URB_Handle::GetOrientation() { NOT_DECOMPILED(0x8241a600); }
 FVector URB_ConstraintInstance::GetConstraintLocation() { NOT_DECOMPILED(0x82460278); }
@@ -14,16 +13,8 @@ class URB_BodyInstance* UPrimitiveComponent::GetRootBodyInstance() { NOT_DECOMPI
 void AKAsset::GetAssetPhysicsState() { NOT_DECOMPILED(0x823bc700); }
 void AKAsset::SetAssetPhysicsState(UBOOL bWakeBodies) { NOT_DECOMPILED(0x823bc938); }
 void ARB_ConstraintActor::SetDisableCollision(UBOOL newDisableCollision) { NOT_DECOMPILED(0x8245ece8); }
-void ASkeletalMeshActorMAT::MAT_BeginAnimControl(const TArray<class UAnimSet*>& inAnimSets) { NOT_DECOMPILED(0x82474498); }
-void ASkeletalMeshActorMAT::MAT_FinishAnimControl() { NOT_DECOMPILED(0x82474770); }
-void ASkeletalMeshActorMAT::MAT_SetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition, UBOOL bFireNotifies) { NOT_DECOMPILED(0x82474608); }
-void ASkeletalMeshActorMAT::MAT_SetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos) { NOT_DECOMPILED(0x824746b8); }
 void ATerrain::CalcLayerBounds() { NOT_DECOMPILED(0x824bdb18); }
 void AWorldInfo::SetStandbyCheatDetection(UBOOL bShouldEnable, FLOAT standbyTimeout) { NOT_DECOMPILED(0x82379428); }
-void UAudioComponent::Play() { NOT_DECOMPILED(0x822e5148); }
-void UAudioComponent::SetFloatParameter(FName inName, FLOAT inFloat) { NOT_DECOMPILED(0x822e5bc0); }
-void UAudioComponent::SetWaveParameter(FName inName, class USoundNodeWave* inWave) { NOT_DECOMPILED(0x822e5cb8); }
-void UAudioComponent::Stop() { NOT_DECOMPILED(0x822e5258); }
 void UDecalComponent::ConnectToManager() { NOT_DECOMPILED(0x824f1b40); }
 void UDecalComponent::DisconnectFromManager() { NOT_DECOMPILED(0x824f1b98); }
 void UDecalManager::Connect(class UDecalComponent* inDecalComponent) { NOT_DECOMPILED(0x824f2518); }
@@ -72,8 +63,6 @@ void URB_RadialImpulseComponent::FireImpulse(FVector origin) { NOT_DECOMPILED(0x
 void URB_Spring::Clear() { NOT_DECOMPILED(0x8241aa88); }
 void URB_Spring::SetComponents(class UPrimitiveComponent* inComponent1, FName inBoneName1, FVector position1, class UPrimitiveComponent* inComponent2, FName inBoneName2, FVector position2) { NOT_DECOMPILED(0x8241a6b0); }
 void USeqAct_CrossFadeMusicTracks::StopAllMusicManagerSounds() { NOT_DECOMPILED(0x824ce010); }
-void USeqAct_Interp::AddPlayerToDirectorTracks(class APlayerController* PC) { NOT_DECOMPILED(0x824070b0); }
-void USeqAct_Interp::SetPosition(FLOAT newPosition, UBOOL bJump) { NOT_DECOMPILED(0x82407610); }
 void USkeletalMeshComponent::SetClothExternalForce(const FVector& inForce) { NOT_DECOMPILED(0x82417ca8); }
 void USkeletalMeshComponent::SetHasPhysicsAssetInstance(UBOOL bHasInstance) { NOT_DECOMPILED(0x824174b0); }
 void USkeletalMeshComponent::UpdateClothParams() { NOT_DECOMPILED(0x82417a88); }
@@ -84,7 +73,3 @@ FString AWorldInfo::GetAddressURL() { NOT_DECOMPILED(0x8236a2d0); }
 FString AWorldInfo::GetLocalURL() { NOT_DECOMPILED(0x8236a290); }
 void AWorldInfo::SeamlessTravel(const FString& URL) { NOT_DECOMPILED(0x823793a8); }
 void UPrimitiveComponent::SetRBRotation(const FRotator& newRot, FName boneName) { NOT_DECOMPILED(0x82415078); }
-FString UGameViewportClient::ConsoleCommand(const FString& command) { NOT_DECOMPILED(0x8237a748); }
-UBOOL ULocalPlayer::SpawnPlayActor(const FString& URL, FString& outError) { NOT_DECOMPILED(0x8237e538); }
-void UGameViewportClient::GetViewportSize(FVector2D& out_ViewportSize) { NOT_DECOMPILED(0x8237ac50); }
-void ULocalPlayer::SendSplitJoin() { NOT_DECOMPILED(0x8237e658); }

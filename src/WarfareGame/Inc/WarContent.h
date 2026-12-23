@@ -50,3 +50,14 @@ const char* GetSaveGamePath(DWORD user);                                        
 void CheckSaveGame(DWORD user, const char* fileName, INT* isDone, INT* exists);             // 821b6300
 UBOOL WriteSaveGame(DWORD device, DWORD user, const char* fileName, const TCHAR* friendlyName, INT size, const void* data); // 821b63e8
 DWORD LoadSaveGame(const FContentData& content, DWORD user, void*& data, DWORD& size);      // 821b6800
+
+// the address of this console in the network
+struct FTitleNetAddress {
+    DWORD Local;       // 0x00
+    DWORD Online;      // 0x04
+    WORD OnlinePort;   // 0x08
+    BYTE Ethernet[6];  // 0x0a
+    BYTE Security[20]; // 0x10
+};
+static_assert(sizeof(FTitleNetAddress) == 0x24);
+DWORD XNetGetTitleXnAddr(FTitleNetAddress& address); // 826ba108

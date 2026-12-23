@@ -170,6 +170,17 @@ void PrepareLevelsForCollection()
 // 823750e0
 void ForgetUnloadedPackages() { UnloadedPackages.Empty(); }
 
+namespace {
+// 82ab8400, 82ab8418
+struct FRegisterCollectionCallbacks {
+    FRegisterCollectionCallbacks()
+    {
+        GPreGarbageCollectionCallbacks[1] = PrepareLevelsForCollection;
+        GPostGarbageCollectionCallbacks[0] = ForgetUnloadedPackages;
+    }
+} RegisterCollectionCallbacks;
+} // namespace
+
 // 8243fe50
 void ULevel::ClearComponents()
 {
@@ -734,7 +745,7 @@ UBOOL UGameEngine::CommitMapChange(UBOOL bShouldSkipLevelStartupEvent, UBOOL bSh
     GWorld->CleanUpForLevelTransition();
     GWorld->FlushLevelStreaming(nullptr, 1);
     if (Client && Client->GetAudioDevice())
-        GEngine->Client->GetAudioDevice()->Flush(nullptr);
+        GEngine->Client->GetAudioDevice()->StopAllSounds(0);
     UObject::CollectGarbage(RF_Native, 1);
     FlushRenderingCommands();
 

@@ -223,6 +223,14 @@ void FTextureCubeResource::InitRHI()
 }
 
 // ---- render targets
+FTextureRenderTargetResource* FTextureRenderTargetResource::FirstUpdate;
+void FTextureRenderTargetResource::UpdateWaiting()
+{
+    while (FTextureRenderTargetResource* resource = FirstUpdate) {
+        resource->UpdateResource();
+        resource->RemoveFromUpdateList();
+    }
+}
 void FTextureRenderTargetResource::RemoveFromUpdateList()
 {
     if (NextUpdate)
@@ -243,7 +251,7 @@ void FTextureRenderTarget2DResource::ReleaseDynamicRHI()
 {
     ReleaseRHI();
     Texture2DRHI = nullptr;
-    RenderTargetSurfaceRHI = nullptr;
+    RenderTargetSurfaceRHI = FSurfaceRHIRef();
     RemoveFromUpdateList();
 }
 void FTextureRenderTarget2DResource::UpdateResource() { NOT_DECOMPILED(0x82542dc8); }
@@ -259,7 +267,7 @@ void FTextureRenderTargetCubeResource::ReleaseDynamicRHI()
     for (auto& surface : CubeFaceSurfacesRHI)
         surface = nullptr;
     TextureCubeRHI = nullptr;
-    RenderTargetSurfaceRHI = nullptr;
+    RenderTargetSurfaceRHI = FSurfaceRHIRef();
     RemoveFromUpdateList();
 }
 void FTextureRenderTargetCubeResource::UpdateResource() { NOT_DECOMPILED(0x82543600); }

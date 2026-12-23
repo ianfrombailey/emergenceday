@@ -38,9 +38,14 @@ private:
 class FSocketSubsystem {
 public:
     virtual ~FSocketSubsystem() = default;
+    virtual FSocket* CreateDGramSocket() = 0;                      // 0x08
     virtual FSocket* CreateStreamSocket();                         // 0x0c
     virtual const TCHAR* GetSocketErrorString(INT code);           // 0x14
+    virtual INT GetLastErrorCode() = 0;                            // 0x18, the numbers of the console, 10035 is would block
     virtual INT GetHostByName(const char* name, sockaddr_in& address) = 0; // 0x1c, 824a2f20
+    virtual UBOOL RequiresChatDataBeSeparate() = 0;                // 0x20, voice may not be encrypted
+    // true when the machine can take any of its addresses
+    virtual UBOOL GetLocalHostAddr(FOutputDevice& ar, sockaddr_in& address) = 0; // 0x2c
 };
 extern FSocketSubsystem* GSocketSubsystem; // 82bfaaa4
 

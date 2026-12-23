@@ -190,6 +190,8 @@ class UObject {
     // reads the parameters of a call out of the caller's code and runs the function, or only passes over them
     void CallFunction(FFrame& Stack, RESULT_DECL, UFunction* function);
     void SkipFunction(FFrame& Stack, RESULT_DECL, UFunction* function);
+    // runs a function that is meant for the console, with its parameters as text. 0 when there is none of that name.
+    virtual UBOOL ScriptConsoleExec(const TCHAR* cmd, FOutputDevice& ar, UObject* executor); // 0xc0, 822aa4e0
     virtual void ProcessUndefinedNative(FFrame& Stack, void* result); // 0xc4
     virtual void InitExecution();                            // 0xb4
     virtual UBOOL GotoLabel(FName label);                    // 0xb8
@@ -214,6 +216,8 @@ class UObject {
     void MarkPackageDirty();
     static void ResetLoaders(UObject* outer);
     static void SetLanguage(const TCHAR* language);
+    // loads all of a package at once. null when there is no such file.
+    static UObject* LoadPackage(UObject* outer, const TCHAR* filename, DWORD loadFlags = 0); // 822b46c0
     static void FlushAsyncLoading(); // 8242aff8
     // loads a package a little in each frame. the callback gets it when everything in it is ready.
     using FAsyncCompletionCallback = void (*)(UObject* package, void* argument);
@@ -276,6 +280,7 @@ class UObject {
     virtual void StripData() {}                              // 0x78, lets go of what the console does not need
     virtual FString GetDesc();                               // 0x7c, 8236a258
     virtual INT GetResourceSize() { return 0; }              // 0x90, in bytes
+    virtual UBOOL IsLocalizedResource() { return (ObjectFlags & 0x80000) != 0; } // 0x94, 82170b30, there is one for each language
     void CollectComponents(TArray<UComponent*>& components, UBOOL directOnly = 0); // 822a98f0
     void CollectComponents(TMap<FName, UComponent*>& components); // 822a9818
     // told when its config has been read again

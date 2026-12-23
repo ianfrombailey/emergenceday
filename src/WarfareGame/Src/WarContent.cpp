@@ -27,3 +27,4 @@ DWORD XUserGetName(DWORD user, char* name, DWORD size) { NOT_PORTED(0x82611bd8);
 UBOOL ContentFileExists(const char* path) { NOT_PORTED(0x82611e90); }
 DWORD ReadContentFile(const char* path, void*& data, DWORD& size) { NOT_PORTED(0x82612390); }
 void WriteContentFile(const char* path, const void* data, DWORD size) { NOT_PORTED(0x826120c8); }
+DWORD XNetGetTitleXnAddr(FTitleNetAddress& address) { NOT_PORTED(0x826ba108); }

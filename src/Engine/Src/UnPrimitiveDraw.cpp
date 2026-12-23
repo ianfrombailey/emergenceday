@@ -80,7 +80,7 @@ static void ForEachLight(const FMeshElement& mesh, const FPrimitiveSceneInfo* sc
 {
     const auto* cache = static_cast<const FLightCacheInterface*>(mesh.LightCacheInterface);
     for (const auto* link = sceneInfo->LightList; link; link = link->NextLight)
-        if (link->Light->bShowsInteractions)
+        if (link->Light->LightType)
             function(*link->Light, cache ? cache->GetInteraction(link->Light).Type : -1);
 }
 static void DrawColored(FPrimitiveDrawInterface* pdi, const FMeshElement& mesh, const UMaterial* material, UBOOL bSelected, const FLinearColor& color,

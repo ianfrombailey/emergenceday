@@ -190,6 +190,7 @@ public:
         FVertexStreamComponent Position;
         FVertexStreamComponent ShadowExtrusion; // 1 for vertices that are pushed away from the light
     } Data;
+    FLOAT BaseExtrusion = 0.f; // 0xb4, how far every vertex is pushed
 };
 
 // the render thread takes the data over and makes the device's object again

@@ -146,3 +146,49 @@ void CalcCurveBounds(const Curve& curve, TCurveValue<Curve>& minOut, TCurveValue
         }
     }
 }
+
+// what the tracks of a matinee do with their curve
+template<class Curve>
+void GetCurveTimeRange(const Curve& curve, FLOAT& startTime, FLOAT& endTime)
+{
+    const INT count = curve.Points.Num();
+    startTime = count ? curve.Points(0).InVal : 0.f;
+    endTime = count ? curve.Points(count - 1).InVal : 0.f;
+}
+template<class Curve>
+FLOAT GetCurveKeyTime(const Curve& curve, INT index)
+{
+    return index >= 0 && index < curve.Points.Num() ? curve.Points(index).InVal : 0.f;
+}
+// a copy of the key at an other time, returns its index
+template<class Curve>
+INT DuplicateCurveKey(Curve& curve, INT index, FLOAT time)
+{
+    TCurvePoint<Curve> point = curve.Points(index);
+    point.InVal = time;
+    const INT added = AddCurvePoint(curve, time, {});
+    curve.Points(added) = point;
+    return added;
+}
+// the key time that lies closest, without the keys to ignore. false when there is none.
+template<class Curve>
+UBOOL GetClosestCurveKey(const Curve& curve, FLOAT position, const TArray<INT>& ignoreKeys, FLOAT& snapPosition)
+{
+    if (curve.Points.Num() == 0)
+        return 0;
+    UBOOL found = 0;
+    FLOAT closest = 0.f;
+    FLOAT smallest = 3.4e38f;
+    for (INT i = 0; i < curve.Points.Num(); i++) {
+        if (ignoreKeys.FindItem(i) != -1)
+            continue;
+        const FLOAT distance = std::fabs(curve.Points(i).InVal - position);
+        if (distance < smallest) {
+            smallest = distance;
+            closest = curve.Points(i).InVal;
+            found = 1;
+        }
+    }
+    snapPosition = closest;
+    return found;
+}

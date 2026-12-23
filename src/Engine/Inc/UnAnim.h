@@ -1,6 +1,7 @@
 // the types and helpers of the animation code that are not in script.
 #pragma once
 
+#include "UnArrayItems.h"
 #include "EngineClasses.h"
 #include "CoreEnums.h"
 #include "EngineEnums.h"
@@ -57,32 +58,6 @@ FVector2D NormalizeAim(FVector2D aim, const FVector2D& angleOffset, const FVecto
 void EnsureParentsPresent(TArray<BYTE>& boneIndices, USkeletalMesh* mesh);
 // 823d8c88: adds the bones that are in both sorted lists
 void IntersectBoneIndices(TArray<BYTE>& output, const TArray<BYTE>& a, const TArray<BYTE>& b);
-
-template <class T>
-void InsertItem(TArray<T>& array, INT index, const T& item)
-{
-    const T copy(item);
-    array.AddItem(copy);
-    for (INT i = array.Num() - 1; i > index; i--)
-        array(i) = array(i - 1);
-    array(index) = copy;
-}
-
-template <class T>
-INT FindItem(const TArray<T>& array, const T& item)
-{
-    for (INT i = 0; i < array.Num(); i++)
-        if (array(i) == item)
-            return i;
-    return -1;
-}
-
-template <class T>
-INT AddUniqueItem(TArray<T>& array, const T& item)
-{
-    const INT index = FindItem(array, item);
-    return index == -1 ? array.AddItem(item) : index;
-}
 
 // positions of 0 to 1 in a synch group. the offset of the node is taken out or put in.
 FLOAT GetGroupRelativePosition(const UAnimNodeSequence* node);                                // 823dffd8

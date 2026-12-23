@@ -4,14 +4,14 @@
 #include <cmath>
 
 // 825a58b0
-UBOOL IntersectPoint(const FConvexVolume& volume, const FVector& point)
+UBOOL IntersectSphere(const FConvexVolume& volume, const FVector& point, FLOAT radius)
 {
     const TArray<FPlane>& planes = volume.PermutedPlanes;
     for (INT i = 0; i < planes.Num(); i += 4)
         for (INT k = 0; k < 4; k++) {
             const FLOAT distance = point.X * (&planes(i).X)[k] + point.Y * (&planes(i + 1).X)[k] + point.Z * (&planes(i + 2).X)[k]
                 - (&planes(i + 3).X)[k];
-            if (distance > 0.f)
+            if (distance > radius)
                 return 0;
         }
     return 1;

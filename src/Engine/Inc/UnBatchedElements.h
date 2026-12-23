@@ -15,14 +15,18 @@ struct FBatchedVertex {
     FColor HitProxyColor;        // 0x28, the number of what was hit
 };
 
+struct FRHIVertexDeclaration* GetSimpleElementVertexDeclaration(); // of FBatchedVertex
+
 class FBatchedElements {
 public:
     void AddLine(const FVector& start, const FVector& end, const FLinearColor& color, INT hitProxyId); // 8254c4e8
+    void AddPoint(const FVector& position, FLOAT size, const FLinearColor& color, INT hitProxyId); // 8254c6e0
+    void AddSprite(const FVector& position, FLOAT sizeX, FLOAT sizeY, FTexture* texture, const FLinearColor& color, INT hitProxyId); // 8254cb88
     // gives the index of the vertex
     INT AddVertex(const FLOAT (&position)[4], const FVector2D& textureCoordinate, const FLinearColor& color, INT hitProxyId); // 8254c7b8
     void AddTriangle(INT a, INT b, INT c, FTexture* texture, EBlendMode blendMode); // 8254c890
-    // hit testing writes the number of what is drawn in place of its colour
-    void Draw(FCommandContextRHI* context, const FMatrix& transform, DWORD viewSizeX, DWORD viewSizeY, UBOOL hitTesting, FLOAT gamma) const; // 8254cfa0
+    // 0 when there is nothing. hit testing writes the number of what is drawn in place of its colour
+    UBOOL Draw(FCommandContextRHI* context, const FMatrix& transform, DWORD viewSizeX, DWORD viewSizeY, UBOOL hitTesting, FLOAT gamma) const; // 8254cfa0
 
     // a square of this many pixels
     struct FPoint {

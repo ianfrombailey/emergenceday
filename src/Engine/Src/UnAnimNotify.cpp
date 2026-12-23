@@ -35,7 +35,7 @@ void UAnimNotify_Sound::Notify(UAnimNodeSequence* nodeSequence)
     audio->bNonRealtime = !GIsGame;
     audio->bAllowSpatialization = audio->bAllowSpatialization && GIsGame;
     audio->bAutoDestroy = 1;
-    PlayAudioComponent(audio);
+    audio->Play();
 }
 
 // 823e5c88
