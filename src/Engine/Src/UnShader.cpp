@@ -383,8 +383,11 @@ void FShader::Serialize(FArchive& ar)
     Platform = static_cast<EShaderPlatform>(platform & 3);
     Frequency = static_cast<EShaderFrequency>(frequency & 1);
     ar << Code << Id << Type;
-    if (ar.ArIsLoading)
+    if (ar.ArIsLoading) {
         Type->RegisterShader(this);
+        if (Platform == SP_XBOXD3D)
+            Xdk::PrepareShader(Code, Frequency == SF_Pixel);
+    }
     if (ar.ArVer > 0x136)
         ar << NumInstructions;
 }

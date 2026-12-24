@@ -25,7 +25,11 @@ struct TMap {
 
     TMap() : Hash(nullptr), HashCount(MinHash) {}
     TMap(ENoInit) : Pairs(NoInit) {}
-    TMap(const TMap& other) : Pairs(other.Pairs), Hash(nullptr), HashCount(other.HashCount) {}
+    TMap(const TMap& other) : Pairs(other.Pairs), Hash(nullptr), HashCount(other.HashCount)
+    {
+        if (Pairs.Num())
+            Rehash();
+    }
     ~TMap() { appFree(Hash); }
     TMap& operator=(const TMap& other)
     {

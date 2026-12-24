@@ -116,11 +116,11 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* family, FHitProxyConsumer
         view.RenderTargetY = static_cast<INT>(view.Y - minY);
     }
 }
+// 8250b228
 FSceneRenderer::~FSceneRenderer()
 {
-    for (INT i = 0; i < Views.Num(); i++)
-        for (INT j = 0; j < Views(i).PostProcessSceneProxies.Num(); j++)
-            delete Views(i).PostProcessSceneProxies(j);
+    for (INT i = 0; i < ProjectedShadows.Num(); i++)
+        delete ProjectedShadows(i);
 }
 
 // 825550a8, vtable 8212f3a4

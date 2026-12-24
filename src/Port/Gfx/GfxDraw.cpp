@@ -2,8 +2,12 @@
 #include "GfxPrivate.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -50,6 +54,58 @@ const FLayout& GetLayout(const FRHIVertexDeclaration* declaration)
     return layout;
 }
 
+// the same code comes in many materials, they share one shader of the backend
+struct FSharedShader {
+    gfx::Shader Shader = nullptr;
+    QWORD Key = 0;
+    INT Users = 0;
+};
+std::mutex SharedShaderLock;
+std::unordered_map<QWORD, FSharedShader> SharedShaders;
+
+// the shaders the levels of the game draw with. scratch runs with EDAY_SHADER_KEYS=file collect them
+constexpr QWORD UsedShaderKeys[] = {
+#include "ShaderKeys.inc"
+};
+// those among them that the first frames of a level need
+constexpr QWORD FirstShaderKeys[] = {
+#include "ShaderKeysFirst.inc"
+};
+// frames shown since a shader was last loaded
+std::atomic<int> FramesSinceLoad{0};
+constexpr int NumFirstFrames = 30;
+
+QWORD GetShaderKey(const std::vector<BYTE>& code)
+{
+    QWORD hash = 0xcbf29ce484222325;
+    for (const BYTE byte : code)
+        hash = (hash ^ byte) * 0x100000001b3;
+    return hash;
+}
+
+FSharedShader* FindOrMakeShader(const std::vector<BYTE>& code, bool pixel)
+{
+    const QWORD key = GetShaderKey(code);
+    const std::lock_guard<std::mutex> guard(SharedShaderLock);
+    FSharedShader& shared = SharedShaders[key];
+    if (!shared.Shader) {
+        shared.Shader = gfx::CreateShader(pixel, code.data());
+        shared.Key = key;
+    }
+    shared.Users++;
+    return &shared;
+}
+
+// development aid: the keys of the shaders that are drawn with, a line each at the end of the file
+void LogShaderKey(QWORD key)
+{
+    static FILE* const file = std::getenv("EDAY_SHADER_KEYS") ? std::fopen(std::getenv("EDAY_SHADER_KEYS"), "a") : nullptr;
+    if (!file)
+        return;
+    std::fprintf(file, "0x%016llx,%s\n", static_cast<unsigned long long>(key), FramesSinceLoad < NumFirstFrames ? " // first" : "");
+    std::fflush(file);
+}
+
 gfx::Shader GetDeviceShader(const FRHIShader* shader, bool pixel)
 {
     if (!shader)
@@ -59,14 +115,15 @@ gfx::Shader GetDeviceShader(const FRHIShader* shader, bool pixel)
         const auto* const microcode = shader->Microcode.GetData();
         std::vector<BYTE> code;
         // a shader made from text has only its mark in front of the text
-        if (!std::memcmp(header, TextShaderMark, sizeof(TextShaderMark)))
-            code.assign(header, header + sizeof(TextShaderMark));
-        else
-            code.assign(header, header + shader->Header.Num());
+        const bool isText = !std::memcmp(header, TextShaderMark, sizeof(TextShaderMark));
+        code.assign(header, header + (isText ? sizeof(TextShaderMark) : shader->Header.Num()));
         code.insert(code.end(), microcode, microcode + shader->Microcode.Num());
-        shader->DeviceShader = gfx::CreateShader(pixel, code.data());
+        FSharedShader* const shared = FindOrMakeShader(code, pixel);
+        shader->DeviceShader = shared;
+        if (!isText)
+            LogShaderKey(shared->Key);
     }
-    return shader->DeviceShader;
+    return static_cast<const FSharedShader*>(shader->DeviceShader)->Shader;
 }
 
 void SetRenderState(const FCommandContextRHI& context, gfx::RenderState& to)
@@ -284,6 +341,8 @@ uint32_t ReadIndex(const void* indices, INT indexStride, INT at)
 
 }
 
+void CountShownFrame() { FramesSinceLoad++; }
+
 namespace Xdk {
 
 // 82618278: the backend translates the text, so the code is the text behind a header like that of the compiled ones
@@ -301,9 +360,43 @@ void CompileShader(const char* source, const char*, TArray<BYTE>& code)
 
 void ReleaseShader(FRHIShader& shader)
 {
-    if (shader.DeviceShader)
-        gfx::DestroyShader(shader.DeviceShader);
+    if (!shader.DeviceShader)
+        return;
+    const std::lock_guard<std::mutex> guard(SharedShaderLock);
+    FSharedShader* const shared = static_cast<FSharedShader*>(shader.DeviceShader);
     shader.DeviceShader = nullptr;
+    if (--shared->Users)
+        return;
+    if (shared->Shader)
+        gfx::DestroyShader(shared->Shader);
+    SharedShaders.erase(QWORD(shared->Key));
+}
+void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel)
+{
+    // the size of the part that describes it and of the microcode behind that part, big endian
+    DWORD sizes[2];
+    if (code.Num() < static_cast<INT>(sizeof(DWORD) + sizeof(sizes)) || !std::memcmp(code.GetData(), TextShaderMark, sizeof(TextShaderMark)))
+        return;
+    std::memcpy(sizes, code.GetData() + sizeof(DWORD), sizeof(sizes));
+    const DWORD size = __builtin_bswap32(sizes[0]) + __builtin_bswap32(sizes[1]);
+    if (size > static_cast<DWORD>(code.Num()))
+        return;
+    const std::vector<BYTE> bytes(code.GetData(), code.GetData() + size);
+    const QWORD key = GetShaderKey(bytes);
+    FramesSinceLoad = 0;
+    static const bool isOff = std::getenv("EDAY_NO_COMPILE_AHEAD") != nullptr; // development aid
+    if (isOff)
+        return;
+    if (!std::binary_search(std::begin(UsedShaderKeys), std::end(UsedShaderKeys), key))
+        return;
+    {
+        const std::lock_guard<std::mutex> guard(SharedShaderLock);
+        if (SharedShaders.count(key))
+            return;
+    }
+    // it stays for the next level that has it
+    if (const FSharedShader* const shared = FindOrMakeShader(bytes, isPixel); shared->Shader)
+        gfx::CompileAhead(shared->Shader, std::binary_search(std::begin(FirstShaderKeys), std::end(FirstShaderKeys), key));
 }
 void ReleaseBuffer(FRHIBuffer& buffer) { gfx::ForgetBuffer(buffer.Id); }
 

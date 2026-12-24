@@ -10,13 +10,17 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cctype>
 #include <cfloat>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <mutex>
+#include <pthread.h>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -81,7 +85,8 @@ struct HostShader {
     uint32_t TextureMask = 0xfffff; // the texture slots it reads (all for the hlsl ones)
     std::string Source;             // compiled at the first pipeline that needs it, the game creates thousands
     bool Translated = false;        // from microcode
-    bool Compiled = false;
+    enum { Waiting, Running, Compiled };
+    int Progress = Waiting; // guarded by CompileLock
 };
 void CompileShader(HostShader* host);
 
@@ -206,6 +211,22 @@ NSUInteger BytesOf(MTLPixelFormat format)
     default: return 4;
     }
 }
+// what making shaders costs, printed with EDAY_FPS_LOG: translation, metal's compiler, pipelines
+struct WorkTime {
+    std::atomic<uint64_t> Micros{0};
+    std::atomic<uint32_t> Count{0};
+};
+WorkTime GTranslateTime, GCompileTime, GPipelineTime;
+struct WorkTimer {
+    WorkTime& Work;
+    const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+    explicit WorkTimer(WorkTime& work) : Work(work) {}
+    ~WorkTimer()
+    {
+        Work.Micros += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - Start).count();
+        Work.Count++;
+    }
+};
 // development aid: live textures, stream buffers made, against a gpu memory leak
 long GLiveTextures, GLiveTextureBytes, GStreamBuffersMade;
 
@@ -696,7 +717,11 @@ id<MTLRenderPipelineState> PipelineFor(const DrawState& state)
     // the numbers of the shaders name the draws in a capture
     d.label = [NSString stringWithFormat:@"vs%llu ps%llu", (unsigned long long)key.Vertex, (unsigned long long)key.Pixel];
     NSError* error = nil;
-    id<MTLRenderPipelineState> pipeline = [Device newRenderPipelineStateWithDescriptor:d error:&error];
+    id<MTLRenderPipelineState> pipeline;
+    {
+        const WorkTimer timer(GPipelineTime);
+        pipeline = [Device newRenderPipelineStateWithDescriptor:d error:&error];
+    }
     if (!pipeline)
         std::fprintf(stderr, "metal: pipeline failed: %s\n", error.localizedDescription.UTF8String);
     Pipelines[key] = pipeline;
@@ -853,9 +878,9 @@ bool PrepareDraw(const DrawState& state)
                     h = (h ^ static_cast<const uint8_t*>(data)[i]) * 16777619u;
                 return h;
             };
-            std::fprintf(stderr, " hv %08x hp %08x hs %08x", fnv(state.VertexConstants, sizeof(state.VertexConstants)), fnv(state.PixelConstants, sizeof(state.PixelConstants)),
+            std::fprintf(stderr, " hv %08x hp %08x hs %08x", fnv(state.VertexConstants, 256 * 16), fnv(state.PixelConstants, 256 * 16),
                          state.Streams[0].Data ? fnv(state.Streams[0].Data, std::min<size_t>(state.Streams[0].Size, 1u << 20)) : 0u);
-            std::fprintf(stderr, " hb %08x hs1 %08x", fnv(state.BoolConstants, sizeof(state.BoolConstants)),
+            std::fprintf(stderr, " hb %08x hs1 %08x", fnv(state.BoolConstants, 8 * 4),
                          state.Streams[1].Data ? fnv(state.Streams[1].Data, std::min<size_t>(state.Streams[1].Size, 1u << 20)) : 0u);
         }
         for (uint32_t i = 0; i < 16; i++) {
@@ -891,6 +916,22 @@ bool PrepareDraw(const DrawState& state)
                         [snap copyFromTexture:t sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(t.width, t.height, 1)
                                     toTexture:copy destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
                         DebugCopies.push_back(copy);
+                    }
+                    // compressed ones as a dds file of the first level
+                    if (t && t.textureType == MTLTextureType2D && t.pixelFormat >= MTLPixelFormatBC1_RGBA && t.pixelFormat <= MTLPixelFormatBC3_RGBA_sRGB) {
+                        const bool bc1 = t.pixelFormat <= MTLPixelFormatBC1_RGBA_sRGB, bc3 = t.pixelFormat >= MTLPixelFormatBC3_RGBA;
+                        const NSUInteger row = (t.width + 3) / 4 * (bc1 ? 8 : 16), bytes = row * ((t.height + 3) / 4);
+                        id<MTLBuffer> blocks = [Device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+                        [snap copyFromTexture:t sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(t.width, t.height, 1)
+                                     toBuffer:blocks destinationOffset:0 destinationBytesPerRow:row destinationBytesPerImage:bytes];
+                        const uint32_t header[32] = {0x20534444, 124, 0x1007, uint32_t(t.height), uint32_t(t.width), 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 4,
+                                                     bc1 ? 0x31545844u : bc3 ? 0x35545844u : 0x33545844u, 0, 0, 0, 0, 0, 0x1000};
+                        NSMutableData* file = [NSMutableData dataWithBytes:header length:sizeof(header)];
+                        NSString* name = [NSString stringWithFormat:@"%s/ps%d_t%u.dds", std::getenv("EDAY_DUMP_DIR"), dumpPixel, i];
+                        [Commands addCompletedHandler:^(id<MTLCommandBuffer>) {
+                          [file appendBytes:blocks.contents length:bytes];
+                          [file writeToFile:name atomically:YES];
+                        }];
                     }
                     if (t)
                         std::fprintf(stderr, "  ps texture %u %p %lux%lu fmt %lu\n", i, (__bridge void*)t, (unsigned long)t.width, (unsigned long)t.height, (unsigned long)t.pixelFormat);
@@ -1322,11 +1363,11 @@ void SetFunctions(HostShader* host, id<MTLLibrary> library, bool translatedPixel
 }
 
 namespace {
-void CompileShader(HostShader* host)
+void CompileSource(HostShader* host)
 {
-    if (host->Compiled || host->Source.empty())
+    if (host->Source.empty())
         return;
-    host->Compiled = true;
+    const WorkTimer timer(GCompileTime);
     NSError* error = nil;
     MTLCompileOptions* options = [MTLCompileOptions new];
     // the 360 computes a position the same way in every shader: passes that redraw a shape at equal depth need it
@@ -1334,6 +1375,10 @@ void CompileShader(HostShader* host)
     // development aid: EDAY_SAFE_MATH compiles shaders without fast math (infinities and nans kept as the gpu makes them)
     if (std::getenv("EDAY_SAFE_MATH"))
         options.fastMathEnabled = NO;
+    // development aid: EDAY_SHADER_COLD=<any new text> misses the shader cache of the system, as on the first visit of a level
+    static const char* const cold = std::getenv("EDAY_SHADER_COLD");
+    if (cold)
+        host->Source += std::string("\nconstant int cold_") + cold + " = 1;\n";
     id<MTLLibrary> library = [Device newLibraryWithSource:[NSString stringWithUTF8String:host->Source.c_str()] options:options error:&error];
     if (!library) {
         std::fprintf(stderr, "metal: shader %llu failed:\n%s\n%s\n", (unsigned long long)host->Id, host->Source.c_str(), error.localizedDescription.UTF8String);
@@ -1343,6 +1388,52 @@ void CompileShader(HostShader* host)
     // a vertex shader's source stays for ClipFunction
     if (host->Pixel)
         host->Source = std::string();
+}
+
+// the shaders of a level are compiled by these threads while it loads
+constexpr int CompileThreads = 4;
+std::mutex CompileLock;
+std::condition_variable CompileChanged;
+std::deque<HostShader*> CompileQueue;
+
+// one thread compiles it, the others wait for that one
+void CompileShader(HostShader* host)
+{
+    std::unique_lock<std::mutex> lock(CompileLock);
+    if (host->Progress == HostShader::Waiting) {
+        host->Progress = HostShader::Running;
+        lock.unlock();
+        CompileSource(host);
+        lock.lock();
+        host->Progress = HostShader::Compiled;
+        CompileChanged.notify_all();
+        return;
+    }
+    CompileChanged.wait(lock, [host] { return host->Progress == HostShader::Compiled; });
+}
+
+void RunCompileThread()
+{
+    pthread_setname_np("shader compiler");
+    pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0);
+    for (;;) {
+        @autoreleasepool {
+            HostShader* host;
+            {
+                std::unique_lock<std::mutex> lock(CompileLock);
+                CompileChanged.wait(lock, [] { return !CompileQueue.empty(); });
+                host = CompileQueue.front();
+                CompileQueue.pop_front();
+                if (host->Progress != HostShader::Waiting)
+                    continue;
+                host->Progress = HostShader::Running;
+            }
+            CompileSource(host);
+            const std::lock_guard<std::mutex> lock(CompileLock);
+            host->Progress = HostShader::Compiled;
+            CompileChanged.notify_all();
+        }
+    }
 }
 
 id<MTLFunction> ClipFunction(HostShader* host)
@@ -1366,6 +1457,7 @@ id<MTLFunction> ClipFunction(HostShader* host)
 Shader CreateShader(bool pixel, const void* code)
 {
     Initialize();
+    const WorkTimer timer(GTranslateTime);
     std::string source;
     uint32_t textureMask = 0xfffff;
     const char* text = static_cast<const char*>(code);
@@ -1399,11 +1491,12 @@ Shader CreateShader(bool pixel, const void* code)
             std::fwrite(source.data(), 1, source.size(), file);
             std::fclose(file);
         }
-    // development aid: EDAY_SRC_SUB="n|old|new" replaces text in shader n's source (either kind)
+    // development aid: EDAY_SRC_SUB="n|old|new" replaces text in shader n's source (either kind). the numbers change
+    // between runs, so with n 0 it is every shader that has the first old text
     if (const char* sub = std::getenv("EDAY_SRC_SUB")) {
         const std::string all(sub);
         const size_t a = all.find('|'), b = all.find('|', a + 1);
-        if (a != std::string::npos && b != std::string::npos && std::atoi(sub) == int(host->Id)) {
+        if (a != std::string::npos && b != std::string::npos && (std::atoi(sub) ? std::atoi(sub) == int(host->Id) : source.find(all.substr(a + 1, b - a - 1)) != std::string::npos)) {
             // several edits: "n|old|new##old|new"
             bool any = false;
             std::string rest = all.substr(a + 1);
@@ -1473,7 +1566,29 @@ Shader CreateShader(bool pixel, const void* code)
 
 void DestroyShader(Shader shader)
 {
-    delete static_cast<HostShader*>(shader);
+    HostShader* host = static_cast<HostShader*>(shader);
+    if (!host)
+        return;
+    {
+        std::unique_lock<std::mutex> lock(CompileLock);
+        CompileQueue.erase(std::remove(CompileQueue.begin(), CompileQueue.end(), host), CompileQueue.end());
+        CompileChanged.wait(lock, [host] { return host->Progress != HostShader::Running; });
+    }
+    delete host;
+}
+
+void CompileAhead(Shader shader, bool isFirst)
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        if (@available(macOS 13.3, *))
+            Device.shouldMaximizeConcurrentCompilation = YES;
+        for (int i = 0; i < CompileThreads; i++)
+            std::thread(RunCompileThread).detach();
+    });
+    const std::lock_guard<std::mutex> lock(CompileLock);
+    CompileQueue.insert(isFirst ? CompileQueue.begin() : CompileQueue.end(), static_cast<HostShader*>(shader));
+    CompileChanged.notify_all();
 }
 
 uint32_t ShaderTextures(Shader shader) { return static_cast<const HostShader*>(shader)->TextureMask; }
@@ -1888,6 +2003,17 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
             std::fprintf(stderr, "fps: %.2f at frame %d (slowest frame %.1f ms, gpu %.1f ms a frame)\n", 60000.0 / sum, FrameNumber, slowest,
                          double(GGpuMicros.exchange(0)) / 60000.0);
             sum = slowest = 0.0;
+            if (GTranslateTime.Count || GCompileTime.Count || GPipelineTime.Count) {
+                const auto print = [](const char* name, WorkTime& work) {
+                    const uint32_t count = work.Count.exchange(0);
+                    std::fprintf(stderr, " %s %u in %.0f ms", name, count, double(work.Micros.exchange(0)) / 1000.0);
+                };
+                std::fprintf(stderr, "shaders:");
+                print("translated", GTranslateTime);
+                print("compiled", GCompileTime);
+                print("pipelines", GPipelineTime);
+                std::fputc('\n', stderr);
+            }
         }
     }
     EnsureCommands();

@@ -3966,6 +3966,7 @@ class UTexture2D : public UTexture
 {
     DECLARE_CLASS(UTexture2D, UTexture, UObject, 0x0, "Engine", "Engine")
 
+    void Compress() override {} // 0xd8, 82482408
     void InitializeIntrinsicPropertyValues(); // 824c8478
     void Serialize(FArchive& ar) override;
     void SerializeMips(FArchive& ar); // 8253f108
@@ -6525,6 +6526,7 @@ class USequenceEvent : public USequenceOp
 {
     DECLARE_CLASS(USequenceEvent, USequenceOp, UObject, 0x1, "Engine", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void InitializeLinkedVariableValues() override; // 0x118, 8234e310
     virtual UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr); // 0x128, 8234e160
     virtual void ActivateEvent(AActor* originator, AActor* instigator, const TArray<INT>* outputs = nullptr, UBOOL bPushTop = 0); // 0x134, 8234df08
@@ -9575,6 +9577,7 @@ class ALiftCenter : public ANavigationPoint
 {
     DECLARE_CLASS(ALiftCenter, ANavigationPoint, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL ShouldBeBased() override { return 1; } // 0x29c, 823e2388
     void AddReachSpecs(AScout* scout, UBOOL bOnlyChanged = 0) override; // 0x28c, 823ad358
     void ReviewPath(APawn* scout) override; // 0x2a0, 823ad2a0
     void FindBase() override; // 0xd0, 823acc60
@@ -12145,7 +12148,7 @@ class APawn : public AActor
     UBOOL spiderReachable(const FVector& dest, const FVector& start, INT reachFlags, AActor* goalActor); // 82391928
     virtual UBOOL HasSpecialReach() { return 0; } // 0x2f4, 82790788
     virtual INT FindJumpUp(FVector direction, FVector& currentPosition); // 0x2f8, 823926c0
-    virtual UBOOL HurtByVolume(AActor* volume) { return 0; } // 0x2fc
+    virtual UBOOL HurtByVolume(AActor* volume) { return 1; } // 0x2fc, 823e2388
     virtual void SetMaxLandingVelocity(FLOAT newLandingVelocity) {} // 0x300, 82482408
     INT HitGoal(AActor* goalActor); // 82393740
     void TestMove(const FVector& delta, FVector& currentPosition, FCheckResult& hit, const FVector& collisionExtent); // 823937b8
@@ -13063,6 +13066,7 @@ class ARB_ConstraintActor : public AActor
 {
     DECLARE_CLASS(ARB_ConstraintActor, AActor, UObject, 0x1, "Engine", "Engine")
 
+    void physRigidBody(FLOAT deltaTime) override {} // 0x1bc, 82482408
     void CheckForErrors() override; // 0x21c, 8245e840
     void SetDisableCollision(UBOOL newDisableCollision); // 8245ece8
     void InitRBPhys() override; // 0x1c0, 8245ec00
@@ -13700,6 +13704,7 @@ class USeqAct_AIMoveToActor : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_AIMoveToActor, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override {} // 0x10c, 82482408
     UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82354e10
     BITFIELD bInterruptable : 1;
 };
@@ -13784,6 +13789,7 @@ class USeqAct_Delay : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_Delay, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void Activated() override; // 0x10c, 82353b10
     UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82353b38
     void PostLoad() override;
@@ -13798,6 +13804,7 @@ class USeqAct_DelaySwitch : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_DelaySwitch, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void PostEditChange(UProperty* property) override; // 0x44, 82342ac0
     void Activated() override; // 0x10c, 82342ca8
     UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82342d98
@@ -13925,6 +13932,8 @@ class USeqAct_IsAffectedByLightingChannel : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_IsAffectedByLightingChannel, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override {}   // 0x10c, 82482408, the console fires no output
+    void DeActivated() override {} // 0x110, 82482408
     FLightingChannelContainer LightingChannels;
     BITFIELD bAllChannelsMustMatch : 1;
     BITFIELD bAffectedByLight : 1;
@@ -14074,6 +14083,7 @@ class USeqAct_Switch : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Switch, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void PostEditChange(UProperty* property) override; // 0x44, 82345610
     void Activated() override; // 0x10c, 823457f8
     void UpdateObject() override; // 0xec, 823458e8
@@ -14095,6 +14105,7 @@ class USeqAct_RangeSwitch : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_RangeSwitch, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void PostEditChange(UProperty* property) override; // 0x44, 82343950
     void Activated() override; // 0x10c, 82343b98
     TArray<FSwitchRange> Ranges{NoInit};
@@ -14208,6 +14219,7 @@ class USeqAct_SetMotionBlurParams : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_SetMotionBlurParams, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override {} // 0x10c, 82482408
     UBOOL UpdateOp(FLOAT deltaTime) override { return 0; } // 0x108, 82790788
     FLOAT MotionBlurAmount;
     FLOAT InterpolateSeconds;
@@ -14282,6 +14294,7 @@ class USeqAct_Trace : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_Trace, USequenceAction, UObject, 0x0, "Engine", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void Activated() override; // 0x10c, 82357890
     BITFIELD bTraceActors : 1;
     BITFIELD bTraceWorld : 1;
@@ -14599,6 +14612,8 @@ class USeqVar_MusicTrack : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_MusicTrack, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
 
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override {} // 0x124, 82482408
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override {} // 0x128, 82482408
     void DrawExtraInfo(class FCanvas* canvas, const FVector& center) override; // 0x130, 8235d6c0
     FMusicTrackStruct MusicTrack{NoInit};
 };
@@ -14607,6 +14622,8 @@ class USeqVar_MusicTrackBank : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_MusicTrackBank, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
 
+    void PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override {} // 0x124, 82482408
+    void PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link) override {} // 0x128, 82482408
     void DrawExtraInfo(class FCanvas* canvas, const FVector& center) override; // 0x130, 8235d7c0
     TArray<FMusicTrackStruct> MusicTrackBank{NoInit};
 };
@@ -14630,6 +14647,7 @@ class USeqVar_ObjectList : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_ObjectList, USeqVar_Object, UObject, 0x0, "Engine", "Engine")
 
+    void OnExport() override {} // 0xcc, 82482408
     UObject** GetObjectRef(INT index) override; // 0x118, 82350d80
     void OnCreated() override; // 0xe0, 82350d48
     FString GetValueStr() override; // 0x11c, 82350db8
@@ -15844,6 +15862,7 @@ class UTextureRenderTarget : public UTexture
 {
     DECLARE_CLASS(UTextureRenderTarget, UTexture, UObject, 0x1, "Engine", "Engine")
 
+    void Compress() override {} // 0xd8, 82482408
 };
 
 class UTextureRenderTarget2D : public UTextureRenderTarget
@@ -16432,6 +16451,7 @@ class UUISkin : public UUIDataStore
 {
     DECLARE_CLASS(UUISkin, UUIDataStore, UObject, 0x0, "Engine", "Engine")
 
+    FString GenerateFillerData(const FString& dataTag) override { return FString(); } // 0xec, 8236a258
     UBOOL GetUISoundCue(FName soundCueName, class USoundCue*& out_UISoundCue); // 8235f688
     UBOOL AddUISoundCue(FName soundCueName, class USoundCue* soundToPlay); // 8235f530
     class UUITexture* GetCursorResource(FName cursorName); // 8235f420
@@ -17373,6 +17393,7 @@ class UUISafeRegionPanel : public UUIContainer
 {
     DECLARE_CLASS(UUISafeRegionPanel, UUIContainer, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL IsDockable() override { return 0; } // 0x160, 82790788
     virtual void AlignPanel(); // 0x1dc, 822d9aa0
     void ResolveFacePosition(BYTE face) override; // 822d9a30
     void PostEditChange(class UProperty* property) override; // 822d9af0
@@ -17541,6 +17562,7 @@ class UUIScrollFrame : public UUIContainer
 {
     DECLARE_CLASS(UUIScrollFrame, UUIContainer, UObject, 0x0, "Engine", "Engine")
 
+    void GetSupportedUIActionKeyNames(TArray<FName>& keyNames) override {} // 0x148, 82482408
     void Initialize(class UUIScene* scene, class UUIObject* owner) override; // 822d9b40
     void ResolveFacePosition(BYTE face) override; // 822d9cb0
     void Render_Widget(FCanvas* canvas) override; // 822d9d00
@@ -17576,6 +17598,7 @@ class UUISequence : public USequence, public IUIEventContainer
 {
     DECLARE_CLASS(UUISequence, USequence, UObject, 0x0, "Engine", "Engine")
 
+    void Activated() override {} // 0x10c, 82482408
     UObject* GetUObjectInterface() override { return this; }
     class UUIScreenObject* GetOwner(); // 82337fe0
     void CreateLogFile() override; // 0x13c, 82337d48

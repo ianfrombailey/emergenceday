@@ -31,7 +31,7 @@ MeshShapeSim::MeshShapeSim(const TriangleMeshCoreDesc& desc, Scene* scene, u32 i
     SetMesh(static_cast<SimTriangleMesh*>(desc.mesh));
     PxdShapeDesc shape;
     shape.type = PXD_SHAPE_MESH;
-    shape.mesh = Mesh;
+    shape.triangleMesh = &Mesh->GetInternal();
     shape.smoothSphereCollisions = desc.meshFlags & MESH_SMOOTH_SPHERE_COLLISIONS;
     CreateLowLevel(shape);
     if (desc.meshFlags & MESH_SMOOTH_SPHERE_COLLISIONS)

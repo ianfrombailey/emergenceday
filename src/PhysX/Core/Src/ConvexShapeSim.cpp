@@ -110,7 +110,7 @@ ConvexShapeSim::ConvexShapeSim(const ConvexCoreDesc& desc, Scene* scene, u32 id)
     SetMesh(static_cast<SimConvexMesh*>(desc.mesh));
     PxdShapeDesc shape;
     shape.type = PXD_SHAPE_CONVEX;
-    shape.mesh = &Mesh->ContactMesh;
+    shape.convexMesh = &Mesh->ContactMesh;
     CreateLowLevel(shape);
 }
 

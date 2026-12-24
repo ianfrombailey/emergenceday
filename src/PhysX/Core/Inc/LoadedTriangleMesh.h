@@ -33,8 +33,7 @@ public:
     const Opcode::EdgeList* GetEdges() override;
     const NxVec3* GetNormals() override;
 
-    // what the contact tests get.
-    const InternalTriangleMesh& GetInternal() const { return Mesh.Mesh; }
+    const InternalTriangleMesh& GetInternal() const override { return Mesh.Mesh; }
 
 private:
     mutable TriangleMesh Mesh;

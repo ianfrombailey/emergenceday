@@ -355,7 +355,10 @@ public:
         PxsShapeDesc low;
         low.Type = static_cast<s32>(desc.type);
         low.Extents = desc.type == PXD_SHAPE_BOX ? ToLow(desc.extents) : PxcVec3{desc.radius, desc.halfHeight, 0.0f};
-        low.Mesh = desc.mesh;
+        if (desc.type == PXD_SHAPE_CONVEX)
+            low.Mesh = desc.convexMesh;
+        else
+            low.Mesh = desc.triangleMesh;
         low.MeshFlag = desc.smoothSphereCollisions;
         low.Field = {desc.rows, desc.columns, desc.sampleStride, desc.samples, desc.rowScale, desc.columnScale, desc.heightScale,
                      desc.verticalExtent, desc.heightFieldFlags, desc.holeMaterial, desc.convexEdgeThreshold};

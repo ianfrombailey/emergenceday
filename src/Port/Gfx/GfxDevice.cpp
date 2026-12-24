@@ -74,6 +74,7 @@ void DeviceResolve(DWORD flags, const FDeviceRect* source, FRHITexture* texture,
 void RHIPresent(UBOOL)
 {
     DeviceResolve(Resolve_RenderTarget0, nullptr, GFrontBufferTexture, nullptr, 0);
+    CountShownFrame();
     gfx::Present(GetDeviceTexture(GFrontBufferTexture.Reference), GFrontBufferTexture->SizeX, GFrontBufferTexture->SizeY);
 }
 

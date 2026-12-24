@@ -36,7 +36,7 @@ void UTerrainComponent::SetParentToWorld(const FMatrix& parentToWorld)
 {
     FMatrix section = MatrixIdentity;
     MatrixRow(section, 3) = MakeVector(static_cast<FLOAT>(SectionBaseX), static_cast<FLOAT>(SectionBaseY), 0.f);
-    LocalToWorld = section * parentToWorld;
+    CachedParentToWorld = section * parentToWorld;
     SetTransformedToWorld();
 }
 

@@ -538,6 +538,9 @@ UBOOL UUIWarLabelButton::GainFocus(UUIObject* focusedChild, INT playerIndex)
     return result;
 }
 
+// 82184860
+void UUIAction_SetDescription::Activated() { ShowDescription(DescriptionLocation); }
+
 // 8218efe8
 void UUIWarSafeRegionPanel::Render_Widget(FCanvas* canvas)
 {

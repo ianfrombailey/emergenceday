@@ -280,8 +280,11 @@ private:
                         continue;
                     if (sequence >> (i * 2) & 1) {
                         const uint32_t f0 = S.Code[slot];
-                        if ((f0 & 0x1f) != 0)
-                            Textures |= 1u << (f0 >> 20 & 0x1f);
+                        if ((f0 & 0x1f) != 0) {
+                            const uint32_t bit = 1u << (f0 >> 20 & 0x1f), dimension = S.Code[slot + 2] >> 14 & 3;
+                            Textures |= bit;
+                            (dimension == 3 ? CubeTextures : dimension == 2 ? VolumeTextures : FlatTextures) |= bit;
+                        }
                     } else {
                         const uint32_t a0 = S.Code[slot];
                         if (a0 & 0x8000) {
@@ -932,10 +935,18 @@ private:
         // the slots MetalGfx binds: i, i + 20 and i + 40, the sampler at i (a vertex sampler at i & 15)
         for (uint32_t i = 0; i < 20; i++) {
             if (Textures >> i & 1) {
-                char text[256];
-                std::snprintf(text, sizeof(text),
-                              ", texture2d<float> t%u [[texture(%u)]], texturecube<float> cubeT%u [[texture(%u)]], texture3d<float> t3%u [[texture(%u)]], sampler s%u [[sampler(%u)]]",
-                              i, i, i, i + 20, i, i + 40, i, S.Pixel ? i : i & 15);
+                // only the kinds it reads: each unused one costs the compiler as much as a good part of the shader
+                char text[96];
+                const auto declare = [&](const uint32_t mask, const char* type, const char* name, const uint32_t slot) {
+                    if (!(mask >> i & 1))
+                        return;
+                    std::snprintf(text, sizeof(text), ", %s<float> %s%u [[texture(%u)]]", type, name, i, slot);
+                    textures += text;
+                };
+                declare(FlatTextures, "texture2d", "t", i);
+                declare(CubeTextures, "texturecube", "cubeT", i + 20);
+                declare(VolumeTextures, "texture3d", "t3", i + 40);
+                std::snprintf(text, sizeof(text), ", sampler s%u [[sampler(%u)]]", i, S.Pixel ? i : i & 15);
                 textures += text;
             }
         }
@@ -1027,6 +1038,8 @@ private:
     std::vector<Cf> Clauses;
     bool PixelInputs[SemanticSlots] = {};
     uint32_t Textures = 0;
+    // the slots read as a flat, a cube and a volume texture
+    uint32_t FlatTextures = 0, CubeTextures = 0, VolumeTextures = 0;
     uint32_t ColorOutputs = 0;
     bool WritesDepth = false;
     bool HasFlow = false;
@@ -1121,7 +1134,9 @@ bool ParseShader(const void* container, ParsedShader* out)
             out->Semantics.push_back(ReadSemantic(Be32(meta + 12 + i * 4)));
     } else {
         const uint32_t fetches = Be32(meta + 8);
-        const uint32_t outputs = Be32(meta + 12);
+        // the list goes on with words that are no outputs. bits 20 to 23 of the section's third word hold the number of
+        // interpolators less one.
+        const uint32_t outputs = std::min(Be32(meta + 12), (Be32(section + 8) >> 20 & 0xf) + 1);
         const uint8_t* list = meta + 20;
         for (uint32_t i = 0; i < fetches; i++, list += 4) {
             const uint32_t word = Be32(list);

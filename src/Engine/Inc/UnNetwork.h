@@ -107,6 +107,15 @@ class UPackageMapSeekFree : public UPackageMapLevel {
     DECLARE_CLASS(UPackageMapSeekFree, UPackageMapLevel, UObject, 0x8, "Engine", "Engine")
 
     UBOOL SerializeObject(FArchive& ar, UClass* c, UObject*& object) override; // 824f5148
+    // objects are sent by name, so there are no tables of packages and indices
+    UBOOL SupportsPackage(UObject* package) override { return 1; }           // 0xcc, 823e2388
+    UBOOL SupportsObject(UObject* object) override { return 1; }             // 0xd0, 823e2388
+    void Compute() override {}                                               // 0xdc, 82482408
+    void AddNetPackages() override {}                                        // 0xe0, 82482408
+    INT AddPackage(UPackage* package) override { return -1; }                // 0xe4, 822ba090
+    void Copy(UPackageMap* other) override {}                                // 0xec, 82482408
+    INT ObjectToIndex(UObject* object) override { return -1; }               // 0xf0, 822ba090
+    UObject* IndexToObject(INT index, UBOOL bLoad) override { return nullptr; } // 0xf4, 82790788
 };
 
 class UNetDriver : public USubsystem, public FNetObjectNotify {

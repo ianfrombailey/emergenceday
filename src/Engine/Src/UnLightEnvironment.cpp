@@ -74,7 +74,7 @@ FSHVector SHBasisFunction(const FVector& v)
     return result;
 }
 
-// 82523708: a unit light from a direction, without the even part
+// 82523708: a unit light from a direction
 FSHVector SHDirectional(const FVector& direction)
 {
     const FLOAT square = direction.Z * direction.Z + direction.X * direction.X + direction.Y * direction.Y;
@@ -83,10 +83,8 @@ FSHVector SHDirectional(const FVector& direction)
         unit = direction;
     else if (square >= 1e-8f)
         unit = direction * static_cast<FLOAT>(1.0 / std::sqrt(static_cast<DOUBLE>(square)));
-    FSHVector v = SHBasisFunction(unit);
-    const FLOAT scale = static_cast<FLOAT>(1.0 / std::sqrt(static_cast<DOUBLE>(Dot(v, v))));
-    v.V[0] = 0.f;
-    return v * scale;
+    const FSHVector v = SHBasisFunction(unit);
+    return v * static_cast<FLOAT>(1.0 / std::sqrt(static_cast<DOUBLE>(Dot(v, v))));
 }
 
 // the light of the upper and of the lower half of a sky, and of both
@@ -102,8 +100,7 @@ const FSkyBasis& GetSkyBasis()
         FSkyBasis b;
         for (INT i = 0; i < 1024; i++) {
             const FVector direction = VRand();
-            FSHVector v = SHBasisFunction(direction);
-            v.V[0] = 0.f;
+            const FSHVector v = SHBasisFunction(direction);
             FSHVector& half = direction.Z > 0.f ? b.Upper : b.Lower;
             half = half + v;
         }

@@ -1,6 +1,9 @@
 // memory from the system.
+#include <execinfo.h>
 #include <sys/mman.h>
 
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <vector>
@@ -33,6 +36,9 @@ public:
                 } else if (++run == count) {
                     const DWORD first = page + 1 - count;
                     Counts[first] = count;
+                    Used += count;
+                    if (LogSeconds >= 0)
+                        Log(first, count);
                     Next = page + 1 < NumPages ? page + 1 : 1;
                     return SystemPages::Base + static_cast<size_t>(first) * PageSize;
                 }
@@ -48,6 +54,7 @@ public:
         const DWORD page = static_cast<DWORD>((static_cast<BYTE*>(memory) - SystemPages::Base) / PageSize);
         // mapped anew, so the next owner finds zeros
         mmap(memory, static_cast<size_t>(Counts[page]) * PageSize, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANON, -1, 0);
+        Used -= Counts[page];
         Counts[page] = 0;
     }
 
@@ -66,7 +73,44 @@ private:
         return true;
     }
 
+    // development aid: EDAY_MEMORY_LOG=n writes the size every 5 seconds, and 30 seconds after second n who took the blocks since
+    // then that are at least 10 seconds old
+    struct FTaker {
+        double Time = 0;
+        void* Frames[20];
+        int Depth = 0;
+    };
+    void Log(DWORD first, DWORD count)
+    {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - LogStart).count();
+        if (now >= NextLog) {
+            std::fprintf(stderr, "memory: %.0f s %u MB\n", now, Used / 16);
+            NextLog = now + 5;
+        }
+        if (now < LogSeconds)
+            return;
+        Takers.resize(NumPages);
+        Takers[first].Time = now;
+        Takers[first].Depth = backtrace(Takers[first].Frames, 20);
+        if (bTakersShown || now < LogSeconds + 30)
+            return;
+        bTakersShown = true;
+        for (DWORD page = 0; page < NumPages; page++) {
+            const FTaker& taker = Takers[page];
+            if (!Counts[page] || !taker.Depth || taker.Time > now - 10)
+                continue;
+            std::fprintf(stderr, "memory block of %u pages:\n", Counts[page]);
+            backtrace_symbols_fd(taker.Frames + 3, taker.Depth - 3, 2);
+        }
+    }
+
     std::mutex Mutex;
+    DWORD Used = 0; // pages
+    const int LogSeconds = std::getenv("EDAY_MEMORY_LOG") ? std::atoi(std::getenv("EDAY_MEMORY_LOG")) : -1;
+    const std::chrono::steady_clock::time_point LogStart = std::chrono::steady_clock::now();
+    double NextLog = 0;
+    std::vector<FTaker> Takers;
+    bool bTakersShown = false;
     std::vector<DWORD> Counts; // pages of the block that starts here, 0 where none does
     DWORD Next = 1;
 };

@@ -206,6 +206,7 @@ struct FParticleSpriteNxFluidEmitterInstance : FParticleSpriteEmitterInstance {
     void InitParameters(UParticleEmitter* emitter, UParticleSystemComponent* component, UBOOL clearResources = 1) override; // 8246c8d0
     void Init() override { FEmitterInstance::Init(); }    // 8246c8c8
     void Tick(FLOAT, UBOOL) override {}                   // 82482408
+    void KillParticles() override {}                      // 0x5c, 82482408
     void TickLOD(UParticleLODLevel*, UParticleLODLevel*, FLOAT, FLOAT deltaTime, UBOOL bSuppressSpawning) override
     {
         Tick(deltaTime, bSuppressSpawning);

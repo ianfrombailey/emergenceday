@@ -132,6 +132,8 @@ FBestFitAllocator::FMemoryChunk* FBestFitAllocator::DeleteChunk(FMemoryChunk* ch
 
 static FBestFitAllocator GTexturePool; // 82bfac20
 
+INT GetAvailableTextureMemory() { return GTexturePool.GetAvailableSize(); }
+
 BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source)
 {
     constexpr INT PageSize = 0x1000;

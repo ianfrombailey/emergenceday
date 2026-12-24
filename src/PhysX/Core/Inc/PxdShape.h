@@ -36,6 +36,9 @@ enum PxdShapeVector
     PXD_SHAPE_EXTENTS = 1,
 };
 
+class InternalTriangleMesh;
+struct PxcConvexMesh;
+
 // 82a40de0 is its empty constructor. the console keeps the kinds in one union behind the type.
 struct PxdShapeDesc
 {
@@ -43,7 +46,8 @@ struct PxdShapeDesc
     NxReal radius = 0.0f;               // 08
     NxReal halfHeight = 0.0f;           // 0c
     NxVec3 extents;                     // 08
-    const void* mesh = nullptr;         // 08: the simulation mesh of a convex or triangle mesh shape
+    const InternalTriangleMesh* triangleMesh = nullptr; // 08: what the contact code reads, one word for both kinds of mesh
+    const PxcConvexMesh* convexMesh = nullptr;          // 08
     bool smoothSphereCollisions = false;    // 0c
     PxdHandle atom = 0;                 // 08: none for a shape that never moves
     PxdHandle shape = 0;                // 0c

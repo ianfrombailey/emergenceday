@@ -17,7 +17,7 @@ void* AllocatePhysical(DWORD bytes, ECache cache);   // 826126c0, 82612748
 void FreePhysical(void* memory);                     // 82612758
 }
 
-// remembers what came from the system (0x28004 bytes)
+// remembers what came from the system (0x28004 bytes on the console)
 class FPageAllocator {
 public:
     struct FEntry {
@@ -39,7 +39,8 @@ public:
     void GetTotals(DWORD& virtualBytes, DWORD& physicalBytes) const;             // 82214d08
 
 private:
-    static constexpr INT NumEntries = 8192;
+    // one for each page the host has. the console has 8192, the pages of its 512 MB, but pointers take twice the room here
+    static constexpr INT NumEntries = 65536;
     FEntry Entries[NumEntries];
     FEntry* FirstFree;
 };

@@ -794,7 +794,11 @@ void UObject::execDynamicCast(FFrame& Stack, RESULT_DECL)
     }
     FScriptInterface& result = *static_cast<FScriptInterface*>(Result);
     result = {};
-    if (!object || !object->Class->ImplementsInterface(c))
+    // a class lists only its own interfaces, those of its supers count too
+    const UClass* lister = object ? object->Class : nullptr;
+    while (lister && !lister->ImplementsInterface(c))
+        lister = lister->GetSuperClass();
+    if (!lister)
         return;
     result.Object = object;
     result.Interface = object->GetInterfaceAddress(c);

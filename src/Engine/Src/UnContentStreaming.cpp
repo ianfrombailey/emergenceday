@@ -11,11 +11,11 @@
 #include "UnNavigation.h"
 #include "UnRenderResource.h"
 #include "UnSceneRenderTargets.h"
+#include "UnTextureMemory.h"
 #include "UnTextureResource.h"
 #include "UnWorld.h"
 
 FStreamingManagerCollection* GStreamingManager;
-INT GAvailableTextureMemory = 0; // 82bfac40, what is free in the texture memory
 
 namespace {
 
@@ -136,7 +136,7 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
 
     INT updating = 0, finalizing = 0, canceling = 0, intermediateSize = 0, intermediateCount = 0, increasing = 0;
     INT requestedBytes = 0;
-    INT available = GAvailableTextureMemory;
+    INT available = GetAvailableTextureMemory();
     if (RemainingTicksToDisregardWorldTextures > 0)
         RemainingTicksToDisregardWorldTextures--;
     if (RemainingTicksToSuspendActivity > 0)

@@ -49,6 +49,8 @@ void ReadTexture(Texture texture, void* data, uint32_t rowBytes);
 // microcode (magic 102a1100, 102a1101) or the source text from D3DXCompileShader, which starts with "HLSL"
 Shader CreateShader(bool pixel, const void* code);
 void DestroyShader(Shader shader);
+// compiles it on another thread, for one that will be drawn with soon
+void CompileAhead(Shader shader, bool isFirst);
 // a bit for each texture slot the shader reads
 uint32_t ShaderTextures(Shader shader);
 

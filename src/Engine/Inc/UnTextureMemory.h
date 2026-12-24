@@ -45,6 +45,8 @@ private:
     std::unordered_map<void*, FMemoryChunk*> PointerToChunk; // 0x24
 };
 
+INT GetAvailableTextureMemory(); // what is free in the pool, the texture streamer goes by it
+
 extern UBOOL GIsTexturePoolFull; // 82bfa0d8, a texture did not fit once
 
 // where the memory of a texture came from

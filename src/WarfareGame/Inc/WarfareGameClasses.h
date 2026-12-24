@@ -1900,6 +1900,7 @@ class AWarPawn : public AGamePawn
 {
     DECLARE_CLASS(AWarPawn, AGamePawn, UObject, 0x805, "WarfareGame", "Pawn")
 
+    void HandleSerpentineMovement(FVector& outDirection, FLOAT distance, const FVector& dest) override {} // 0x2dc, 82482408
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8220be18
     UBOOL PlayerJumpOutCheck(FVector acceleration, FVector dir, DWORD traceFlags, UBOOL bCheckHead) override { return 0; } // 0x2ec, 82790788
     UBOOL GuessAtCover(FCoverInfo& outCover); // 821f4548
@@ -2487,6 +2488,7 @@ class USeqAct_AIAssignRoute : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_AIAssignRoute, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override {} // 0x10c, 82482408
     UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82354e10
     BITFIELD bMoveImmediately : 1;
     BITFIELD bForceClearTether : 1;
@@ -2807,6 +2809,8 @@ class USeqAct_GetTeammate : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_GetTeammate, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override {}   // 0x10c, 82482408, the console fires no output
+    void DeActivated() override {} // 0x110, 82482408
     TArray<class UClass*> RequiredInventory{NoInit};
 };
 
@@ -2885,6 +2889,8 @@ class AWarAI_Drone : public AAIController
 {
     DECLARE_CLASS(AWarAI_Drone, AAIController, UObject, 0x4, "WarfareGame", "AI")
 
+    UBOOL IsPlayerController() override { return 0; } // 0x2a8, 82790788
+    FVector DesiredDirection() override { return AController::DesiredDirection(); } // 0x2fc, 821a8978
     UBOOL Tick(FLOAT deltaSeconds, INT tickType) override; // 0x10c, 821aa970
     void RouteCache_Empty() override; // 0x28c, 821abeb0
     void RouteCache_AddItem(ANavigationPoint* nav) override; // 0x290, 821abb40
@@ -3174,6 +3180,7 @@ class USeqAct_TutorialManual : public USeqAct_Tutorial
 {
     DECLARE_CLASS(USeqAct_TutorialManual, USeqAct_Tutorial, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override { return 1; } // 0x108, 823e2388
     void Activated() override; // 0x10c, 82205278
 };
 
@@ -3788,6 +3795,7 @@ class UUIAction_SetDescription : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetDescription, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 82184860
     FString DescriptionLocation{NoInit};
 };
 
@@ -3950,6 +3958,7 @@ class UUICond_CompareInt : public UUIAction
 {
     DECLARE_CLASS(UUICond_CompareInt, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void DeActivated() override {} // 0x110, 82482408
     void Activated() override; // 0x10c, 8217b838
     INT ValueA;
     INT ValueB;
@@ -4482,6 +4491,7 @@ class AWarAirPathNode : public APathNode
 {
     DECLARE_CLASS(AWarAirPathNode, APathNode, UObject, 0x0, "WarfareGame", "Engine")
 
+    void FindBase() override {} // 0xd0, 82482408
     UBOOL CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance) override; // 0x2b8, 82194208
 };
 
@@ -5792,6 +5802,7 @@ class AWarPC : public AGamePlayerController
 {
     DECLARE_CLASS(AWarPC, AGamePlayerController, UObject, 0x804, "WarfareGame", "Pawn")
 
+    UBOOL WantsLedgeCheck() override { return 1; } // 0x2d8, 823e2388
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8220d538
     void ShowLoadingMovie(UBOOL bShowMovie, UBOOL bPauseAfterHide, FLOAT pauseDuration); // 821fb228
     class AWarPawn* GetFrictionTarget(FLOAT maxDistance); // 821f5028

@@ -296,7 +296,6 @@ public:
     NxDebugRenderable Drawing;                          // 290
     u32 SeenParameterChanges = 0;                       // 5a0
     ClothManager* Cloths = nullptr;                     // e4
-    CoreArray<BodyShape*> MovedFlaggedShapes;           // f4
     u32 JointCount = 0;                                 // 160
     NxIdPool BodyIds;                                   // 2cc
     u32 StaticGroup = 0;                                // 2fc: broad phase group of shapes that cannot move

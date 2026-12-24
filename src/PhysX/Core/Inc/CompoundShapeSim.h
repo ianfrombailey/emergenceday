@@ -32,6 +32,7 @@ public:
     bool CheckOverlapCapsule(const NxCapsule&) const override { return false; }
     bool IsInLowLevel() const override;
     void OnBodyMoved() override;
+    bool FollowsBodyAtOnce() const override { return true; }
     void OnMassFrameChanged() override;
     void Visualize(NxDebugRenderable& renderable) override;
     void DeleteThis() override 

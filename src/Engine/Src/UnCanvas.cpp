@@ -212,7 +212,8 @@ void DrawTile(FCanvas* canvas, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT
     family->bResolveScene = 0;
     const FLinearColor black{0.f, 0.f, 0.f, 1.f}, white{1.f, 1.f, 1.f, 1.f};
     auto* const view = new FViewInfo(family, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0.f, 0.f, static_cast<FLOAT>(canvas->RenderTarget->GetSizeX()),
-                                     static_cast<FLOAT>(canvas->RenderTarget->GetSizeY()), MatrixIdentity, MatrixIdentity, black, white, white,
+                                     static_cast<FLOAT>(canvas->RenderTarget->GetSizeY()), MatrixIdentity,
+                                     canvas->TransformStack(canvas->TransformStack.Num() - 1), black, white, white,
                                      TArray<const FPrimitiveSceneInfo*>());
     const FDrawTileCommand::FTile tile{x, y, sizeX, sizeY, u, v, sizeU, sizeV, material, canvas->HitProxyConsumer != nullptr, canvas->GetHitProxyId()};
     if (GIsThreadedRendering)

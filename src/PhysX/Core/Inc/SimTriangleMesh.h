@@ -6,6 +6,7 @@
 
 namespace Opcode { class HybridModel; }
 
+class InternalTriangleMesh;
 class PenetrationMap;
 
 class SimTriangleMesh : public CoreTriangleMesh
@@ -14,6 +15,7 @@ public:
     static constexpr u32 NO_AXIS = 0xff;
     static constexpr u32 AXIS_ABOVE = 8;
 
+    virtual const InternalTriangleMesh& GetInternal() const = 0;            // 04: what the contact tests get
     virtual NxTriangleMesh* GetNxMesh() const = 0;                          // 38
     // the triangles of a page as the low level wants them, returns how many there are.
     virtual u32 GetPageData(u32 page, const void*& data) const = 0;         // 4c

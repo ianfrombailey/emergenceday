@@ -28,6 +28,8 @@ void DrawImmediateIndexedVertices(FCommandContextRHI* context, DWORD type, INT m
 void ReleaseTexture(FRHITexture& texture);
 void ReleaseSurface(FRHISurface& surface);
 void ReleaseShader(FRHIShader& shader);
+// the code of a shader that was just read from a package, a port can make it before the first draw needs it
+void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel);
 void ReleaseBuffer(FRHIBuffer& buffer);
 // the picture that was resolved to a texture, into its memory
 void ReadTexture(FRHITexture& texture);

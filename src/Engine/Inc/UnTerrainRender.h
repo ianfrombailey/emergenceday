@@ -20,8 +20,9 @@ INT GetTerrainPatchBatch(const UTerrainComponent* component, INT patchX, INT pat
 
 // the console reads the first four bytes as one word
 struct FTerrainVertex {
-    BYTE X, Y;            // in steps of the current tessellation
-    BYTE ZLow, ZHigh;
+    // in this order in memory: the device reads the four bytes from the last to the first
+    BYTE ZHigh, ZLow;
+    BYTE Y, X;            // in steps of the current tessellation
     FLOAT Displacement;   // 0x04
     short GradientX;      // 0x08
     short GradientY;      // 0x0a

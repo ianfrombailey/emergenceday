@@ -40,9 +40,9 @@ void TTranslucencyDrawingPolicy<BlendPolicy>::DrawShared(FCommandContextRHI* con
     if constexpr (BlendPolicy::BlendMode == BLEND_Translucent)
         RHISetBlendState(context, TStaticBlendState<BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
     else if constexpr (BlendPolicy::BlendMode == BLEND_Additive)
-        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_One, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI()); // 825d63f8
+        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_SourceAlpha, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI()); // 825d63f8
     else
-        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_DestColor, BF_Zero, BO_Add, BF_Zero, BF_One>::GetRHI()); // 825d64a8
+        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_Zero, BF_SourceColor, BO_Add, BF_Zero, BF_One>::GetRHI()); // 825d64a8
     VertexFactory->Set(context);
     RHISetBoundShaderState(context, state);
 }

@@ -250,6 +250,8 @@ void UStaticMesh::StaticConstructor()
 
     UProperty::NewNative<UObjectProperty>(Class, TEXT("BodySetup"), OffsetIn(this, &BodySetup), CPF_Edit | CPF_EditInline, TEXT(""))
         ->PropertyClass = URB_BodySetup::StaticClass();
+    // properties made here are not linked again, so the collector has to be told
+    Class->EmitObjectReference(OffsetIn(this, &BodySetup));
 }
 
 void UStaticMesh::InitializeIntrinsicPropertyValues()

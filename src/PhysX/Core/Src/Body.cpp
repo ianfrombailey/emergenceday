@@ -3,6 +3,7 @@
 #include "BodyShape.h"
 #include "PxdAtom.h"
 #include "Scene.h"
+#include "ShapeSim.h"
 
 void Body::MarkChanged()
 {
@@ -50,9 +51,9 @@ void Body::OnMassPoseChanged()
         RootShape->OnBodyMoved();
         return;
     }
-    if (!(State & BODY_SHAPE_QUEUED) && ((OwnerSimulation->BroadPhaseFlags & 1) || (State & 0x100)))
+    if (!(State & BODY_SHAPE_QUEUED) && ((OwnerSimulation->BroadPhaseFlags & BROAD_PHASE_BOXES_ONLY) || (State & BODY_HAS_CCD_SHAPES)))
     {
-        OwnerSimulation->MovedFlaggedShapes.PushBack(RootShape);
+        OwnerSimulation->Broad.MovedShapes.PushBack(static_cast<ShapeSim*>(RootShape));
         State |= BODY_SHAPE_QUEUED;
     }
     OwnerSimulation->MovedShapes.PushBack(RootShape);

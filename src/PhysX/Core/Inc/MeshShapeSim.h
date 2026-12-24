@@ -103,6 +103,7 @@ public:
     void ComputeWorldBounds(NxBounds3& bounds) override;
     void GetWorldSphere(NxSphere& sphere) const override;
     void OnBodyMoved() override;
+    bool FollowsBodyAtOnce() const override { return true; }
     void OnMassFrameChanged() override;
     void LeaveScene() override;
     u16 GetTriangleMaterial(u32 triangle) const override { return Mesh->Materials ? Mesh->Materials[triangle] : Material; }

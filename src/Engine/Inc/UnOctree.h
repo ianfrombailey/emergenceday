@@ -18,8 +18,8 @@ INT FindChildren(const FOctreeNodeBounds& bounds, const FBox& box, INT (&childre
 
 class FNavigationOctreeNode {
 public:
-    FNavigationOctreeNode* Children;          // eight of them or none
-    TArray<FNavigationOctreeObject*> Objects; // 0x04
+    FNavigationOctreeNode* Children = nullptr; // eight of them or none
+    TArray<FNavigationOctreeObject*> Objects;  // 0x04
 
     // adds every object of this node and its children that reaches into the sphere, extent is the box around the sphere
     void RadiusCheck(const FVector& point, FLOAT radiusSquared, const FBox& extent, TArray<FNavigationOctreeObject*>& objects,

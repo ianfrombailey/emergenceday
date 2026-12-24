@@ -69,6 +69,7 @@ FArchive& operator<<(FArchive& ar, FCheckpointHeader& header)
 void ReadHeader(const TArray<BYTE>& bytes, FCheckpointHeader& header)
 {
     FMemoryReader reader(bytes.Num() ? &bytes(0) : nullptr, bytes.Num(), TEXT("Checkpoint"));
+    reader.ArForceByteSwapping = SwapConsoleFiles;
     reader << header;
 }
 
@@ -608,6 +609,7 @@ UBOOL AWarCheckpointManager::GenerateCheckpointData()
 {
     CheckpointData.Empty();
     FMemoryWriter writer(CheckpointData);
+    writer.ArForceByteSwapping = SwapConsoleFiles;
     FCheckpointHeader header;
     header.Version = CheckpointVersion;
     header.MapName = CurrCheckpoint->MapName;
@@ -902,6 +904,7 @@ INT UCheckpointEditCommandlet::Main(const FString& params)
     }
     if (bIsChanged) {
         FMemoryWriter writer(manager->CheckpointData);
+        writer.ArForceByteSwapping = SwapConsoleFiles;
         writer << header;
         manager->SaveCheckpointData(file);
     }
