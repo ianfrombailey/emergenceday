@@ -1,0 +1,392 @@
+// draws: the state of the context as the backend takes it, and the kinds of primitives the host does not have made into triangles.
+#include "GfxPrivate.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <unordered_map>
+#include <vector>
+
+namespace gfx = port::gfx;
+
+namespace {
+
+enum EDevicePrimitive : DWORD { Prim_LineList = 2, Prim_TriangleList = 4, Prim_TriangleFan = 5, Prim_TriangleStrip = 6, Prim_RectList = 8, Prim_QuadList = 13 };
+
+constexpr char TextShaderMark[] = {'H', 'L', 'S', 'L'};
+constexpr uint32_t BackendStreams = 4; // the streams a vertex shader of the backend reads
+
+// the layout of a declaration, with the streams it uses numbered without gaps
+struct FLayout {
+    std::vector<gfx::VertexElement> Elements;
+    gfx::VertexLayout Layout{};
+    std::vector<DWORD> Streams; // the stream of the context for each of the backend
+};
+
+const FLayout& GetLayout(const FRHIVertexDeclaration* declaration)
+{
+    static std::unordered_map<const FRHIVertexDeclaration*, FLayout> layouts; // a declaration is never freed
+    const auto [found, isNew] = layouts.try_emplace(declaration);
+    FLayout& layout = found->second;
+    if (!isNew)
+        return layout;
+    // the elements are sorted by stream, the last one is the end mark
+    for (INT i = 0; i < declaration->Layout.Num - 1; i++) {
+        const FDeviceVertexElement& element = declaration->Layout.Elements[i];
+        if (layout.Streams.empty() || layout.Streams.back() != element.Stream)
+            layout.Streams.push_back(element.Stream);
+        // the bytes of an array come out of a big endian word in reverse, those of a packed normal were put in as a word
+        constexpr DWORD formatBytes = 6, usageNormal = 3, usageTangent = 6, usageBinormal = 7;
+        constexpr DWORD swizzleShift = 10, swizzleMask = 0xfff, inOrder = 0x688, reversed = 0x53;
+        DWORD type = element.Type;
+        const bool packed = element.Usage == usageNormal || element.Usage == usageTangent || element.Usage == usageBinormal;
+        if ((type & 0x3f) == formatBytes && (type >> swizzleShift & swizzleMask) == inOrder && !packed)
+            type = (type & ~(swizzleMask << swizzleShift)) | reversed << swizzleShift;
+        layout.Elements.push_back({static_cast<uint32_t>(layout.Streams.size() - 1), element.Offset, type, element.Usage, element.UsageIndex});
+    }
+    if (layout.Streams.size() > BackendStreams)
+        std::fprintf(stderr, "gfx: a vertex layout of %zu streams\n", layout.Streams.size());
+    layout.Layout = {layout.Elements.data(), static_cast<uint32_t>(layout.Elements.size())};
+    return layout;
+}
+
+gfx::Shader GetDeviceShader(const FRHIShader* shader, bool pixel)
+{
+    if (!shader)
+        return nullptr;
+    if (!shader->DeviceShader) {
+        const auto* const header = shader->Header.GetData();
+        const auto* const microcode = shader->Microcode.GetData();
+        std::vector<BYTE> code;
+        // a shader made from text has only its mark in front of the text
+        if (!std::memcmp(header, TextShaderMark, sizeof(TextShaderMark)))
+            code.assign(header, header + sizeof(TextShaderMark));
+        else
+            code.assign(header, header + shader->Header.Num());
+        code.insert(code.end(), microcode, microcode + shader->Microcode.Num());
+        shader->DeviceShader = gfx::CreateShader(pixel, code.data());
+    }
+    return shader->DeviceShader;
+}
+
+void SetRenderState(const FCommandContextRHI& context, gfx::RenderState& to)
+{
+    const FRHIDepthState& depth = context.DepthState;
+    to.ZEnable = depth.ZEnable;
+    to.ZWrite = depth.ZWriteEnable;
+    to.ZFunc = depth.ZFunc;
+
+    constexpr DWORD stencilBits = 0xff;
+    const FRHIStencilState& stencil = context.StencilState;
+    to.StencilEnable = stencil.StencilEnable;
+    to.StencilTwoSided = stencil.TwoSidedEnable;
+    to.StencilFunc = stencil.StencilFunc;
+    to.StencilFail = stencil.StencilFail;
+    to.StencilZFail = stencil.StencilZFail;
+    to.StencilPass = stencil.StencilPass;
+    to.BackStencilFunc = stencil.BackStencilFunc;
+    to.BackStencilFail = stencil.BackStencilFail;
+    to.BackStencilZFail = stencil.BackStencilZFail;
+    to.BackStencilPass = stencil.BackStencilPass;
+    to.StencilRef = to.BackStencilRef = stencil.StencilRef & stencilBits;
+    to.StencilMask = to.BackStencilMask = stencil.StencilReadMask & stencilBits;
+    to.StencilWriteMask = to.BackStencilWriteMask = stencil.StencilWriteMask & stencilBits;
+
+    to.CullMode = context.RasterizerState.CullMode;
+    to.FillMode = context.RasterizerState.FillMode;
+    to.DepthBias = context.RasterizerState.DepthBias;
+    to.SlopeBias = context.RasterizerState.SlopeScaleDepthBias;
+
+    const FRHIBlendState& blend = context.BlendState;
+    to.AlphaTest = blend.AlphaTestEnable;
+    to.AlphaFunc = blend.AlphaFunc;
+    to.AlphaRef = static_cast<float>(blend.AlphaRef) / 255.f;
+    // the parts of the alpha count on their own, the colour of such a state is one and zero
+    to.AlphaBlend = blend.AlphaBlendEnable || blend.SeparateAlphaBlendEnable;
+    to.SeparateAlpha = blend.SeparateAlphaBlendEnable;
+    to.BlendOp = blend.BlendOp;
+    to.SrcBlend = blend.SrcBlend;
+    to.DestBlend = blend.DestBlend;
+    to.BlendOpAlpha = blend.BlendOpAlpha;
+    to.SrcBlendAlpha = blend.SrcBlendAlpha;
+    to.DestBlendAlpha = blend.DestBlendAlpha;
+    to.ColorWrite[0] = context.ColorWriteMask;
+
+    // the range of the formats that the host keeps in wider ones
+    constexpr DWORD format16_16Edram = 13, format16_16_16_16Edram = 14, format10Float = 63;
+    const FRHISurface* const target = GRenderTargets.RenderTarget;
+    const DWORD format = target ? target->DeviceFormat & 0x3f : 0;
+    to.ColorMin[0] = -65504.f;
+    to.ColorMax[0] = 65504.f;
+    if (format == format10Float) {
+        to.ColorMin[0] = 0.f;
+        to.ColorMax[0] = 31.875f;
+    }
+    else if (format == format16_16Edram || format == format16_16_16_16Edram) {
+        to.ColorMin[0] = -32.f;
+        to.ColorMax[0] = 32.f;
+    }
+
+    const FViewportRHI& viewport = GRenderTargets.Viewport;
+    const float values[6] = {static_cast<float>(viewport.X) + GRenderTargets.ViewportOffsetX, static_cast<float>(viewport.Y) + GRenderTargets.ViewportOffsetY, static_cast<float>(viewport.Width),
+                             static_cast<float>(viewport.Height), viewport.MinZ, viewport.MaxZ};
+    std::copy_n(values, 6, to.Viewport);
+    to.Scissor = GRenderTargets.bScissorEnabled;
+    std::copy_n(GRenderTargets.ScissorRect, 4, to.ScissorRect);
+}
+
+void SetSampler(const FRHISamplerState& from, gfx::SamplerState& to)
+{
+    constexpr uint32_t lastLevel = 13;
+    constexpr DWORD filterLinear = 1;
+    to = {};
+    to.AddressU = from.AddressU;
+    to.AddressV = from.AddressV;
+    to.AddressW = from.AddressW;
+    to.MagFilter = from.MagFilter;
+    // the most anisotropy is left at the device's 1, so the anisotropic filter is a linear one
+    to.MinFilter = std::min(from.MinFilter, filterLinear);
+    to.MipFilter = from.MipFilter;
+    to.MaxAnisotropy = 1;
+    to.MipMax = lastLevel;
+}
+
+// everything but the streams. false when there is nothing to draw with or to.
+bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
+{
+    static const uint32_t noBools[8] = {};
+    state.Targets[0] = GetDeviceTexture(GRenderTargets.RenderTarget);
+    state.DepthTarget = GetDeviceTexture(GRenderTargets.DepthStencil);
+    state.VertexShader = GetDeviceShader(context.VertexShader, false);
+    state.PixelShader = GetDeviceShader(context.PixelShader, true);
+    if (!state.VertexShader || !context.Declaration || (!state.Targets[0] && !state.DepthTarget) || (context.PixelShader && !state.PixelShader))
+        return false;
+    // a slot the shader does not read may name a texture that is gone
+    const uint32_t textures = state.PixelShader ? gfx::ShaderTextures(state.PixelShader) : 0;
+    for (uint32_t i = 0; i < std::size(context.Samplers); i++) {
+        const FCommandContextRHI::FSampler& sampler = context.Samplers[i];
+        state.Textures[i] = textures >> i & 1 ? GetDeviceTexture(sampler.Texture) : nullptr;
+        SetSampler(sampler.State, state.Samplers[i]);
+    }
+    state.VertexConstants = context.VertexShaderConstants[0];
+    state.PixelConstants = context.PixelShaderConstants[0];
+    state.BoolConstants = noBools;
+    SetRenderState(context, state.State);
+    return true;
+}
+
+bool SetStreams(const FCommandContextRHI& context, const FLayout& layout, gfx::DrawState& state)
+{
+    state.Layout = &layout.Layout;
+    for (size_t i = 0; i < std::min<size_t>(layout.Streams.size(), BackendStreams); i++) {
+        const FCommandContextRHI::FStream& from = context.Streams[layout.Streams[i]];
+        if (!from.Buffer)
+            return false;
+        gfx::Stream& to = state.Streams[i];
+        to.Data = from.Buffer->Data;
+        to.Size = from.Buffer->Size;
+        to.Stride = from.Stride * 4;
+        to.BigEndian = false;
+        to.Id = from.Buffer->Id;
+        to.Generation = from.Buffer->Generation;
+        to.Offset = 0;
+    }
+    return true;
+}
+void SetImmediateStream(const FLayout& layout, const void* vertices, INT count, INT stride, gfx::DrawState& state)
+{
+    state.Layout = &layout.Layout;
+    gfx::Stream& to = state.Streams[0];
+    to = {};
+    to.Data = vertices;
+    to.Size = static_cast<size_t>(count) * static_cast<size_t>(stride);
+    to.Stride = static_cast<uint32_t>(stride);
+}
+
+// the corners of fans and quads as triangles
+template <class GetCorner>
+void MakeTriangles(DWORD type, INT count, std::vector<uint32_t>& indices, GetCorner corner)
+{
+    indices.clear();
+    if (type == Prim_TriangleFan) {
+        for (INT i = 2; i < count; i++)
+            for (const INT at : {0, i - 1, i})
+                indices.push_back(corner(at));
+        return;
+    }
+    for (INT i = 0; i + 3 < count; i += 4)
+        for (const INT at : {i, i + 1, i + 2, i, i + 2, i + 3})
+            indices.push_back(corner(at));
+}
+bool NeedsTriangles(DWORD type) { return type == Prim_TriangleFan || type == Prim_QuadList; }
+std::vector<uint32_t> TriangleIndices; // only the rendering thread draws
+
+// three corners of each rectangle are given. the one across the longest side has the right angle, the fourth lies opposite of it.
+void MakeRectangles(const BYTE* vertices, INT count, INT stride, const FLayout& layout, std::vector<BYTE>& triangles)
+{
+    const auto readFloat = [](const BYTE* at) {
+        float value;
+        std::memcpy(&value, at, sizeof(value));
+        return value;
+    };
+    const size_t size = static_cast<size_t>(stride);
+    size_t positionAt = 0;
+    for (const gfx::VertexElement& element : layout.Elements)
+        if (element.Usage == 0)
+            positionAt = element.Offset;
+    triangles.resize(static_cast<size_t>(count / 3) * 6 * size);
+    BYTE* to = triangles.data();
+    for (INT rectangle = 0; rectangle < count / 3; rectangle++, vertices += 3 * size) {
+        const auto getLength = [&](INT a, INT b) {
+            const float x = readFloat(vertices + a * size + positionAt) - readFloat(vertices + b * size + positionAt);
+            const float y = readFloat(vertices + a * size + positionAt + 4) - readFloat(vertices + b * size + positionAt + 4);
+            return x * x + y * y;
+        };
+        const float lengths[3] = {getLength(1, 2), getLength(2, 0), getLength(0, 1)};
+        const size_t right = static_cast<size_t>(std::max_element(lengths, lengths + 3) - lengths);
+        const BYTE* const corner = vertices + right * size;
+        const BYTE* const next = vertices + (right + 1) % 3 * size;
+        const BYTE* const last = vertices + (right + 2) % 3 * size;
+        for (const BYTE* from : {corner, next, last, last, next, last}) {
+            std::memcpy(to, from, size);
+            to += size;
+        }
+        for (const gfx::VertexElement& element : layout.Elements) {
+            const DWORD format = element.Type & 0x3f;
+            const DWORD floats = format == 0x24 ? 1 : format == 0x25 ? 2 : format == 0x39 ? 3 : format == 0x26 ? 4 : 0;
+            for (DWORD i = 0; i < floats; i++) {
+                const size_t at = element.Offset + i * 4;
+                const float value = readFloat(next + at) + readFloat(last + at) - readFloat(corner + at);
+                std::memcpy(to - size + at, &value, sizeof(value));
+            }
+        }
+    }
+}
+void DrawRectangles(gfx::DrawState& state, const FLayout& layout, const void* vertices, INT count, INT stride)
+{
+    static std::vector<BYTE> triangles;
+    MakeRectangles(static_cast<const BYTE*>(vertices), count, stride, layout, triangles);
+    const INT numVertices = count / 3 * 6;
+    SetImmediateStream(layout, triangles.data(), numVertices, stride, state);
+    gfx::Draw(state, Prim_TriangleList, 0, static_cast<uint32_t>(numVertices));
+}
+void ReportPrimitive(const char* what)
+{
+    static int told = 0;
+    if (told++ < 4)
+        std::fprintf(stderr, "gfx: %s are not drawn\n", what);
+}
+
+uint32_t ReadIndex(const void* indices, INT indexStride, INT at)
+{
+    return indexStride == 2 ? static_cast<const WORD*>(indices)[at] : static_cast<const DWORD*>(indices)[at];
+}
+
+}
+
+namespace Xdk {
+
+// 82618278: the backend translates the text, so the code is the text behind a header like that of the compiled ones
+void CompileShader(const char* source, const char*, TArray<BYTE>& code)
+{
+    const DWORD textSize = static_cast<DWORD>(std::strlen(source)) + 1;
+    constexpr DWORD headerSize = 3 * sizeof(DWORD);
+    code.Empty();
+    code.AddZeroed(static_cast<INT>(headerSize + textSize));
+    std::memcpy(&code(0), TextShaderMark, sizeof(TextShaderMark));
+    const DWORD sizes[2] = {__builtin_bswap32(headerSize), __builtin_bswap32(textSize)};
+    std::memcpy(&code(4), sizes, sizeof(sizes));
+    std::memcpy(&code(headerSize), source, textSize);
+}
+
+void ReleaseShader(FRHIShader& shader)
+{
+    if (shader.DeviceShader)
+        gfx::DestroyShader(shader.DeviceShader);
+    shader.DeviceShader = nullptr;
+}
+void ReleaseBuffer(FRHIBuffer& buffer) { gfx::ForgetBuffer(buffer.Id); }
+
+// 8222da48
+void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count)
+{
+    gfx::DrawState state = {};
+    if (count <= 0 || !SetDrawState(*context, state))
+        return;
+    const FLayout& layout = GetLayout(context->Declaration);
+    if (!SetStreams(*context, layout, state))
+        return;
+    if (type == Prim_RectList) {
+        if (layout.Streams.size() != 1)
+            return ReportPrimitive("rectangles from more than one stream");
+        const FCommandContextRHI::FStream& stream = context->Streams[layout.Streams[0]];
+        const INT stride = static_cast<INT>(stream.Stride * 4);
+        return DrawRectangles(state, layout, stream.Buffer->Data + static_cast<size_t>(firstVertex) * static_cast<size_t>(stride), count, stride);
+    }
+    if (NeedsTriangles(type)) {
+        MakeTriangles(type, count, TriangleIndices, [&](INT at) { return static_cast<uint32_t>(firstVertex + at); });
+        return gfx::DrawIndexed(state, Prim_TriangleList, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(TriangleIndices.size()));
+    }
+    gfx::Draw(state, type, static_cast<uint32_t>(firstVertex), static_cast<uint32_t>(count));
+}
+
+// 8222de50
+void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count)
+{
+    gfx::DrawState state = {};
+    if (count <= 0 || !indices || !SetDrawState(*context, state) || !SetStreams(*context, GetLayout(context->Declaration), state))
+        return;
+    if (type == Prim_RectList)
+        return ReportPrimitive("rectangles with indices");
+    const INT stride = static_cast<INT>(indices->Stride);
+    const BYTE* const first = indices->Data + static_cast<size_t>(firstIndex) * indices->Stride;
+    if (NeedsTriangles(type)) {
+        MakeTriangles(type, count, TriangleIndices, [&](INT at) { return ReadIndex(first, stride, at); });
+        return gfx::DrawIndexed(state, Prim_TriangleList, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(TriangleIndices.size()));
+    }
+    const gfx::IndexSource source = {indices->Data, indices->Size, indices->Stride, false, indices->Id, indices->Generation};
+    if (!gfx::DrawIndexedBuffer(state, type, source, static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(count), 0))
+        gfx::DrawIndexed(state, type, first, indices->Stride, static_cast<uint32_t>(count));
+}
+
+// 8222cff8
+void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, const void* vertices, INT stride)
+{
+    gfx::DrawState state = {};
+    if (count <= 0 || !SetDrawState(*context, state))
+        return;
+    const FLayout& layout = GetLayout(context->Declaration);
+    if (type == Prim_RectList)
+        return DrawRectangles(state, layout, vertices, count, stride);
+    SetImmediateStream(layout, vertices, count, stride, state);
+    if (NeedsTriangles(type)) {
+        MakeTriangles(type, count, TriangleIndices, [](INT at) { return static_cast<uint32_t>(at); });
+        return gfx::DrawIndexed(state, Prim_TriangleList, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(TriangleIndices.size()));
+    }
+    gfx::Draw(state, type, 0, static_cast<uint32_t>(count));
+}
+
+// 8222d4f8
+void DrawImmediateIndexedVertices(FCommandContextRHI* context, DWORD type, INT minVertex, INT numVertices, INT count, const void* indices,
+                                  INT indexStride, const void* vertices, INT vertexStride)
+{
+    gfx::DrawState state = {};
+    if (count <= 0 || !SetDrawState(*context, state))
+        return;
+    if (type == Prim_RectList)
+        return ReportPrimitive("rectangles with indices");
+    SetImmediateStream(GetLayout(context->Declaration), vertices, numVertices, vertexStride, state);
+    const auto corner = [&](INT at) { return ReadIndex(indices, indexStride, at) - static_cast<uint32_t>(minVertex); };
+    if (NeedsTriangles(type)) {
+        MakeTriangles(type, count, TriangleIndices, corner);
+        type = Prim_TriangleList;
+    }
+    else {
+        TriangleIndices.resize(static_cast<size_t>(count));
+        for (INT i = 0; i < count; i++)
+            TriangleIndices[static_cast<size_t>(i)] = corner(i);
+    }
+    gfx::DrawIndexed(state, type, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(TriangleIndices.size()));
+}
+
+}

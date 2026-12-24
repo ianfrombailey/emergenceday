@@ -2,6 +2,7 @@
 #pragma once
 
 #include "IceCore.h"
+#include "NxFoundation.h"
 
 namespace Opcode
 {
@@ -41,7 +42,7 @@ struct EdgeListCreate
     NxReal Epsilon = 0.1f;
 };
 
-class EdgeList
+class EdgeList : public NxAllocated
 {
 public:
     EdgeList() = default;

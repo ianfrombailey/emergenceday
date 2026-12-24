@@ -64,7 +64,7 @@ FArchive& operator<<(FArchive& ar, FString& text)
     ar.CountBytes(text.ArrayNum * sizeof(TCHAR), text.ArrayMax * sizeof(TCHAR));
     for (INT i = 0; i < text.ArrayNum; i++) {
         if (length < 0) {
-            ar.Serialize(&text(i), sizeof(TCHAR));
+            SerializeNumber(ar, text(i));
         } else {
             BYTE c = text(i) > 0xff ? 0x7f : static_cast<BYTE>(text(i));
             ar << c;

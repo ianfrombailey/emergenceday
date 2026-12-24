@@ -14,7 +14,7 @@ void UParticleModuleTypeDataMesh::SetToSensibleDefaults()
 {
     if (!Mesh)
         Mesh = static_cast<UStaticMesh*>(
-            UObject::StaticFindObject(UStaticMesh::StaticClass(), nullptr, TEXT("EditorMeshes.TexPropCube")));
+            StaticLoadObject(UStaticMesh::StaticClass(), nullptr, TEXT("EditorMeshes.TexPropCube")));
 }
 // 824d9ce8
 FEmitterInstance* UParticleModuleTypeDataSubUV::CreateInstance(UParticleEmitter* emitter, UParticleSystemComponent* component)

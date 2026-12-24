@@ -2,6 +2,7 @@
 
 #include <cstdarg>
 #include <chrono>
+#include <cstdio>
 #include <ctime>
 #include <cstdlib>
 #include <thread>
@@ -26,7 +27,11 @@ void appErrorf(const TCHAR* format, ...)
     va_start(args, format);
     CrtVsnwprintf(GThrown, 0x1000, format, args);
     va_end(args);
-    // the console writes to address 3 to stop here
+    // the console says nothing and stops here
+    std::fputs("error: ", stderr);
+    for (const TCHAR* c = GThrown; *c; c++)
+        std::fputc(*c < 0x80 ? *c : '?', stderr);
+    std::fputc('\n', stderr);
     abort();
 }
 

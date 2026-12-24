@@ -30,6 +30,8 @@ public:
     // 0x2c
     virtual u32 GetClassSize() = 0;
 
+    static void* operator new(size_t size) { return FxAlloc(size); }
+    static void* operator new(size_t, void* memory) { return memory; }
     static void operator delete(void* memory, size_t size) { FxFree(memory, size); }
 };
 

@@ -168,8 +168,11 @@ UBOOL AWarAI_Drone::UpdateEnemyInfo(INT idx, BYTE type, FName eventName)
     TimeLastHadContactWithEnemy = WorldInfo->TimeSeconds;
     FVector location = enemy->eventGetPawnViewLocation();
     if (type == PT_Force && enemy->CoverType != CT_None && enemy->CurrentLink && enemy->CurrentSlotIdx >= 0) {
-        TArray<BYTE> actions; // never read
+        // seen where it looks out of its cover
+        TArray<BYTE> actions;
         enemy->CurrentLink->GetSlotActions(enemy->CurrentSlotIdx, actions);
+        if (actions.Num() > 0)
+            location = enemy->CurrentLink->GetSlotViewPoint(enemy->CurrentSlotIdx, 0, actions(0));
     }
 
     if (type == PT_Heard) {

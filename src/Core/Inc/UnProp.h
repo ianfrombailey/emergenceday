@@ -385,6 +385,7 @@ class UMapProperty : public UProperty {
     void Link(FArchive& ar, UProperty* previous) override;
     UBOOL Identical(const void* a, const void* b, DWORD portFlags) const override { return 1; }
     UBOOL NetSerializeItem(FArchive& ar, UPackageMap* map, void* data) const override { return 1; }
+    const TCHAR* ImportText(const TCHAR* text, BYTE*, DWORD, UObject*, FOutputDevice*) const override { return text; }
     void CopySingleValue(void*, const void*, UObject*, UObject*, FObjectInstancingGraph*) const override {}
     void CopyCompleteValue(void*, const void*, UObject*, UObject*, FObjectInstancingGraph*) const override {}
     UBOOL IsLocalized() const override { return 0; }

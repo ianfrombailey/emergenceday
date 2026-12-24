@@ -29,7 +29,6 @@ NSString* const AppName = @"Emergence Day";
 int (*GGame)(int, char**);
 int GArgc;
 char** GArgv;
-NSDate* GStartTime;
 CAMetalLayer* GLayer;
 volatile bool GKeys[128];
 std::atomic<bool> GQuitRequested{false};
@@ -39,7 +38,7 @@ std::atomic<bool> GTextOpen{false};
 void* GameThread(void*)
 {
     @autoreleasepool {
-        std::exit(GGame(GArgc, GArgv));
+        port::ExitApp(GGame(GArgc, GArgv));
     }
     return nullptr;
 }
@@ -220,6 +219,11 @@ void CrashHandler(int signalNumber, siginfo_t* info, void* context)
     void* place = reinterpret_cast<void*>(arm_thread_state64_get_pc(static_cast<ucontext_t*>(context)->uc_mcontext->__ss));
     backtrace_symbols_fd(&place, 1, STDERR_FILENO);
     backtrace_symbols_fd(frames, count, STDERR_FILENO);
+    const arm_thread_state64_t& state = static_cast<ucontext_t*>(context)->uc_mcontext->__ss;
+    for (int i = 0; i < 29; i++) {
+        const int size = snprintf(header, sizeof(header), "x%-2d %016llx%s", i, state.__x[i], i % 4 == 3 || i == 28 ? "\n" : "  ");
+        write(STDERR_FILENO, header, size > 0 ? size_t(size) : 0);
+    }
     static std::atomic<bool> printed{false};
     if (!printed.exchange(true))
         PrintOtherThreads();
@@ -290,7 +294,6 @@ int RunApp(int (*game)(int, char**), int argc, char** argv)
             GCommandLine += ' ';
         GCommandLine += argv[i];
     }
-    GStartTime = [NSDate date];
 
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -336,7 +339,9 @@ int RunApp(int (*game)(int, char**), int argc, char** argv)
 
 void ExitApp(int code)
 {
-    std::exit(code);
+    // without the destructors of the globals: other threads still use them
+    std::fflush(nullptr);
+    std::_Exit(code);
 }
 
 bool QuitRequested()
@@ -378,7 +383,12 @@ void ReadPad(uint32_t index, PadState* state)
         state->RightTrigger = static_cast<uint8_t>(pad.rightTrigger.value * 255.f);
     }
 
-    const double now = -[GStartTime timeIntervalSinceNow];
+    // the seconds count from the 30th call, the first pictures can take long
+    static NSDate* sequenceStart = nil;
+    static int calls = 0;
+    if (index == 0 && ++calls == 30)
+        sequenceStart = [NSDate date];
+    const double now = sequenceStart ? -[sequenceStart timeIntervalSinceNow] : -1.0;
     for (const SeqItem& item : PadSequence()) {
         if (item.Pad == index) {
             state->Connected = true;

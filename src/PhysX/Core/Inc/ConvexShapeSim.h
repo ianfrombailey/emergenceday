@@ -33,7 +33,7 @@ private:
     const SimConvexMesh& Mesh;
 };
 
-class SimConvexMesh : public ConvexMesh
+class SimConvexMesh : public ConvexMesh, public NxAllocated
 {
 public:
     SimConvexMesh() = default;

@@ -11575,7 +11575,7 @@ address,class,name
 82172728,UUIScene,IsFaceResolved
 82172738,UUIScene,RequestSceneUpdate
 821727d0,UUIScene,RequestFormattingUpdate
-82283c80,,RegisterKeyNames
+82283c80,,UEngine::Init
 822b4598,,StaticLoadClass
 822c8918,UUIScreenObject,CallOnInputKey
 822c9bf0,UUIScreenObject,GetSupportedPlayerCount
@@ -14700,7 +14700,7 @@ address,class,name
 8231c910,AGameReplicationInfo,GetOptimizedRepList
 8231d468,ATeamInfo,GetOptimizedRepList
 8231d620,APickupFactory,GetOptimizedRepList
-8231d810,AWeapon,GetOptimizedRepList
+8231d810,AInventory,GetOptimizedRepList
 8231d9d8,AMatineeActor,GetOptimizedRepList
 8231dd20,AKActor,GetOptimizedRepList
 8231df88,AKAsset,GetOptimizedRepList
@@ -19693,7 +19693,7 @@ address,class,name
 825d23c0,TEmissivePixelShader<FNoLightMapPolicy>,ModifyCompilationEnvironment
 825d2878,TEmissivePixelShader<FVertexLightMapPolicy>,ModifyCompilationEnvironment
 825d2b10,TEmissivePixelShader<FLightMapTexturePolicy>,ModifyCompilationEnvironment
-82285c60,,part of RegisterKeyNames
+82285c60,,UEngine::InitializeObjectReferences
 822886b0,part of UChildConnection,HandleClientPlayer
 822b75c8,part of UObject,CollectComponents
 822b7a70,,part of LoadLocalizedArray
@@ -19940,7 +19940,7 @@ address,class,name
 825791f0,part of UBrushComponent,BuildSimpleBrushCollision
 82580628,,part of UnSkeletalMesh.cpp:107 ar << VertexBufferGPUSkin.Vertices;
 8259fb40,part of FSkeletalMeshSceneProxy,DrawPhysicsAsset
-82285b50,,part of RegisterKeyNames
+82285b50,,LoadEngineObject
 822881d0,part of UUIDataStore_WarfareGameResource,GetListElements
 822b80a0,,part of LoadLocalizedArray
 822c78d8,part of UUIConfigFileProvider,InitializeProvider

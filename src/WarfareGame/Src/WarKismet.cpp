@@ -1134,3 +1134,15 @@ UBOOL USeqAct_WarCheckPoint::UpdateOp(FLOAT deltaTime)
     }
     return bIsDone;
 }
+
+// 82354e10: any input starts it again
+UBOOL USeqAct_AIAssignRoute::UpdateOp(FLOAT deltaTime)
+{
+    for (INT i = 0; i < InputLinks.Num(); i++)
+        if (InputLinks(i).bHasImpulse) {
+            USeqAct_Latent::Activated();
+            OutputLinks(2).bHasImpulse = 1;
+            break;
+        }
+    return Super::UpdateOp(deltaTime);
+}

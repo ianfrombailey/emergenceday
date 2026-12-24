@@ -39,7 +39,7 @@ FXeSoundBuffer* FXeSoundBuffer::Init(USoundNodeWave* wave, UXeAudioDevice* devic
     if (wave->FileType != FName(TEXT("XMA")))
         return nullptr;
 
-    FByteBulkData& cooked = wave->CachedCookedXbox360Data;
+    FByteBulkData& cooked = wave->RawData;
     cooked.MakeSureBulkDataIsLoaded();
     constexpr INT readOnly = 1;
     cooked.LockStatus = readOnly;

@@ -48,9 +48,12 @@ void FBitArray::Realloc()
 // 82493fe8
 FSetBitIterator::FSetBitIterator(const FBitArray& array) : Words(array.Words), NumWords((array.NumBits + 31) / 32)
 {
-    // AddSetBit keeps the bits after the last one clear
-    if (NumWords)
+    // AddSetBit leaves what was in the memory after the last bit
+    if (NumWords) {
+        if (const INT used = array.NumBits & 31)
+            array.Words[NumWords - 1] &= (1u << used) - 1;
         Remaining = Words[0];
+    }
     FindNext();
 }
 void FSetBitIterator::FindNext()

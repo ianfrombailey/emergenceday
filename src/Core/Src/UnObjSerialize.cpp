@@ -44,7 +44,7 @@ void UObject::Serialize(FArchive& ar)
     if (!isClass) {
         ar.Preload(Class);
         if (ar.ArIsLoading)
-            Class->PropagateStructDefaults();
+            Class->PropagateDefaults();
         if (!HasAnyFlags(RF_ClassDefaultObject) && Class->ClassDefaultObject && Class->GetPropertiesSize() > 0)
             ar.Preload(Class->GetDefaultObject());
     }

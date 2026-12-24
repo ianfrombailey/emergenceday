@@ -1,6 +1,7 @@
 #include "NxQuickLoad.h"
 
 #include "MemoryStreams.h"
+#include "NpMeshes.h"
 #include "NxCooking.h"
 #include "NxScene.h"
 #include "QuickLoadAllocator.h"
@@ -77,8 +78,8 @@ NxConvexMesh* NxCreateConvexMeshQL(const NxStream& stream)
     return mesh;
 }
 
-// 8293d648: the mesh is the first object in its block.
+// 8293d648: the inner mesh is the first object in the block.
 void NxReleaseConvexMeshQL(NxConvexMesh& mesh)
 {
-    GQuickLoad.Inner->free(&mesh);
+    GQuickLoad.Inner->free(dynamic_cast<void*>(static_cast<NpConvexMesh&>(mesh).Core));
 }

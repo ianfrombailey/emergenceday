@@ -1,6 +1,7 @@
 // the api meshes. they forward to the simulation mesh, calls that read or change all of it lock every scene of the sdk.
 #pragma once
 
+#include "NxFoundation.h"
 #include "NxMeshes.h"
 
 // the simulation meshes, the numbers are console vtable offsets.
@@ -59,7 +60,7 @@ public:
     virtual const void* GetCells() const = 0;                           // 38
 };
 
-class NpConvexMesh final : public NxConvexMesh
+class NpConvexMesh final : public NxConvexMesh, public NxAllocated
 {
 public:
     explicit NpConvexMesh(ConvexMesh* core);

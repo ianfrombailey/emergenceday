@@ -255,6 +255,7 @@ class UUIAction_VersusSettingsTransfer;
 class UUIAction_WarJoinOnlineGame;
 class UUIAction_WarfareCreateOnlineGame;
 class UUICond_CompareInt;
+class UUIDataProvider;
 class UUIDataProvider_Settings;
 class UUIDataProvider_VersusCharacters;
 class UUIDataProvider_WarCoopSearchResult;
@@ -1900,6 +1901,7 @@ class AWarPawn : public AGamePawn
     DECLARE_CLASS(AWarPawn, AGamePawn, UObject, 0x805, "WarfareGame", "Pawn")
 
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8220be18
+    UBOOL PlayerJumpOutCheck(FVector acceleration, FVector dir, DWORD traceFlags, UBOOL bCheckHead) override { return 0; } // 0x2ec, 82790788
     UBOOL GuessAtCover(FCoverInfo& outCover); // 821f4548
     FLOAT GetCurrentSlotPct(ACoverLink* link, INT leftSlotIdx = -1, INT rightSlotIdx = -1); // 821f4808
     void FillCoverPosInfo(ACoverLink* link, INT slotIdx, FVector fromLoc, FVector direction, FLOAT maxDistance, FCovPosInfo& out); // 821f37c8
@@ -2485,6 +2487,7 @@ class USeqAct_AIAssignRoute : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_AIAssignRoute, USeqAct_Latent, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 82354e10
     BITFIELD bMoveImmediately : 1;
     BITFIELD bForceClearTether : 1;
     BITFIELD : 0;
@@ -3369,6 +3372,7 @@ class USeqVar_Dom : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_Dom, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     UObject** GetObjectRef(INT index) override; // 0x118, 821fffe8
     FString GetValueStr() override { return TEXT("Dom"); } // 0x11c, 821ff890
 };
@@ -3385,6 +3389,7 @@ class USeqVar_Marcus : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_Marcus, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     UObject** GetObjectRef(INT index) override; // 0x118, 821fff70
     FString GetValueStr() override { return TEXT("Marcus"); } // 0x11c, 821ffaa0
 };
@@ -4023,6 +4028,7 @@ class UUIDataProvider_WarGameSaves : public UUIDataProvider_OnlinePlayerDataBase
     void GetElementCellTags(TArray<FName>& cellTags) override; // 821b80f0
     UBOOL GetCellFieldType(FName cellTag, BYTE& cellFieldType) override; // 821b6ad8
     UBOOL GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex) override; // 821b6978
+    UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c49c8
     TArray<FWarGameSave> SaveGameList{NoInit};
     INT DeviceID;
 
@@ -4053,6 +4059,7 @@ class UUIDataStore_Warfare : public UUIDataStore, public IUIListElementProvider
     UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 821b6e98
     FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 821b6f78
     FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c5438
+    class UUIDataProvider* GetDefaultDataProvider() override; // 0xe8, 8240c0e8
     FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 0x104, 821b7d40
     class UUIDataProvider_WarGameSaves* SaveGamesProvider;
     class ULocalPlayer* Player;
@@ -4613,6 +4620,7 @@ class UWarAnim_BlendBySpeed : public UAnimNodeBlendList
     void HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) override;
     FString GetSliderDrawValue(INT sliderIndex) override;
     virtual FLOAT CalcSpeed(); // 0x134, 8219bec0
+    void OnBecomeRelevant() override; // 0xec, 823da678
     FLOAT Speed;
     INT LastChannel;
     FLOAT BlendUpTime;
@@ -5277,6 +5285,7 @@ class AWarDestructibleObject : public AActor
 {
     DECLARE_CLASS(AWarDestructibleObject, AActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL ShouldTrace(class UPrimitiveComponent* primitive, class AActor* source, DWORD traceFlags) override; // 0x13c, 823bbda0
     virtual void DamageSubObject(INT objIdx, INT damage, class AController* eventInstigator, class UClass* damType); // 0x29c, 821f7960
     virtual void OneTimeInit(); // 0x298, 821f54a0
     virtual void ApplyDamageMod(INT objIdx, INT modIdx, UBOOL bPartial, class AController* damageInstigator); // 0x294, 821f78a8

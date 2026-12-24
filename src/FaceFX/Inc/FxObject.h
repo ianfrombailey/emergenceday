@@ -170,6 +170,8 @@ public:
     // 828f9368
     static FxObject* ConstructObject();
 
+    static void* operator new(size_t size) { return FxAlloc(size); }
+    static void* operator new(size_t, void* memory) { return memory; }
     static void operator delete(void* memory, size_t size) { FxFree(memory, size); }
 
 private:

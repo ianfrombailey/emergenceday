@@ -50,6 +50,9 @@ void AutoInitializeRegistrantsXeAudio();
 void AutoInitializeRegistrantsXeDrv();
 void InitXenonSockets();
 void InitGameRBPhys(); // 82482458
+void DestroyGameRBPhys();
+void InitFaceFX();
+void ShutDownFaceFX();
 
 FEngineLoop GEngineLoop;
 FFileManagerXenon FileManager;           // 82bbdb18
@@ -84,7 +87,6 @@ void RegisterClassesAndNames()
     AutoInitializeRegistrantsVinceOnlineSubsystemLive(lookup);
     AutoInitializeRegistrantsWarfareGame(lookup);
     RegisterEngineNames();
-    RegisterKeyNames();
     RegisterUIKeyNames();
     AutoInitializeNamesUnrealScriptTest();
     AutoInitializeNamesOnlineSubsystemLive();
@@ -143,6 +145,7 @@ INT FEngineLoop::PreInit(const TCHAR* commandLine)
     GIOManager = new FIOManager;
     GIOManager->CachedIOSystems.AddItem(new FAsyncIOSystem);
     InitGameRBPhys();
+    InitFaceFX();
 
     GIsClient = 1;
     GIsServer = 0;
@@ -299,6 +302,8 @@ void FEngineLoop::Exit()
     UObject::FlushAsyncLoading();
     GStreamingManager->BlockTillAllRequestsFinished();
     ShutDownObjects();
+    DestroyGameRBPhys();
+    ShutDownFaceFX();
     StopRenderingThread();
     delete GStreamingManager;
     GStreamingManager = nullptr;

@@ -1040,3 +1040,8 @@ FUIAxisEmulationData,"FUIAxisEmulationData() : NextRepeatTime(0.f), bEnabled(1) 
 FUIAxisEmulationData,"FUIAxisEmulationData(ENoInit) : CurrentRepeatKey(NoInit) {}"
 UIScene,"FString GetWidgetPathName() override { return SceneTag.ToString(); } // 0x118, 821726d8"
 GameUISceneClient,"UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override { return ScriptConsoleExec(cmd, ar, this) != 0; } // 0x00 of FExec, 822f29d0"
+UIList,"void RefreshPosition() override { UUIScreenObject::RefreshPosition(); RefreshFormatting(); } // 0x178, 822d8648"
+UIScrollFrame,"void RefreshPosition() override { UUIScreenObject::RefreshPosition(); RefreshFormatting(); } // 0x178, 822d8648"
+UIScrollbar,"void RefreshPosition() override { UUIScreenObject::RefreshPosition(); RefreshFormatting(); } // 0x178, 822d8648"
+UIDataProvider_WarGameSaves,"UBOOL GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex) override; // 0xd0, 822c49c8"
+UIDataStore_Warfare,"class UUIDataProvider* GetDefaultDataProvider() override; // 0xe8, 8240c0e8"

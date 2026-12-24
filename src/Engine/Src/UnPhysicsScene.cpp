@@ -384,6 +384,16 @@ void InitGameRBPhys()
     GPhysicsThread = new FPhysicsThread;
 }
 
+// part of FEngineLoop::Exit
+void DestroyGameRBPhys()
+{
+    NxCloseCooking();
+    if (GNovodexSDK) {
+        GNovodexSDK->release();
+        GNovodexSDK = nullptr;
+    }
+}
+
 // which groups do not touch each other, the actors that report and the shapes that are only for some
 static void SetCollisionTable(NxScene* scene)
 {

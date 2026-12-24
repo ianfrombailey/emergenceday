@@ -202,7 +202,13 @@ INT UUIDataStore_WarfareGameResource::GetElementCount(FName fieldName)
     TArray<UUIResourceDataProvider*> providers;
     if (fieldName != CurrentMapTag()) {
         ListElementProviders.MultiFind(fieldName, providers);
-        return providers.Num();
+        INT shown = 0;
+        for (INT i = 0; i < providers.Num(); i++) {
+            const auto* const provider = Cast<UUIDataProvider_WarfareResource>(providers(i));
+            if (provider && (provider->Filter == CurrentFilter || provider->Filter == FILTER_None || CurrentFilter == FILTER_None))
+                shown++;
+        }
+        return shown;
     }
     ListElementProviders.MultiFind(VersusMapsTag(), providers);
     INT count = providers.Num();

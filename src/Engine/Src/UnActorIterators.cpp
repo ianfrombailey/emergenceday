@@ -318,9 +318,10 @@ void AWorldInfo::execAllPawns(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     APawn* item = PawnList;
     RunIterator(Stack, [&] {
-        *out = item;
-        if (item)
-            item = item->NextPawn;
+        *out = nullptr;
+        for (; item && !*out; item = item->NextPawn)
+            if (!baseClass || item->IsA(baseClass))
+                *out = item;
         return *out != nullptr;
     });
 }
@@ -333,9 +334,10 @@ void AWorldInfo::execAllControllers(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     AController* item = ControllerList;
     RunIterator(Stack, [&] {
-        *out = item;
-        if (item)
-            item = item->NextController;
+        *out = nullptr;
+        for (; item && !*out; item = item->NextController)
+            if (!baseClass || item->IsA(baseClass))
+                *out = item;
         return *out != nullptr;
     });
 }
@@ -348,9 +350,10 @@ void AWorldInfo::execAllNavigationPoints(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     ANavigationPoint* item = NavigationPointList;
     RunIterator(Stack, [&] {
-        *out = item;
-        if (item)
-            item = item->nextNavigationPoint;
+        *out = nullptr;
+        for (; item && !*out; item = item->nextNavigationPoint)
+            if (!baseClass || item->IsA(baseClass))
+                *out = item;
         return *out != nullptr;
     });
 }
@@ -370,8 +373,11 @@ void AWorldInfo::execRadiusNavigationPoints(FFrame& Stack, RESULT_DECL)
     RunIterator(Stack, [&] {
         *out = nullptr;
         for (; index < objects.Num() && !*out; index++)
-            if (objects(index)->OwnerType & NAVOCTREE_NavigationPoint)
-                *out = static_cast<ANavigationPoint*>(objects(index)->Owner);
+            if (objects(index)->OwnerType & NAVOCTREE_NavigationPoint) {
+                ANavigationPoint* const item = static_cast<ANavigationPoint*>(objects(index)->Owner);
+                if (item && (!baseClass || item->IsA(baseClass)))
+                    *out = item;
+            }
         return *out != nullptr;
     });
 }

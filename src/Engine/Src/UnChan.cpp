@@ -443,14 +443,16 @@ void UActorChannel::SetChannelActor(AActor* actor)
         Retirement.AddItem(FPropertyRetirement());
 }
 
-// whether the player at the other end owns the actor
+// whether the player at the other end owns the actor, on a client whether a player of this machine does
 static UBOOL IsNetOwner(const UNetConnection* connection, AActor* actor)
 {
     APlayerController* const pc = actor->GetOwningPlayerController();
-    UNetConnection* const owner = pc ? Cast<UNetConnection>(pc->Player) : nullptr;
+    UPlayer* const owner = pc ? pc->Player : nullptr;
     if (!owner)
         return 0;
-    if (connection->Driver->ServerConnection || owner == connection)
+    if (connection->Driver->ServerConnection)
+        return Cast<ULocalPlayer>(owner) != nullptr;
+    if (owner == connection)
         return 1;
     const UChildConnection* const child = Cast<UChildConnection>(owner);
     return child && child->Parent == connection;

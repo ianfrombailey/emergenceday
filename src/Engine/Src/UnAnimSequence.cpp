@@ -233,7 +233,16 @@ static FArchive& operator<<(FArchive& ar, FCompressedTrack& track)
 static void SerializeFloats(FArchive& ar, BYTE*& data, INT count)
 {
     for (INT i = 0; i < count; i++, data += sizeof(FLOAT))
-        ar.Serialize(data, sizeof(FLOAT));
+        SerializeNumber(ar, *reinterpret_cast<FLOAT*>(data));
+}
+
+// a packed rotation is made of numbers of two or four bytes
+static void SerializeRotationPart(FArchive& ar, BYTE* data, INT stride)
+{
+    if (stride == sizeof(WORD))
+        SerializeNumber(ar, *reinterpret_cast<WORD*>(data));
+    else
+        SerializeNumber(ar, *reinterpret_cast<DWORD*>(data));
 }
 
 // the keys of all tracks part by part, in the order of the offsets. the archive is on the packed bytes.
@@ -250,7 +259,7 @@ static void SerializeTracks(UAnimSequence* sequence, FArchive& ar, UBOOL bPadded
         if (offsets[3] > 1) {
             SerializeFloats(ar, data, 6);
             for (INT part = 0; part < offsets[3] * numParts; part++, data += stride)
-                ar.Serialize(data, stride);
+                SerializeRotationPart(ar, data, stride);
         } else if (offsets[3] == 1) {
             SerializeFloats(ar, data, 3);
         }

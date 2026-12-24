@@ -31,6 +31,8 @@ void ReleaseShader(FRHIShader& shader);
 void ReleaseBuffer(FRHIBuffer& buffer);
 // the picture that was resolved to a texture, into its memory
 void ReadTexture(FRHITexture& texture);
+// all of a depth surface from the depth in a texture with the offset added, and the stencil to 0
+void WriteDepth(FRHISurface* surface, const FRHITexture* depth, FLOAT offset);
 
 // decodes a movie in the format of windows media, 827d9ef0
 struct FMovieInfo {

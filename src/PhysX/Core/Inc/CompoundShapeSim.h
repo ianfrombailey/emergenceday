@@ -9,6 +9,7 @@ public:
     CompoundShapeSim(const ShapeCoreDesc& desc, u32 capacity, Scene* scene, u32 broadPhaseGroup);
 
     Shape* const* GetShapes() const override { return const_cast<CompoundShapeSim*>(this)->Shapes.begin(); }
+    NxShape* const* GetNxShapes() const override { return const_cast<CompoundShapeSim*>(this)->ApiShapes.begin(); } // 8298c880
     u32 GetShapeCount() const override { return Children.Size(); }
     void AddShape(Shape* shape) override;
     void AddChild(ShapeSim* shape);
@@ -46,5 +47,6 @@ private:
     ~CompoundShapeSim() = default;
 
     CoreArray<ShapeSim*> Children;                      // 14c
-    CoreArray<Shape*> Shapes;                           // 160: the same ones for the api
+    CoreArray<Shape*> Shapes;                           // the same ones as the api classes see them
+    CoreArray<NxShape*> ApiShapes;                      // 160
 };

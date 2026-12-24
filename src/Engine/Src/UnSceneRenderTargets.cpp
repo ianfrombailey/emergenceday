@@ -116,12 +116,13 @@ void RHISetRenderTarget(FRHISurface* surface)
 {
     GRenderTargets.RenderTarget = surface;
     if (surface)
-        GRenderTargets.Viewport = {0, 0, surface->SizeX, surface->SizeY, 0.f, 1.f};
+        RHISetViewport({0, 0, surface->SizeX, surface->SizeY, 0.f, 1.f});
 }
 void RHISetDepthStencil(FRHISurface* surface) { GRenderTargets.DepthStencil = surface; }
 void RHISetViewport(const FViewportRHI& viewport)
 {
     GRenderTargets.Viewport = viewport;
+    GRenderTargets.ViewportOffsetX = GRenderTargets.ViewportOffsetY = 0.f;
 }
 TRefCountPtr<FRHISurface> GBackBufferSurface;
 FSurfaceRHIRef GSceneColorSurface, GSceneDepthSurface, GVelocitySurface, GShadowDepthSurface, GSceneColorRawSurface, GLightAttenuationSurface;
@@ -174,6 +175,49 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
     for (auto& sampler : context->Samplers)
         sampler.Texture = nullptr;
     GCurrentColorExpBias = color.Parameters.ColorExpBias;
+}
+
+// the console's surfaces are smaller than the screen and are drawn tile by tile, here they hold all of it
+static TRefCountPtr<FRHISurface> GMultiSampledDepth; // 82bfa9e0
+static TRefCountPtr<FRHISurface> GMultiSampledColor; // 82bfa9f4
+
+void RHIBeginMultiSampledDepthPass(DWORD sizeX, DWORD sizeY)
+{
+    if (!GMultiSampledColor || GMultiSampledColor->SizeX != sizeX || GMultiSampledColor->SizeY != sizeY) {
+        constexpr DWORD FormatDepthFloat = 0x1a220197, twoSamples = 1;
+        GMultiSampledDepth = new FRHISurface(sizeX, sizeY, FormatDepthFloat, FSurfaceParameters());
+        GMultiSampledColor = new FRHISurface(sizeX, sizeY, FormatFloatRGBA, FSurfaceParameters());
+        GMultiSampledDepth->MultiSampleType = GMultiSampledColor->MultiSampleType = twoSamples;
+    }
+    RHISetDepthStencil(GMultiSampledDepth);
+    RHISetRenderTarget(GMultiSampledColor);
+    GInvertZ = 1;
+    GCurrentColorExpBias = 3;
+    for (auto& sampler : GDirect3DDevice->Samplers)
+        sampler.Texture = nullptr;
+}
+// the depth of the occluders stays
+void RHIBeginMultiSampledRendering()
+{
+    RHISetRenderTarget(GMultiSampledColor);
+    RHIAddSampleOffset();
+    RHIClear(GDirect3DDevice, Clear_Color, 0, 0.f, FLinearColor{0.f, 0.f, 0.f, 0.f});
+}
+void RHIAddSampleOffset()
+{
+    GRenderTargets.ViewportOffsetX += -0.25f; // 82bb6b68
+    GRenderTargets.ViewportOffsetY += 0.25f;  // 82bb6b7c
+}
+void RHIEndMultiSampledRendering(const FTexture2DRHIRef& depthTexture, const FTexture2DRHIRef& colorTexture)
+{
+    constexpr DWORD minusThree = 0x3d; // the exponent bias of the colour, in 6 bits
+    DeviceResolve(Resolve_RenderTarget0 | minusThree << Resolve_ExponentBiasShift, nullptr, colorTexture, nullptr, 0);
+    DeviceResolve(Resolve_DepthStencil | Resolve_Fragment0, nullptr, depthTexture, nullptr, 0);
+}
+void RHIRestoreDepth(const FTexture2DRHIRef& depthTexture)
+{
+    // a little farther away, so that what is drawn again passes the test
+    Xdk::WriteDepth(GRenderTargets.DepthStencil, depthTexture, -0.000001f);
 }
 
 // 825a90d0

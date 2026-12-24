@@ -101,7 +101,6 @@ void FSceneRenderer::Render()
     }
 
     const QWORD showFlags = ViewFamily.ShowFlags;
-    UBOOL bClearColor = 1;
     for (DWORD group = SDPG_UnrealEdBackground; group <= SDPG_UnrealEdForeground; group++) {
         // the outer groups belong to the editor
         if (GIsGame && (group == SDPG_UnrealEdBackground || group == SDPG_UnrealEdForeground))
@@ -109,24 +108,31 @@ void FSceneRenderer::Render()
         const UBOOL bWorld = group == SDPG_World;
         const UBOOL bDrawOccluders = bWorld && !(showFlags & SHOW_Wireframe);
 
+        if (bWorld)
+            RHIBeginMultiSampledDepthPass(GSceneColorSurface.Surface->SizeX, GSceneColorSurface.Surface->SizeY);
         RenderDepth(group, bDrawOccluders);
         if (bDrawOccluders && !GUseLastFrameOcclusion)
             for (INT i = 0; i < Views.Num(); i++)
                 ReadOcclusionResults(Views(i));
 
         if (bWorld)
-            RenderVelocities(group);
-        RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
-        if (bClearColor) {
-            ClearToBlack(Context, 0, 0, target.GetSizeX(), target.GetSizeY());
-            bClearColor = 0;
-        }
+            RHIBeginMultiSampledRendering();
+        else
+            RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
 
         const UBOOL bDrawn = RenderEmissive(group);
-        if (bDrawn || bWorld)
+        if (bWorld) {
+            RHISetBlendState(Context, TStaticBlendState<>::GetRHI());
+            RHIEndMultiSampledRendering(GSceneDepthTexture, GSceneColorTexture);
+            // what follows is drawn with one sample on top of the finished picture
+            RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
+            RHIRestoreDepth(GSceneDepthTexture);
+            RenderVelocities(group);
+            RHICopyFromResolveTarget(GSceneColorSurface);
+            RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
+        } else if (bDrawn) {
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
-        if (bWorld)
-            RHICopyToResolveTarget(GSceneDepthSurface, 1, FResolveParams());
+        }
 
         UBOOL bChanged = 0;
         if (showFlags & SHOW_Lit) {

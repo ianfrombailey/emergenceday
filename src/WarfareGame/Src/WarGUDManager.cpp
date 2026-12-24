@@ -30,7 +30,7 @@ const UGUDData* GetLines(const AGUDManager* manager, AActor* actor, UBOOL& bComb
     if (pawn && pawn->GUDDataClass) {
         lines = pawn->GUDDataClass;
         bCombat = (manager->WorldInfo->GRI && manager->WorldInfo->GRI->GameClass != AWarGameSP::StaticClass())
-            || (pawn->Controller && Ask<UBOOL>(pawn, TEXT("IsInCombat")));
+            || (pawn->Controller && Ask<UBOOL>(pawn->Controller, TEXT("IsInCombat")));
     } else if (const AWarRemoteSpeaker* const speaker = Cast<AWarRemoteSpeaker>(actor)) {
         lines = speaker->GUDDataClass;
     }

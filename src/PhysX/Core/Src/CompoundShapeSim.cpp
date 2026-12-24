@@ -44,6 +44,7 @@ CompoundShapeSim::CompoundShapeSim(const ShapeCoreDesc& desc, u32 capacity, Scen
     Type = NX_SHAPE_COMPOUND;
     Children.Reserve(capacity);
     Shapes.Reserve(capacity);
+    ApiShapes.Reserve(capacity);
     Group = 0xffff;
 }
 
@@ -54,6 +55,7 @@ void CompoundShapeSim::AddChild(ShapeSim* shape)
     TakePairs(*GetActor(), *OwnerScene, couples);
     Children.PushBack(shape);
     Shapes.PushBack(shape->GetShape());
+    ApiShapes.PushBack(shape->ApiShape);
     shape->State |= SHAPE_IN_COMPOUND;
     OnBodyMoved();
     MakePairs(*OwnerScene, couples);
@@ -89,6 +91,7 @@ bool CompoundShapeSim::RemoveChild(ShapeSim* shape)
     OwnerScene->RemoveCompoundChild(shape);
     Children.ReplaceWithLast(index);
     Shapes.ReplaceWithLast(index);
+    ApiShapes.ReplaceWithLast(index);
     shape->State &= ~SHAPE_IN_COMPOUND;
     UpdateBodyBounds();
     OnBodyMoved();

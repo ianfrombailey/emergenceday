@@ -323,6 +323,13 @@ void UWarAnim_BlendBySpeed::TickAnim(FLOAT deltaSeconds, FLOAT totalWeight)
     Super::TickAnim(deltaSeconds, totalWeight);
 }
 
+// 823da678
+void UWarAnim_BlendBySpeed::OnBecomeRelevant()
+{
+    UAnimNode::OnBecomeRelevant();
+    LastChannel = -1;
+}
+
 // 8219bec0
 FLOAT UWarAnim_BlendBySpeed::CalcSpeed()
 {

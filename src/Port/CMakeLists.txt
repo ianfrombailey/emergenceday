@@ -33,3 +33,12 @@ add_library(PortHost STATIC
 )
 target_include_directories(PortHost PRIVATE Host)
 target_link_libraries(PortHost PUBLIC Port WarfareGame OnlineSubsystemLive XeAudio XeDrv XeVoice Bink)
+
+# the graphics device the engine asks for, on top of the backend
+add_library(PortGfx STATIC
+    Gfx/GfxDevice.cpp
+    Gfx/GfxDraw.cpp
+    Gfx/GfxTexture.cpp
+)
+target_include_directories(PortGfx PRIVATE Gfx)
+target_link_libraries(PortGfx PUBLIC Port Engine)

@@ -1,6 +1,7 @@
 // opcode: collision models of a mesh and the distance query.
 #pragma once
 
+#include "NxFoundation.h"
 #include "OpcodeTree.h"
 
 #include <cstdint>
@@ -17,7 +18,7 @@ struct Matrix4x4
 using RemapCallback = bool (*)(u32 triangleCount, const u32* order, void* userData);
 
 // both arrays are packed: 12 bytes a triangle, 12 bytes a vertex.
-class MeshInterface
+class MeshInterface : public NxAllocated
 {
 public:
     bool SetPointers(const IndexedTriangle* triangles, const NxVec3* vertices);
@@ -182,7 +183,7 @@ struct LeafTriangles
     u32 GetFirst() const { return Data >> 4; }
 };
 
-class HybridModel final : public BaseModel
+class HybridModel final : public BaseModel, public NxAllocated
 {
 public:
     ~HybridModel() override;

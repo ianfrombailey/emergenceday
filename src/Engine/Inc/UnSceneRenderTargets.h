@@ -36,6 +36,8 @@ struct FRenderTargetsRHI {
     TRefCountPtr<FRHISurface> RenderTarget; // 0x2f88
     TRefCountPtr<FRHISurface> DepthStencil; // 0x2f98
     FViewportRHI Viewport{};                // 0x3058
+    FLOAT ViewportOffsetX = 0.f;            // in 0x288c, a part of a pixel. a new viewport clears it.
+    FLOAT ViewportOffsetY = 0.f;            // in 0x2894
     INT ScissorRect[4]{};                   // 0x3070, left, top, right and bottom
     UBOOL bScissorEnabled = 0;              // 0x2d40
 };
@@ -47,6 +49,13 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
 extern TRefCountPtr<FRHISurface> GBackBufferSurface; // 82becb9c
 void RHISetScissorRect(FCommandContextRHI* context, UBOOL bEnable, INT minX, INT minY, INT maxX, INT maxY); // 8254e8c8
 void RHISetViewport(const FViewportRHI& viewport); // 8222abf8
+// the world is drawn with two samples for each pixel, into surfaces of its own
+void RHIBeginMultiSampledDepthPass(DWORD sizeX, DWORD sizeY); // 8254f4c0
+void RHIBeginMultiSampledRendering();                         // 8254f680
+void RHIAddSampleOffset(); // moves the picture so that the first sample lies where the centre of the pixel was
+// 8254f850: the mean of the samples is the colour and the first one the depth
+void RHIEndMultiSampledRendering(const FTexture2DRHIRef& depthTexture, const FTexture2DRHIRef& colorTexture);
+void RHIRestoreDepth(const FTexture2DRHIRef& depthTexture); // 8254f9e0, to the surface that is set, and clears its stencil
 struct FDeviceRect {
     INT X1, Y1, X2, Y2;
 };

@@ -856,8 +856,7 @@ UBOOL UUIScreenObject::ProcessInputKey(const FInputEventParameters& event)
 UBOOL UUIScreenObject::ProcessInputAxis(const FInputEventParameters& event)
 {
     FName action;
-    const UBOOL known = TranslateKey(event, action);
-    if (known != 1)
+    if (TranslateKey(event, action) != 1)
         return 0;
     BYTE direction;
     if (action == UIKEY_NavFocusUp)
@@ -869,7 +868,7 @@ UBOOL UUIScreenObject::ProcessInputAxis(const FInputEventParameters& event)
     else if (action == UIKEY_NavFocusRight)
         direction = UIFACE_Right;
     else
-        return known;
+        return action == UIKEY_Consume;
     return NavigateFocus(nullptr, direction, event.PlayerIndex);
 }
 

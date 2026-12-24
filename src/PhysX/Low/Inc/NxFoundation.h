@@ -113,4 +113,12 @@ public:
 
 // 82bd26e4 and the debugger that 82bd26e8 hands out.
 extern NxUserAllocator* GNxAllocator;
+
+// for the parts of a mesh: the quick loader has them all in one block.
+struct NxAllocated
+{
+    static void* operator new(size_t size) { return GNxAllocator->malloc(size, 0); }
+    static void* operator new(size_t, void* memory) { return memory; }
+    static void operator delete(void* memory) { GNxAllocator->free(memory); }
+};
 extern NxRemoteDebugger* GNxRemoteDebugger;

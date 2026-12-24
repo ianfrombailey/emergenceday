@@ -86,7 +86,7 @@ void FStaticLODModel::BuildVertexBuffer()
 void FSkeletalMeshVertexBuffer::InitRHI()
 {
     if (const DWORD size = Vertices.Num() * sizeof(FSoftSkinVertex))
-        VertexBufferRHI = RHICreateVertexBuffer(size, Vertices.GetData());
+        SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(size, Vertices.GetData()));
 }
 
 void FStaticLODModel::Serialize(FArchive& ar, UObject* owner)

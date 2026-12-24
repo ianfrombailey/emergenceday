@@ -565,10 +565,6 @@ struct FParticleDynamicData {
 struct FSceneView;
 struct FPrimitiveSceneProxy;
 struct FParticleSystemSceneProxy;
-// the head of a primitive's scene info
-struct FParticleSceneInfoHead {
-    FParticleSystemSceneProxy* Proxy; // 0x8
-};
 
 // the components whose particles have to go to the renderer in this frame
 struct FParticleDataManager {

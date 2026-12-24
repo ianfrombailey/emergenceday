@@ -6,7 +6,21 @@
 TArray<FNameEntry*> FName::Names;
 FNameEntry* FName::NameHash[4096];
 UBOOL FName::Initialized;
-DWORD GCRCTable[256];
+// made by the compiler: the settings are hashed with it before the first name exists
+static constexpr DWORD CRCEntry(DWORD i)
+{
+    DWORD crc = i << 24;
+    for (INT bit = 0; bit < 8; bit++)
+        crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
+    return crc;
+}
+#define CRC4(i) CRCEntry(i), CRCEntry(i + 1), CRCEntry(i + 2), CRCEntry(i + 3)
+#define CRC16(i) CRC4(i), CRC4(i + 4), CRC4(i + 8), CRC4(i + 12)
+#define CRC64(i) CRC16(i), CRC16(i + 16), CRC16(i + 32), CRC16(i + 48)
+DWORD GCRCTable[256] = {CRC64(0), CRC64(64), CRC64(128), CRC64(192)};
+#undef CRC4
+#undef CRC16
+#undef CRC64
 
 // 82369e40
 FNameEntry* FNameEntry::Allocate(const TCHAR* name, INT index, QWORD flags, FNameEntry* hashNext)
@@ -105,12 +119,6 @@ void FName::Hardcode(FNameEntry* entry)
 // 823648e0
 void FName::StaticInit()
 {
-    for (DWORD i = 0; i < 256; i++) {
-        DWORD crc = i << 24;
-        for (INT bit = 0; bit < 8; bit++)
-            crc = crc & 0x80000000 ? (crc << 1) ^ 0x04c11db7 : crc << 1;
-        GCRCTable[i] = crc;
-    }
     Initialized = 1;
     for (FNameEntry*& bucket : NameHash)
         bucket = nullptr;

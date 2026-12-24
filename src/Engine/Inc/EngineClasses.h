@@ -4436,6 +4436,8 @@ class APlayerController : public AController
     void eventClientTravel(const FString& URL, BYTE TravelType, UBOOL bSeamless);
     void eventNotifyDirectorControl(UBOOL bNowControlling);
     FString ConsoleCommand(const FString& command, UBOOL bWriteToLog) override; // 0xc8, 82396fe8
+    UBOOL ShouldCheckVisibilityOf(AController* other) override { return 0; } // 0x2b0, 82790788
+    UBOOL StopAtLedge() override { return 0; } // 0x2dc, 82790788
     void ServerUpdateLevelVisibility(FName packageName, UBOOL bIsVisible); // 82396770
     void ClientUpdateLevelStreamingStatus(FName packageName, UBOOL bNewShouldBeLoaded, UBOOL bNewShouldBeVisible, UBOOL bNewShouldBlockOnLoad); // 82396620
     UBOOL HasClientLoadedCurrentWorld(); // 8239c4a8
@@ -5626,11 +5628,11 @@ class ANavigationPoint : public AActor
     UBOOL GetAllNavInRadius(AActor* chkActor, FVector chkPoint, FLOAT radius, TArray<ANavigationPoint*>& navList, UBOOL bSkipBlocked = 0, INT networkID = -1, FCylinder minSize = {}); // 823a4958
     virtual UBOOL CanPrunePath(INT index) { return 1; } // 0x298, 823e2388
     FLOAT eventDetourWeight(APawn* Other, FLOAT PathWeight);
+    void Slot8C() override { ClearPaths(); } // 0x8c, 823a3648
     void Serialize(FArchive& ar) override;
     virtual UBOOL IsUsableAnchorFor(APawn* pawn); // 0x2c0, 823adea8
     void ClearForPathFinding(); // 823a5570
     UBOOL IsShown(const struct FSceneView* view) const override; // 82323720
-    void Slot8C() override { ClearPaths(); } // 823a3648
     BITFIELD bEndPoint : 1;
     BITFIELD bTransientEndPoint : 1;
     BITFIELD bHideEditorPaths : 1;
@@ -6553,6 +6555,7 @@ class UUIEvent : public USequenceEvent
 {
     DECLARE_CLASS(UUIEvent, USequenceEvent, UObject, 0x1, "Engine", "Engine")
 
+    UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr) override { return 0; } // 0x128, 82790788
     virtual UBOOL ConditionalActivateUIEvent(INT controllerIndex, class UUIScreenObject* owner, class UObject* activator, UBOOL bActivateImmediately, const TArray<INT>* indices); // 0x13c, 82339a40
     void OnReceivedImpulse(USequenceOp* activator) override; // 0x114, 823391c8
     UBOOL RegisterEvent() override; // 0x130, 82339908
@@ -6767,6 +6770,7 @@ class ACoverSlotMarker : public ANavigationPoint
     FVector FindPlaceBehindSlot(AScout* scout); // 823a5ec8
     void AddForcedSpecs(AScout* scout) override; // 0x2b0, 823a6278
     UBOOL PlaceScout(AScout* scout) override; // 0x2c4, 823a5c40
+    UBOOL ShouldBeBased() override { return 0; } // 0x29c, 82790788
     FCoverInfo OwningSlot;
 };
 
@@ -7280,6 +7284,7 @@ class UDirectionalLightComponent : public ULightComponent
     DECLARE_CLASS(UDirectionalLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
 
     struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 825153a8
+    INT GetLightType() const override { return 1; } // 0x114
     FPlane GetPosition() const override; // 82515498
     FLOAT TraceDistance;
 };
@@ -7343,6 +7348,7 @@ class UDistributionFloatParameterBase : public UDistributionFloatConstant
     FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) override;
     // the value of the parameter from the object that uses the distribution, false when it has none of that name
     virtual UBOOL GetParamValue(UObject* data, FName name, FLOAT& value) { return 0; } // 0xd4
+    UBOOL CanBeBaked() const override { return 0; } // 0xd0, 82790788
     FName ParameterName{NoInit};
     FLOAT MinInput;
     FLOAT MaxInput;
@@ -7443,6 +7449,7 @@ class UDistributionVectorParameterBase : public UDistributionVectorConstant
 
     FVector GetValue(FLOAT time = 0.f, UObject* data = nullptr, INT lastExtreme = 0) override;
     virtual UBOOL GetParamValue(UObject* data, FName name, FVector& value) { return 0; } // 0xd8
+    UBOOL CanBeBaked() const override { return 0; } // 0xd4, 82790788
     FName ParameterName{NoInit};
     FVector MinInput;
     FVector MaxInput;
@@ -7876,7 +7883,8 @@ class UEngine : public USubsystem
     virtual UBOOL ShouldDrawBrushWireframe(class AActor* actor) { return 1; } // 0xe8, 823e2388
     virtual void SetProgress(const TCHAR* title, const TCHAR* message, FLOAT seconds) {} // 0xe0, 82482408
     virtual void SpawnServerActors() {} // 0xe4, 82482408
-    virtual void Init() {} // 0xcc
+    virtual void Init(); // 0xcc, 82283c80
+    void InitializeObjectReferences(); // 82285c60
     virtual void Tick(FLOAT deltaTime) {} // 0xc8, 82482408
     UBOOL Exec(const TCHAR* cmd, class FOutputDevice& ar) override; // 82287040
     void CleanupGameViewport(); // 82286f00
@@ -9151,6 +9159,7 @@ class AInventory : public AActor
 {
     DECLARE_CLASS(AInventory, AActor, UObject, 0x801, "Engine", "Engine")
 
+    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231d810
     class AInventory* Inventory;
     class AInventoryManager* InvManager;
     FString ItemName{NoInit};
@@ -11039,6 +11048,7 @@ class UParticleModuleAttractorParticle : public UParticleModuleAttractorBase
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
     DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
     FName EmitterName{NoInit};
     FRawDistributionFloat Range{NoInit};
     BITFIELD bStrengthByDistance : 1;
@@ -11080,6 +11090,8 @@ class UParticleModuleBeamNoise : public UParticleModuleBeamBase
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
     virtual void UpdateNoiseLock(); // 0x104, 824eabe8
     void PostEditChange(UProperty* property) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BITFIELD bNoise : 1;
     BITFIELD bLowFreq_Enabled : 1;
     BITFIELD bNRScaleEmitterTime : 1;
@@ -11110,6 +11122,8 @@ class UParticleModuleBeamSource : public UParticleModuleBeamBase
     void AutoPopulateInstanceProperties(UParticleSystemComponent* component) override;
     UBOOL ResolveSourceData(struct FParticleBeam2EmitterInstance* beam, struct FBeam2TypeDataPayload* data, const struct FBaseParticle& particle, INT index, UBOOL bSpawning); // 824eaf70
     void PostEditChange(UProperty* property) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BYTE SourceMethod;
     BYTE SourceTangentMethod;
     FName SourceName{NoInit};
@@ -11131,6 +11145,8 @@ class UParticleModuleBeamTarget : public UParticleModuleBeamBase
     void AutoPopulateInstanceProperties(UParticleSystemComponent* component) override;
     UBOOL ResolveTargetData(struct FParticleBeam2EmitterInstance* beam, struct FBeam2TypeDataPayload* data, const struct FBaseParticle& particle, INT index, UBOOL bSpawning); // 824eb838
     void PostEditChange(UProperty* property) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BYTE TargetMethod;
     BYTE TargetTangentMethod;
     FName TargetName{NoInit};
@@ -11158,6 +11174,7 @@ class UParticleModuleCollision : public UParticleModuleCollisionBase
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
     void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;
     DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     FRawDistributionVector DampingFactor{NoInit};
     FRawDistributionVector DampingFactorRotation{NoInit};
     FRawDistributionFloat MaxCollisions{NoInit};
@@ -11209,6 +11226,7 @@ class UParticleModuleColorOverLife : public UParticleModuleColorBase
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
     void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule* lower, FLOAT multiplier) override;
     void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier) override;
+    void PostLoad() override; // 0x1c, 824e2cc0
     FRawDistributionVector ColorOverLife{NoInit};
     FRawDistributionFloat AlphaOverLife{NoInit};
     BITFIELD bClampAlpha : 1;
@@ -11281,6 +11299,7 @@ class UParticleModuleLocationEmitter : public UParticleModuleLocationBase
 
     void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
     DWORD RequiredBytesPerInstance(FEmitterInstance* owner = nullptr) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
     FName EmitterName{NoInit};
     BYTE SelectionMethod;
     BITFIELD : 0;
@@ -11296,6 +11315,8 @@ class UParticleModuleLocationEmitterDirect : public UParticleModuleLocationBase
 
     void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
     void Update(FEmitterInstance* owner, INT offset, FLOAT deltaTime) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     FName EmitterName{NoInit};
 };
 
@@ -11545,6 +11566,7 @@ class UParticleModuleSubUVDirect : public UParticleModuleSubUVBase
     virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x108, 824d8e58
     virtual void UpdateSpriteLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x10c
     virtual void UpdateMeshLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x110
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override { Update(owner, offset, spawnTime); } // 0xc8, 824d7dc0
     FRawDistributionVector SubUVPosition{NoInit};
     FRawDistributionVector SubUVSize{NoInit};
 };
@@ -11559,6 +11581,7 @@ class UParticleModuleSubUVSelect : public UParticleModuleSubUVBase
     virtual void UpdateMesh(FEmitterInstance* owner, INT offset, FLOAT deltaTime); // 0x108, 824d8a90
     virtual void UpdateSpriteLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x10c
     virtual void UpdateMeshLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule* lower, FLOAT multiplier); // 0x110
+    void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override { Update(owner, offset, spawnTime); } // 0xc8, 824d7dc0
     FRawDistributionVector SubImageSelect{NoInit};
 };
 
@@ -11580,6 +11603,8 @@ class UParticleModuleTrailSource : public UParticleModuleTrailBase
     // where the trail starts and its direction there, also noted in the instance. particle is that of the trail.
     UBOOL ResolveSourcePoint(struct FParticleTrail2EmitterInstance* trail, struct FBaseParticle& particle, struct FTrail2TypeDataPayload& data, FVector& position, FVector& tangent); // 824ec5d0
     FVector ResolveSourceOffset(const struct FParticleTrail2EmitterInstance* trail, const struct FTrail2TypeDataPayload& data) const; // 824ecbe0
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BYTE SourceMethod;
     BYTE SelectionMethod;
     FName SourceName{NoInit};
@@ -11596,6 +11621,8 @@ class UParticleModuleTrailSpawn : public UParticleModuleTrailBase
 
     // how many particles the way of the source is good for, what is left of it stays in the instance
     INT GetSpawnCount(struct FParticleTrail2EmitterInstance* trail); // 824ecc78
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BYTE SpawnMethod;
     class UDistributionFloat* SpawnVelocity;
     FLOAT VelocityScale;
@@ -11609,6 +11636,8 @@ class UParticleModuleTrailTaper : public UParticleModuleTrailBase
     DECLARE_CLASS(UParticleModuleTrailTaper, UParticleModuleTrailBase, UObject, 0x0, "Engine", "Engine")
 
     DWORD RequiredBytes(FEmitterInstance* owner = nullptr) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BYTE TaperMethod;
     FRawDistributionFloat TaperFactor{NoInit};
 };
@@ -11664,6 +11693,8 @@ class UParticleModuleTypeDataBeam2 : public UParticleModuleTypeDataBase
     virtual struct FBeam2DataPointers GetDataPointers(FEmitterInstance* owner, struct FBaseParticle& particle, INT& offset); // 0x11c, 824ea310
     virtual struct FBeam2DataOffsets GetDataPointerOffsets(FEmitterInstance* owner, INT offset); // 0x120, 824ea4c0
     void PostEditChange(UProperty* property) override;
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     BYTE BeamMethod;
     BYTE TaperMethod;
     INT TessellationFactor;
@@ -11791,6 +11822,8 @@ class UParticleModuleTypeDataTrail2 : public UParticleModuleTypeDataBase
     // where the payload is. offset is that of the type data and is moved behind it.
     virtual struct FTrail2TypeDataPayload* GetDataPointers(FEmitterInstance* owner, struct FBaseParticle& particle, INT& offset); // 0x11c, 824ece68
     virtual struct FTrail2DataOffsets GetDataPointerOffsets(FEmitterInstance* owner, INT offset); // 0x120, 824ecea8
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
+    void UpdateLOD(FEmitterInstance* owner, INT offset, FLOAT deltaTime, UParticleModule*, FLOAT) override { Update(owner, offset, deltaTime); } // 0xdc, 824d3cd0
     INT TessellationFactor;
     FLOAT TessellationFactorDistance;
     FLOAT TessellationStrength;
@@ -11872,6 +11905,7 @@ class UParticleModuleUberRainDrops : public UParticleModuleUberBase
     UBOOL ConvertToUberModule(UParticleEmitter* emitter) override;
     void Spawn(FEmitterInstance* owner, INT offset, FLOAT spawnTime) override;
     void DetermineUnitDirection(FEmitterInstance* owner, FVector& direction); // 824dc830
+    void SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT spawnTime, UParticleModule*, FLOAT) override { Spawn(owner, offset, spawnTime); } // 0xd8, 824d3a18
     void PostLoad() override; // 824db5f8
     FLOAT LifetimeMin;
     FLOAT LifetimeMax;
@@ -12619,6 +12653,7 @@ class UPointLightComponent : public ULightComponent
     DECLARE_CLASS(UPointLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
 
     struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 825312e8
+    INT GetLightType() const override { return 2; } // 0x114
     void PostEditChange(UProperty* property) override; // 82531990
     void SetParentToWorld(const FMatrix& parentToWorld) override; // 82531670
     void Attach() override; // 825316b8
@@ -14091,6 +14126,7 @@ class USeqAct_SetDOFParams : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_SetDOFParams, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override { return 0; } // 0x108, 82790788
     FLOAT FalloffExponent;
     FLOAT BlurKernelSize;
     FLOAT MaxNearBlurAmount;
@@ -14172,6 +14208,7 @@ class USeqAct_SetMotionBlurParams : public USeqAct_Latent
 {
     DECLARE_CLASS(USeqAct_SetMotionBlurParams, USeqAct_Latent, UObject, 0x0, "Engine", "Engine")
 
+    UBOOL UpdateOp(FLOAT deltaTime) override { return 0; } // 0x108, 82790788
     FLOAT MotionBlurAmount;
     FLOAT InterpolateSeconds;
     FLOAT InterpolateElapsed;
@@ -14620,6 +14657,7 @@ class USeqVar_Player : public USeqVar_Object
 
     UObject** GetObjectRef(INT index) override; // 0x118, 823509b8
     FString GetValueStr() override; // 0x11c, 82344da8
+    UBOOL SupportsProperty(UProperty* property) override { return 0; } // 0x120, 82790788
     TArray<class UObject*> Players{NoInit};
     BITFIELD bAllPlayers : 1;
     INT PlayerIdx;
@@ -15010,6 +15048,7 @@ class USkyLightComponent : public ULightComponent
     DECLARE_CLASS(USkyLightComponent, ULightComponent, UObject, 0x0, "Engine", "Engine")
 
     struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 82539818
+    INT GetLightType() const override { return 0; } // 0x114
     void PostLoad() override;
     void PostEditChange(UProperty* property) override; // 82539900
     FPlane GetPosition() const override; // 825398d8
@@ -15182,6 +15221,7 @@ class USpotLightComponent : public UPointLightComponent
     DECLARE_CLASS(USpotLightComponent, UPointLightComponent, UObject, 0x0, "Engine", "Engine")
 
     struct FLightSceneInfo* CreateSceneInfo() const override; // 0x100, 8253a540
+    INT GetLightType() const override { return 3; } // 0x114
     void Attach() override; // 8253a7b0
     UBOOL AffectsBounds(const FBoxSphereBounds& bounds) const override; // 8253a5a0
     FLinearColor GetDirectIntensity(const FVector& point) const override; // 8253a870
@@ -15256,6 +15296,7 @@ class AVehicle : public APawn
     UBOOL eventContinueOnFoot();
     UBOOL IsNetRelevantFor(class APlayerController* realViewer, AActor* viewer, const FVector& srcLocation) override; // 0x160, 823cc3d8
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b2e8
+    class ANavigationPoint* CheckDetour(ANavigationPoint* bestDest, ANavigationPoint* start, UBOOL bWeightDetours) override { return bestDest; } // 0x304, 8247ef50
     class APawn* Driver;
     BITFIELD bDriving : 1;
     BITFIELD bDriverIsVisible : 1;
@@ -15293,6 +15334,7 @@ class ASVehicle : public AVehicle
 
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231b490
     void PostNetReceiveLocation() override { AActor::PostNetReceiveLocation(); } // 0x124, 8247a138
+    void TickSimulated(FLOAT deltaSeconds) override { AActor::TickSimulated(deltaSeconds); } // 0x154, 823ca960
     virtual UBOOL HasWheelsOnGround(); // 0x35c, 8247b338
     virtual void InitVehicleRagdoll(class USkeletalMesh* ragdollMesh, class UPhysicsAsset* ragdollPhysAsset, FVector actorMove); // 0x358, 8247b380
     void physRigidBody(FLOAT deltaTime) override; // 0x1bc, 8247a2d0
@@ -15808,6 +15850,8 @@ class UTextureRenderTarget2D : public UTextureRenderTarget
 {
     DECLARE_CLASS(UTextureRenderTarget2D, UTextureRenderTarget, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT GetSurfaceWidth() const override { return static_cast<FLOAT>(SizeX); } // 0xc8, 825417c0
+    FLOAT GetSurfaceHeight() const override { return static_cast<FLOAT>(SizeY); } // 0xcc, 825417e0
     void Serialize(FArchive& ar) override;
     void PostEditChange(UProperty* property) override; // 82542ad0
     FString GetDesc() override; // 82542b90
@@ -15824,6 +15868,8 @@ class UTextureRenderTargetCube : public UTextureRenderTarget
 {
     DECLARE_CLASS(UTextureRenderTargetCube, UTextureRenderTarget, UObject, 0x0, "Engine", "Engine")
 
+    FLOAT GetSurfaceWidth() const override { return static_cast<FLOAT>(SizeX); } // 0xc8, 825417c0
+    FLOAT GetSurfaceHeight() const override { return static_cast<FLOAT>(SizeX); } // 0xcc, 825417c0
     void Serialize(FArchive& ar) override;
     void PostEditChange(UProperty* property) override; // 825433a8
     FString GetDesc() override; // 82543418
@@ -17154,6 +17200,7 @@ class UUIList : public UUIObject, public IUIDataStorePublisher
     void GetBoundDataStores(TArray<UUIDataStore*>& boundDataStores) override; // 8233fb30
     void ClearBoundDataStores() override; // 8233fb50
     UBOOL SaveSubscriberValue(TArray<UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 8233fca0
+    void RefreshPosition() override { UUIScreenObject::RefreshPosition(); RefreshFormatting(); } // 0x178, 822d8648
     FUIScreenValue RowHeight;
     FUIScreenValue ColumnWidth;
     FUIScreenValue CellSpacing;
@@ -17452,6 +17499,7 @@ class UUIScrollbar : public UUIObject
     void PostEditChangeChain(FEditPropertyChain& chain) override; // 822ddc78
     void PostEditChange(class UProperty* property) override; // 822dddc8
     void EnableCornerPadding(UBOOL bEnable);
+    void RefreshPosition() override { UUIScreenObject::RefreshPosition(); RefreshFormatting(); } // 0x178, 822d8648
     class UUITexture* Background;
     FTextureCoordinates BackgroundCoordinates;
     class UUINumericEditBoxButton* IncrementButton;
@@ -17508,6 +17556,7 @@ class UUIScrollFrame : public UUIContainer
     void UpdateScrollbars(); // 822da7e0
     void ScrollRegion(FLOAT positionChange, BYTE orientation, UBOOL bPositionMaxed); // 822daca8
     FLOAT GetScrollDistance(BYTE orientation, FLOAT positionChange, UBOOL bPositionMaxed); // 822dae28
+    void RefreshPosition() override { UUIScreenObject::RefreshPosition(); RefreshFormatting(); } // 0x178, 822d8648
     class UUITexture* Background;
     FTextureCoordinates BackgroundCoordinates;
     BITFIELD bDisplayBackground : 1;
@@ -17778,6 +17827,7 @@ class AVolumePathNode : public APathNode
     UBOOL CanPrunePath(INT index) override; // 0x298, 823aefa0
     void ReviewPath(APawn* scout) override {} // 0x2a0, 82482408
     void InitForPathFinding() override; // 0x290, 823adf78
+    UBOOL ShouldBeBased() override { return 0; } // 0x29c, 82790788
 };
 
 class UWallTransReachSpec : public UForcedReachSpec
@@ -17793,7 +17843,6 @@ class AWeapon : public AInventory
 {
     DECLARE_CLASS(AWeapon, AInventory, UObject, 0x5, "Engine", "Game")
 
-    INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231d810
     BYTE CurrentFireMode;
     TArray<BYTE> ShouldFireOnRelease{NoInit};
     TArray<BYTE> WeaponFireTypes{NoInit};

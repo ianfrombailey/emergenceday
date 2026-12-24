@@ -471,3 +471,4 @@ WarAI_Corpser_Encroacher,"UBOOL ShouldTrace(class UPrimitiveComponent* primitive
 UIAction_SetWarPCControllerId,"void Activated() override; // 0x10c, 821763b8"
 UIDataStore_Warfare,"FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 0x104, 821b7d40"
 SeqVar_GenericRemoteSpeaker,"FString GetValueStr() override { return TEXT(""Generic Speaker (Remote)""); } // 0x11c, 821ff998"
+WarAnim_BlendBySpeed,"void OnBecomeRelevant() override; // 0xec, 823da678"

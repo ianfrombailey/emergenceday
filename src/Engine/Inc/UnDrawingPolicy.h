@@ -149,6 +149,13 @@ private:
         FStaticMesh* Mesh = nullptr;             // 0x04
         TRefCountPtr<FDrawListElementLink> Link; // 0x08
         ElementDataType ElementData{};           // 0x0c
+
+        // the list can go before the meshes, with its light
+        ~FElement()
+        {
+            if (Mesh)
+                Mesh->UnlinkDrawList(Link);
+        }
     };
     struct FPolicyLink {
         TStaticMeshDrawList* List;                // 0x00
@@ -226,6 +233,7 @@ void TStaticMeshDrawList<Policy>::FElementLink::Remove()
     FPolicyLink* link = PolicyLink;
     FElement& element = link->Elements(ElementIndex);
     element.Mesh->UnlinkDrawList(this);
+    element.Mesh = nullptr;
     element = FElement();
     link->UsedElements.Clear(ElementIndex);
     link->FreeElements.AddItem(ElementIndex);

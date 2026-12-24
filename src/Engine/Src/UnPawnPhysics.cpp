@@ -91,6 +91,7 @@ void AActor::eventFalling()
 // 823beab0
 void APawn::performPhysics(FLOAT deltaSeconds)
 {
+    CheckStillInWorld();
     if (bDeleteMe)
         return;
     if (!PhysicsVolume)
@@ -356,6 +357,7 @@ UBOOL APawn::CanCrouchWalk(const FVector& startLocation, const FVector& endLocat
 // 823c3618
 void AActor::processLanded(FVector hitNormal, AActor* hitActor, FLOAT remainingTime, INT iterations)
 {
+    CheckStillInWorld();
     if (bDeleteMe)
         return;
     if (PhysicsVolume->bBounceVelocity && !IsZero(PhysicsVolume->ZoneVelocity)) {

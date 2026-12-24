@@ -5,6 +5,7 @@
 
 UBOOL GIsGarbageCollecting;
 UBOOL GIsPurgingObject;
+UBOOL GExitPurge; // 82bf7a80, the objects go away with the program
 UBOOL UObject::GObjIncrementalPurgeIsInProgress;
 UBOOL UObject::GObjFinishDestroyHasBeenRouted;
 UBOOL UObject::GObjPurgeIsRequired;
@@ -239,7 +240,10 @@ void UObject::StaticExit()
     }
     for (INT i = 0; i < objects.Num(); i++)
         objects(i)->ConditionalBeginDestroy();
+    GExitPurge = 1;
     GObjPurgeIsRequired = 1;
+    // the objects that are never collected too: their destructors need classes that are gone by then
+    GObjCurrentPurgeObjectIndex = 0;
     IncrementalPurgeGarbage(0);
 
     GObjLoaded.Empty();

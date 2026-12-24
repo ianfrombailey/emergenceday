@@ -374,7 +374,7 @@ INT* APickupFactory::GetOptimizedRepList(BYTE* recent, void* retirement, INT* li
 }
 
 // 8231d810
-INT* AWeapon::GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, UPackageMap* map, UActorChannel* channel)
+INT* AInventory::GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, UPackageMap* map, UActorChannel* channel)
 {
     const ThisClass* const old = reinterpret_cast<const ThisClass*>(recent);
     list = Super::GetOptimizedRepList(recent, retirement, list, map, channel);

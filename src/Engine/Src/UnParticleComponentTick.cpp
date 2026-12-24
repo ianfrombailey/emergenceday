@@ -507,7 +507,7 @@ void UParticleSystemComponent::UpdateBounds()
 void UParticleSystemComponent::UpdateDynamicData()
 {
     if (SceneInfo)
-        UpdateDynamicData(static_cast<FParticleSceneInfoHead*>(SceneInfo)->Proxy);
+        UpdateDynamicData(static_cast<FParticleSystemSceneProxy*>(static_cast<FPrimitiveSceneInfo*>(SceneInfo)->Proxy));
 }
 // 8244cb78: picks the level of detail for the distance of the last frame and hands the particles to the renderer
 void UParticleSystemComponent::UpdateDynamicData(FParticleSystemSceneProxy* proxy)

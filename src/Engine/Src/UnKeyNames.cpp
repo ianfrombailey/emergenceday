@@ -7,7 +7,7 @@ KEY_NAMES(X)
 UIKEY_NAMES(X)
 #undef X
 
-// 82283c80
+// the first part of UEngine::Init
 void RegisterKeyNames()
 {
 #define X(name) KEY_##name = FName(TEXT(#name), FNAME_Add);

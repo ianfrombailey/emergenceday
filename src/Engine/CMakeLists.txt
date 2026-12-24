@@ -10,6 +10,7 @@ add_library(Engine STATIC
     Src/UnUIScreenObject.cpp
     Src/UnUIObject.cpp
     Src/UIUnwritten.cpp
+    Src/UnEngine.cpp
     Src/UnKeyNames.cpp
     Src/UnSettings.cpp
     Src/EngineNativeTargets.cpp
@@ -318,7 +319,6 @@ add_library(Engine STATIC
     Src/UnDeviceInit.cpp
     Src/UnTextureMemory.cpp
     Src/UnCodecWMV.cpp
-    Src/EngineXdkUnported.cpp
     Src/UnScenePrimitives.cpp
     Src/UnScene.cpp
     Src/UnSceneEmissive.cpp

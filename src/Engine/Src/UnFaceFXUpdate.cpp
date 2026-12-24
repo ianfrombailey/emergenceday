@@ -291,3 +291,24 @@ void USkeletalMeshComponent::UpdateFaceFX(TArray<FBoneAtom>& atoms, UBOOL bTickF
     }
     instance->EndFrame();
 }
+
+void ClearFaceFXRegisters();
+
+// part of FEngineLoop::PreInit: FaceFX takes its memory from the engine's heap, and learns of the two classes above
+void InitFaceFX()
+{
+    constexpr s32 givenFunctions = 2;
+    const auto allocate = [](size_t size) { return appMalloc(static_cast<DWORD>(size)); };
+    const auto release = [](void* memory, size_t) { appFree(memory); };
+    const FxMemoryAllocationPolicy policy(givenFunctions, 0, allocate, allocate, release);
+    FxSDKStartup(&policy);
+    FFaceFXMaterialParameterProxy::StaticClass();
+    FFaceFXMorphTargetProxy::StaticClass();
+}
+
+// part of FEngineLoop::Exit. the names of the registers go first, they use FaceFX's memory
+void ShutDownFaceFX()
+{
+    ClearFaceFXRegisters();
+    FxSDKShutdown();
+}

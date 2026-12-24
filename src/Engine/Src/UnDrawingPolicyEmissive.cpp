@@ -130,6 +130,10 @@ UBOOL DrawDynamicEmissive(FCommandContextRHI* context, const FSceneView& view, c
     return 1;
 }
 
+template class TEmissiveDrawingPolicy<FNoLightMapPolicy>;
+template class TEmissiveDrawingPolicy<FVertexLightMapPolicy>;
+template class TEmissiveDrawingPolicy<FLightMapTexturePolicy>;
+
 template class TStaticMeshDrawList<TEmissiveDrawingPolicy<FNoLightMapPolicy>>;
 template class TStaticMeshDrawList<TEmissiveDrawingPolicy<FVertexLightMapPolicy>>;
 template class TStaticMeshDrawList<TEmissiveDrawingPolicy<FLightMapTexturePolicy>>;

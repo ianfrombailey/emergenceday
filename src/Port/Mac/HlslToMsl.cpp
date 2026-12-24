@@ -61,6 +61,7 @@ struct Tex2 { texture2d<float> T; sampler S; };
 inline float4 tex2D(Tex2 t, float2 uv) { return t.T.sample(t.S, uv); }
 inline float4 tex2Dlod(Tex2 t, float4 uv) { return t.T.sample(t.S, uv.xy, level(uv.w)); }
 inline float4 mul(float4 v, float4x4 m) { return v * m; }
+inline float4 pow(float4 v, float e) { return metal::pow(v, float4(e)); }
 inline float lerp(float a, float b, float t) { return mix(a, b, t); }
 inline float2 lerp(float2 a, float2 b, float t) { return mix(a, b, t); }
 inline float3 lerp(float3 a, float3 b, float t) { return mix(a, b, t); }
@@ -117,7 +118,7 @@ bool StructMainToMsl(const std::string& text, bool pixel, std::string* out, std:
     static const std::regex MainRe(R"((\w+)\s+main\s*\(\s*(\w+)\s+(\w+)\s*\)\s*(:\s*(\w+))?\s*\{)");
     std::smatch main;
     if (!std::regex_search(text, main, MainRe)) {
-        // the renderer's unused slots hold an empty source
+        *error = "no main that takes a struct";
         return false;
     }
     const std::string returnType = main[1], inputType = main[2], inputName = main[3];

@@ -121,7 +121,7 @@ void APlayerReplicationInfo::execAreUniqueNetIdsEqual(FFrame& Stack, RESULT_DECL
 {
     P_GET_OBJECT(APlayerReplicationInfo, other);
     P_FINISH;
-    *static_cast<UBOOL*>(Result) = 0;
+    *static_cast<UBOOL*>(Result) = other && !memcmp(&UniqueId, &other->UniqueId, sizeof(UniqueId));
 }
 
 // 823ff760

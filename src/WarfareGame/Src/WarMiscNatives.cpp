@@ -1,6 +1,7 @@
 // script natives that do their work themselves.
 #include "UnClass.h"
 #include "UnFullScreenMovie.h"
+#include "UnNetwork.h"
 #include "UnScript.h"
 #include "UnWorld.h"
 #include "WarfareGameClasses.h"
@@ -147,11 +148,16 @@ void AWarPC::execClientPlayMovie(FFrame& Stack, RESULT_DECL)
     GFullScreenMovie->GameThreadPlayMovie(0, *movieName, 0);
 }
 
-// 821cd8e0: does nothing with the actor
+// 821cd8e0: closes the channel of the actor, so that the clients get it anew with the next update
 void AWarGameSP::execResetActorChannel(FFrame& Stack, RESULT_DECL)
 {
     P_GET_OBJECT(AActor, actor);
     P_FINISH;
+    if (!actor || !GWorld->NetDriver)
+        return;
+    GWorld->NetDriver->NotifyActorDestroyed(actor);
+    actor->NetUpdateTime = WorldInfo->TimeSeconds - 1.f;
+    actor->bNetDirty = 1;
 }
 
 // 821fb8e0: a pushed actor never gets faster than its limit

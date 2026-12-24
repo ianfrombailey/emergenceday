@@ -433,3 +433,11 @@ void AWarDestructibleObject::PostEditChange(UProperty* property)
     ResetHealths();
     Super::PostEditChange(property);
 }
+
+// 823bbda0
+UBOOL AWarDestructibleObject::ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags)
+{
+    if (traceFlags & TRACE_ComplexCollision)
+        return 0;
+    return (traceFlags & TRACE_Movers) || AActor::ShouldTrace(primitive, source, traceFlags);
+}

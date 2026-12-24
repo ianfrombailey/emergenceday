@@ -28,6 +28,16 @@ void UParticleModuleColor::PostLoad()
         MarkPackageDirty();
     }
 }
+// 824e2cc0
+void UParticleModuleColorOverLife::PostLoad()
+{
+    Super::PostLoad();
+    if (Linker && GetLinkerVersion() < 0xf6) {
+        ScaleColorDistribution(ColorOverLife.Distribution);
+        ScaleColorDistribution(AlphaOverLife.Distribution);
+        MarkPackageDirty();
+    }
+}
 // 824e2d40
 void UParticleModuleColor::PostEditChange(UProperty* property)
 {

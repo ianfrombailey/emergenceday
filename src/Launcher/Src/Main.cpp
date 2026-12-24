@@ -1,4 +1,5 @@
 // the start of the program.
+#include "Bink.h"
 #include "Decomp.h"
 #include "LaunchEngineLoop.h"
 #include "PortApp.h"
@@ -28,13 +29,13 @@ static int GameMain(int argc, char** argv)
     SystemSettings::ReadDeviceSettings = &RHIReadSettings;
     appReadFileHashes();
     RHIInit(Xdk::IsHighDefinition());
+    BinkSetSoundSystem(BinkOpenXAudio, 0);
     GFullScreenMovie = CreateFullScreenMovie();
 
-    FString commandLine;
-    // the name of the program is not part of it on the console
+    // the first word is the name of the program, appInit leaves it out. the path of the host may have blanks in it.
+    FString commandLine(TEXT("emergenceday"));
     for (int i = 1; i < argc; i++) {
-        if (i > 1)
-            commandLine += TEXT(" ");
+        commandLine += TEXT(" ");
         for (const char* c = argv[i]; *c; c++) {
             const TCHAR text[2] = {static_cast<BYTE>(*c), 0};
             commandLine += text;

@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <cfloat>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,8 +21,6 @@
 #include <vector>
 
 namespace port::gfx {
-void PutDepthBack(const DrawState& state);
-
 extern "C" void* objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void* pool);
 
@@ -63,13 +62,12 @@ struct HostTexture {
     MTLTextureType Type = MTLTextureType2D; // kept so draws do not ask the texture each time
     MTLPixelFormat Format = MTLPixelFormatInvalid;
     bool Depth = false;
-    id<MTLTexture> DepthCopy; // the depth last resolved into this colour texture
+    id<MTLTexture> Read;      // what the shaders read when it is not Texture itself: with the swizzle or the gamma of the reads
+    uint32_t Samples = 1;
+    bool SmallFloat = false;  // stands for the 10 bit floats of the console, which end at 31.875
     // views from a first level on, for fetches whose sampler starts past level 0 (first level << 8 | count)
     std::unordered_map<uint32_t, id<MTLTexture>> Views;
     int64_t UsedFrame = -1; // the last frame (FrameNumber) whose commands read or wrote it
-    // the textures a target the early queue clears takes turns with, as the last frames may still be drawing to it
-    id<MTLTexture> Spares[2];
-    int64_t TurnFrame = -1;
 };
 
 struct HostShader {
@@ -80,7 +78,6 @@ struct HostShader {
     uint64_t Id = 0;
     // the float constants it reads: one past the highest register, all of them when it indexes them relatively
     uint32_t ConstantCount = ConstantRegisters;
-    bool MemExport = false; // writes memory exports to fragment buffer 3
     uint32_t TextureMask = 0xfffff; // the texture slots it reads (all for the hlsl ones)
     std::string Source;             // compiled at the first pipeline that needs it, the game creates thousands
     bool Translated = false;        // from microcode
@@ -114,6 +111,7 @@ struct PipelineKey {
     uint64_t Vertex, Pixel;
     uint32_t Formats[MaxTargets];
     uint32_t DepthFormat;
+    uint32_t Samples;
     uint32_t WriteMasks;
     uint32_t Blend[6];
     uint32_t BlendOn;
@@ -135,8 +133,11 @@ struct KeyHash {
 
 id<MTLDevice> Device;
 id<MTLCommandQueue> Queue;
-id<MTLCommandQueue> EarlyQueue; // see EarlyNow
 id<MTLCommandBuffer> Commands;
+// each command buffer has a number: that of the one being recorded, and of the last one the gpu has finished
+uint64_t RecordingNumber = 1;
+std::atomic<uint64_t> FinishedNumber{0};
+id<MTLCommandBuffer> LastSent;
 id<MTLRenderCommandEncoder> Encoder;
 id<MTLBuffer> Ring[FramesInFlight];
 size_t RingOffset = 0;
@@ -147,7 +148,6 @@ dispatch_semaphore_t InFlight;
 std::atomic<int64_t> CompletedFrame{-1};
 id<MTLTexture> White2D, WhiteCube, White3D;
 id<MTLRenderPipelineState> PresentPipeline;
-float GammaRamp[256][4];
 id<MTLSamplerState> PresentSampler;
 std::mutex CacheLock;
 std::unordered_map<PipelineKey, id<MTLRenderPipelineState>, KeyHash> Pipelines;
@@ -159,6 +159,14 @@ struct CachedBuffer {
     size_t Size;
 };
 std::unordered_map<uint64_t, CachedBuffer> Buffers;
+// index buffers in host order by id; one that keeps changing is dropped to the per draw path
+struct CachedIndices {
+    id<MTLBuffer> Buffer;
+    uint32_t Generation;
+    size_t Size;
+    uint32_t Changes;
+};
+std::unordered_map<uint64_t, CachedIndices> IndexBuffers;
 uint64_t NextShaderId = 1;
 
 // what the encoder targets now, and clears to apply when it next begins
@@ -188,8 +196,18 @@ int LogRunCount = [] { int f = -1, c = 0; if (const char* v = std::getenv("EDAY_
 // development aid: on the logged frame with EDAY_DUMP_DIR, every copy destination is read back raw at present
 std::vector<id<MTLTexture>> DebugCopies;
 bool IsCompressedPixelFormat(MTLPixelFormat format) { return format >= MTLPixelFormatBC1_RGBA && format <= MTLPixelFormatBC7_RGBAUnorm_sRGB; }
-// development aid: live textures, stream buffers made and conversion copies, against a gpu memory leak
-long GLiveTextures, GLiveTextureBytes, GStreamBuffersMade, GConvertCopies, GBlits;
+// the bytes of a pixel of the formats that targets have
+NSUInteger BytesOf(MTLPixelFormat format)
+{
+    switch (format) {
+    case MTLPixelFormatR8Unorm: return 1;
+    case MTLPixelFormatRGBA16Float: case MTLPixelFormatRGBA16Unorm: case MTLPixelFormatRG32Float: return 8;
+    case MTLPixelFormatRGBA32Float: return 16;
+    default: return 4;
+    }
+}
+// development aid: live textures, stream buffers made, against a gpu memory leak
+long GLiveTextures, GLiveTextureBytes, GStreamBuffersMade;
 
 void Initialize()
 {
@@ -201,7 +219,6 @@ void Initialize()
             std::abort();
         }
         Queue = [Device newCommandQueue];
-        EarlyQueue = [Device newCommandQueue];
         for (auto& ring : Ring)
             ring = [Device newBufferWithLength:RingBytes options:MTLResourceStorageModeShared | MTLResourceCPUCacheModeWriteCombined];
         // the wait comes after a frame is committed, before the next ring is written: one permit fewer than rings, so
@@ -228,11 +245,7 @@ void Initialize()
         NSString* source = @"#include <metal_stdlib>\nusing namespace metal;\n"
                             "struct V { float4 p [[position]]; float2 t; };\n"
                             "vertex V present_vs(uint i [[vertex_id]]) { V o; o.t = float2((i << 1) & 2, i & 2); o.p = float4(o.t * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n"
-                            "fragment float4 present_ps(V i [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]], constant float4* ramp [[buffer(0)]]) {\n"
-                            "  const float3 c = saturate(t.sample(s, i.t).rgb) * 255; const uint3 a = uint3(c); const uint3 b = min(a + 1, 255u); const float3 f = c - float3(a);\n"
-                            "  return float4(mix(ramp[a.r].r, ramp[b.r].r, f.r), mix(ramp[a.g].g, ramp[b.g].g, f.g), mix(ramp[a.b].b, ramp[b.b].b, f.b), 1); }\n";
-        for (int i = 0; i < 256; i++)
-            GammaRamp[i][0] = GammaRamp[i][1] = GammaRamp[i][2] = float(i) / 255.0f;
+                            "fragment float4 present_ps(V i [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) { return float4(t.sample(s, i.t).rgb, 1); }\n";
         NSError* error = nil;
         id<MTLLibrary> library = [Device newLibraryWithSource:source options:nil error:&error];
         MTLRenderPipelineDescriptor* p = [MTLRenderPipelineDescriptor new];
@@ -246,8 +259,17 @@ void Initialize()
     });
 }
 
-MTLPixelFormat PixelFormat(uint32_t format, bool renderTarget, bool isSigned = false)
+MTLPixelFormat PixelFormat(uint32_t format, bool isSigned, bool gamma)
 {
+    if (gamma) {
+        switch (format) {
+        case 6: return MTLPixelFormatRGBA8Unorm_sRGB;
+        case 18: case 51: return MTLPixelFormatBC1_RGBA_sRGB;
+        case 19: case 52: return MTLPixelFormatBC2_RGBA_sRGB;
+        case 20: case 53: return MTLPixelFormatBC3_RGBA_sRGB;
+        default: break;
+        }
+    }
     // signed formats read -1 to 1. 16_16_16_16 is left out: its signed textures are resolve targets, whose
     // conversion already carries the sign (and the exponent bias)
     if (isSigned) {
@@ -391,51 +413,23 @@ id<MTLTexture> AsTexture(Texture texture)
 std::atomic<uint64_t> GGpuMicros{0};
 void CommitCommands()
 {
+    const uint64_t number = RecordingNumber++;
     [Commands addCompletedHandler:^(id<MTLCommandBuffer> done) {
         GGpuMicros += uint64_t((done.GPUEndTime - done.GPUStartTime) * 1e6);
+        uint64_t seen = FinishedNumber.load();
+        while (seen < number && !FinishedNumber.compare_exchange_weak(seen, number)) {
+        }
     }];
     [Commands commit];
+    LastSent = Commands;
+    Commands = nil;
 }
-
-// a frame's work up to its last memory export goes on a queue of its own, so the wait for the exports is not a wait
-// for the last frames' drawing. how many exports to expect is taken from the last frame.
-bool EarlyNow = false;
-int FrameExports = 0;
-int ExpectedExports = 0;
 
 void EnsureCommands()
 {
     Initialize();
     if (!Commands)
-        Commands = [(EarlyNow ? EarlyQueue : Queue) commandBuffer];
-}
-
-// a target fully cleared on the early queue gets a texture no frame in flight draws to
-void TakeTurn(Texture target)
-{
-    HostTexture* host = static_cast<HostTexture*>(target);
-    if (!EarlyNow || !host || host->TurnFrame == FrameNumber)
-        return;
-    host->TurnFrame = FrameNumber;
-    id<MTLTexture> next = host->Spares[0];
-    if (!next) {
-        MTLTextureDescriptor* d = [MTLTextureDescriptor new];
-        d.textureType = host->Texture.textureType;
-        d.pixelFormat = host->Texture.pixelFormat;
-        d.width = host->Texture.width;
-        d.height = host->Texture.height;
-        d.depth = host->Texture.depth;
-        d.mipmapLevelCount = host->Texture.mipmapLevelCount;
-        d.sampleCount = host->Texture.sampleCount;
-        d.arrayLength = host->Texture.arrayLength;
-        d.storageMode = host->Texture.storageMode;
-        d.usage = host->Texture.usage;
-        next = [Device newTextureWithDescriptor:d];
-    }
-    host->Spares[0] = host->Spares[1];
-    host->Spares[1] = host->Texture;
-    host->Texture = next;
-    host->Views.clear();
+        Commands = [Queue commandBuffer];
 }
 
 void EndEncoder()
@@ -444,6 +438,15 @@ void EndEncoder()
         [Encoder endEncoding];
         Encoder = nil;
     }
+}
+
+// sends what is recorded and waits until the gpu has done all it was given
+void SendAndWait()
+{
+    EndEncoder();
+    if (Commands)
+        CommitCommands();
+    [LastSent waitUntilCompleted];
 }
 
 // 16 byte aligned room in this frame's ring
@@ -470,19 +473,10 @@ void FlushIfRingLow()
     static unsigned flushes = 0;
     if ((flushes++ & 0xff) == 0)
         std::fprintf(stderr, "metal: the frame's upload ring filled (%u times), flushed mid-frame\n", flushes);
-    EndEncoder();
-    id<MTLCommandBuffer> sent = Commands;
-    CommitCommands();
-    Commands = nil;
-    [sent waitUntilCompleted];
+    SendAndWait();
     RingOffset = 0;
     RingGeneration++;
 }
-
-// memory exports between BeginExport and EndExport land here, then go to the game's memory
-id<MTLBuffer> ExportBuffer;
-void* ExportTarget = nullptr;
-size_t ExportBytes = 0;
 
 // a stage's constants: most draws keep the last ones, so their upload is reused while the ring has not restarted
 struct ConstantUpload {
@@ -543,7 +537,7 @@ BoundSlots Bound;
 struct HostQuery {
     struct Part {
         uint32_t Slot;
-        int64_t Frame;
+        uint64_t Number; // of the command buffer
     };
     std::vector<Part> Parts;
 };
@@ -558,7 +552,13 @@ void StartQueryPart()
     const uint32_t slot = NextQuerySlot++ % QuerySlots;
     static_cast<uint64_t*>(QueryCounts.contents)[slot] = 0;
     [Encoder setVisibilityResultMode:MTLVisibilityResultModeCounting offset:slot * sizeof(uint64_t)];
-    OpenQuery->Parts.push_back({slot, FrameNumber});
+    OpenQuery->Parts.push_back({slot, RecordingNumber});
+}
+
+uint32_t SamplesOf(const DrawState& state)
+{
+    const Texture target = state.Targets[0] ? state.Targets[0] : state.DepthTarget;
+    return target ? static_cast<const HostTexture*>(target)->Samples : 1;
 }
 
 void BeginEncoder(const DrawState& state)
@@ -597,8 +597,16 @@ void BeginEncoder(const DrawState& state)
         pass.stencilAttachment.storeAction = MTLStoreActionStore;
         pass.stencilAttachment.loadAction = MTLLoadActionLoad;
     }
+    // the console's places of two samples, the renderer moves its picture to fit them
+    if (SamplesOf(state) == 2) {
+        const MTLSamplePosition places[2] = {{0.25f, 0.75f}, {0.75f, 0.25f}};
+        [pass setSamplePositions:places count:2];
+    }
     pass.visibilityResultBuffer = QueryCounts;
     Encoder = [Commands renderCommandEncoderWithDescriptor:pass];
+    if (id<MTLTexture> named = wanted.Color[0] ? wanted.Color[0] : wanted.Depth)
+        Encoder.label = [NSString stringWithFormat:@"%lux%lu format %lu samples %lu%s", (unsigned long)named.width, (unsigned long)named.height,
+                                                   (unsigned long)named.pixelFormat, (unsigned long)named.sampleCount, wanted.Depth ? " with depth" : ""];
     EncoderCounts = QueryCounts != nil;
     Current = wanted;
     Bound = BoundSlots();
@@ -620,6 +628,7 @@ id<MTLRenderPipelineState> PipelineFor(const DrawState& state)
     }
     const HostTexture* depth = static_cast<const HostTexture*>(state.DepthTarget);
     key.DepthFormat = depth ? uint32_t(depth->Format) : 0;
+    key.Samples = SamplesOf(state);
     const RenderState& r = state.State;
     key.BlendOn = r.AlphaBlend;
     key.AlphaTest = r.AlphaTest ? 1 : 0;
@@ -645,6 +654,7 @@ id<MTLRenderPipelineState> PipelineFor(const DrawState& state)
     }
 
     MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.rasterSampleCount = key.Samples;
     if (HostShader* vertex = static_cast<HostShader*>(state.VertexShader)) {
         CompileShader(vertex);
         d.vertexFunction = key.Clip ? ClipFunction(vertex) : vertex->Function;
@@ -683,6 +693,8 @@ id<MTLRenderPipelineState> PipelineFor(const DrawState& state)
         d.depthAttachmentPixelFormat = depth->Format;
         d.stencilAttachmentPixelFormat = depth->Format;
     }
+    // the numbers of the shaders name the draws in a capture
+    d.label = [NSString stringWithFormat:@"vs%llu ps%llu", (unsigned long long)key.Vertex, (unsigned long long)key.Pixel];
     NSError* error = nil;
     id<MTLRenderPipelineState> pipeline = [Device newRenderPipelineStateWithDescriptor:d error:&error];
     if (!pipeline)
@@ -805,8 +817,6 @@ id<MTLBuffer> StreamBuffer(const Stream& stream, NSUInteger* offset)
 
 bool PrepareDraw(const DrawState& state)
 {
-    if (state.DepthAsColor)
-        PutDepthBack(state);
     FrameDraws++;
     // no pixel shader is a depth only draw
     if (!state.VertexShader) {
@@ -1060,11 +1070,6 @@ bool PrepareDraw(const DrawState& state)
         [Encoder setVertexBufferOffset:vertexOffset atIndex:16];
     }
     Bound.VertexConstants = vertexOffset;
-    if (state.PixelShader && static_cast<HostShader*>(state.PixelShader)->MemExport) {
-        if (!ExportBuffer)
-            ExportBuffer = [Device newBufferWithLength:64 * 1024 options:MTLResourceStorageModeShared];
-        [Encoder setFragmentBuffer:ExportBuffer offset:0 atIndex:3];
-    }
     const size_t pixelOffset = UploadConstants(PixelUpload, state.PixelConstants, pixelCount);
     if (Bound.PixelConstants == SIZE_MAX) {
         [Encoder setFragmentBuffer:Ring[RingIndex] offset:pixelOffset atIndex:0];
@@ -1083,7 +1088,7 @@ bool PrepareDraw(const DrawState& state)
         HostTexture* host = static_cast<HostTexture*>(state.Textures[i]);
         if (host)
             host->UsedFrame = FrameNumber;
-        __unsafe_unretained id<MTLTexture> texture = host ? host->Texture : nil;
+        __unsafe_unretained id<MTLTexture> texture = host ? (host->Read ? host->Read : host->Texture) : nil;
         // a sampler limited to a range of levels reads a view of just those, so its sizes are the first one's
         const SamplerState& limits = state.Samplers[i];
         const uint32_t levels = texture ? uint32_t(texture.mipmapLevelCount) : 0;
@@ -1151,7 +1156,9 @@ Texture CreateTexture(const TextureDesc& desc)
 {
     Initialize();
     MTLTextureDescriptor* d = [MTLTextureDescriptor new];
-    d.pixelFormat = PixelFormat(desc.Format, desc.RenderTarget, desc.Signed);
+    const bool multisampled = desc.Samples > 1;
+    // a copy to a texture in gamma keeps the values as they are, only the reads turn them
+    d.pixelFormat = PixelFormat(desc.Format, desc.Signed, desc.Gamma && !desc.ResolveTarget);
     d.width = desc.Width;
     d.height = desc.Height;
     d.mipmapLevelCount = desc.Levels ? desc.Levels : 1;
@@ -1170,20 +1177,32 @@ Texture CreateTexture(const TextureDesc& desc)
     } else if (desc.Volume) {
         d.textureType = MTLTextureType3D;
         d.depth = desc.Depth;
+    } else if (multisampled) {
+        d.textureType = MTLTextureType2DMultisample;
+        d.sampleCount = desc.Samples;
     }
     d.usage = MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
-    if (desc.RenderTarget || desc.DepthStencil) {
+    const bool target = desc.RenderTarget || desc.DepthStencil || desc.ResolveTarget;
+    if (target) {
         d.usage |= MTLTextureUsageRenderTarget;
         d.storageMode = MTLStorageModePrivate;
     }
     // a target holds the colour the shaders write, so it is read back unswizzled (metal allows no swizzle on it)
-    if (!(desc.RenderTarget || desc.DepthStencil))
-        d.swizzle = MTLTextureSwizzleChannelsMake(SwizzleOf(desc.Swizzle[0]), SwizzleOf(desc.Swizzle[1]), SwizzleOf(desc.Swizzle[2]), SwizzleOf(desc.Swizzle[3]));
+    const MTLTextureSwizzleChannels swizzle = MTLTextureSwizzleChannelsMake(SwizzleOf(desc.Swizzle[0]), SwizzleOf(desc.Swizzle[1]), SwizzleOf(desc.Swizzle[2]), SwizzleOf(desc.Swizzle[3]));
+    if (!target)
+        d.swizzle = swizzle;
     HostTexture* host = new HostTexture();
     host->Texture = [Device newTextureWithDescriptor:d];
     host->Type = d.textureType;
     host->Format = d.pixelFormat;
     host->Depth = desc.DepthStencil;
+    host->Samples = std::max(desc.Samples, 1u);
+    host->SmallFloat = desc.Format == 63;
+    if (desc.ResolveTarget) {
+        const MTLPixelFormat reads = PixelFormat(desc.Format, desc.Signed, desc.Gamma);
+        host->Read = [host->Texture newTextureViewWithPixelFormat:reads textureType:d.textureType levels:NSMakeRange(0, d.mipmapLevelCount)
+                                                           slices:NSMakeRange(0, desc.Cube ? 6 : 1) swizzle:swizzle];
+    }
     GLiveTextures++;
     GLiveTextureBytes += long(host->Texture.allocatedSize);
     if (!host->Texture)
@@ -1199,6 +1218,32 @@ void DestroyTexture(Texture texture)
         GLiveTextureBytes -= long(AsTexture(texture).allocatedSize);
     }
     delete static_cast<HostTexture*>(texture);
+}
+
+void ForgetBuffer(uint64_t id)
+{
+    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
+    Buffers.erase(id);
+    IndexBuffers.erase(id);
+}
+
+void ReadTexture(Texture texture, void* data, uint32_t rowBytes)
+{
+    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
+    id<MTLTexture> t = AsTexture(texture);
+    if (!t)
+        return;
+    EnsureCommands();
+    EndEncoder();
+    const NSUInteger pixelBytes = BytesOf(t.pixelFormat), hostRow = t.width * pixelBytes;
+    id<MTLBuffer> rows = [Device newBufferWithLength:hostRow * t.height options:MTLResourceStorageModeShared];
+    id<MTLBlitCommandEncoder> blit = [Commands blitCommandEncoder];
+    [blit copyFromTexture:t sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(t.width, t.height, 1)
+                 toBuffer:rows destinationOffset:0 destinationBytesPerRow:hostRow destinationBytesPerImage:hostRow * t.height];
+    [blit endEncoding];
+    SendAndWait();
+    for (NSUInteger y = 0; y < t.height; y++)
+        std::memcpy(static_cast<uint8_t*>(data) + y * rowBytes, static_cast<const uint8_t*>(rows.contents) + y * hostRow, std::min<size_t>(hostRow, rowBytes));
 }
 
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height)
@@ -1276,54 +1321,6 @@ void SetFunctions(HostShader* host, id<MTLLibrary> library, bool translatedPixel
     }
 }
 
-void BeginExport(void* target, size_t bytes)
-{
-    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    Initialize();
-    const size_t room = std::getenv("EDAY_EXPORT_FLOAT") ? bytes * 16 : bytes;
-    if (!ExportBuffer || ExportBuffer.length < room)
-        ExportBuffer = [Device newBufferWithLength:std::max<size_t>(room, 64 * 1024) options:MTLResourceStorageModeShared];
-    std::memset(ExportBuffer.contents, 0, room);
-    ExportTarget = target;
-    ExportBytes = bytes;
-}
-
-void EndExport()
-{
-    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    if (!ExportTarget)
-        return;
-    FrameExports++;
-    // the game reads the exports this frame: the work so far is sent and waited for
-    if (Commands) {
-        EndEncoder();
-        id<MTLCommandBuffer> sent = Commands;
-        CommitCommands();
-        Commands = nil;
-        [sent waitUntilCompleted];
-        RingOffset = 0;
-        RingGeneration++;
-    }
-    if (FrameExports >= ExpectedExports)
-        EarlyNow = false;
-    // development aid: EDAY_EXPORT_ALL marks every record in view and visible in every tile (culling off)
-    static const bool exportAll = std::getenv("EDAY_EXPORT_ALL") != nullptr;
-    static const int exportAllAfter = std::getenv("EDAY_EXPORT_ALL_AFTER") ? std::atoi(std::getenv("EDAY_EXPORT_ALL_AFTER")) : -1;
-    if (exportAll || (exportAllAfter >= 0 && FrameNumber >= exportAllAfter))
-        std::memset(ExportTarget, 0xe3, ExportBytes);
-    else
-        std::memcpy(ExportTarget, ExportBuffer.contents, ExportBytes);
-    ExportTarget = nullptr;
-    // development aid: EDAY_EXPORT_FLOAT=path writes the 600th export's float4s there
-    static int floatExports = 0;
-    if (const char* path = std::getenv("EDAY_EXPORT_FLOAT"))
-        if (++floatExports == 600 || floatExports == 601)
-            if (FILE* file = std::fopen((std::string(path) + std::to_string(floatExports)).c_str(), "wb")) {
-                std::fwrite(ExportBuffer.contents, 1, ExportBytes * 16, file);
-                std::fclose(file);
-            }
-}
-
 namespace {
 void CompileShader(HostShader* host)
 {
@@ -1370,17 +1367,13 @@ Shader CreateShader(bool pixel, const void* code)
 {
     Initialize();
     std::string source;
-    bool memExport = false;
     uint32_t textureMask = 0xfffff;
     const char* text = static_cast<const char*>(code);
     if (std::memcmp(text, "HLSL", 4) == 0) {
         std::string error;
         if (!port::HlslToMsl(text + 4, pixel, &source, &error)) {
-            if (!error.empty())
-                std::fprintf(stderr, "metal: hlsl: %s\n", error.c_str());
-            // the renderer's empty slots
-            static HostShader empty;
-            return &empty;
+            std::fprintf(stderr, "metal: hlsl: %s\n", error.c_str());
+            return nullptr;
         }
     } else {
         xenos::ParsedShader parsed;
@@ -1391,25 +1384,10 @@ Shader CreateShader(bool pixel, const void* code)
         const xenos::MslResult translated = xenos::TranslateToMsl(parsed);
         source = translated.Source;
         textureMask = translated.TextureMask;
-        memExport = parsed.MemExport;
-        // development aid: EDAY_EXPORT_PROBE="expr" exports float4(expr) in place of the shader's data
-        if (const char* probe = std::getenv("EDAY_EXPORT_PROBE")) {
-            const size_t at = memExport ? source.find("exportAddress, exportData[0]);") : std::string::npos;
-            if (at != std::string::npos)
-            {
-                source.replace(at, std::strlen("exportAddress, exportData[0]);"), std::string("exportAddress, float4(") + probe + "));");
-                if (std::getenv("EDAY_EXPORT_FLOAT")) {
-                    const size_t call = source.rfind("MemExportWrite(", at);
-                    if (call != std::string::npos)
-                        source.replace(call, std::strlen("MemExportWrite("), "MemExportWriteF(");
-                }
-            }
-        }
     }
     HostShader* host = new HostShader();
     const bool translatedPixel = pixel && std::memcmp(text, "HLSL", 4) != 0;
     host->Pixel = pixel;
-    host->MemExport = memExport;
     host->TextureMask = textureMask;
     if (std::memcmp(text, "HLSL", 4) != 0)
         host->ConstantCount = ConstantsRead(source);
@@ -1495,9 +1473,10 @@ Shader CreateShader(bool pixel, const void* code)
 
 void DestroyShader(Shader shader)
 {
-    if (shader && static_cast<HostShader*>(shader)->Id != 0)
-        delete static_cast<HostShader*>(shader);
+    delete static_cast<HostShader*>(shader);
 }
+
+uint32_t ShaderTextures(Shader shader) { return static_cast<const HostShader*>(shader)->TextureMask; }
 
 void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count)
 {
@@ -1508,15 +1487,6 @@ void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t c
         std::fprintf(stderr, "  plain prim %u start %u count %u\n", primitive, start, count);
     [Encoder drawPrimitives:PrimitiveOf(primitive) vertexStart:start vertexCount:count];
 }
-
-// index buffers in host order by id; one that keeps changing is dropped to the per draw path
-struct CachedIndices {
-    id<MTLBuffer> Buffer;
-    uint32_t Generation;
-    size_t Size;
-    uint32_t Changes;
-};
-std::unordered_map<uint64_t, CachedIndices> IndexBuffers;
 
 bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSource& source, uint32_t startIndex,
                        uint32_t count, int32_t baseVertex)
@@ -1589,6 +1559,7 @@ static id<MTLRenderPipelineState> ClearPipeline(const DrawState& state, uint32_t
 {
     uint64_t key = 0;
     key = (key * 131) ^ flags;
+    key = key * 131 + SamplesOf(state);
     for (uint32_t i = 0; i < MaxTargets; i++) {
         id<MTLTexture> t = AsTexture(state.Targets[i]);
         key = key * 1000003 + (t ? uint64_t(t.pixelFormat) : 0);
@@ -1609,6 +1580,7 @@ static id<MTLRenderPipelineState> ClearPipeline(const DrawState& state, uint32_t
         ClearLibrary = [Device newLibraryWithSource:source options:nil error:&error];
     }
     MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.rasterSampleCount = SamplesOf(state);
     d.vertexFunction = [ClearLibrary newFunctionWithName:@"clear_vs"];
     d.fragmentFunction = [ClearLibrary newFunctionWithName:@"clear_ps"];
     for (uint32_t i = 0; i < MaxTargets; i++) {
@@ -1636,13 +1608,6 @@ void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const fl
     EnsureCommands();
     if (DebugGpu)
         std::fprintf(stderr, "clear flags %x rect %d %d %d %d color %.2f %.2f %.2f %.2f depth %g stencil %u rt %p ds %p\n", flags, rect ? rect[0] : -1, rect ? rect[1] : -1, rect ? rect[2] : -1, rect ? rect[3] : -1, color ? color[0] : 0, color ? color[1] : 0, color ? color[2] : 0, color ? color[3] : 0, depth, stencil, (__bridge void*)AsTexture(state.Targets[0]), (__bridge void*)AsTexture(state.DepthTarget));
-    if (!rect) {
-        if ((flags & 0x3c) == 0x3c)
-            for (Texture target : state.Targets)
-                TakeTurn(target);
-        if ((flags & 3) == 3)
-            TakeTurn(state.DepthTarget);
-    }
     BeginEncoder(state);
     id<MTLRenderPipelineState> pipeline = ClearPipeline(state, flags);
     if (!pipeline)
@@ -1697,356 +1662,145 @@ void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const fl
     Bound = BoundSlots();
 }
 
-void DrawDepth(const DrawState& state, Texture distances, float slope, float offset)
+// how a target is copied: the factor of the exponent, the most a pixel of the target holds, and the distance to the source
+struct ResolveParams {
+    float Most[4];
+    int32_t From[2];
+    float Scale;
+    float Pad;
+};
+
+static id<MTLRenderPipelineState> ResolvePipeline(MTLPixelFormat format, bool depth, bool multisampled)
+{
+    static std::unordered_map<uint32_t, id<MTLRenderPipelineState>> pipelines;
+    static id<MTLLibrary> library = nil;
+    const uint32_t key = uint32_t(format) << 2 | (depth ? 2 : 0) | (multisampled ? 1 : 0);
+    const auto found = pipelines.find(key);
+    if (found != pipelines.end())
+        return found->second;
+    NSError* error = nil;
+    if (!library) {
+        NSString* source = @"#include <metal_stdlib>\nusing namespace metal;\n"
+                            "struct Params { float4 most; int2 from; float scale; };\n"
+                            "vertex float4 resolve_vs(uint i [[vertex_id]]) { return float4(float2((i << 1) & 2, i & 2) * 2.0 - 1.0, 0, 1); }\n"
+                            "fragment float4 color1(float4 p [[position]], texture2d<float> t [[texture(0)]], constant Params& c [[buffer(0)]]) {\n"
+                            "  return min(t.read(uint2(int2(p.xy) + c.from)), c.most) * c.scale; }\n"
+                            "fragment float4 colorN(float4 p [[position]], texture2d_ms<float> t [[texture(0)]], constant Params& c [[buffer(0)]]) {\n"
+                            "  const uint n = t.get_num_samples(); float4 sum = 0; for (uint i = 0; i < n; i++) sum += min(t.read(uint2(int2(p.xy) + c.from), i), c.most);\n"
+                            "  return sum / float(n) * c.scale; }\n"
+                            "fragment float4 depth1(float4 p [[position]], depth2d<float> t [[texture(0)]], constant Params& c [[buffer(0)]]) { return t.read(uint2(int2(p.xy) + c.from)); }\n"
+                            "fragment float4 depthN(float4 p [[position]], depth2d_ms<float> t [[texture(0)]], constant Params& c [[buffer(0)]]) { return t.read(uint2(int2(p.xy) + c.from), 0); }\n";
+        library = [Device newLibraryWithSource:source options:nil error:&error];
+        if (!library)
+            std::fprintf(stderr, "metal: resolve shaders failed: %s\n", error.localizedDescription.UTF8String);
+    }
+    MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
+    d.vertexFunction = [library newFunctionWithName:@"resolve_vs"];
+    d.fragmentFunction = [library newFunctionWithName:depth ? (multisampled ? @"depthN" : @"depth1") : multisampled ? @"colorN" : @"color1"];
+    d.colorAttachments[0].pixelFormat = format;
+    id<MTLRenderPipelineState> pipeline = [Device newRenderPipelineStateWithDescriptor:d error:&error];
+    if (!pipeline)
+        std::fprintf(stderr, "metal: resolve pipeline failed: %s\n", error.localizedDescription.UTF8String);
+    pipelines[key] = pipeline;
+    return pipeline;
+}
+
+void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int32_t toX, int32_t toY, float scale)
 {
     const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    id<MTLTexture> depth = AsTexture(state.DepthTarget);
-    id<MTLTexture> source = AsTexture(distances);
-    if (!depth || !source)
+    if (!from || !to)
         return;
+    HostTexture* const source = static_cast<HostTexture*>(from);
+    HostTexture* const target = static_cast<HostTexture*>(to);
+    source->UsedFrame = target->UsedFrame = FrameNumber;
+    const NSInteger x = rect ? rect[0] : 0, y = rect ? rect[1] : 0;
+    const NSInteger targetWidth = NSInteger(target->Texture.width), targetHeight = NSInteger(target->Texture.height);
+    const NSInteger width = std::min({(rect ? NSInteger(rect[2]) : NSInteger(source->Texture.width)) - x, NSInteger(source->Texture.width) - x, targetWidth - toX});
+    const NSInteger height = std::min({(rect ? NSInteger(rect[3]) : NSInteger(source->Texture.height)) - y, NSInteger(source->Texture.height) - y, targetHeight - toY});
+    if (DebugGpu)
+        std::fprintf(stderr, "resolve %p %lu x%u -> %p %lu slice %u at %d %d size %ld %ld scale %g\n", (__bridge void*)source->Texture, (unsigned long)source->Format, source->Samples,
+                     (__bridge void*)target->Texture, (unsigned long)target->Format, slice, toX, toY, long(width), long(height), scale);
+    if (x < 0 || y < 0 || toX < 0 || toY < 0 || width <= 0 || height <= 0)
+        return;
+    if (DebugGpu && std::getenv("EDAY_DUMP_DIR") && target->Type == MTLTextureType2D)
+        DebugCopies.push_back(target->Texture);
     EnsureCommands();
     EndEncoder();
+    if (source->Samples == 1 && source->Format == target->Format && scale == 1.f && !source->SmallFloat) {
+        id<MTLBlitCommandEncoder> blit = [Commands blitCommandEncoder];
+        [blit copyFromTexture:source->Texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x, y, 0) sourceSize:MTLSizeMake(width, height, 1)
+                    toTexture:target->Texture destinationSlice:slice destinationLevel:0 destinationOrigin:MTLOriginMake(toX, toY, 0)];
+        [blit endEncoding];
+        return;
+    }
+    id<MTLRenderPipelineState> pipeline = ResolvePipeline(target->Format, source->Depth, source->Samples > 1);
+    if (!pipeline)
+        return;
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = target->Texture;
+    pass.colorAttachments[0].slice = slice;
+    pass.colorAttachments[0].loadAction = width == targetWidth && height == targetHeight ? MTLLoadActionDontCare : MTLLoadActionLoad;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    const float most = source->SmallFloat ? 31.875f : FLT_MAX;
+    const ResolveParams params = {{most, most, most, source->SmallFloat ? 1.f : FLT_MAX}, {int32_t(x) - toX, int32_t(y) - toY}, scale, 0.f};
+    id<MTLRenderCommandEncoder> encoder = [Commands renderCommandEncoderWithDescriptor:pass];
+    [encoder setRenderPipelineState:pipeline];
+    [encoder setScissorRect:MTLScissorRect{NSUInteger(toX), NSUInteger(toY), NSUInteger(width), NSUInteger(height)}];
+    [encoder setFragmentTexture:source->Texture atIndex:0];
+    [encoder setFragmentBytes:&params length:sizeof(params) atIndex:0];
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [encoder endEncoding];
+}
+
+void WriteDepth(Texture depthTarget, Texture from, float offset)
+{
+    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
+    HostTexture* const target = static_cast<HostTexture*>(depthTarget);
+    HostTexture* const source = static_cast<HostTexture*>(from);
+    if (!target || !source || target->Samples != 1)
+        return;
     static id<MTLRenderPipelineState> pipeline = nil;
-    static id<MTLDepthStencilState> depthState = nil;
-    static MTLPixelFormat pipelineFormat = MTLPixelFormatInvalid;
-    if (pipelineFormat != depth.pixelFormat) {
+    static id<MTLDepthStencilState> always = nil;
+    if (!pipeline) {
         NSString* text = @"#include <metal_stdlib>\nusing namespace metal;\n"
-                          "vertex float4 depth_vs(uint i [[vertex_id]]) { float2 t = float2((i << 1) & 2, i & 2); return float4(t * 2.0 - 1.0, 0.0, 1.0); }\n"
+                          "vertex float4 depth_vs(uint i [[vertex_id]]) { return float4(float2((i << 1) & 2, i & 2) * 2.0 - 1.0, 0, 1); }\n"
                           "struct O { float d [[depth(any)]]; };\n"
-                          "fragment O depth_ps(float4 p [[position]], texture2d<float> t [[texture(0)]], constant float2& c [[buffer(0)]]) {\n"
-                          "  O o; uint2 at = min(uint2(p.xy), uint2(t.get_width() - 1, t.get_height() - 1)); o.d = saturate(c.x / t.read(at).x + c.y); return o; }\n";
+                          "fragment O depth_ps(float4 p [[position]], texture2d<float> t [[texture(0)]], constant float& c [[buffer(0)]]) {\n"
+                          "  O o; o.d = saturate(t.read(min(uint2(p.xy), uint2(t.get_width() - 1, t.get_height() - 1))).x + c); return o; }\n";
         NSError* error = nil;
         id<MTLLibrary> library = [Device newLibraryWithSource:text options:nil error:&error];
         MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
         d.vertexFunction = [library newFunctionWithName:@"depth_vs"];
         d.fragmentFunction = [library newFunctionWithName:@"depth_ps"];
-        d.depthAttachmentPixelFormat = depth.pixelFormat;
-        d.stencilAttachmentPixelFormat = depth.pixelFormat;
+        d.depthAttachmentPixelFormat = d.stencilAttachmentPixelFormat = target->Format;
         pipeline = [Device newRenderPipelineStateWithDescriptor:d error:&error];
         if (!pipeline)
             std::fprintf(stderr, "metal: depth pipeline failed: %s\n", error.localizedDescription.UTF8String);
-        pipelineFormat = depth.pixelFormat;
         MTLDepthStencilDescriptor* s = [MTLDepthStencilDescriptor new];
         s.depthCompareFunction = MTLCompareFunctionAlways;
         s.depthWriteEnabled = YES;
-        depthState = [Device newDepthStencilStateWithDescriptor:s];
+        always = [Device newDepthStencilStateWithDescriptor:s];
     }
     if (!pipeline)
         return;
+    EnsureCommands();
+    EndEncoder();
+    target->UsedFrame = source->UsedFrame = FrameNumber;
     MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
-    pass.depthAttachment.texture = depth;
-    pass.depthAttachment.loadAction = MTLLoadActionLoad;
+    pass.depthAttachment.texture = target->Texture;
+    pass.depthAttachment.loadAction = MTLLoadActionDontCare;
     pass.depthAttachment.storeAction = MTLStoreActionStore;
-    pass.stencilAttachment.texture = depth;
-    pass.stencilAttachment.loadAction = MTLLoadActionLoad;
+    pass.stencilAttachment.texture = target->Texture;
+    pass.stencilAttachment.loadAction = MTLLoadActionClear;
+    pass.stencilAttachment.clearStencil = 0;
     pass.stencilAttachment.storeAction = MTLStoreActionStore;
-    const float values[2] = {slope, offset};
     id<MTLRenderCommandEncoder> encoder = [Commands renderCommandEncoderWithDescriptor:pass];
     [encoder setRenderPipelineState:pipeline];
-    [encoder setDepthStencilState:depthState];
-    [encoder setFragmentTexture:source atIndex:0];
-    [encoder setFragmentBytes:values length:sizeof(values) atIndex:0];
+    [encoder setDepthStencilState:always];
+    [encoder setFragmentTexture:source->Texture atIndex:0];
+    [encoder setFragmentBytes:&offset length:sizeof(offset) atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
-}
-
-// the blit shader's parameters: the channel each output takes and a factor (a resolve's exponent bias)
-struct BlitParams {
-    uint32_t Order[4];
-    float Scale;
-    float Pad[3];
-};
-
-id<MTLRenderPipelineState> BlitPipeline(MTLPixelFormat format);
-uint32_t SwizzleIndex(MTLTextureSwizzle swizzle);
-
-// the conversion copies' in-between textures, kept by format, size and use (the gpu runs their uses in order)
-std::unordered_map<uint64_t, id<MTLTexture>> ScratchTextures;
-
-id<MTLTexture> ScratchTexture(MTLPixelFormat format, NSUInteger width, NSUInteger height, MTLTextureUsage usage)
-{
-    const uint64_t key = uint64_t(format) | uint64_t(width) << 16 | uint64_t(height) << 32 | uint64_t(usage) << 48;
-    auto it = ScratchTextures.find(key);
-    if (it != ScratchTextures.end())
-        return it->second;
-    MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
-    d.usage = usage;
-    d.storageMode = MTLStorageModePrivate;
-    id<MTLTexture> texture = [Device newTextureWithDescriptor:d];
-    ScratchTextures[key] = texture;
-    return texture;
-}
-
-bool IsDepthPixelFormat(MTLPixelFormat format)
-{
-    return format == MTLPixelFormatDepth32Float || format == MTLPixelFormatDepth32Float_Stencil8 ||
-           format == MTLPixelFormatDepth16Unorm || format == MTLPixelFormatStencil8 ||
-           format == MTLPixelFormatX32_Stencil8;
-}
-
-// depth resolved into a colour texture: kept as it is for PutDepthBack, and written as the d24s8 word shaders take apart or,
-// into a float texture, as the depth alone
-void CopyDepthToColor(id<MTLTexture> source, HostTexture* to, NSInteger x, NSInteger y, NSInteger width, NSInteger height, NSInteger toX, NSInteger toY)
-{
-    id<MTLTexture> destination = to->Texture;
-    if (!to->DepthCopy || to->DepthCopy.pixelFormat != source.pixelFormat) {
-        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:source.pixelFormat width:destination.width height:destination.height mipmapped:NO];
-        d.usage = MTLTextureUsageShaderRead;
-        d.storageMode = MTLStorageModePrivate;
-        to->DepthCopy = [Device newTextureWithDescriptor:d];
-    }
-    const bool alone = destination.pixelFormat == MTLPixelFormatR32Float;
-    static id<MTLRenderPipelineState> pipelines[2] = {};
-    __strong id<MTLRenderPipelineState>& pipeline = pipelines[alone];
-    if (!pipeline) {
-        NSString* text = @"#include <metal_stdlib>\nusing namespace metal;\n"
-                          "fragment float4 depth_alone_ps(float4 p [[position]], depth2d<float> t [[texture(0)]], constant uint2& from [[buffer(0)]]) { return float4(t.read(uint2(p.xy) + from)); }\n"
-                          "vertex float4 depth_vs(uint i [[vertex_id]]) { return float4(float2((i << 1) & 2, i & 2) * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
-                          "fragment float4 depth_ps(float4 p [[position]], depth2d<float> t [[texture(0)]], constant uint2& from [[buffer(0)]]) {\n"
-                          "  uint d = uint(saturate(t.read(uint2(p.xy) + from)) * 16777215.0 + 0.5); return float4(0.0, float(d & 255), float(d >> 8 & 255), float(d >> 16)) / 255.0; }\n";
-        NSError* error = nil;
-        id<MTLLibrary> library = [Device newLibraryWithSource:text options:nil error:&error];
-        MTLRenderPipelineDescriptor* d = [MTLRenderPipelineDescriptor new];
-        d.vertexFunction = [library newFunctionWithName:@"depth_vs"];
-        d.fragmentFunction = [library newFunctionWithName:alone ? @"depth_alone_ps" : @"depth_ps"];
-        d.colorAttachments[0].pixelFormat = destination.pixelFormat;
-        pipeline = [Device newRenderPipelineStateWithDescriptor:d error:&error];
-        if (!pipeline) {
-            std::fprintf(stderr, "metal: depth copy pipeline: %s\n", error.localizedDescription.UTF8String);
-            return;
-        }
-    }
-    @autoreleasepool {
-        id<MTLBlitCommandEncoder> take = [Commands blitCommandEncoder];
-        [take copyFromTexture:source sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x, y, 0) sourceSize:MTLSizeMake(width, height, 1)
-                    toTexture:to->DepthCopy destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(toX, toY, 0)];
-        [take endEncoding];
-        id<MTLTexture> target = ScratchTexture(destination.pixelFormat, NSUInteger(width), NSUInteger(height), MTLTextureUsageRenderTarget);
-        MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
-        pass.colorAttachments[0].texture = target;
-        pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-        id<MTLRenderCommandEncoder> encoder = [Commands renderCommandEncoderWithDescriptor:pass];
-        const uint32_t origin[2] = {uint32_t(toX), uint32_t(toY)};
-        [encoder setRenderPipelineState:pipeline];
-        [encoder setFragmentTexture:to->DepthCopy atIndex:0];
-        [encoder setFragmentBytes:origin length:sizeof(origin) atIndex:0];
-        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-        [encoder endEncoding];
-        id<MTLBlitCommandEncoder> put = [Commands blitCommandEncoder];
-        [put copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, 1)
-                   toTexture:destination destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(toX, toY, 0)];
-        [put endEncoding];
-    }
-}
-
-// a draw with a depth target bound as a colour one: the depth resolved into one of its textures goes into that target
-void PutDepthBack(const DrawState& state)
-{
-    HostTexture* depth = static_cast<HostTexture*>(state.DepthAsColor);
-    for (Texture texture : state.Textures) {
-        const HostTexture* host = static_cast<const HostTexture*>(texture);
-        if (!host || !host->DepthCopy || host->DepthCopy.pixelFormat != depth->Format)
-            continue;
-        EnsureCommands();
-        EndEncoder();
-        id<MTLBlitCommandEncoder> blit = [Commands blitCommandEncoder];
-        [blit copyFromTexture:host->DepthCopy sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
-                   sourceSize:MTLSizeMake(std::min(host->DepthCopy.width, depth->Texture.width), std::min(host->DepthCopy.height, depth->Texture.height), 1)
-                    toTexture:depth->Texture destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
-        [blit endEncoding];
-        return;
-    }
-}
-
-void Copy(Texture from, const int32_t* rect, Texture to, uint32_t level, uint32_t slice, int32_t toX, int32_t toY, float scale)
-{
-    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    id<MTLTexture> source = AsTexture(from);
-    id<MTLTexture> destination = AsTexture(to);
-    if (from)
-        static_cast<HostTexture*>(from)->UsedFrame = FrameNumber;
-    if (to)
-        static_cast<HostTexture*>(to)->UsedFrame = FrameNumber;
-    if (DebugGpu)
-        std::fprintf(stderr, "copy %p %lu -> %p %lu rect %d %d %d %d\n", (__bridge void*)source, (unsigned long)source.pixelFormat, (__bridge void*)destination, (unsigned long)destination.pixelFormat, rect ? rect[0] : -1, rect ? rect[1] : -1, rect ? rect[2] : -1, rect ? rect[3] : -1);
-    if (!source || !destination || source == destination)
-        return;
-    if (DebugGpu && std::getenv("EDAY_DUMP_DIR") && destination.textureType == MTLTextureType2D)
-        DebugCopies.push_back(destination);
-    EnsureCommands();
-    EndEncoder();
-    // the destination keeps its own channel order, which a raw copy would not follow
-    const MTLTextureSwizzleChannels order = destination.swizzle;
-    const bool reordered = order.red != MTLTextureSwizzleRed || order.green != MTLTextureSwizzleGreen || order.blue != MTLTextureSwizzleBlue;
-    const bool convert = source.pixelFormat != destination.pixelFormat || scale != 1.f || (reordered && !IsDepthPixelFormat(source.pixelFormat));
-    NSInteger x = rect ? rect[0] : 0, y = rect ? rect[1] : 0;
-    NSInteger width = rect ? rect[2] - rect[0] : NSInteger(source.width);
-    NSInteger height = rect ? rect[3] - rect[1] : NSInteger(source.height);
-    const NSInteger levelWidth = NSInteger(destination.width) >> level ? NSInteger(destination.width) >> level : 1;
-    const NSInteger levelHeight = NSInteger(destination.height) >> level ? NSInteger(destination.height) >> level : 1;
-    if (x + width > NSInteger(source.width))
-        width = NSInteger(source.width) - x;
-    if (y + height > NSInteger(source.height))
-        height = NSInteger(source.height) - y;
-    if (toX + width > levelWidth)
-        width = levelWidth - toX;
-    if (toY + height > levelHeight)
-        height = levelHeight - toY;
-    if (width <= 0 || height <= 0)
-        return;
-    if (convert) {
-        if (IsDepthPixelFormat(source.pixelFormat) && (destination.pixelFormat == MTLPixelFormatRGBA8Unorm || destination.pixelFormat == MTLPixelFormatR32Float) && level == 0 && slice == 0) {
-            CopyDepthToColor(source, static_cast<HostTexture*>(to), x, y, width, height, toX, toY);
-            return;
-        }
-        // a resolve into another format (the edram converts on the 360): the region drawn through the blit pipeline
-        if (IsDepthPixelFormat(source.pixelFormat) || IsDepthPixelFormat(destination.pixelFormat)) {
-            static int told = 0;
-            if (told++ < 4)
-                std::fprintf(stderr, "metal: depth resolve between formats %lu and %lu is skipped\n", (unsigned long)source.pixelFormat, (unsigned long)destination.pixelFormat);
-            return;
-        }
-        @autoreleasepool {
-        id<MTLTexture> region = ScratchTexture(source.pixelFormat, NSUInteger(width), NSUInteger(height), MTLTextureUsageShaderRead);
-        GConvertCopies++;
-        id<MTLBlitCommandEncoder> take = [Commands blitCommandEncoder];
-        [take copyFromTexture:source sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x, y, 0) sourceSize:MTLSizeMake(width, height, 1)
-                    toTexture:region destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
-        [take endEncoding];
-        const MTLTextureSwizzleChannels swizzle = destination.swizzle;
-        const MTLTextureSwizzle reads[4] = {swizzle.red, swizzle.green, swizzle.blue, swizzle.alpha};
-        BlitParams params = {{4, 4, 4, 5}, scale, {}};
-        for (uint32_t channel = 0; channel < 4; channel++) {
-            const uint32_t stored = SwizzleIndex(reads[channel]);
-            if (stored < 4)
-                params.Order[stored] = channel;
-        }
-        id<MTLTexture> target = ScratchTexture(destination.pixelFormat, NSUInteger(width), NSUInteger(height), MTLTextureUsageRenderTarget);
-        MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
-        pass.colorAttachments[0].texture = target;
-        pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-        id<MTLRenderCommandEncoder> encoder = [Commands renderCommandEncoderWithDescriptor:pass];
-        [encoder setRenderPipelineState:BlitPipeline(destination.pixelFormat)];
-        static id<MTLSamplerState> nearest = nil;
-        if (!nearest) {
-            MTLSamplerDescriptor* d = [MTLSamplerDescriptor new];
-            d.minFilter = d.magFilter = MTLSamplerMinMagFilterNearest;
-            d.sAddressMode = d.tAddressMode = MTLSamplerAddressModeClampToEdge;
-            nearest = [Device newSamplerStateWithDescriptor:d];
-        }
-        [encoder setFragmentSamplerState:nearest atIndex:0];
-        [encoder setFragmentTexture:region atIndex:0];
-        [encoder setFragmentBytes:&params length:sizeof(params) atIndex:0];
-        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-        [encoder endEncoding];
-        id<MTLBlitCommandEncoder> put = [Commands blitCommandEncoder];
-        [put copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, 1)
-                   toTexture:destination destinationSlice:slice destinationLevel:level destinationOrigin:MTLOriginMake(toX, toY, 0)];
-        [put endEncoding];
-        }
-        return;
-    }
-    id<MTLBlitCommandEncoder> blit = [Commands blitCommandEncoder];
-    [blit copyFromTexture:source sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x, y, 0) sourceSize:MTLSizeMake(width, height, 1)
-                toTexture:destination destinationSlice:slice destinationLevel:level destinationOrigin:MTLOriginMake(toX, toY, 0)];
-    [blit endEncoding];
-}
-
-
-// the blit pipelines by destination pixel format
-std::unordered_map<NSUInteger, id<MTLRenderPipelineState>> BlitPipelines;
-id<MTLLibrary> BlitLibrary;
-
-id<MTLRenderPipelineState> BlitPipeline(MTLPixelFormat format)
-{
-    auto it = BlitPipelines.find(format);
-    if (it != BlitPipelines.end())
-        return it->second;
-    if (!BlitLibrary) {
-        NSString* source = @"#include <metal_stdlib>\nusing namespace metal;\n"
-                            "struct V { float4 p [[position]]; float2 t; };\n"
-                            "vertex V blit_vs(uint i [[vertex_id]]) { V o; o.t = float2((i << 1) & 2, i & 2); o.p = float4(o.t * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n"
-                            "struct BlitParams { uint4 order; float scale; };\n"
-                            "fragment float4 blit_ps(V i [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]], constant BlitParams& p [[buffer(0)]]) {\n"
-                            "  float4 c = t.sample(s, i.t) * p.scale; float v[6] = {c.r, c.g, c.b, c.a, 0.0, 1.0};\n"
-                            "  return float4(v[p.order.x], v[p.order.y], v[p.order.z], v[p.order.w]); }\n";
-        NSError* error = nil;
-        BlitLibrary = [Device newLibraryWithSource:source options:nil error:&error];
-    }
-    MTLRenderPipelineDescriptor* p = [MTLRenderPipelineDescriptor new];
-    p.vertexFunction = [BlitLibrary newFunctionWithName:@"blit_vs"];
-    p.fragmentFunction = [BlitLibrary newFunctionWithName:@"blit_ps"];
-    p.colorAttachments[0].pixelFormat = format;
-    NSError* error = nil;
-    id<MTLRenderPipelineState> pipeline = [Device newRenderPipelineStateWithDescriptor:p error:&error];
-    BlitPipelines[format] = pipeline;
-    return pipeline;
-}
-
-// the swizzle's source for each channel, as an index into r, g, b, a, 0, 1
-uint32_t SwizzleIndex(MTLTextureSwizzle swizzle)
-{
-    switch (swizzle) {
-    case MTLTextureSwizzleRed: return 0;
-    case MTLTextureSwizzleGreen: return 1;
-    case MTLTextureSwizzleBlue: return 2;
-    case MTLTextureSwizzleAlpha: return 3;
-    case MTLTextureSwizzleZero: return 4;
-    default: return 5;
-    }
-}
-
-void Blit(Texture from, uint32_t fromLevel, uint32_t fromSlice, Texture to, uint32_t toLevel, uint32_t toSlice, bool linear,
-          float scale)
-{
-    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    GBlits++;
-    id<MTLTexture> source = AsTexture(from);
-    id<MTLTexture> destination = AsTexture(to);
-    if (!source || !destination)
-        return;
-    EnsureCommands();
-    EndEncoder();
-    id<MTLTexture> view = [source newTextureViewWithPixelFormat:source.pixelFormat textureType:MTLTextureType2D
-                                                         levels:NSMakeRange(fromLevel, 1) slices:NSMakeRange(source.textureType == MTLTextureType3D ? 0 : fromSlice, 1)
-                                                        swizzle:source.swizzle];
-    // what the destination stores in each memory channel so that its swizzle reads the colour back
-    const MTLTextureSwizzleChannels swizzle = destination.swizzle;
-    const MTLTextureSwizzle reads[4] = {swizzle.red, swizzle.green, swizzle.blue, swizzle.alpha};
-    BlitParams params = {{4, 4, 4, 5}, scale, {}};
-    for (uint32_t channel = 0; channel < 4; channel++) {
-        const uint32_t stored = SwizzleIndex(reads[channel]);
-        if (stored < 4)
-            params.Order[stored] = channel;
-    }
-    // drawn into a plain texture of the level's size (a swizzled texture cannot be a target), then copied over raw
-    const NSUInteger width = destination.width >> toLevel ? destination.width >> toLevel : 1;
-    const NSUInteger height = destination.height >> toLevel ? destination.height >> toLevel : 1;
-    MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:destination.pixelFormat width:width height:height mipmapped:NO];
-    td.usage = MTLTextureUsageRenderTarget;
-    td.storageMode = MTLStorageModePrivate;
-    id<MTLTexture> target = [Device newTextureWithDescriptor:td];
-    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
-    pass.colorAttachments[0].texture = target;
-    pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    id<MTLRenderCommandEncoder> encoder = [Commands renderCommandEncoderWithDescriptor:pass];
-    [encoder setRenderPipelineState:BlitPipeline(destination.pixelFormat)];
-    MTLSamplerDescriptor* d = [MTLSamplerDescriptor new];
-    d.minFilter = d.magFilter = linear ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
-    d.sAddressMode = d.tAddressMode = MTLSamplerAddressModeClampToEdge;
-    [encoder setFragmentSamplerState:[Device newSamplerStateWithDescriptor:d] atIndex:0];
-    [encoder setFragmentTexture:view atIndex:0];
-    [encoder setFragmentBytes:&params length:sizeof(params) atIndex:0];
-    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-    [encoder endEncoding];
-    id<MTLBlitCommandEncoder> blit = [Commands blitCommandEncoder];
-    [blit copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, 1)
-                toTexture:destination destinationSlice:destination.textureType == MTLTextureType3D ? 0 : toSlice destinationLevel:toLevel
-        destinationOrigin:MTLOriginMake(0, 0, destination.textureType == MTLTextureType3D ? toSlice : 0)];
-    [blit endEncoding];
 }
 
 Query CreateQuery()
@@ -2086,29 +1840,23 @@ void EndQuery(Query query)
         [Encoder setVisibilityResultMode:MTLVisibilityResultModeDisabled offset:0];
 }
 
-bool QueryResult(Query query, uint32_t* pixels)
+bool QueryResult(Query query, uint32_t* pixels, bool wait)
 {
     const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    uint64_t sum = 0;
-    for (const HostQuery::Part& part : static_cast<HostQuery*>(query)->Parts) {
-        if (part.Frame > CompletedFrame.load())
+    const std::vector<HostQuery::Part>& parts = static_cast<HostQuery*>(query)->Parts;
+    const auto isDone = [&] {
+        return std::all_of(parts.begin(), parts.end(), [](const HostQuery::Part& part) { return part.Number <= FinishedNumber.load(); });
+    };
+    if (!isDone()) {
+        if (!wait)
             return false;
-        sum += static_cast<const uint64_t*>(QueryCounts.contents)[part.Slot];
+        SendAndWait();
     }
+    uint64_t sum = 0;
+    for (const HostQuery::Part& part : parts)
+        sum += static_cast<const uint64_t*>(QueryCounts.contents)[part.Slot];
     *pixels = uint32_t(std::min<uint64_t>(sum, 0xffffffffu));
     return true;
-}
-
-// the console's present interval: the mac paces its own frames
-void SetPresentInterval(uint32_t) {}
-
-void SetGammaRamp(const uint16_t (*ramp)[256])
-{
-    const std::lock_guard<std::recursive_mutex> gfxGuard(GfxLock);
-    Initialize();
-    for (int i = 0; i < 256; i++)
-        for (int channel = 0; channel < 3; channel++)
-            GammaRamp[i][channel] = float(ramp[channel][i]) / 65535.0f;
 }
 
 void Present(Texture frontBuffer, uint32_t width, uint32_t height)
@@ -2126,14 +1874,21 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
         std::fprintf(stderr, "gpu: logging frame %d (at %d s)\n", FrameNumber, DebugSeconds);
     }
     FrameDraws = 0;
-    // dev aid: EDAY_FPS_LOG prints the frame rate over the last 60 frames (scratch/fpsavg.sh reads it)
+    // development aid: EDAY_FPS_LOG prints the frame rate, the slowest frame and the gpu's time over the last 60 frames
     static const bool fpsLog = std::getenv("EDAY_FPS_LOG") != nullptr;
-    if (fpsLog && FrameNumber % 60 == 0) {
+    if (fpsLog) {
         static auto last = std::chrono::steady_clock::now();
+        static double sum = 0.0, slowest = 0.0;
         const auto now = std::chrono::steady_clock::now();
-        std::fprintf(stderr, "fps: %.2f at frame %d (gpu %.1f ms a frame)\n", 60.0 / std::chrono::duration<double>(now - last).count(), FrameNumber,
-                     double(GGpuMicros.exchange(0)) / 60000.0);
+        const double milliseconds = std::chrono::duration<double, std::milli>(now - last).count();
         last = now;
+        sum += milliseconds;
+        slowest = std::max(slowest, milliseconds);
+        if (FrameNumber % 60 == 0) {
+            std::fprintf(stderr, "fps: %.2f at frame %d (slowest frame %.1f ms, gpu %.1f ms a frame)\n", 60000.0 / sum, FrameNumber, slowest,
+                         double(GGpuMicros.exchange(0)) / 60000.0);
+            sum = slowest = 0.0;
+        }
     }
     EnsureCommands();
     EndEncoder();
@@ -2150,7 +1905,6 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
             [encoder setRenderPipelineState:PresentPipeline];
             [encoder setFragmentTexture:front atIndex:0];
             [encoder setFragmentSamplerState:PresentSampler atIndex:0];
-            [encoder setFragmentBytes:GammaRamp length:sizeof(GammaRamp) atIndex:0];
             [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
             [encoder endEncoding];
             [Commands presentDrawable:drawable];
@@ -2191,8 +1945,7 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
         for (id<MTLTexture> texture : DebugCopies) {
             if (texture.storageMode == MTLStorageModeMemoryless)
                 continue;
-            const NSUInteger bpp = texture.pixelFormat == MTLPixelFormatRGBA16Float || texture.pixelFormat == MTLPixelFormatRGBA16Unorm ? 8 :
-                                   texture.pixelFormat == MTLPixelFormatRGBA32Float ? 16 : 4;
+            const NSUInteger bpp = BytesOf(texture.pixelFormat);
             id<MTLBuffer> buffer = [Device newBufferWithLength:texture.width * texture.height * bpp options:MTLResourceStorageModeShared];
             id<MTLBlitCommandEncoder> blit = [Commands blitCommandEncoder];
             [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(texture.width, texture.height, 1)
@@ -2211,7 +1964,6 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
             dispatch_semaphore_signal(semaphore);
         }];
         CommitCommands();
-        Commands = nil;
         if (!copyDumps.empty()) {
             [finished waitUntilCompleted];
             for (size_t i = 0; i < copyDumps.size(); i++) {
@@ -2240,9 +1992,6 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
                 std::fclose(file);
             }
         }
-        ExpectedExports = FrameExports;
-        FrameExports = 0;
-        EarlyNow = ExpectedExports > 0;
         dispatch_semaphore_wait(InFlight, DISPATCH_TIME_FOREVER);
         RingIndex = (RingIndex + 1) % FramesInFlight;
         RingOffset = 0;
@@ -2256,11 +2005,4 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
     framePool = objc_autoreleasePoolPush();
 }
 
-void GetVideoSize(uint32_t* width, uint32_t* height)
-{
-    *width = 1280;
-    *height = 720;
 }
-
-}
-

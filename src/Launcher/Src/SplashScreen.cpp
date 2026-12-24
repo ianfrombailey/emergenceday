@@ -12,7 +12,7 @@ namespace {
 const char SplashVertexShaderText[] = // 820f1110, both shaders are one text
     "struct VS_IN { float2 Pos : POSITION; float2 Tex : TEXCOORD0; };\n"
     "struct VS_OUT { float4 Position : POSITION; float2 TexCoord0 : TEXCOORD0; };\n"
-    "VS_OUT Main(VS_IN In)\n"
+    "VS_OUT main(VS_IN In)\n"
     "{\n"
     "    VS_OUT Out;\n"
     "    Out.Position = float4(In.Pos.x, In.Pos.y, 0.0, 1.0);\n"
@@ -21,9 +21,10 @@ const char SplashVertexShaderText[] = // 820f1110, both shaders are one text
     "}\n";
 const char SplashPixelShaderText[] =
     "sampler Texture : register(s0);\n"
-    "float4 Main(float2 TexCoord0 : TEXCOORD0) : COLOR0\n"
+    "struct PS_IN { float2 TexCoord0 : TEXCOORD0; };\n"
+    "float4 main(PS_IN In) : COLOR0\n"
     "{\n"
-    "    return pow(tex2D(Texture, TexCoord0), 2.2);\n"
+    "    return pow(tex2D(Texture, In.TexCoord0), 2.2);\n"
     "}\n";
 
 FBoundShaderStateRHIRef SplashState; // 82bfa52c to 82bfa534

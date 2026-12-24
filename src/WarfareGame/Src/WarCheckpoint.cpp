@@ -529,8 +529,7 @@ void LoadCheckpoint(AWarCheckpointManager* manager, UBOOL bIsFirstLoad)
     } else if (checkpoint) {
         pause = checkpoint->ChapterLoadTextureWarmupPause;
     }
-    if (checkpoint)
-        new FDelayedUnpause(pause, pause + 0.1f);
+    new FDelayedUnpause(pause, pause + 0.1f);
 
     for (AController* controller = info->ControllerList; controller; controller = controller->NextController) {
         AWarPC* const player = Cast<AWarPC>(controller);

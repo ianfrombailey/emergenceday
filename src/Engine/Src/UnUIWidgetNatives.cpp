@@ -314,12 +314,20 @@ void UUIList::execGetSelectedItems(FFrame& Stack, RESULT_DECL)
     *static_cast<TArray<INT>*>(Result) = SelectedIndices;
 }
 
+// the size of a cell, when the cells of a row or column share it. without one the list's own size counts.
+static const FUIScreenValue* FindCellSize(const UUIList* list, BYTE linkType, INT index)
+{
+    const UUIComp_ListPresenter* const cells = list->CellLinkType == linkType ? list->CellDataComponent : nullptr;
+    return cells && index >= 0 && index < cells->ElementSchema.Cells.Num() ? &cells->ElementSchema.Cells(index).CellSize : nullptr;
+}
+
 // 82272730
 void UUIList::execGetRowHeight(FFrame& Stack, RESULT_DECL)
 {
     P_GET_INT_OPTX(rowIndex, -1);
     P_FINISH;
-    *static_cast<FLOAT*>(Result) = RowHeight.GetValue(this, EVALPOS_PixelViewport);
+    const FUIScreenValue* const size = FindCellSize(this, LINKED_Rows, rowIndex);
+    *static_cast<FLOAT*>(Result) = (size ? *size : RowHeight).GetValue(this, EVALPOS_PixelViewport);
 }
 
 // 82272630
@@ -327,7 +335,8 @@ void UUIList::execGetColumnWidth(FFrame& Stack, RESULT_DECL)
 {
     P_GET_INT_OPTX(columnIndex, -1);
     P_FINISH;
-    *static_cast<FLOAT*>(Result) = ColumnWidth.GetValue(this, EVALPOS_PixelViewport);
+    const FUIScreenValue* const size = FindCellSize(this, LINKED_Columns, columnIndex);
+    *static_cast<FLOAT*>(Result) = (size ? *size : ColumnWidth).GetValue(this, EVALPOS_PixelViewport);
 }
 
 // 82272560

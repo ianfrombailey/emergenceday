@@ -476,6 +476,7 @@ class UDownload : public UObject {
 
     void StaticConstructor();       // 824f9060
     void FinishDestroy() override; // 824f9f60
+    void Serialize(FArchive& ar) override; // 0x2c, 8254a850
     // leaves a file out that the client can do without
     virtual UBOOL TrySkipFile();                                                                                   // 0xc8, 824f90c0
     virtual void ReceiveFile(UNetConnection* connection, INT packageIndex, const TCHAR* params, UBOOL bCompression); // 0xcc, 824f9100

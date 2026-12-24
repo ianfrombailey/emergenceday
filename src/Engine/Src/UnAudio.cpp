@@ -13,7 +13,7 @@
 #include "UnUI.h"
 #include "UnWorld.h"
 
-UBOOL GExitPurge;                 // 82bf7a80, the objects go away with the program
+extern UBOOL GExitPurge;          // 82bf7a80
 FLOAT GGlobalVolumeMultiplier = 1.f; // 82bb8190
 
 namespace {

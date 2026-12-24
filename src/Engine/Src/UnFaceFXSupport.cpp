@@ -16,6 +16,7 @@ struct FFaceFXRegister {
     FxName FaceFXName;
 };
 static TArray<FFaceFXRegister> FaceFXRegisters; // 82c0d020
+void ClearFaceFXRegisters() { FaceFXRegisters.Empty(); }
 
 // the names of FaceFX are plain ansi
 static FxName MakeFxName(const FString& text)

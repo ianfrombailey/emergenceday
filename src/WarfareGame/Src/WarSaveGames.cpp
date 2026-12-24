@@ -250,6 +250,12 @@ UBOOL UUIDataProvider_WarGameSaves::GetCellFieldType(FName cellTag, BYTE& cellFi
     return 1;
 }
 
+// 822c49c8
+UBOOL UUIDataProvider_WarGameSaves::GetFieldValue(const FString& fieldName, FUIProviderFieldValue& value, INT arrayIndex)
+{
+    return GetCellFieldValue(FName(*fieldName), -1, value, arrayIndex);
+}
+
 // 821b6978
 UBOOL UUIDataProvider_WarGameSaves::GetCellFieldValue(FName cellTag, INT listIndex, FUIProviderFieldValue& value, INT arrayIndex)
 {
@@ -281,6 +287,8 @@ void UUIDataStore_Warfare::OnRegister(ULocalPlayer* playerOwner)
         SaveGamesProvider->OnRegister(playerOwner);
     CallEvent(this, TEXT("OnRegister"), playerOwner);
 }
+
+UUIDataProvider* UUIDataStore_Warfare::GetDefaultDataProvider() { return SaveGamesProvider; }
 
 // 821b6d78
 void UUIDataStore_Warfare::OnUnregister(ULocalPlayer* playerOwner)

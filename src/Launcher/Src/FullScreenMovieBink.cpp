@@ -17,6 +17,7 @@
 #include "UnAudio.h"
 #include "UnCanvas.h"
 #include "UnClass.h"
+#include "EngineXdk.h"
 #include "UnClient.h"
 #include "UnConfig.h"
 #include "UnFile.h"
@@ -621,10 +622,74 @@ UBOOL FFullScreenMovieBink::DrawNextFrame()
     return 1;
 }
 
-// the movie's own two shaders with a sampler for each plane, compiled at the start on the console (8221d020)
-static void RHISetMovieShaders(FCommandContextRHI*, const FRHITexture2D*, const FRHITexture2D*, const FRHITexture2D*, const FLinearColor*)
+namespace {
+
+// 820bcce0. the console puts the pixel centers of the movie at a half, the offset does that here.
+const char MovieVertexShaderText[] =
+    "struct VS_IN { float3 Pos : POSITION; float2 UV : TEXCOORD0; };\n"
+    "struct VS_OUT { float4 Position : POSITION; float2 UV : TEXCOORD0; };\n"
+    "float2 HalfPixel : register(c0);\n"
+    "VS_OUT main(VS_IN In)\n"
+    "{\n"
+    "    VS_OUT Out;\n"
+    "    Out.Position = float4(In.Pos.xy + HalfPixel, In.Pos.z, 1.0);\n"
+    "    Out.UV = In.UV;\n"
+    "    return Out;\n"
+    "}\n";
+const char MoviePixelShaderText[] = // 820bc8c0
+    "sampler PlaneY : register(s0);\n"
+    "sampler PlaneCR : register(s1);\n"
+    "sampler PlaneCB : register(s2);\n"
+    "float4 ToRed : register(c0);\n"
+    "float4 ToGreen : register(c1);\n"
+    "float4 ToBlue : register(c2);\n"
+    "float4 Consts : register(c3);\n"
+    "struct PS_IN { float2 UV : TEXCOORD0; };\n"
+    "float4 main(PS_IN In) : COLOR\n"
+    "{\n"
+    "    float4 c = float4(tex2D(PlaneY, In.UV).x, tex2D(PlaneCR, In.UV).x, tex2D(PlaneCB, In.UV).x, Consts.x);\n"
+    "    return float4(dot(ToRed, c), dot(ToGreen, c), dot(ToBlue, c), Consts.w);\n"
+    "}\n";
+
+struct FMovieShaders {
+    FVertexShaderRHIRef VertexShader;
+    FPixelShaderRHIRef PixelShader;
+    FVertexDeclarationRHIRef Declaration;
+    FBoundShaderStateRHIRef State;
+
+    // 8221d020
+    FMovieShaders()
+    {
+        const FVertexElement elements[] = {{0, 0, VET_Float3, VEU_Position, 0}, {0, 12, VET_Float2, VEU_TextureCoordinate, 0}};
+        Declaration = RHICreateVertexDeclaration(elements, 2);
+        TArray<BYTE> code;
+        Xdk::CompileShader(MovieVertexShaderText, "vs_2_0", code);
+        VertexShader = new FRHIVertexShader(code);
+        code.Empty();
+        Xdk::CompileShader(MoviePixelShaderText, "ps_2_0", code);
+        PixelShader = new FRHIPixelShader(code);
+        const DWORD strides[MaxVertexElementCount] = {sizeof(FMovieVertex)};
+        State = RHICreateBoundShaderState(Declaration, strides, VertexShader, PixelShader);
+    }
+};
+
+// a sampler for each plane, and the picture replaces what is there
+void RHISetMovieShaders(FCommandContextRHI* context, const FRHITexture2D* y, const FRHITexture2D* cr, const FRHITexture2D* cb, const FLinearColor (&colorConversion)[4])
 {
-    NOT_PORTED(0x82222b98);
+    static const auto& shaders = *new FMovieShaders;
+    RHISetBoundShaderState(context, shaders.State);
+    const FRHITexture2D* const planes[] = {y, cr, cb};
+    for (INT i = 0; i < 3; i++)
+        RHISetSamplerState(context, shaders.PixelShader, i, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI(), planes[i]);
+    const FLOAT halfPixel[4] = {-1.f / static_cast<FLOAT>(GScreenWidth), 1.f / static_cast<FLOAT>(GScreenHeight), 0.f, 0.f};
+    RHISetVertexShaderConstants(context, 0, halfPixel, 1);
+    std::memcpy(context->PixelShaderConstants, colorConversion, sizeof(colorConversion));
+    context->DirtyPixelConstants |= 0x8000000000000000ull; // the first four registers
+    RHISetRasterizerState(context, TStaticRasterizerState<>::GetRHI());
+    RHISetDepthState(context, TStaticDepthState<0, CF_Always>::GetRHI());
+    RHISetBlendState(context, TStaticBlendState<>::GetRHI());
+}
+
 }
 
 // 8221d3a8

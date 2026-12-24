@@ -2,6 +2,7 @@
 #include "HostFile.h"
 
 #include <dirent.h>
+#include <execinfo.h>
 #include <fcntl.h>
 #include <fnmatch.h>
 #include <sys/stat.h>
@@ -131,6 +132,9 @@ off_t SeekTo(void* handle, off_t position, int from)
 [[noreturn]] void EndOnBadDisc(const char* what)
 {
     std::fprintf(stderr, "the disc could not be read: %s\n", what);
+    // who wanted it
+    void* frames[24];
+    backtrace_symbols_fd(frames, backtrace(frames, 24), 2);
     port::FlushLogNow();
     port::ExitApp(1);
 }

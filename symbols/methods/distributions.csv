@@ -162,3 +162,5 @@ DistributionVectorParameterBase,"virtual UBOOL GetParamValue(UObject* data, FNam
 DistributionVectorParticleParameter,"UBOOL GetParamValue(UObject* data, FName name, FVector& value) override;"
 ParticleSystemComponent,"UBOOL GetFloatParameter(FName name, FLOAT& value); // 8244f1f8"
 ParticleSystemComponent,"UBOOL GetVectorParameter(FName name, FVector& value); // inlined"
+DistributionFloatParameterBase,"UBOOL CanBeBaked() const override { return 0; } // 0xd0, 82790788"
+DistributionVectorParameterBase,"UBOOL CanBeBaked() const override { return 0; } // 0xd4, 82790788"

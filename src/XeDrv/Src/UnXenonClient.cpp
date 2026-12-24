@@ -121,20 +121,6 @@ UBOOL UXenonClient::Exec(const TCHAR* cmd, FOutputDevice& ar)
 {
     if (Super::Exec(cmd, ar))
         return 1;
-    if (ParseCommand(&cmd, TEXT("TILING"))) {
-        // two tiles only cover the picture at its full width
-        constexpr INT tiledWidth = 1280;
-        GUseTiledRendering = GScreenWidth == tiledWidth && !GUseTiledRendering;
-        return 1;
-    }
-    if (ParseCommand(&cmd, TEXT("TILINGMODE"))) {
-        if (GUseTiledRendering) {
-            constexpr INT numModes = 5;
-            const FString mode = ParseToken(&cmd, 0);
-            GTilingMode = mode.Len() ? std::clamp(appAtoi(*mode), 0, numModes - 1) : (GTilingMode + 1) % numModes;
-        }
-        return 1;
-    }
     if (ParseCommand(&cmd, TEXT("TRACEGAMETICK"))) {
         GShouldTraceGameTick = 1;
         return 1;

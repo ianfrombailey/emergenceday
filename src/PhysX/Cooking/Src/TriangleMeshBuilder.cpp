@@ -318,7 +318,11 @@ bool TriangleMeshBuilder::BuildModel()
         create.Settings.HeightExtent = HeightFieldExtent;
         create.Settings.HeightAxis = static_cast<s32>(HeightFieldSide);
     }
-    Mesh.CollisionModel = new Opcode::HybridModel;
+    // the mesh gives it back to the same allocator
+    void* const memory = GetIceAllocator()->malloc(sizeof(Opcode::HybridModel), 0xc);
+    if (!memory)
+        return false;
+    Mesh.CollisionModel = new (memory) Opcode::HybridModel;
     if (Mesh.CollisionModel->Build(create))
         return true;
     NxReportError(NXE_INTERNAL_ERROR, INTERNAL_FILE, 0xa4, nullptr, "Opcode is not OK.");

@@ -26,13 +26,13 @@
 
 
 FLOAT GetEngineMaxTickRate(UEngine* engine);                         // 824280e8
-void RegisterKeyNames();                                             // 82283c80
 void NotifyStreamingOfLevelChange();                                 // slot 0x0c of 82be81e4
 void TickTextureStreaming(FLOAT deltaTime);                          // slot 0x04 of 82be81e4
 void CaptureViewportMouse(void* viewport, UBOOL bCapture);           // slot 0x10 of the viewport
 void AllowCloseNotify(APlayerController* player);                    // the flag of the game's controller
 
 extern UBOOL GViewportNeedsRedraw; // 82bfa0d4
+extern UBOOL GUseBackupLoadingMovie; // 82bed088
 void ClearURLDefaults();
 extern FString DefaultLocalMap;    // 82c0cad8
 
@@ -281,7 +281,7 @@ UBOOL UEngine::Exec(const TCHAR* cmd, FOutputDevice& ar)
 // 82422048
 void UGameEngine::Init()
 {
-    RegisterKeyNames();
+    Super::Init();
     if (GIsClient) {
         UClass* const clientClass = StaticLoadClass(UClient::StaticClass(), nullptr, TEXT("engine-ini:Engine.Engine.Client"));
         Client = static_cast<UClient*>(StaticConstructObject(clientClass, GObjTransientPkg));
@@ -666,6 +666,7 @@ void TearDownWorld(UGameEngine* engine, const FURL& url)
 // 82425780
 UBOOL UGameEngine::LoadMap(const FURL& url, UPendingLevel* pending, FString& error)
 {
+    GUseBackupLoadingMovie = 0;
     GCallbackEvent->Send(CALLBACK_PreLoadMap);
     if (GWorld && GWorld->PersistentLevel)
         CleanupPackagesOfMap(GWorld->PersistentLevel->GetOutermost()->GetFName());

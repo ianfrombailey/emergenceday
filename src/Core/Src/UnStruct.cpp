@@ -401,9 +401,20 @@ void UStruct::SerializeTaggedProperties(FArchive& ar, BYTE* data, UStruct* defau
 // 822ea9a0
 BYTE UStruct::SerializeExpr(INT& index, FArchive& ar)
 {
+    // code is packed: a number goes through a copy, in the byte order of the file
+    const auto number = [&](auto value) {
+        memcpy(&value, &Script(index), sizeof(value));
+        ar << value;
+        memcpy(&Script(index), &value, sizeof(value));
+        index += sizeof(value);
+    };
     const auto serialize = [&](INT length) {
-        ar.Serialize(&Script(index), length);
-        index += length;
+        if (length == sizeof(DWORD))
+            number(DWORD{});
+        else if (length == sizeof(WORD))
+            number(WORD{});
+        else
+            number(BYTE{});
     };
     const auto expression = [&](INT count = 1) {
         while (count--)

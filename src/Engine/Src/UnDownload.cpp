@@ -186,6 +186,13 @@ void UChannelDownload::ReceiveFile(UNetConnection* connection, INT packageIndex,
     Ch->SendBunch(&bunch, 0);
 }
 
+// 8254a850
+void UDownload::Serialize(FArchive& ar)
+{
+    Super::Serialize(ar);
+    ar << reinterpret_cast<UObject*&>(Connection);
+}
+
 // 824f9f60
 void UDownload::FinishDestroy()
 {

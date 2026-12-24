@@ -31,16 +31,16 @@ public:
 private:
     UBOOL IsShown(const FLine& line) const;
 
-    UBOOL bVisible;                // 0x00
-    UBOOL bLockScale;              // 0x04, all lines share one scale
+    UBOOL bVisible = 1;            // 0x00
+    UBOOL bLockScale = 0;          // 0x04, all lines share one scale
     TMap<FString, INT> LineByName; // 0x08
     TArray<FLine> Lines;           // 0x1c
-    FLOAT XSize, YSize;            // 0x28
-    FLOAT XPos, YPos;              // 0x30, the lower left corner
-    INT XRange;                    // 0x38, how many points fit on it
-    UBOOL bHideKey;                // 0x3c
-    FLOAT ZeroHeight;              // 0x40, where zero is, as a share of the height
-    BYTE BackgroundAlpha;          // 0x44
+    FLOAT XSize = 250.f, YSize = 150.f; // 0x28
+    FLOAT XPos = 100.f, YPos = 200.f; // 0x30, the lower left corner
+    INT XRange = 100;              // 0x38, how many points fit on it
+    UBOOL bHideKey = 0;            // 0x3c
+    FLOAT ZeroHeight = 0.33f;      // 0x40, where zero is, as a share of the height
+    BYTE BackgroundAlpha = 100;    // 0x44
     FString Filter;                // 0x48
 };
 extern FStatChart* GStatChart; // 82becbc0

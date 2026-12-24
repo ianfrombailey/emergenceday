@@ -1,4 +1,4 @@
-// port: the graphics backend behind src/Xdk's d3d layer. formats, compare functions and blend values are the xenos
+// port: the graphics backend behind the device layer in src/Port/Gfx. formats, compare functions and blend values are the xenos
 // numbers the game passes, so a backend maps them to its own api. every port implements this.
 #pragma once
 
@@ -25,18 +25,16 @@ struct TextureDesc {
     // GPUTEXTUREFORMAT
     uint32_t Format;
     bool Signed; // channels read -1 to 1
+    bool Gamma;  // red, green and blue are kept in gamma and read linear
     // channel of each of x, y, z, w: 0 to 3, 4 is 0, 5 is 1
     uint8_t Swizzle[4];
     bool Cube;
     bool Volume;
     bool RenderTarget;
     bool DepthStencil;
+    bool ResolveTarget; // what Resolve writes. its swizzle is that of its reads only.
+    uint32_t Samples;   // for each pixel of a target
 };
-
-// memory exports of the draws until EndExport (shaders cannot write the game's memory): EndExport waits for the gpu
-// and copies them to target
-void BeginExport(void* target, size_t bytes);
-void EndExport();
 
 Texture CreateTexture(const TextureDesc& desc);
 void DestroyTexture(Texture texture);
@@ -45,10 +43,14 @@ void ForgetBuffer(uint64_t id);
 // rows of blocks, already untiled and in host byte order
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes,
                    uint32_t width, uint32_t height);
+// the first level and slice in host byte order, once the gpu is done with it
+void ReadTexture(Texture texture, void* data, uint32_t rowBytes);
 
 // microcode (magic 102a1100, 102a1101) or the source text from D3DXCompileShader, which starts with "HLSL"
 Shader CreateShader(bool pixel, const void* code);
 void DestroyShader(Shader shader);
+// a bit for each texture slot the shader reads
+uint32_t ShaderTextures(Shader shader);
 
 struct VertexElement {
     uint32_t Stream;
@@ -125,11 +127,6 @@ struct RenderState {
     float ClipPlanes[6][4] = {};
 };
 
-// the number and variant flags in the game's table of the shader made next (0, 0 for one that is in none)
-extern uint32_t GShaderName[2]; // D3D.cpp
-// the game's name of the shader made next (its shader package entry, "SM3001.pso"), null for any other (D3D.cpp)
-extern const char* GShaderPackageName;
-
 struct DrawState {
     Shader VertexShader;
     Shader PixelShader;
@@ -140,18 +137,12 @@ struct DrawState {
     const float* VertexConstants;
     const float* PixelConstants;
     const uint32_t* BoolConstants;
-    // a bit for each register written since the backend last took the constants; the backend clears them
-    uint64_t *VertexChanged, *PixelChanged;
-    // a bit for each sampler and texture slot set since the backend last took them (it may skip the others); the backend
-    // clears them
-    uint32_t SamplersSet, TexturesSet;
     RenderState State;
     Texture Targets[MaxTargets];
-    Texture DepthAsColor = nullptr;  // a depth target bound as a colour one: the draw puts resolved depth back into it
     Texture DepthTarget;
 };
 
-// types are xenos D3DPRIMITIVETYPE after the d3d layer turned fans, quads and rects into lists
+// types are xenos D3DPRIMITIVETYPE after the device layer turned fans, quads and rects into lists
 void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count);
 // 16 or 32 bit host order indices
 void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices, uint32_t indexBytes, uint32_t count);
@@ -169,44 +160,22 @@ struct IndexSource {
 bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSource& source, uint32_t startIndex,
                        uint32_t count, int32_t baseVertex);
 
-
 // flags: 1 depth, 2 stencil, and 4 << n for color target n. a null rect is the whole target.
 void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const float* color, float depth, uint32_t stencil);
-// scale multiplies what is copied (a resolve's exponent bias), which takes the converting path
-void Copy(Texture from, const int32_t* rect, Texture to, uint32_t level, uint32_t slice, int32_t toX, int32_t toY,
-          float scale = 1.f);
-// a level (and face) of one texture drawn over a level and slice of another, scaled with a point or linear filter;
-// formats may differ, and the destination is written so that its own swizzle reads the colour back
-void Blit(Texture from, uint32_t fromLevel, uint32_t fromSlice, Texture to, uint32_t toLevel, uint32_t toSlice, bool linear,
-          float scale = 1.f);
-// the depth target written over from a texture of view distances: slope / distance + offset
-void DrawDepth(const DrawState& state, Texture distances, float slope, float offset);
+// a part of a target (all of it for a null rect) into a level of a resolve target. the samples of a pixel are averaged,
+// of depth the first one is taken. scale is the copy's exponent bias.
+void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int32_t toX, int32_t toY, float scale);
+// all of a depth target from the depth in a texture with the offset added, and its stencil to 0
+void WriteDepth(Texture depthTarget, Texture from, float offset);
 // counts the pixels that pass the depth and stencil tests between begin and end. one query is open at a time.
 using Query = void*;
 Query CreateQuery();
 void DestroyQuery(Query query);
 void BeginQuery(Query query);
 void EndQuery(Query query);
-// false while the gpu is not done with it
-bool QueryResult(Query query, uint32_t* pixels);
-// red, green and blue, 256 steps each, applied to what Present shows
-void SetGammaRamp(const uint16_t (*ramp)[256]);
+// false while the gpu is not done with it. wait sends what is recorded and waits.
+bool QueryResult(Query query, uint32_t* pixels, bool wait);
 // shows the texture
 void Present(Texture frontBuffer, uint32_t width, uint32_t height);
-// the console's present interval: show each frame for this many screen refreshes
-void SetPresentInterval(uint32_t refreshes);
-// the time a frame has at that interval, in ms
-double FrameBudgetMs();
-
-// what a backend that draws on a thread of its own sets: waits until it has read the buffer an id names, before the cpu
-// writes or frees it, and until it has done all it was given. null where draws are done when they return.
-struct Waits {
-    void (*ForBuffer)(uint64_t id);
-    void (*ForAll)();
-};
-inline Waits GWaits = {};
-
-// window size the game renders at
-void GetVideoSize(uint32_t* width, uint32_t* height);
 
 }
