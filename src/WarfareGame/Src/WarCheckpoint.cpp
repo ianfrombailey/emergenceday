@@ -1,4 +1,5 @@
 // checkpoints: what is kept of the players at one, its saved game, and the way back into the levels around it.
+#include "UnParse.h"
 #include "EngineNames.h"
 #include "UnCallbackDevice.h"
 #include "UnClass.h"
@@ -197,7 +198,7 @@ INT GetChapterFromLinear(INT order, UBOOL bZeroBased)
 }
 
 // lets the game run again and takes the loading movie away, each after its own time. deletes itself. (0x14 bytes)
-class FDelayedUnpause : public FTickable {
+class FDelayedUnpause : public FTickableObject {
 public:
     // 821b82f8
     FDelayedUnpause(FLOAT unpauseTime, FLOAT movieTime) : UnpauseTime(unpauseTime), bIsUnpaused(0), MovieTime(movieTime), bIsMovieStopped(0) {}
@@ -862,4 +863,56 @@ void UUIAction_SaveCheckpoint::Activated()
     }
     if (!OutputLinks(0).bDisabled)
         OutputLinks(0).bHasImpulse = 1;
+}
+
+IMPLEMENT_CLASS(UCheckpointEditCommandlet)
+
+// 821bae30, with 821bac68, 821bad10 and 821bada0: changes what a saved checkpoint holds.
+// M stands for the first player, D for the second, S for spare ammunition and U for used
+INT UCheckpointEditCommandlet::Main(const FString& params)
+{
+    if (ParseParam(*params, TEXT("help")))
+        return 0;
+    UWorld::CreateNew();
+    AWarCheckpointManager* const manager =
+        static_cast<AWarCheckpointManager*>(GWorld->SpawnActor(AWarCheckpointManager::StaticClass(), FName(), FVector{0.f, 0.f, 0.f}, FRotator{0, 0, 0}));
+    FString file;
+    Parse(*params, TEXT("FILE="), file);
+    manager->LoadCheckpointData(file);
+    FCheckpointHeader header;
+    ReadHeader(manager->CheckpointData, header);
+
+    UBOOL bIsChanged = 0;
+    if (header.Version != manager->CheckpointVersion) {
+        header.Version = manager->CheckpointVersion;
+        bIsChanged = 1;
+    }
+    INT chapterPoint = -1;
+    if (Parse(*params, TEXT("CHAPTERPOINT="), chapterPoint) && header.ChapterPoint != chapterPoint) {
+        header.ChapterPoint = chapterPoint;
+        bIsChanged = 1;
+    }
+    for (INT player = 0; player < NumPlayers; player++) {
+        const TCHAR* const letter = player ? TEXT("D") : TEXT("M");
+        for (INT i = 0; i < NumWeapons; i++) {
+            const auto key = [&](const TCHAR* name) { return Printf(TEXT("%s%s%i="), letter, name, i); };
+            bIsChanged |= Parse(*params, *key(TEXT("WEAPON")), header.WeaponName[player][i]);
+            bIsChanged |= Parse(*params, *key(TEXT("AMMOS")), header.AmmoSpare[player][i]);
+            bIsChanged |= Parse(*params, *key(TEXT("AMMOU")), header.AmmoUsed[player][i]);
+        }
+    }
+    if (bIsChanged) {
+        FMemoryWriter writer(manager->CheckpointData);
+        writer << header;
+        manager->SaveCheckpointData(file);
+    }
+    return 0;
+}
+void UCheckpointEditCommandlet::InitializeIntrinsicPropertyValues() // 821bc0b0
+{
+    IsServer = 1;
+    IsClient = 1;
+    IsEditor = 1;
+    LogToConsole = 0;
+    ShowErrorCount = 1;
 }

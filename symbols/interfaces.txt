@@ -9,3 +9,5 @@ IUIListElementCellProvider
 IUIEventContainer
 IUIStyleResolver
 IUIStringRenderer
+ITest0002_InterfaceNative
+FTickableObject

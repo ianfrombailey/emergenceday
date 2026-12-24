@@ -148,6 +148,24 @@ void UMultiFont::Serialize(FArchive& ar)
     ar << ResolutionTestTable;
 }
 
+// 82527cb8: on to the next sample when the time of this one is over
+void UForceFeedbackManager::Tick(FLOAT deltaTime)
+{
+    ElapsedTime += deltaTime;
+    const FLOAT duration = FFWaveform->Samples(CurrentSample).Duration;
+    if (ElapsedTime < duration)
+        return;
+    ElapsedTime -= duration;
+    if (++CurrentSample != FFWaveform->Samples.Num())
+        return;
+    if (!FFWaveform->bIsLooping) {
+        FFWaveform = nullptr;
+        return;
+    }
+    CurrentSample = 0;
+    ElapsedTime = 0.f;
+}
+
 // 82527e40: the flag is the top bit of a whole word in the file
 void UForceFeedbackWaveform::Serialize(FArchive& ar)
 {

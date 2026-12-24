@@ -1,4 +1,5 @@
 // natives of UObject that find, make and save objects and read their properties as text.
+#include "UnParse.h"
 #include "CoreClasses.h"
 #include "UnConfig.h"
 #include "UnFile.h"
@@ -145,7 +146,54 @@ INT UCommandlet::Main(const FString& params)
     return parms.ReturnValue;
 }
 
-INT UHelpCommandlet::Main(const FString& params) { NOT_DECOMPILED(0x82586a70); }
+// 82586c68: words with a dash or a slash in front are switches, without it
+static void ParseCommandLine(const TCHAR* line, TArray<FString>& tokens, TArray<FString>& switches)
+{
+    FString token;
+    while (ParseToken(&line, token, 0)) {
+        if (**token == '-' || **token == '/')
+            switches.AddItem(FString(*token + 1));
+        else
+            tokens.AddItem(token);
+    }
+}
+// 82586860
+static void LoadEditPackages()
+{
+    const FConfigSection* const section = GConfig->GetSectionPrivate(TEXT("Editor.EditorEngine"), 0, 1, GEngineIni);
+    if (!section)
+        return;
+    constexpr DWORD LOAD_NoWarn = 0x2, LOAD_Quiet = 0x2000;
+    for (INT i = 0; i < section->Pairs.Num(); i++)
+        if (section->Pairs(i).Key == TEXT("EditPackages"))
+            UObject::LoadPackage(nullptr, *section->Pairs(i).Value, LOAD_NoWarn | LOAD_Quiet);
+}
+// 82586788
+static UClass* FindCommandletClass(const TCHAR* name)
+{
+    if (UObject* const found = UObject::StaticFindObject(UClass::StaticClass(), ANY_PACKAGE, name))
+        return static_cast<UClass*>(found);
+    return static_cast<UClass*>(UObject::StaticFindObject(UClass::StaticClass(), ANY_PACKAGE, *(FString(name) + TEXT("Commandlet"))));
+}
+
+// the texts of the help are left out of this build, only the question for the web page is there.
+// the list of all commandlets (82586988, 82586558) only makes names nobody prints.
+INT UHelpCommandlet::Main(const FString& params)
+{
+    TArray<FString> tokens, switches;
+    ParseCommandLine(*params, tokens, switches);
+    if (!tokens.Num())
+        return 0;
+    LoadEditPackages();
+    if (tokens.Num() == 1 && appStricmp(TEXT("list"), *tokens(0))) {
+        if (UClass* const c = FindCommandletClass(*tokens(0))) {
+            const UCommandlet* const commandlet = static_cast<UCommandlet*>(c->GetDefaultObject());
+            if (commandlet->HelpWebLink.Len())
+                appMsgf(1, TEXT("This commandlet has help information online. Do you wish to view it?"));
+        }
+    }
+    return 0;
+}
 
 // 82412f48
 void UCommandlet::execMain(FFrame& Stack, RESULT_DECL)

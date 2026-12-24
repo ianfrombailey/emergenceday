@@ -1,6 +1,7 @@
 // emergence holes, repulsors, grenades and other actors the scripts ask small things of.
 #include "EngineNames.h"
 #include "UnClass.h"
+#include "UnComponentReattach.h"
 #include "UnDebugRender.h"
 #include "CoreEnums.h"
 #include "UnMatrix.h"
@@ -251,4 +252,90 @@ void AWarWallPathNode::FindBase()
     GWorld->FarMoveActor(this, hit.Location + hit.Normal * (CylinderComponent->CollisionHeight - 2.f), 0, 1);
     SetRotation(VectorRotation(hit.Normal * -1.f));
     SetBase(hit.Actor, hit.Normal);
+}
+
+FLOAT ScaleLength(FLOAT value, const FVector& drag);
+static constexpr FLOAT RadiusDragScale = 500.f;
+
+// 821f8fa8
+void AKryllRepulsor::EditorApplyScale(const FVector& deltaScale, const FMatrix&, const FVector*, UBOOL, UBOOL, UBOOL)
+{
+    Radius = ScaleLength(Radius, deltaScale * RadiusDragScale);
+    PostEditChange(nullptr);
+}
+
+// 821f8fa8
+void AHeadTrackTarget::EditorApplyScale(const FVector& deltaScale, const FMatrix&, const FVector*, UBOOL, UBOOL, UBOOL)
+{
+    Radius = ScaleLength(Radius, deltaScale * RadiusDragScale);
+    PostEditChange(nullptr);
+}
+
+template <class T>
+static void UpdateSphere(T* actor)
+{
+    if (!actor->SphereRenderComponent)
+        return;
+    FComponentReattachContext reattach(actor->SphereRenderComponent);
+    actor->SphereRenderComponent->SphereRadius = actor->Radius;
+}
+// 821f94d0
+void AHeadTrackTarget::PostEditChange(UProperty*) { UpdateSphere(this); }
+// 821f9040
+void AKryllRepulsor::PostEditChange(UProperty*) { UpdateSphere(this); }
+
+// 821f92c0
+void AKryllRepulsorCone::PostEditChange(UProperty* property)
+{
+    if (ConeRenderComponent) {
+        FComponentReattachContext reattach(ConeRenderComponent);
+        ConeRenderComponent->ConeRadius = Radius;
+        ConeRenderComponent->ConeAngle = Angle;
+    }
+    if (SphereRenderComponent) {
+        FComponentReattachContext reattach(SphereRenderComponent);
+        SphereRenderComponent->SphereRadius = Radius;
+    }
+}
+
+// 821f9348
+UBOOL AKryllRepulsorCone::Encompasses(FVector testLoc)
+{
+    const FVector offset = testLoc - Location;
+    if (!(SizeSquared(offset) < Radius * Radius))
+        return 0;
+    const FLOAT cosine = Dot(RotatorVector(Rotation), SafeNormal(offset));
+    return cosine > std::cos(Angle * (3.14159265358979323846 / 180.0));
+}
+
+// 821ee268: a change of the item shows its mesh at the factory
+void AWarPickupFactory::PostEditChange(UProperty* property)
+{
+    if (property && (property->GetFName() == FName(TEXT("InventoryType")) || (!PickupMesh && InventoryType))) {
+        UPrimitiveComponent* mesh = nullptr;
+        if (InventoryType)
+            if (const AInventory* const item = static_cast<const AInventory*>(InventoryType->GetDefaultObject()))
+                mesh = item->DroppedPickupMesh;
+        if (PickupMesh && (mesh || !InventoryType)) {
+            DetachComponent(PickupMesh);
+            PickupMesh = nullptr;
+        }
+        if (mesh) {
+            PickupMesh = static_cast<UPrimitiveComponent*>(StaticConstructObject(mesh->Class, this, NAME_None, 0, mesh));
+            AttachComponent(PickupMesh);
+        }
+    }
+    if (PickupMesh && GoodSprite)
+        GoodSprite->HiddenEditor = 1;
+    AActor::PostEditChange(property);
+}
+
+// 821c8878
+void AWarWeaponPickupFactory::PostEditChange(UProperty* property)
+{
+    if (property && property->GetFName() == FName(TEXT("WeaponPickupClass"))) {
+        InventoryType = WeaponPickupClass;
+        property = Class->FindField<UProperty, CLASS_IsAUProperty>(TEXT("InventoryType"));
+    }
+    Super::PostEditChange(property);
 }

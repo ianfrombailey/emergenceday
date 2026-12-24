@@ -120,6 +120,13 @@ class UStaticMesh : public UObject {
     void Serialize(FArchive& ar) override;     // 82451ca0
     void PostLoad() override;                  // 82451ee8
     FString GetDesc() override;                // 82452058
+    void ReleaseResources();                   // 82451128
+    void BeginDestroy() override;              // 82451c28
+    UBOOL IsReadyForFinishDestroy() override { return ReleaseResourcesFence == 0; } // 82451c60
+    void PreEditChange(UProperty* property) override;  // 82451a30
+    void PostEditChange(UProperty* property) override; // 82451a70
+    void StripData() override;                 // 82451f50
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 824519a8
 };
 
 FArchive& operator<<(FArchive& ar, FKCachedConvexDataElement& element);

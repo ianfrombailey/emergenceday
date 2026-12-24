@@ -193,6 +193,26 @@ public:
     FLOAT BaseExtrusion = 0.f; // 0xb4, how far every vertex is pushed
 };
 
+// every vertex twice, the second one is pushed away from the light. vtable 8212f82c
+class FSkinShadowVertexBuffer : public FVertexBuffer {
+public:
+    struct FVertex {
+        FVector Position;
+        FLOAT Extrusion;
+    };
+
+    FSkinShadowVertexBuffer(FLOAT baseExtrusion, INT numVertices) : NumVertices(numVertices * 2) { VertexFactory.BaseExtrusion = baseExtrusion; } // 8257f268
+    void InitRHI() override; // 8257f310
+    void Init() override;    // 8257f3a0
+    void Release() override; // 8257f470
+    FString GetFriendlyName() const override { return TEXT("Shadow volume vertices"); } // 8257f4b8
+    // positions of the skinned vertices, one each stride bytes
+    void Update(const void* positions, INT count, INT stride); // 8257f120
+
+    INT NumVertices;                         // 0x18
+    FLocalShadowVertexFactory VertexFactory; // 0x24
+};
+
 // the render thread takes the data over and makes the device's object again
 void SetVertexFactoryData(FLocalVertexFactory* factory, const FLocalVertexFactory::FDataType& data);             // 82453f98, 82455848, 82456580
 void SetVertexFactoryData(FLocalShadowVertexFactory* factory, const FLocalShadowVertexFactory::FDataType& data); // 824540a8, 825b0620

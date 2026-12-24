@@ -110,11 +110,17 @@ public:
     void UpdateResource() override;    // 82543600
     DWORD GetSizeX() const override { return Owner->SizeX; }
     DWORD GetSizeY() const override { return Owner->SizeX; }
+    void SetCurrentTargetFace(INT face)
+    {
+        RenderTargetSurfaceRHI = CubeFaceSurfacesRHI[face];
+        CurrentTargetFace = face;
+    }
 
 private:
     const UTextureRenderTargetCube* Owner; // 0x54
     FTextureCubeRHIRef TextureCubeRHI;     // 0x58
-    TRefCountPtr<FRHISurface> CubeFaceSurfacesRHI[6]; // 0x5c, 0x1c bytes each
+    FSurfaceRHIRef CubeFaceSurfacesRHI[6]; // 0x5c
+    INT CurrentTargetFace = 0;             // 0x104
 };
 
 // the textures whose mips come and go with the distance

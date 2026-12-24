@@ -104,6 +104,20 @@ UBOOL UUIComp_DrawImage::SetResourceProperty(UProperty* property, UObject*& reso
     return 1;
 }
 
+// 822d47b8
+void UUILabel::Initialize(UUIScene* scene, UUIObject* owner)
+{
+    StringRenderComponent->SetSubscriberOwner(GetSubscriber(this));
+    if (LabelBackground) {
+        INT i = 0;
+        while (i < StyleSubscribers.Num() && StyleSubscribers(i).Object != LabelBackground)
+            i++;
+        if (i == StyleSubscribers.Num())
+            StyleSubscribers.AddItem({LabelBackground, static_cast<IUIStyleResolver*>(LabelBackground)});
+    }
+    Super::Initialize(scene, owner);
+}
+
 // 822d4858
 UBOOL UUILabel::AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face) { return StringRenderComponent->AddDockingNode(dockingStack, face); }
 

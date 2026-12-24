@@ -8,7 +8,7 @@
 
 FAsyncIOSystem* GAsyncIOSystem;
 
-static void ShowDirtyDisc() { NOT_PORTED(0x8245d088); }
+void ShowDirtyDisc();
 
 FAsyncIOSystem::FAsyncIOSystem() : Thread([this] { Run(); }) {}
 

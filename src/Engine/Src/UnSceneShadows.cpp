@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 // 1 for 0
 static DWORD RoundUpToPowerOfTwo(DWORD value)
@@ -220,6 +221,26 @@ void FShadowVolumeDrawInterface::DrawPrimitive(FPrimitiveSceneInfo* primitive)
     const FPrimitiveViewRelevance relevance = primitive->Proxy->GetViewRelevance(View);
     if (relevance.IsRelevant() && relevance.GetDPG(DepthPriorityGroup))
         primitive->Proxy->DrawShadowVolumes(this, View, Light, static_cast<BYTE>(DepthPriorityGroup));
+}
+const FShadowVolumeCache::FVolume& FShadowVolumeCache::Add(const FLightSceneInfo* light, const TArray<WORD>& indices)
+{
+    Init();
+    FVolume volume;
+    volume.NumTriangles = indices.Num() / 3;
+    if (const DWORD size = indices.Num() * sizeof(WORD)) {
+        volume.IndexBufferRHI = RHICreateIndexBuffer(sizeof(WORD), size);
+        std::memcpy(RHILockIndexBuffer(volume.IndexBufferRHI, 0, size), indices.GetData(), size);
+        RHIUnlockBuffer(volume.IndexBufferRHI);
+    }
+    return Volumes.Set(light, volume);
+}
+void FShadowVolumeCache::Draw(FShadowVolumeDrawInterface* svdi, const FVolume& volume, const FLocalShadowVertexFactory& vertexFactory,
+                              const FMatrix& localToWorld)
+{
+    FIndexBuffer indices;
+    SetBufferRHI(indices.IndexBufferRHI, volume.IndexBufferRHI);
+    svdi->DrawShadowVolume(&indices, vertexFactory, localToWorld, 0, volume.NumTriangles);
+    SetBufferRHI(indices.IndexBufferRHI, nullptr);
 }
 // 825c0010
 void FShadowVolumeDrawInterface::DrawShadowVolume(const FIndexBuffer* indices, const FLocalShadowVertexFactory& vertexFactory, const FMatrix& localToWorld, INT firstIndex,

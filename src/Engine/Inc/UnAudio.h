@@ -47,6 +47,7 @@ public:
     void QueueSubtitles(const FWaveInstance* wave, FLOAT priority, UBOOL bManualWordWrap, FLOAT duration, const TArray<FSubtitleCue>& subtitles); // 824a58f8
     void KillSubtitles(const FWaveInstance* wave);
     void DisplaySubtitles(class FCanvas* canvas, FSubtitleRegion& region); // 824a6420
+    static void DisplayLine(class FCanvas* canvas, const TCHAR* text, FSubtitleRegion& region); // 824a5b28
 
     TMap<const FWaveInstance*, FActiveSubtitle> ActiveSubtitles; // 0x00
 

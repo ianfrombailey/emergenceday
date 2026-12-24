@@ -1,4 +1,5 @@
 // animations and their sets: raw and compressed tracks, the pose at a time, and which track moves which bone of a mesh.
+#include <cmath>
 #include "Decomp.h"
 #include "UnAnim.h"
 #include "UnAnimUnwritten.h"
@@ -401,6 +402,98 @@ void SeparateRawDataIntoTracks(const TArray<FRawAnimSequenceTrack>& rawAnimData,
         Shrink(rotation.RotKeys);
         Shrink(rotation.Times);
     }
+}
+
+// 824ed108
+void UAnimationCompressionAlgorithm_BitwiseCompressOnly::DoReduction(UAnimSequence* sequence)
+{
+    SeparateRawDataIntoTracks(sequence->RawAnimData, sequence->SequenceLength, sequence->TranslationData, sequence->RotationData);
+}
+
+// 824ed1a0: short tracks keep all their keys
+template <class T> static void CopyEverySecondKey(TArray<T>& to, const TArray<T>& from, INT minKeys, INT firstKey)
+{
+    if (from.Num() < minKeys)
+        for (INT i = 0; i < from.Num(); i++)
+            to.AddItem(from(i));
+    else
+        for (INT i = firstKey; i < from.Num(); i += 2)
+            to.AddItem(from(i));
+}
+void UAnimationCompressionAlgorithm_RemoveEverySecondKey::DoReduction(UAnimSequence* sequence)
+{
+    const INT numTracks = sequence->RawAnimData.Num();
+    sequence->TranslationData.Empty(numTracks);
+    sequence->RotationData.Empty(numTracks);
+    sequence->TranslationData.AddZeroed(numTracks);
+    sequence->RotationData.AddZeroed(numTracks);
+    const INT firstKey = bStartAtSecondKey ? 1 : 0;
+    for (INT i = 0; i < numTracks; i++) {
+        const FRawAnimSequenceTrack& raw = sequence->RawAnimData(i);
+        FTranslationTrack& translation = sequence->TranslationData(i);
+        FRotationTrack& rotation = sequence->RotationData(i);
+        CopyEverySecondKey(translation.PosKeys, raw.PosKeys, MinKeys, firstKey);
+        CopyEverySecondKey(rotation.RotKeys, raw.RotKeys, MinKeys, firstKey);
+        AddKeyTimes(translation.Times, translation.PosKeys, sequence->SequenceLength);
+        AddKeyTimes(rotation.Times, rotation.RotKeys, sequence->SequenceLength);
+        Shrink(translation.PosKeys);
+        Shrink(translation.Times);
+        Shrink(rotation.RotKeys);
+        Shrink(rotation.Times);
+    }
+}
+
+// 824eda68: a track that never moves away from its first key keeps only that one
+static UBOOL StaysNearFirstKey(const TArray<FVector>& keys, FLOAT maxDistance)
+{
+    for (INT i = 1; i < keys.Num(); i++) {
+        const FVector offset = keys(0) - keys(i);
+        if (std::sqrt(offset.X * offset.X + (offset.Y * offset.Y + offset.Z * offset.Z)) > maxDistance)
+            return 0;
+    }
+    return 1;
+}
+static UBOOL StaysNearFirstKey(const TArray<FQuat>& keys, FLOAT maxAngle)
+{
+    const FQuat& a = keys(0);
+    for (INT i = 1; i < keys.Num(); i++) {
+        const FQuat& b = keys(i);
+        const FLOAT cosine = a.X * b.X + (b.W * a.W + (b.Z * a.Z + b.Y * a.Y));
+        const FLOAT angle =
+            std::fabs(cosine) < 0.9999999f ? static_cast<FLOAT>(static_cast<FLOAT>(std::acos(static_cast<DOUBLE>(cosine))) * 0.3183098861837907) : 0.f;
+        if (angle > maxAngle)
+            return 0;
+    }
+    return 1;
+}
+template <class T> static void KeepFirst(TArray<T>& keys)
+{
+    keys.Remove(1, keys.Num() - 1);
+    Shrink(keys);
+}
+void UAnimationCompressionAlgorithm_RemoveTrivialKeys::DoReduction(UAnimSequence* sequence)
+{
+    for (INT i = 0; i < sequence->RawAnimData.Num(); i++) {
+        FRawAnimSequenceTrack& raw = sequence->RawAnimData(i);
+        if (raw.KeyTimes.Num() <= 0)
+            continue;
+        if (raw.PosKeys.Num() > 1 && StaysNearFirstKey(raw.PosKeys, MaxPosDiff))
+            KeepFirst(raw.PosKeys);
+        if (raw.RotKeys.Num() > 1 && StaysNearFirstKey(raw.RotKeys, MaxAngleDiff))
+            KeepFirst(raw.RotKeys);
+        if (raw.PosKeys.Num() == 1 && raw.RotKeys.Num() == 1)
+            KeepFirst(raw.KeyTimes);
+    }
+    SeparateRawDataIntoTracks(sequence->RawAnimData, sequence->SequenceLength, sequence->TranslationData, sequence->RotationData);
+}
+
+// 824edde0
+void UAnimationCompressionAlgorithm_RevertToRaw::DoReduction(UAnimSequence* sequence)
+{
+    sequence->TranslationData.Empty();
+    sequence->RotationData.Empty();
+    sequence->CompressedTrackOffsets.Empty();
+    sequence->CompressedByteStream.Empty();
 }
 
 // 823e55b8

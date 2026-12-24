@@ -803,3 +803,13 @@ void UUIAction_PlayTestSound::Activated()
     if (player && PlaySound)
         player->PlaySound(PlaySound, 1, 1, 1, nullptr);
 }
+
+// 8217b838
+void UUICond_CompareInt::Activated()
+{
+    Super::Activated();
+    const UBOOL results[] = {ValueA <= ValueB, ValueA > ValueB, ValueA == ValueB, ValueA < ValueB, ValueA >= ValueB};
+    for (INT i = 0; i < 5; i++)
+        if (results[i])
+            OutputLinks(i).bHasImpulse = 1;
+}

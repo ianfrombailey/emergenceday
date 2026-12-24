@@ -1,0 +1,38 @@
+// the names of the events native code of the online subsystem sends.
+#pragma once
+
+#include "UnNames.h"
+
+extern FName ONLINESUBSYSTEMLIVE_OnArbitrationRegistrationComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnConnectionStatusChange;
+extern FName ONLINESUBSYSTEMLIVE_OnContentChange;
+extern FName ONLINESUBSYSTEMLIVE_OnControllerChange;
+extern FName ONLINESUBSYSTEMLIVE_OnCreateOnlineGameComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnDestroyOnlineGameComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnDeviceSelectionComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnEndOnlineGameComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnExternalUIChange;
+extern FName ONLINESUBSYSTEMLIVE_OnFindOnlineGamesComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnFlushOnlineStatsComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnFriendsChange;
+extern FName ONLINESUBSYSTEMLIVE_OnGameInviteAccepted;
+extern FName ONLINESUBSYSTEMLIVE_OnJoinOnlineGameComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnKeyboardInputComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnLinkStatusChange;
+extern FName ONLINESUBSYSTEMLIVE_OnLoginCancelled;
+extern FName ONLINESUBSYSTEMLIVE_OnLoginChange;
+extern FName ONLINESUBSYSTEMLIVE_OnMutingChange;
+extern FName ONLINESUBSYSTEMLIVE_OnPlayerTalking;
+extern FName ONLINESUBSYSTEMLIVE_OnProfileDataChanged;
+extern FName ONLINESUBSYSTEMLIVE_OnQueryAvailableDownloadsComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnReadContentComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnReadFriendsComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnReadOnlineStatsComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnReadProfileSettingsComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnRegisterPlayerComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnStartOnlineGameComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnUnlockAchievementComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnUnregisterPlayerComplete;
+extern FName ONLINESUBSYSTEMLIVE_OnWriteProfileSettingsComplete;
+
+void AutoInitializeNamesOnlineSubsystemLive();

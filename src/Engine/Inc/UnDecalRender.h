@@ -13,7 +13,10 @@ constexpr BYTE DECAL_NoClip = 0x80;
 constexpr BYTE DECAL_ProjectOnBackfaces = 0x40;
 constexpr BYTE DECAL_ProjectOnBSP = 0x20;
 constexpr BYTE DECAL_ProjectOnStaticMeshes = 0x10;
+constexpr BYTE DECAL_ProjectOnSkeletalMeshes = 0x08;
 constexpr BYTE DECAL_ProjectOnTerrain = 0x04;
+constexpr BYTE DECAL_Translucent = 0x02;
+constexpr BYTE DECAL_Distorts = 0x01;
 
 struct FDecalVertex {
     FVector Position;            // 0x00
@@ -31,6 +34,7 @@ class FDecalVertexBuffer final : public FVertexBuffer {
 public:
     explicit FDecalVertexBuffer(const FDecalRenderData* owner) : Owner(owner) {}
     void InitRHI() override; // 824c82d0
+    FString GetFriendlyName() const override { return TEXT("Decal vertex buffer"); } // 824c6078
 
 private:
     const FDecalRenderData* Owner; // 0x18
@@ -40,9 +44,13 @@ struct FDecalRenderData {
     TArray<FDecalVertex> Vertices;       // 0x000
     FDecalVertexBuffer VertexBuffer{ this }; // 0x00c
     FLocalVertexFactory VertexFactory;   // 0x028
+    TArray<WORD> OldIndices;             // 0x11c, in old packages
     FRawStaticIndexBuffer IndexBuffer;   // 0x128
     INT NumTriangles = 0;                // 0x14c
-    INT Unknown150 = 0;                  // 0x150, set to zero when it is made
+    const FLightCacheInterface* LightCache = nullptr; // 0x150
+
+    ~FDecalRenderData(); // 824efac0
+    void InitResources(); // 824f29b0
 };
 
 // a triangle that the planes of a decal cut down

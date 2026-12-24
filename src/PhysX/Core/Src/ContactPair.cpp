@@ -10,7 +10,7 @@
 
 namespace
 {
-constexpr NxReal TOUCH_WAKE_COUNTER = 0.4f;
+constexpr NxReal TOUCH_WAKE_COUNTER = 20.0f * 0.02f;
 constexpr u32 MAX_CONTACTS_PER_PART = 0x28;
 constexpr NxReal CONTACT_SEPARATION_SHARE = 0.2f;
 
@@ -22,7 +22,6 @@ constexpr int VISUALIZE_CONTACT_FORCE = 36;
 constexpr u32 NX_NOTIFY_FORCES = 0x80;
 constexpr u32 NX_NOTIFY_CONTACT_MODIFICATION = 0x10000;
 constexpr u32 NOTIFY_BITS = 0x1fffe & 0xffff00ff;
-constexpr u32 SCENE_KEEPS_CONTACT_POINTS = 0x10;
 constexpr u32 NX_SF_POINT_CONTACT_FORCE = 0x80;
 constexpr u32 NX_SF_DISABLE_RESPONSE = 0x1000;
 constexpr u32 NX_AF_DISABLE_RESPONSE = 0x2;
@@ -333,7 +332,7 @@ void ContactPair::CreateLowLevelContact(ContactPart& part)
     desc.maxContacts = MAX_CONTACTS_PER_PART;
     desc.needsStream = (Flags & PAIR_NEEDS_STREAM) != 0;
     desc.reportsForces = (Flags & (PAIR_SUMS_FORCES | PAIR_POINT_FORCES)) != 0;
-    desc.adjustsPoints = (Flags & (PAIR_ADJUSTS_POINTS | PAIR_MODIFIED_BY_GAME)) || (part.Flags & PART_ADJUSTED_FOR_CLOTH) ||
+    desc.adjustsPoints = (Flags & (PAIR_ADJUSTS_POINTS | PAIR_MODIFIED_BY_GAME)) || (part.Flags & PART_WAITS_FOR_PAGE) ||
                          UsesPenetrationMap(*a) || UsesPenetrationMap(*b);
     desc.noResponse = (Flags & PAIR_NO_RESPONSE) || (part.Flags & PART_NO_RESPONSE);
     desc.skinWidth = a->SkinWidth + b->SkinWidth;
@@ -515,26 +514,26 @@ void ContactPair::Refilter()
 }
 
 // 829c3050
-void ContactPair::SetAdjustedForCloth(const ShapeSim* shape, bool adjusted)
+void ContactPair::SetWaitingForPages(const ShapeSim* shape, bool waits)
 {
     for (u32 i = 0; i < PartCount; ++i)
     {
         ContactPart& part = Parts[i];
         if (part.Shapes[0] != shape && part.Shapes[1] != shape)
             continue;
-        if (adjusted == ((part.Flags & PART_ADJUSTED_FOR_CLOTH) != 0))
+        if (waits == ((part.Flags & PART_WAITS_FOR_PAGE) != 0))
             continue;
-        SetFlag(part.Flags, PART_ADJUSTED_FOR_CLOTH, adjusted);
+        SetFlag(part.Flags, PART_WAITS_FOR_PAGE, waits);
         ReleaseLowLevelContact(part);
         CreateLowLevelContact(part);
     }
 }
 
 // 829bfa78
-bool ContactPair::IsAdjustedForCloth(const ShapeSim* shape) const
+bool ContactPair::IsWaitingForPages(const ShapeSim* shape) const
 {
     for (u32 i = 0; i < PartCount; ++i)
         if (Parts[i].Shapes[0] == shape || Parts[i].Shapes[1] == shape)
-            return Parts[i].Flags & PART_ADJUSTED_FOR_CLOTH;
+            return Parts[i].Flags & PART_WAITS_FOR_PAGE;
     return false;
 }

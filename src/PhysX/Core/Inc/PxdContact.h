@@ -22,6 +22,9 @@ struct PxdContactDesc
     u32 noResponse = 0;                                 // 34
 };
 
+// both take the instance of a mesh page.
+u32 PxdContactAddPage(PxdHandle contact, PxdHandle page);
+u32 PxdContactRemovePage(PxdHandle contact, PxdHandle page);
 PxdHandle PxdContactCreate(PxdHandle context, const PxdContactDesc& desc);      // 829efa20
 void PxdContactRelease(PxdHandle contact);              // 829efaf8
 void PxdContactWakeUp(PxdHandle contact);               // 829efb98

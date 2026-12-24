@@ -9,6 +9,7 @@
 #include "Decomp.h"
 #include "UnCanvas.h"
 #include "UnFile.h"
+#include "UnInit.h"
 #include "UnParticleRender.h"
 #include "UnPaths.h"
 #include "UnRenderingThread.h"
@@ -31,13 +32,14 @@ extern INT GScreenshotRect[4];             // 82c0c948
 
 UBOOL GAreScreenUpdatesEnabled = 1;                  // 82bb700c
 static INT GNumberOfNextTiledScreenshot = -1;        // 82bb7010
-static void* GDrawingViewport;                       // 82bfa514
+static FRHIViewport* GDrawingViewport;               // 82bfa514
+static TArray<FRHIViewport*> GViewports;             // 82c0cc50
 
 // 824a5170: copies the back buffer to the front and shows it. a frame of a cinematic waits longer for the screen.
-static void RHIPresent(UBOOL bLockToVsync) { NOT_PORTED(0x824a5170); }
+void RHIPresent(UBOOL bLockToVsync) { NOT_PORTED(0x824a5170); }
 
 // 824873d8, 824876d0: the targets that wait for their update get it first
-static void RHIBeginDrawingViewport(void* viewport)
+static void RHIBeginDrawingViewport(FRHIViewport* viewport)
 {
     GDrawingViewport = viewport;
     FTextureRenderTargetResource::UpdateWaiting();
@@ -64,6 +66,68 @@ static void RHIEndDrawingViewport(UBOOL bPresent, UBOOL bLockToVsync)
     ReleasePendingResources();
     if (bPresent)
         RHIPresent(bLockToVsync);
+}
+
+// 824872e0: the window is not used, the console has one screen
+FRHIViewport::FRHIViewport(DWORD sizeX, DWORD sizeY, UBOOL bIsFullscreen) : SizeX(sizeX), SizeY(sizeY), bIsFullscreen(bIsFullscreen)
+{
+    GViewports.AddItem(this);
+}
+// 82487220
+FRHIViewport::~FRHIViewport()
+{
+    if (const INT index = GViewports.FindItem(this); index != -1)
+        GViewports.Remove(index);
+}
+
+// 824a34e8
+FViewport::FViewport(FViewportClient* client) : ViewportClient(client), bRequiresHitProxyStorage(client->RequiresHitProxyStorage()) {}
+
+// 824a42e8
+void FViewport::UpdateViewportRHI(UBOOL bDestroyed, DWORD newSizeX, DWORD newSizeY, UBOOL bNewIsFullscreen)
+{
+    // nothing may still use the old screen
+    GFlushStreaming();
+    FlushRenderingCommands();
+    SizeX = newSizeX;
+    SizeY = newSizeY;
+    bIsFullscreen = bNewIsFullscreen;
+    if (bInitialized)
+        Release();
+    if (bDestroyed) {
+        ViewportRHI = nullptr;
+    } else {
+        if (!ViewportRHI) {
+            ViewportRHI = new FRHIViewport(SizeX, SizeY, bIsFullscreen);
+        } else {
+            ViewportRHI->SizeX = SizeX;
+            ViewportRHI->SizeY = SizeY;
+            ViewportRHI->bIsFullscreen = bIsFullscreen;
+        }
+        Init();
+    }
+    constexpr DWORD CALLBACK_ViewportResized = 0x29;
+    GCallbackEvent->Send(CALLBACK_ViewportResized, this, 0);
+}
+
+// 824a4680
+void FViewport::InitRHI()
+{
+    RenderTargetSurfaceRHI = FSurfaceRHIRef();
+    RenderTargetSurfaceRHI.Surface = GBackBufferSurface;
+    if (bRequiresHitProxyStorage) {
+        HitProxyMap.SizeX = SizeX;
+        HitProxyMap.SizeY = SizeY;
+        constexpr DWORD surfaceFlags = 3;
+        HitProxyMap.RenderTargetSurfaceRHI = RHICreateTargetableSurface(SizeX, SizeY, PF_A8R8G8B8, FTexture2DRHIRef(), surfaceFlags, TEXT("HitProxyColor"));
+    }
+}
+
+// 824a4728
+void FViewport::ReleaseRHI()
+{
+    HitProxyMap.RenderTargetSurfaceRHI = FSurfaceRHIRef();
+    RenderTargetSurfaceRHI = FSurfaceRHIRef();
 }
 
 namespace {

@@ -8,6 +8,7 @@
 #include "UnAsyncIO.h"
 #include "UnCompression.h"
 #include "UnRenderingThread.h"
+#include "UnSceneRenderTargets.h"
 
 FTexture* GBlackTexture;
 FTextureLinkedListMirror* GStreamableTextures;
@@ -254,7 +255,15 @@ void FTextureRenderTarget2DResource::ReleaseDynamicRHI()
     RenderTargetSurfaceRHI = FSurfaceRHIRef();
     RemoveFromUpdateList();
 }
-void FTextureRenderTarget2DResource::UpdateResource() { NOT_DECOMPILED(0x82542dc8); }
+// green shows where nothing has been drawn yet
+static const FLinearColor RenderTargetClearColor = {0.f, 1.f, 0.f, 1.f};
+void FTextureRenderTarget2DResource::UpdateResource()
+{
+    RHISetRenderTargets(GDirect3DDevice, RenderTargetSurfaceRHI, FSurfaceRHIRef());
+    RHISetViewport(0, 0, Owner->SizeX, Owner->SizeY);
+    RHIClear(GDirect3DDevice, 1, RenderTargetClearColor, 0, 0.f, 0, 0);
+    RHICopyToResolveTarget(RenderTargetSurfaceRHI, 1, FResolveParams());
+}
 
 void FTextureRenderTargetCubeResource::InitDynamicRHI()
 {
@@ -265,9 +274,19 @@ void FTextureRenderTargetCubeResource::ReleaseDynamicRHI()
 {
     ReleaseRHI();
     for (auto& surface : CubeFaceSurfacesRHI)
-        surface = nullptr;
+        surface = FSurfaceRHIRef();
     TextureCubeRHI = nullptr;
     RenderTargetSurfaceRHI = FSurfaceRHIRef();
     RemoveFromUpdateList();
 }
-void FTextureRenderTargetCubeResource::UpdateResource() { NOT_DECOMPILED(0x82543600); }
+void FTextureRenderTargetCubeResource::UpdateResource()
+{
+    for (DWORD face = 0; face < 6; face++) {
+        RHISetRenderTargets(GDirect3DDevice, CubeFaceSurfacesRHI[face], FSurfaceRHIRef());
+        RHISetViewport(0, 0, Owner->SizeX, Owner->SizeX);
+        RHIClear(GDirect3DDevice, 1, RenderTargetClearColor, 0, 0.f, 0, 0);
+        FResolveParams params;
+        params.CubeFace = face;
+        RHICopyToResolveTarget(CubeFaceSurfacesRHI[face], 1, params);
+    }
+}

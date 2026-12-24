@@ -277,10 +277,10 @@ public:
         return GetCore()->GetTriangle(world, edge, flags, index, worldTranslation, worldRotation);
     }
     // 8299c568
-    bool overlapAABBTriangles(const NxBounds3& bounds, u32 flags, NxUserEntityReport<NxU32>* callback) const
+    bool overlapAABBTriangles(const NxBounds3& bounds, u32 flags, NxU32& count, const NxU32*& triangles) const
     {
         const NxBounds3 copy = bounds;
-        return GetCore()->OverlapAABBTriangles(copy, flags, callback);
+        return GetCore()->OverlapAABBTriangles(copy, flags, count, triangles);
     }
     bool mapPageInstance(u32 page) { return GetCore()->MapPageInstance(page); }             // 8299d460
     void unmapPageInstance(u32 page);
@@ -307,10 +307,10 @@ public:
     {
         return GetCore()->GetTriangle(world, edge, flags, index, worldTranslation, worldRotation);
     }
-    bool overlapAABBTriangles(const NxBounds3& bounds, u32 flags, NxUserEntityReport<NxU32>* callback) const
+    bool overlapAABBTriangles(const NxBounds3& bounds, u32 flags, NxU32& count, const NxU32*& triangles) const
     {
         const NxBounds3 copy = bounds;
-        return GetCore()->OverlapAABBTriangles(copy, flags, callback);
+        return GetCore()->OverlapAABBTriangles(copy, flags, count, triangles);
     }
     // 8299bd20
     bool isShapePointOnHeightField(NxReal x, NxReal z) const { return GetCore()->IsShapePointOnHeightField(x, z); }

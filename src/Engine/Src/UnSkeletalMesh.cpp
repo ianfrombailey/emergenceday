@@ -1,5 +1,7 @@
 #include "UnSkeletalMesh.h"
+#include "UnCountMem.h"
 #include "UnLinker.h"
+#include "UnVertexFactory.h"
 
 IMPLEMENT_CLASS(UShadowMap1D)
 
@@ -58,6 +60,35 @@ static FArchive& operator<<(FArchive& ar, FSkelMeshChunk& c) // 82477910
     return ar;
 }
 
+void FStaticLODModel::BuildVertexBuffer()
+{
+    TArray<FSoftSkinVertex>& vertices = VertexBufferGPUSkin.Vertices;
+    if (vertices.Num() != NumVertices) {
+        vertices.Empty();
+        vertices.AddZeroed(NumVertices);
+    }
+    FSoftSkinVertex* out = vertices.GetData();
+    for (INT c = 0; c < Chunks.Num(); c++) {
+        const FSkelMeshChunk& chunk = Chunks(c);
+        for (INT i = 0; i < chunk.RigidVertices.Num(); i++, out++) {
+            const FRigidSkinVertex& in = chunk.RigidVertices(i);
+            out->Position = in.Position;
+            for (INT k = 0; k < 3; k++)
+                out->Tangents[k] = in.Tangents[k];
+            out->TexCoord = in.TexCoord;
+            out->InfluenceBones[0] = in.Bone;
+            out->InfluenceWeights[0] = 255;
+        }
+        for (INT i = 0; i < chunk.SoftVertices.Num(); i++)
+            *out++ = chunk.SoftVertices(i);
+    }
+}
+void FSkeletalMeshVertexBuffer::InitRHI()
+{
+    if (const DWORD size = Vertices.Num() * sizeof(FSoftSkinVertex))
+        VertexBufferRHI = RHICreateVertexBuffer(size, Vertices.GetData());
+}
+
 void FStaticLODModel::Serialize(FArchive& ar, UObject* owner)
 {
     ar << Sections << IndexBuffer.Indices;
@@ -71,7 +102,7 @@ void FStaticLODModel::Serialize(FArchive& ar, UObject* owner)
     else
         RawPointIndices.Serialize(ar, owner);
     if (ar.ArVer < 0x14d && ar.ArIsLoading)
-        NOT_DECOMPILED(0x824733b0); // makes the vertex buffer of older files
+        BuildVertexBuffer();
     else
         ar << VertexBufferGPUSkin.Vertices; // 8257f510
 }
@@ -132,6 +163,56 @@ void USkeletalMesh::BeginDestroy()
 {
     Super::BeginDestroy();
     ReleaseResources();
+}
+
+INT USkeletalMesh::GetResourceSize() { return static_cast<INT>(FArchiveCountMem(this).GetNum()); }
+
+void USkeletalMesh::PreEditChange(UProperty* property)
+{
+    Super::PreEditChange(property);
+    ReleaseResources();
+    WaitForFence(ReleaseResourcesFence);
+}
+void USkeletalMesh::PostEditChange(UProperty* property)
+{
+    TIndirectArray<FStaticLODModel>& models = ::LODModels(this);
+    for (INT i = 0; i < models.Num(); i++)
+        models(i).BuildVertexBuffer();
+    InitResources();
+    Super::PostEditChange(property);
+}
+
+TArray<void*> GPendingKillClothMeshes;
+void USkeletalMesh::ClearClothMeshCache()
+{
+    for (INT i = 0; i < ClothMesh.Num(); i++)
+        GPendingKillClothMeshes.AddItem(ClothMesh(i));
+    ClothMesh.Empty();
+    ClothMeshScale.Empty();
+}
+void USkeletalMesh::FinishDestroy()
+{
+    ClearClothMeshCache();
+    Super::FinishDestroy();
+}
+
+// the device has its own copy of the vertices
+void USkeletalMesh::StripData()
+{
+    TIndirectArray<FStaticLODModel>& models = ::LODModels(this);
+    for (INT i = 0; i < models.Num(); i++)
+        for (INT c = 0; c < models(i).Chunks.Num(); c++) {
+            models(i).Chunks(c).RigidVertices.Empty();
+            models(i).Chunks(c).SoftVertices.Empty();
+        }
+}
+FString USkeletalMesh::GetDesc()
+{
+    const FStaticLODModel& model = ::LODModels(this)(0);
+    INT triangles = 0;
+    for (INT i = 0; i < model.Sections.Num(); i++)
+        triangles += model.Sections(i).NumTriangles;
+    return Printf(TEXT("%d Triangles, %d Bones"), triangles, RefSkeleton.Num());
 }
 
 static FArchive& operator<<(FArchive& ar, FMorphTargetVertex& v) { return ar << v.PositionDelta << v.TangentZDelta << v.SourceIdx; } // in 825b1808

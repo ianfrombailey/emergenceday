@@ -193,6 +193,14 @@ public:
         link->Next = FreeList;
         FreeList = link;
     }
+    // 82a72098. every element is free again and they are handed out by rising address. nothing is destructed.
+    void Reset()
+    {
+        static_assert(std::is_trivially_destructible_v<T>);
+        FreeList = nullptr;
+        for (u32 i = Slabs.GetSize(); i-- != 0;)
+            LinkSlab(Slabs[i]);
+    }
 
 private:
     struct Link
@@ -211,6 +219,10 @@ private:
     {
         char* slab = static_cast<char*>(PXC_ALLOC(PerSlab * sizeof(T)));
         Slabs.Insert(slab, nullptr);
+        LinkSlab(slab);
+    }
+    void LinkSlab(char* slab)
+    {
         for (u32 i = PerSlab; i-- != 0;)
         {
             Link* link = reinterpret_cast<Link*>(slab + i * sizeof(T));

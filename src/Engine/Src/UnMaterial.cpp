@@ -297,7 +297,6 @@ void FMaterial::CacheShaders()
     CompileErrors.Empty();
     Compile(2, ShaderMap, 0);
 }
-UBOOL FMaterial::Compile(DWORD platform, TRefCountPtr<FMaterialShaderMap>& shaderMap, UBOOL bForce) { NOT_DECOMPILED(0x82504678); }
 
 FString FMaterialResource::GetFriendlyName() const { return Material ? Material->GetName() : FString(TEXT("None")); }
 

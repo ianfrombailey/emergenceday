@@ -334,6 +334,7 @@ FLOAT UWarAnim_BlendBySpeed::CalcSpeed()
 // 8219bb68, 8219bb88 and 8219bba8
 FLOAT UWarAnim_BlendBySpeed::GetSliderPosition(INT sliderIndex, INT valueIndex) { return Speed / Constraints(Constraints.Num() - 1); }
 void UWarAnim_BlendBySpeed::HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) { Speed = Constraints(Constraints.Num() - 1) * newValue; }
+// 8219bba8
 FString UWarAnim_BlendBySpeed::GetSliderDrawValue(INT sliderIndex) { return Printf(TEXT("%3.2f"), Speed); }
 
 // 8219b980

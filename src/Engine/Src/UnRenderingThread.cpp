@@ -1,0 +1,76 @@
+// the thread that draws. it takes its commands from the ring buffer.
+#include "UnRenderingThread.h"
+
+#include <thread>
+
+#include "UnInit.h"
+#include "UnMisc.h"
+#include "UnTickable.h"
+
+extern std::thread* GRenderingThread;
+extern UBOOL GIsRenderingSuspended;
+static UBOOL GHasReleasedThreadOwnership; // 82bfaa1c
+
+// the host's device belongs to no thread, only the state is kept
+void AcquireThreadOwnership() { GHasReleasedThreadOwnership = 0; }
+void ReleaseThreadOwnership() { GHasReleasedThreadOwnership = 1; }
+
+// 82444db0: movies go on while the game does not draw
+static void TickRenderingTickables()
+{
+    static DOUBLE lastTickTime = appSeconds();
+    const DOUBLE time = appSeconds();
+    const FLOAT deltaTime = static_cast<FLOAT>(time - lastTickTime);
+    INT ticked = 0;
+    for (INT i = 0; i < FTickableOnRenderThread::Objects.Num(); i++) {
+        FTickableOnRenderThread* const object = FTickableOnRenderThread::Objects(i);
+        if (!object->IsTickable())
+            continue;
+        if (GIsRenderingSuspended)
+            AcquireThreadOwnership();
+        object->Tick(deltaTime);
+        ticked++;
+    }
+    lastTickTime = time;
+    if (!ticked && GIsRenderingSuspended)
+        ReleaseThreadOwnership();
+}
+
+// 82444ef0
+static void RenderingThreadMain()
+{
+    while (GIsThreadedRendering) {
+        while (FRenderCommand* const command = GRenderCommandBuffer.BeginRead()) {
+            const INT size = command->Execute();
+            command->~FRenderCommand();
+            GRenderCommandBuffer.FinishRead(size);
+        }
+        // the console shows its message for a disc that can not be read here
+        if (GIsCriticalError)
+            return;
+        appSleep(0);
+        TickRenderingTickables();
+    }
+}
+
+void StartRenderingThread()
+{
+    GIsThreadedRendering = 1;
+    GRenderingThread = new std::thread(RenderingThreadMain);
+}
+
+void StopRenderingThread()
+{
+    if (!GIsThreadedRendering)
+        return;
+    FPendingCleanupObjects* const pending = GPendingCleanupObjects;
+    GPendingCleanupObjects = nullptr;
+    INT fence = 0;
+    BeginFence(fence);
+    WaitForFence(fence);
+    GIsThreadedRendering = 0;
+    GRenderingThread->join();
+    delete GRenderingThread;
+    GRenderingThread = nullptr;
+    delete pending;
+}

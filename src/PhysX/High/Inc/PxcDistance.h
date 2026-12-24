@@ -14,3 +14,10 @@ float PxcDistanceSegmentBoxSquared(const PxcVec3& start, const PxcVec3& end, con
 s32 PxcRayBounds(const PxcVec3& min, const PxcVec3& max, const PxcVec3& origin, const PxcVec3& direction, float& enter, float& leave);
 // moves the edge along direction until it meets the segment. point is where they meet, on the edge as it is now.
 bool PxcSweepEdgeSegment(const PxcVec3& edge0, const PxcVec3& edge1, const PxcVec3& direction, const PxcVec3& start, const PxcVec3& end, float& t, PxcVec3& point);
+
+// the closest point is a + edge0 * u + edge1 * v.
+float PxcDistancePointTriangleSquared(const PxcVec3& point, const PxcVec3& a, const PxcVec3& edge0, const PxcVec3& edge1, float* u, float* v);
+// squared distance of the segment origin + direction * s to a triangle.
+float PxcDistanceSegmentTriangleSquared(const PxcVec3& origin, const PxcVec3& direction, const PxcVec3& a, const PxcVec3& edge0, const PxcVec3& edge1, float* s, float* u, float* v);
+// where a ray meets a triangle. cull ignores the back side.
+bool PxcRayTriangle(const PxcVec3& origin, const PxcVec3& direction, const PxcVec3& a, const PxcVec3& b, const PxcVec3& c, float& t, float& u, float& v, bool cull);

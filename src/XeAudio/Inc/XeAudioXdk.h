@@ -1,0 +1,157 @@
+// the sound calls of the console: xaudio's voices with their effects, and the math that places a sound. a port puts its own layer here.
+#pragma once
+
+#include "Decomp.h"
+
+namespace Xdk
+{
+struct XAudioVoice;
+
+constexpr u32 XAudioMaxStreams = 6;
+constexpr u32 XAudioSampleTypeXma = 4;
+constexpr u32 XAudioLoopForever = ~0u;
+
+struct XAudioStreamFormat {
+    u32 SampleRate;
+    u8 ChannelCount;
+};
+struct XAudioSourceFormat {
+    u32 SampleType;
+    u8 StreamCount;
+    XAudioStreamFormat Streams[XAudioMaxStreams]; // 0x08
+};
+struct XAudioLoopRegion {
+    u32 Start, End;
+    u8 StartSubframe, EndSubframe;
+};
+struct XAudioPacket { // 0x58 bytes
+    void* Data;
+    u32 Size;
+    u32 LoopCount;
+    XAudioLoopRegion Loops[XAudioMaxStreams]; // 0x0c
+    uintptr_t Context;                        // 0x54
+};
+
+// one connection of a voice to the next
+struct XAudioChannelMapEntry {
+    u8 Input, Output;
+    float Volume;
+};
+struct XAudioVoiceOutput {
+    XAudioVoice* Voice; // null is the speakers
+    u8 EntryCount;
+    const XAudioChannelMapEntry* Entries;
+};
+struct XAudioEffect {
+    u8 Id;
+    const void* Context;
+};
+constexpr u8 XAudioEffectReverb = 3; // the console's own
+
+struct XAudioSourceVoiceInit {
+    XAudioSourceFormat Format;
+    bool bIsMusic;            // 0x38
+    u8 MaxOutputCount;        // 0x39
+    u8 MaxChannelMapEntries;  // 0x3a
+    u8 MaxPacketCount;        // 0x3b
+    float MaxPitchRatio;      // 0x3c
+    u8 OutputCount;           // 0x48
+    const XAudioVoiceOutput* Outputs;
+};
+struct XAudioSubmixVoiceInit {
+    u8 InputChannelCount;     // 0x01
+    u8 MaxOutputCount;        // 0x08
+    u8 MaxChannelMapEntries;  // 0x09
+    u8 ProcessingStage;       // 0x0a, voices of a later stage take the output of the earlier ones
+    XAudioEffect Effect;      // 0x0c
+    u8 OutputCount;           // 0x10
+    const XAudioVoiceOutput* Outputs;
+};
+
+enum XAudioVoiceState : u32 {
+    XAudioVoicePlaying = 0x01,
+    XAudioVoiceStarved = 0x04,
+    XAudioVoiceFlushed = 0x10,
+    XAudioVoiceNeedsPacket = 0x20,
+    XAudioVoicePacketsFull = 0x40,
+};
+
+// the volume of a connection, by its place in the channel map
+struct XAudioEntryVolume {
+    u8 Entry;
+    float Volume;
+};
+
+enum class XAudioParameterType : u8 { Float = 1, Data = 3 };
+struct XAudioParameterData {
+    const void* Data;
+    u32 Size;
+};
+
+// the samples of a frame, one channel after the other
+struct XAudioFrame {
+    static constexpr u32 SamplesPerChannel = 256;
+    u8 ChannelCount; // 0x15
+    float* Samples;  // 0x1c
+};
+
+// an effect that the game brings along
+class XAudioCustomEffect {
+public:
+    virtual ~XAudioCustomEffect() = default;
+    virtual void AddRef() = 0;                                                           // 0x00
+    virtual void Release() = 0;                                                          // 0x04
+    virtual s32 GetInfo(u8& maxInstances, u8& flags) = 0;                                // 0x08
+    virtual s32 GetParameter(u8 id, XAudioParameterType type, void* value) = 0;          // 0x0c
+    virtual s32 SetParameter(u8 id, XAudioParameterType type, const void* value) = 0;    // 0x10
+    virtual s32 GetContext(void*& context) = 0;                                          // 0x14
+    virtual s32 Process(XAudioFrame* input, XAudioFrame* output) = 0;                    // 0x18
+};
+struct XAudioEffectRegistration {
+    u8 Id; // set by the call
+    s32 (*QuerySize)(const void* context, u32& size);
+    s32 (*Create)(const void* context, void* memory, XAudioCustomEffect*& effect);
+};
+
+s32 XAudioRegisterEffects(XAudioEffectRegistration* effects, u32 count); // slot 0x1c of the engine
+s32 XAudioUnregisterEffects(const u8* ids, u32 count);                   // slot 0x20 of the engine
+void XAudioShutDown();                                                   // 825e9008
+s32 XAudioCreateSourceVoice(const XAudioSourceVoiceInit& init, XAudioVoice*& voice); // 825eb138
+s32 XAudioCreateSubmixVoice(const XAudioSubmixVoiceInit& init, XAudioVoice*& voice); // 825e90e8
+void XAudioReleaseVoice(XAudioVoice* voice);                             // 825e88b0
+s32 XAudioSubmitPacket(XAudioVoice* voice, const XAudioPacket& packet);  // slot 0x1c of the packet interface
+s32 XAudioStartVoice(XAudioVoice* voice);                                // 825eb660
+s32 XAudioStopVoice(XAudioVoice* voice);                                 // slot 0x3c
+s32 XAudioGetVoiceState(XAudioVoice* voice, u32& state);                 // slot 0x30
+s32 XAudioSetPitch(XAudioVoice* voice, float octaves);                   // 825e8e78
+s32 XAudioSetOutputVolumes(XAudioVoice* voice, const XAudioEntryVolume* volumes, u8 count); // slot 0x28, of the first output
+s32 XAudioSetEffectParameter(XAudioVoice* voice, u8 effect, u8 id, XAudioParameterType type, const void* value); // 825e8918
+
+struct X3DVector {
+    float X, Y, Z;
+};
+struct X3DCurvePoint {
+    float Distance, Setting;
+};
+struct X3DListener {
+    X3DVector OrientFront, OrientTop, Position, Velocity;
+};
+struct X3DEmitter {
+    X3DVector OrientFront, OrientTop, Position, Velocity;
+    u32 ChannelCount;
+    const X3DCurvePoint* VolumeCurve;
+    u32 VolumePointCount;
+    const X3DCurvePoint* ReverbCurve;
+    u32 ReverbPointCount;
+};
+struct X3DResult {
+    float Matrix[6]; // left, right, center, low, back left, back right
+    float ReverbLevel;
+};
+// 8260f0a8, for six speakers
+void X3DAudioCalculate(const X3DListener& listener, const X3DEmitter& emitter, X3DResult& result);
+
+// 828d0190, 828d0268: the music of the player stops, or may play again
+void OverrideUserMusic();
+void RestoreUserMusic();
+}  // namespace Xdk

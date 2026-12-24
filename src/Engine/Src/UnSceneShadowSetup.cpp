@@ -22,24 +22,6 @@ FProjectedShadowInfo::FProjectedShadowInfo(const FLightSceneInfo* light, const F
     GetViewFrustumBounds(ReceiverFrustum, ReceiverMatrix, 1);
 }
 
-// 824cba18
-static FBoxSphereBounds UnionBounds(const FBoxSphereBounds& a, const FBoxSphereBounds& b)
-{
-    FBox box;
-    box.Min = MakeVector(std::min(a.Origin.X - a.BoxExtent.X, b.Origin.X - b.BoxExtent.X), std::min(a.Origin.Y - a.BoxExtent.Y, b.Origin.Y - b.BoxExtent.Y),
-                         std::min(a.Origin.Z - a.BoxExtent.Z, b.Origin.Z - b.BoxExtent.Z));
-    box.Max = MakeVector(std::max(a.Origin.X + a.BoxExtent.X, b.Origin.X + b.BoxExtent.X), std::max(a.Origin.Y + a.BoxExtent.Y, b.Origin.Y + b.BoxExtent.Y),
-                         std::max(a.Origin.Z + a.BoxExtent.Z, b.Origin.Z + b.BoxExtent.Z));
-    box.IsValid = 1;
-    FBoxSphereBounds result = BoxBounds(box);
-    const auto reach = [&result](const FBoxSphereBounds& part) {
-        const FVector offset = part.Origin - result.Origin;
-        return part.SphereRadius + std::sqrt(offset.X * offset.X + offset.Z * offset.Z + offset.Y * offset.Y);
-    };
-    result.SphereRadius = std::min(result.SphereRadius, std::max(reach(a), reach(b)));
-    return result;
-}
-
 static UBOOL IsVisibleInAnyView(const TArray<FViewInfo>& views, const FPrimitiveSceneInfo* primitive)
 {
     for (INT i = 0; i < views.Num(); i++)

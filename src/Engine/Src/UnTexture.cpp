@@ -99,6 +99,10 @@ static void SerializeMapTexture(UTexture2D* texture, FArchive& ar)
 }
 void ULightMapTexture2D::Serialize(FArchive& ar) { SerializeMapTexture(this, ar); }
 void UShadowMapTexture2D::Serialize(FArchive& ar) { SerializeMapTexture(this, ar); }
+// 82528ca8
+FString ULightMapTexture2D::GetDesc() { return Printf(TEXT("Lightmap: %dx%d [%s]"), SizeX, SizeY, GPixelFormats[Format].Name); }
+// 82538918
+FString UShadowMapTexture2D::GetDesc() { return Printf(TEXT("Shadowmap: %dx%d [%s]"), SizeX, SizeY, GPixelFormats[Format].Name); }
 
 // 82542158
 void UTextureMovie::Serialize(FArchive& ar)
@@ -690,6 +694,15 @@ FString UTextureMovie::GetDesc()
 {
     return Printf(TEXT("%dx%d [%s], %.1f sec"), SizeX, SizeY, GPixelFormats[Format].Name, static_cast<DOUBLE>(Decoder->GetDuration()));
 }
+// 82541fa0
+void UTextureMovie::Tick(FLOAT deltaTime)
+{
+    if (Paused || Stopped || GWorld->IsPaused())
+        return;
+    TimeIntoMovie += deltaTime;
+    TimeSinceLastFrame += deltaTime;
+}
+
 void UTextureMovie::Play() { Paused = Stopped = 0; }
 void UTextureMovie::Pause() { Paused = 1; }
 void UTextureMovie::Stop()

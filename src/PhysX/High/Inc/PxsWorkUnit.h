@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PxcContact.h"
+#include "PxcContactCache.h"
 #include "PxsSolverRow.h"
 
 // context << 26 | type << 20 | index.
@@ -41,7 +42,7 @@ struct PxsThreadContext
     void GetPairPoses(const PxsAtom& atomA, const PxsAtom& atomB, const PxcCachedPose*& poseA, const PxcCachedPose*& poseB);
 
     PxcSListEntry Entry;              // 0
-    PxcContactCache* Cache = nullptr; // 10, not written yet
+    PxcContactCache Cache;            // 10
     PxcCachedPose ScratchPose;        // 450
     u8 InContactTest = 0;             // 4cc
     PxcCache Poses;                   // 4d0

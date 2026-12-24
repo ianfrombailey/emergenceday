@@ -72,6 +72,8 @@ FMatrix MakeScaleRotationTranslationMatrix(const FVector& scale, const FRotator&
 
 // 823f69a8 and 822e8290
 FBoxSphereBounds BoxBounds(const FBox& box);
+// around both, the sphere is the smaller of the two that fit
+FBoxSphereBounds UnionBounds(const FBoxSphereBounds& a, const FBoxSphereBounds& b);
 FBoxSphereBounds TransformBounds(const FBoxSphereBounds& bounds, const FMatrix& m);
 // the scale of a component with the one of its actor
 FVector TotalScale(const UPrimitiveComponent* component);

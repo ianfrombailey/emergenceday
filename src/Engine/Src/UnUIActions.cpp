@@ -924,3 +924,13 @@ void UUIEvent_MetaObject::Send(DWORD type)
     if (type == 40)
         RebuildOutputLinks();
 }
+
+// 82338a90
+void UUIStateSequence::PreSave()
+{
+    for (INT i = 0; i < SequenceObjects.Num(); i++)
+        if (UUIEvent_MetaObject* const keys = Cast<UUIEvent_MetaObject>(SequenceObjects(i))) {
+            keys->SaveInputActions();
+            return;
+        }
+}

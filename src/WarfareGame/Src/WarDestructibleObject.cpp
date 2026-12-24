@@ -417,3 +417,19 @@ void AWarDestructibleObject::DamageSubObject(INT objIdx, INT damage, AController
             return;
     SendEvent(this, FName(TEXT("TriggerDestroyedEvent")), &eventInstigator);
 }
+
+// 821f53c8
+void AWarDestructibleObject::ResetHealths()
+{
+    SubObjectHealths.Empty();
+    for (INT i = 0; i < SubObjects.Num(); i++)
+        SubObjectHealths.AddItem(SubObjects(i).DefaultHealth);
+}
+
+// 821f55e8
+void AWarDestructibleObject::PostEditChange(UProperty* property)
+{
+    SetupComponents();
+    ResetHealths();
+    Super::PostEditChange(property);
+}

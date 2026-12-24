@@ -1,6 +1,7 @@
 #include "PxsContext.h"
 
 // 82a652a8, without the contact cache.
+// 82a652a8
 PxsThreadContext::PxsThreadContext() : ScratchPose(), Poses(0x400)
 {
 }
@@ -63,7 +64,7 @@ void PxsThreadContext::GetPairPoses(const PxsAtom& atomA, const PxsAtom& atomB, 
 // the first half of 82a815e0 and 82a84d88.
 bool PxsWorkUnit::RunTest(PxcContactMethod method, PxsThreadContext& thread, PxcPairCache* pairCache, const PxcCachedPose*& poseA, const PxcCachedPose*& poseB)
 {
-    const PxcContactParams params = {thread.Cache, pairCache};
+    const PxcContactParams params = {&thread.Cache, pairCache};
     thread.GetPairPoses(*AtomA, *AtomB, poseA, poseB);
     const PxcGeometry geometryA = AtomA->GetShape()->GetGeometry();
     const PxcGeometry geometryB = AtomB->GetShape()->GetGeometry();

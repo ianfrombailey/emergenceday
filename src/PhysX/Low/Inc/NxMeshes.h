@@ -59,7 +59,7 @@ public:
     virtual bool getPMapData(NxPMap& pmap) const = 0;                                   // 2c
     virtual u32 getPMapDensity() const = 0;                                             // 30
     virtual bool load(const NxStream& stream) = 0;                                      // 34
-    virtual u32 getReferenceCount() const = 0;                                          // 38
+    virtual u16 getTriangleMaterial(u32 triangle) const = 0;                            // 38
 
 protected:
     ~NxTriangleMesh() = default;
@@ -79,7 +79,7 @@ public:
     virtual NxReal getThickness() const = 0;                            // 20
     virtual NxReal getConvexEdgeThreshold() const = 0;                  // 24
     virtual u32 getFlags() const = 0;                                   // 28
-    virtual NxReal getHeight(NxReal x, NxReal z) const = 0;             // 2c
+    virtual const void* getCells() const = 0;                           // 2c
 
 protected:
     ~NxHeightField() = default;

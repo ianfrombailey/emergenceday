@@ -83,7 +83,8 @@ public:
     virtual PxdAtom* GetAtom(PxdHandle handle) = 0;                                         // 28
     virtual PxdBroadPhaseEntity* GetEntity(PxdHandle handle) = 0;                           // 2c
     virtual PxdOverlapSource* GetOverlapSource() = 0;                                       // 48
-    virtual void UpdateBroadPhase() = 0;                                                    // 58
+    // starts the update and gives the handle of its task.
+    virtual PxdHandle UpdateBroadPhase() = 0;                                               // 58
 
 protected:
     ~PxdContextObject() = default;
@@ -98,7 +99,7 @@ PxdContextObject* PxdGetContextOf(PxdHandle object);
 PxdHandle PxdBroadPhaseEntityCreate(PxdHandle context, const PxdBroadPhaseEntityDesc& desc);
 void PxdBroadPhaseEntityRelease(PxdHandle entity);
 void PxdBroadPhaseEntitySetVec3(PxdHandle entity, int parameter, const NxVec3& value);
-void PxdBroadPhaseUpdate(PxdHandle context);
+PxdHandle PxdBroadPhaseUpdate(PxdHandle context);
 u32 PxdBroadPhaseGetOverlapCount(PxdHandle context, int list);
 void* PxdBroadPhaseGetOverlaps(PxdHandle context, int list, PxdOverlap* overlaps);
 

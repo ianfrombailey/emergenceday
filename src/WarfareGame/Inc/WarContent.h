@@ -1,20 +1,8 @@
 // saved games and downloads on the storage devices of the console.
 #pragma once
 
-#include "CoreTypes.h"
-
-constexpr DWORD MaxDeviceName = 27;
-
-struct FContentDeviceData {
-    DWORD DeviceId;            // 0x00
-    DWORD DeviceType;          // 0x04
-    QWORD DeviceBytes;         // 0x08
-    QWORD DeviceFreeBytes;     // 0x10
-    TCHAR Name[MaxDeviceName]; // 0x18
-};
-
-DWORD XContentGetDeviceData(DWORD deviceId, FContentDeviceData& data);    // 82611878
-QWORD XContentCalculateSize(QWORD contentSize, DWORD numberOfDirectories); // 82611880
+#include "UnLiveSystem.h"
+#include "WarfareGameClasses.h"
 
 constexpr DWORD CONTENTTYPE_SavedGame = 1;
 constexpr DWORD CONTENT_CreateNew = 0x11;    // each without moving the profile to this console
@@ -37,7 +25,6 @@ DWORD XContentDelete(DWORD user, const FContentData& data);                     
 DWORD XContentGetCreator(DWORD user, const FContentData& data, UBOOL& isCreator);          // 82611860
 DWORD XContentCreateEnumerator(DWORD user, DWORD device, DWORD type, DWORD flags, DWORD count, DWORD& bufferSize, void*& handle); // 82611868
 DWORD XContentEnumerate(void* handle, void* buffer, DWORD bufferSize, DWORD& count);       // 826120b0
-DWORD XUserGetName(DWORD user, char* name, DWORD size);                                    // 82611bd8
 
 // files inside an open package
 UBOOL ContentFileExists(const char* path);
@@ -61,3 +48,10 @@ struct FTitleNetAddress {
 };
 static_assert(sizeof(FTitleNetAddress) == 0x24);
 DWORD XNetGetTitleXnAddr(FTitleNetAddress& address); // 826ba108
+
+class UCheckpointEditCommandlet : public UCommandlet {
+    DECLARE_CLASS(UCheckpointEditCommandlet, UCommandlet, UObject, 0x10000008, "WarfareGame", "Engine")
+
+    void InitializeIntrinsicPropertyValues(); // 821bc0b0
+    INT Main(const FString& params) override; // 821bae30
+};

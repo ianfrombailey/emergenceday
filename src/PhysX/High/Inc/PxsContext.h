@@ -3,6 +3,7 @@
 
 #include "PxcArray.h"
 #include "PxcHeightField.h"
+#include "PxsBroadPhase.h"
 #include "PxsConstraint.h"
 #include "PxsSolver.h"
 #include "PxsTask.h"
@@ -22,6 +23,9 @@ enum PxdHandleType : u32
     PXD_HANDLE_ATOM = 4,
     PXD_HANDLE_CONTACT_MANAGER = 5,
     PXD_HANDLE_VOLUME = 8,
+    PXD_HANDLE_ROW_CONSTRAINT = 9,
+    PXD_HANDLE_JOINT = 10,
+    PXD_HANDLE_POINT_CONSTRAINT = 11,
     PXD_HANDLE_CONTACT = 12,
     PXD_HANDLE_TASK = 14,
 };
@@ -94,6 +98,8 @@ public:
     void SetConvexEdgeThreshold(float threshold);
 
     s32 GetType() const { return Type; }
+    // the axis aligned bounds of the shape at a pose.
+    void ComputeBounds(const PxcTransform& pose, PxcVec3& center, PxcVec3& extents) const;
     PxdHandle GetHandle() const;
     u32 GetIndex() const { return Index; }
     u32 GetStamp() const { return Stamp; }
@@ -140,6 +146,7 @@ public:
     void Release();
     u32 GetIndex() const { return Index; }
     u32 GetStamp() const { return Stamp; }
+    void ComputeBounds(PxcVec3& center, PxcVec3& extents) const;
 
 private:
     void MarkChanged();
@@ -362,11 +369,17 @@ struct PxsIslandContact
     u32 Index;                   // 4
 };
 
-// moves the bodies: finds the islands, solves each and integrates. the pools of the constraints are missing.
+// moves the bodies: finds the islands, solves each and integrates.
 class PxsDynamicsContext
 {
 public:
-    explicit PxsDynamicsContext(PxsContext* context) : Context(context), Bodies(this, 0x80, 0x800), Solver(PxsCreateSolverCore()) {}
+    // 82a6fdd8
+    explicit PxsDynamicsContext(PxsContext* context)
+        : Context(context), Bodies(this, 0x80, 0x800), RowConstraints(this, 0x200, 0x800), PointConstraints(this, 0x200, 0x800),
+          Joints(this, 0x10, 0x800), Solver(PxsCreateSolverCore())
+    {
+    }
+    // 82a6fea8
     ~PxsDynamicsContext() { delete Solver; }
 
     PxsBody* CreateBody(const PxsBodyDesc& desc);
@@ -381,6 +394,16 @@ public:
     void ClearIslands() { Contacts.Clear(); }  // 82a6e4a0
     PxdHandle AddContact(PxsContactManager* manager, u32 index);
     float GetBounceThreshold() const { return BounceThreshold; }
+    float GetInvTimeStep() const { return InvTimeStep; }
+    PxsRowConstraint* CreateConstraint(const PxsRowConstraintDesc& desc);
+    PxsPointConstraint* CreateConstraint(const PxsPointConstraintDesc& desc);
+    PxsJoint* CreateConstraint(const PxsJointDesc& desc);
+    PxsPointConstraint* FindPointConstraint(PxdHandle handle) { return PointConstraints.Find(handle & 0xfffff); }
+    PxsJoint* FindJoint(PxdHandle handle) { return Joints.Find(handle & 0xfffff); }                                // 82a6f3f0
+    void ReleaseConstraint(PxsJoint* joint) { Joints.Put(joint); }                                                 // 82a6f380
+    PxsRowConstraint* FindRowConstraint(PxdHandle handle) { return RowConstraints.Find(handle & 0xfffff); }        // 82a6f168
+    void ReleaseConstraint(PxsRowConstraint* constraint) { RowConstraints.Put(constraint); }                       // 82a6f0f8
+    void ReleaseConstraint(PxsPointConstraint* constraint) { PointConstraints.Put(constraint); }                   // 82a6f228
     PxsContext* GetContext() const { return Context; }
 
 private:
@@ -395,6 +418,9 @@ private:
     PxcUnionFind IslandRoots;                    // 34
     float TimeStep = 0.0f;                       // 3c
     float InvTimeStep = 0.0f;                    // 40
+    PxcPool<PxsRowConstraint, PxsDynamicsContext> RowConstraints;      // 48
+    PxcPool<PxsPointConstraint, PxsDynamicsContext> PointConstraints;  // 70
+    PxcPool<PxsJoint, PxsDynamicsContext> Joints;                      // 98
     PxsSolverCore* Solver;                       // 44
     PxsTaskPool<PxsIslandTask> Tasks;            // cc
     PxcArray<PxsIslandContact> Contacts;         // c0
@@ -425,6 +451,7 @@ public:
     explicit PxsContext(u32 index);
     ~PxsContext() { DestroyThreads(); }
 
+    u32 UpdateBroadPhase();
     u32 UpdateContacts(float dt);
     u32 UpdateDynamics(float dt);
     bool GetTouchChanges(PxsTouchChange* found, PxsTouchChange* lost);
@@ -459,12 +486,19 @@ public:
 
     PxsBody* CreateBody(const PxsBodyDesc& desc) { return Dynamics.CreateBody(desc); }  // 82a63d48
     PxsBody* FindBody(PxdHandle handle) { return Dynamics.FindBody(handle); }          // 82a63e00
+    PxsRowConstraint* CreateConstraint(const PxsRowConstraintDesc& desc) { return Dynamics.CreateConstraint(desc); }      // 82a63d58
+    PxsPointConstraint* CreateConstraint(const PxsPointConstraintDesc& desc) { return Dynamics.CreateConstraint(desc); }  // 82a63d90
+    PxsJoint* CreateConstraint(const PxsJointDesc& desc) { return Dynamics.CreateConstraint(desc); }                      // 82a63dc8
+    PxsRowConstraint* FindRowConstraint(PxdHandle handle) { return Dynamics.FindRowConstraint(handle); }                  // 82a63e10
+    PxsJoint* FindJoint(PxdHandle handle) { return Dynamics.FindJoint(handle); }                                          // 82a63e20
     PxsDynamicsContext& GetDynamics() { return Dynamics; }
     u32 GetIndex() const { return Index; }
     u32 GetStamp() const { return Stamp; }
     u32 GetDynamicsStamp() const { return DynamicsStamp; }
     PxcBitMap& GetChangedAtoms() { return ChangedAtoms; }
     PxcBitMap& GetChangedShapes() { return ChangedShapes; }
+    void MarkShapeChanged(const PxsShape& shape) { ChangedShapes.Set(shape.GetIndex()); }  // 82a70a08
+    PxsBroadPhaseContext& GetBroadPhase() { return BroadPhase; }
 
 private:
     friend class PxsDynamicsContext;
@@ -494,5 +528,6 @@ private:
     u32 Stamp = 1;                          // 144
     u32 DynamicsStamp = 1;                  // 148
     PxsTaskHandle Tasks[3];                 // 14c, broad phase, contacts, dynamics
-    PxsDynamicsContext Dynamics;            // 38, its own allocation on the console
+    PxsBroadPhaseContext BroadPhase;        // 34, its own allocation on the console
+    PxsDynamicsContext Dynamics;            // 38, the same
 };

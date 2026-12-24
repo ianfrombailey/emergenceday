@@ -391,13 +391,15 @@ struct FDecalState {
     FVector HitTangent;                          // 0x2c
     FVector HitBinormal;                         // 0x38
     FVector2D Offset;                            // 0x44
-    DWORD Extent[6];                             // 0x4c
+    FLOAT Extent[3];                             // 0x4c
+    FLOAT DepthBias;                             // 0x58
+    FLOAT SlopeScaleDepthBias;                   // 0x5c
+    INT SortOrder;                               // 0x60, those with a higher number are drawn later
     TArray<FPlane> Planes;                       // 0x64
     FMatrix Matrices[3];                         // 0x70
-    FLOAT DepthBias;                             // 0x130
-    FLOAT SlopeScaleDepthBias;                   // 0x134
-    TArray<INT> HitNodeIndices;                  // 0x138
-    BYTE Modes[2];                               // 0x144
+    FName HitBone;                               // 0x130
+    TArray<AActor*> Filter;                      // 0x138
+    BYTE Modes[2];                               // 0x144, the filter mode and the depth priority group
     BITFIELD Flags : 8;                          // 0x148, the top eight bits
 };
 struct FDecalInteraction {
@@ -410,6 +412,8 @@ struct FDecalInteraction {
 struct FPrimitiveSceneProxy {
     explicit FPrimitiveSceneProxy(const UPrimitiveComponent* component); // 823fca80
     virtual ~FPrimitiveSceneProxy();                                      // 0x00, 823fd0b8
+    // makes what can be picked of the primitive, returns the one for all that has none of its own
+    virtual HHitProxy* CreateHitProxies(const UPrimitiveComponent* component, TArray<TRefCountPtr<HHitProxy>>& hitProxies); // 0x04, 823fd2a8
     virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* pdi) {} // 0x08
     virtual void DrawDynamicElements(struct FPrimitiveDrawInterface* pdi, const FSceneView* view, BYTE depthPriorityGroup) {} // 0x0c
     virtual void DrawDecalElements(FCommandContextRHI* context, struct FPrimitiveDrawInterface* opaquePDI,

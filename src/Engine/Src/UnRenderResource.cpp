@@ -144,6 +144,19 @@ FRingBuffer::FRingBuffer(INT size)
 }
 FRingBuffer::~FRingBuffer() { delete[] Data; }
 
+FRenderCommand* FRingBuffer::BeginRead()
+{
+    BYTE* const write = WritePointer;
+    BYTE* const end = EndPointer;
+    // the writer went back to the start and all that lay before the end is done
+    if (write <= end && ReadPointer == end) {
+        if (end <= write)
+            return nullptr;
+        ReadPointer = Data;
+    }
+    return ReadPointer == write ? nullptr : reinterpret_cast<FRenderCommand*>(ReadPointer.load());
+}
+
 FRingBuffer::AllocationContext::AllocationContext(FRingBuffer& buffer, INT size) : Buffer(&buffer), Size(size)
 {
     buffer.bIsWriting = 1;

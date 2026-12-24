@@ -1,4 +1,5 @@
 #include "ContactCore.h"
+#include "OpcodeRay.h"
 
 #include "Body.h"
 #include "CollisionDispatch.h"
@@ -9,7 +10,7 @@
 
 namespace
 {
-constexpr NxReal TOUCH_WAKE_COUNTER = 0.4f;
+constexpr NxReal TOUCH_WAKE_COUNTER = 20.0f * 0.02f;
 constexpr int VISUALIZATION_SCALE = 9;
 constexpr u32 POINTS_PER_BLOCK = 0x400;
 constexpr u32 CONTACT_PAIR_WORDS = sizeof(NxContactPair) / sizeof(u32);
@@ -63,6 +64,9 @@ ContactCore::~ContactCore()
     if (Pool)
         DestroyContactPairPool(Pool);
 }
+
+ContactContext::ContactContext(Scene* scene) : OwnerScene(scene), RayCollider(std::make_unique<Opcode::HybridRayCollider>()) {}
+ContactContext::~ContactContext() = default;
 
 // 829b22a0
 ContactContext* ContactCore::AcquireContext()

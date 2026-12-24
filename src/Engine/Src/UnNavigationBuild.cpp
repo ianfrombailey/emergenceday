@@ -4,6 +4,7 @@
 #include "UnMisc.h"
 #include "UnModel.h"
 #include "UnNavigation.h"
+#include "UnNavigationOctree.h"
 #include "UnOutputDevice.h"
 #include "UnScript.h"
 
@@ -880,4 +881,11 @@ UBOOL ACoverLink::IsRightEdgeSlot(INT slotIdx, UBOOL bIgnoreLeans)
     if (bLooped || bCircular)
         return 0;
     return slotIdx == Slots.Num() - 1 || !Slots(slotIdx + 1).bEnabled || (!bIgnoreLeans && Slots(slotIdx).CoverType < Slots(slotIdx + 1).CoverType);
+}
+
+// an actor that goes away leaves the octree
+FNavigationOctreeObject::~FNavigationOctreeObject()
+{
+    if (OctreeNode && GWorld && GWorld->NavigationOctree)
+        RemoveFromNode(this);
 }

@@ -20,6 +20,7 @@ README = ROOT / "README.md"
 # address ranges in .text the port does not decompile: xbox 360 system libraries, and open source libraries
 # that are built from upstream source instead. fill in as the layout gets mapped, one "(lo, hi),  # what" per range.
 EXCLUDED = [
+    (0x8221EFE8, 0x8223F090),  # xdk: direct3d, the part that is linked next to the code that draws
     (0x825E5610, 0x828E6C80),  # xdk: shader disassembler, xaudio, xapi, direct3d, d3dx with its shader compiler, media, then the c runtime
     (0x82AC61C4, 0x82AC7000),  # xdk: import stubs
     (0x82AC7000, 0x82AE7000),  # xdk: media decoder sections

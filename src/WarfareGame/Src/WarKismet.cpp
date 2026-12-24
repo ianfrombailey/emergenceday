@@ -1041,3 +1041,96 @@ void USeqEvt_WDODamageModApplied::PostEditChange(UProperty* property)
     UObject::PostEditChange(property);
     MarkPackageDirty();
 }
+
+// 821ffe30: one output for each difficulty
+void USeqCond_GetDifficulty::Activated()
+{
+    INT index = 0;
+    for (AController* controller = GWorld->GetWorldInfo()->ControllerList; controller; controller = controller->NextController)
+        if (AWarPC* const player = Cast<AWarPC>(controller)) {
+            BYTE level = 0;
+            player->ProcessEvent(player->FindFunctionChecked(FName(TEXT("GetCurrentDifficultyLevel"))), &level);
+            index = level;
+            break;
+        }
+    if (index >= OutputLinks.Num())
+        index = 0;
+    if (!OutputLinks(index).bDisabled)
+        OutputLinks(index).bHasImpulse = 1;
+}
+
+// 821ff288
+UBOOL USeqEvent_ReaverGunnerDied::CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest, const TArray<INT>* outputs)
+{
+    const APawn_GeistReaver* const reaver = instigator ? Cast<APawn_GeistReaver>(originator) : nullptr;
+    if (!reaver || (reaver->Gunner && reaver->Gunner->Health > 0))
+        return 0;
+    return Super::CheckActivate(originator, instigator, bTest, outputs);
+}
+
+// 821fff08: the controller of the first pawn of the class, or the pawn when it has none
+static UObject** FindCharacter(UObject*& value, const UClass* pawnClass)
+{
+    for (APawn* pawn = GWorld->GetWorldInfo()->PawnList; pawn; pawn = pawn->NextPawn)
+        if (pawn->IsA(pawnClass)) {
+            value = pawn;
+            if (pawn->Controller)
+                value = pawn->Controller;
+            return &value;
+        }
+    value = nullptr;
+    return nullptr;
+}
+
+// 821fff70
+UObject** USeqVar_Marcus::GetObjectRef(INT index) { return index ? nullptr : FindCharacter(ObjValue, APawn_COGMarcus::StaticClass()); }
+// 821fffe8
+UObject** USeqVar_Dom::GetObjectRef(INT index) { return index ? nullptr : FindCharacter(ObjValue, APawn_COGDom::StaticClass()); }
+
+static UUIInteraction* GetUIController()
+{
+    return GEngine && GEngine->GameViewport ? GEngine->GameViewport->UIController : nullptr;
+}
+
+static UUIDataStore_WarfareGameResource* GetGameResources()
+{
+    const UUIInteraction* const controller = GetUIController();
+    if (!controller || !controller->DataStoreManager)
+        return nullptr;
+    return Cast<UUIDataStore_WarfareGameResource>(controller->DataStoreManager->FindDataStore(FName(TEXT("WarfareGameResources")), nullptr));
+}
+
+// 821fa520: the scene asks for a storage device, the action goes on when it is closed
+void USeqAct_WarCheckPoint::Activated()
+{
+    InitializeLinkedVariableValues();
+    const UUIInteraction* const controller = GetUIController();
+    UGameUISceneClient* const scenes = controller ? controller->SceneClient : nullptr;
+    bIsDone = 1;
+    if (!scenes || !GEngine->GamePlayers.Num())
+        return;
+    if (UUIDataStore_WarfareGameResource* const resources = GetGameResources())
+        resources->ShouldSave = 1;
+    UUIScene* opened = nullptr;
+    if (!scenes->OpenScene(CheckDeviceScene, GEngine->GamePlayers(0), &opened))
+        return;
+    if (UUIScene_CheckDevice* scene = Cast<UUIScene_CheckDevice>(opened)) {
+        ProcessEvent(FindFunctionChecked(FName(TEXT("SetupScene"))), &scene);
+        bIsDone = 0;
+    }
+}
+
+// 821fa850
+UBOOL USeqAct_WarCheckPoint::UpdateOp(FLOAT deltaTime)
+{
+    if (!bIsDone)
+        return 0;
+    bShouldSave = 1;
+    if (const UUIDataStore_WarfareGameResource* const resources = GetGameResources())
+        bShouldSave = resources->ShouldSave != 0;
+    if (bCallHandler) {
+        InputLinks(0).bHasImpulse = 1;
+        CallHandlers();
+    }
+    return bIsDone;
+}

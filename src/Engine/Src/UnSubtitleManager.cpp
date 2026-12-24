@@ -155,7 +155,7 @@ static void TrimRegionToSafeZone(const FCanvas& canvas, FSubtitleRegion& region)
 }
 
 // 824a5b28: a line with a black edge at the bottom of the region
-static void DisplayLine(FCanvas* canvas, const TCHAR* text, FSubtitleRegion& region)
+void FSubtitleManager::DisplayLine(FCanvas* canvas, const TCHAR* text, FSubtitleRegion& region)
 {
     constexpr INT LineHeight = 24;
     constexpr FLinearColor Black{0.f, 0.f, 0.f, 1.f}, White{1.f, 1.f, 1.f, 1.f};

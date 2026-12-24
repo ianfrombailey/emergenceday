@@ -33,6 +33,10 @@ public:
         INT Size;            // 0x08
     };
 
+    // the next command, null when there is none. its room is free again after FinishRead.
+    FRenderCommand* BeginRead();
+    void FinishRead(INT size) { ReadPointer = ReadPointer + size; }
+
 private:
     BYTE* Data;                      // 0x00
     BYTE* DataEnd;                   // 0x04
@@ -41,6 +45,15 @@ private:
     UBOOL bIsWriting;                // 0x10
     std::atomic<BYTE*> ReadPointer;  // 0x14
 };
+
+void StartRenderingThread(); // 82445050
+void StopRenderingThread();  // 82445138
+UBOOL IsInRenderingThread();
+void FlushRenderingCommands();
+// only one thread at a time may draw. the render thread gives the device away while drawing is suspended.
+void AcquireThreadOwnership(); // 8254ffd0
+void ReleaseThreadOwnership(); // 8254ff18
+
 extern FRingBuffer GRenderCommandBuffer; // 82c0cb24
 
 template <class T, class... A>

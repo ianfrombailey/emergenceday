@@ -162,6 +162,7 @@ class UNetDriver : public USubsystem, public FNetObjectNotify {
     void FinishDestroy() override;                            // 824f6250
     virtual UBOOL InitConnectionClass();                      // 0xcc, 824f5d10
     virtual void LowLevelDestroy() {}                         // 0xd0
+    virtual FString LowLevelGetNetworkNumber() { return FString(); } // 0xd4
     virtual UBOOL InitConnect(FNetworkNotify* notify, FURL& url, FString& error) { return 0; } // 0xdc
     virtual void TickDispatch(FLOAT deltaTime);               // 0xe8, 824f5de8
     virtual UBOOL InitListen(FNetworkNotify* notify, FURL& url, FString& error) { return 0; } // 0xe0

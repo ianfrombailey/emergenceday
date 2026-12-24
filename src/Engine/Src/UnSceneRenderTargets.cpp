@@ -112,7 +112,7 @@ void RHISetViewport(const FViewportRHI& viewport)
     GRenderTargets.ViewportOffsetX = GRenderTargets.ViewportOffsetY = 0.f;
 }
 // the ways the picture can be split into tiles, the console uses two tiles with two samples for a pixel
-constexpr INT TilingMode = 1; // 82bb6b50
+INT GTilingMode = 1; // 82bb6b50
 INT GUseTiledRendering = 1;
 void RHIBeginTiledDepthPass() { NOT_PORTED(0x8254f4c0); }
 void RHIBeginTiledRendering() { NOT_PORTED(0x8254f680); }
@@ -124,8 +124,8 @@ void RHIAddSampleOffset()
         return;
     static constexpr FLOAT OffsetX[] = {-0.125f, -0.25f, -0.25f, -0.25f, 0.f}; // 82bb6b68
     static constexpr FLOAT OffsetY[] = {-0.125f, 0.25f, 0.25f, 0.25f, 0.f};    // 82bb6b7c
-    GRenderTargets.ViewportOffsetX += OffsetX[TilingMode];
-    GRenderTargets.ViewportOffsetY += OffsetY[TilingMode];
+    GRenderTargets.ViewportOffsetX += OffsetX[GTilingMode];
+    GRenderTargets.ViewportOffsetY += OffsetY[GTilingMode];
 }
 TRefCountPtr<FRHISurface> GBackBufferSurface;
 FSurfaceRHIRef GSceneColorSurface, GSceneDepthSurface, GVelocitySurface, GShadowDepthSurface, GSceneColorRawSurface, GLightAttenuationSurface;
@@ -143,6 +143,7 @@ void RHIClear(FCommandContextRHI* context, UBOOL bClearColor, const FLinearColor
     RHIClear(context, flags, 0, GInvertZ ? 1.f - depth : depth,
              {QuantizeChannel(color.R), QuantizeChannel(color.G), QuantizeChannel(color.B), QuantizeChannel(color.A)});
 }
+void RHISetColorWriteMask(FCommandContextRHI* context, DWORD mask) { context->ColorWriteMask = mask; }
 void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable) { context->ColorWriteMask = bEnable ? 0xf : 0; }
 // 8254e848
 void RHISetViewport(DWORD minX, DWORD minY, DWORD maxX, DWORD maxY)

@@ -286,3 +286,48 @@ void UWarProfileSettings::DumpAchievementProgress()
         GetProfileSettingValueInt(id, value);
     }
 }
+
+DWORD XGetLanguage();
+constexpr INT PSI_Subtitles = 0x1e;
+
+// 821fa358: subtitles are on where the voices are not in the language of the console
+void UWarProfileSettings::SetToDefaults()
+{
+    Super::SetToDefaults();
+    for (INT i = 0; i < ProfileSettings.Num(); i++)
+        if (ProfileSettings(i).ProfileSetting.PropertyId == PSI_Subtitles) {
+            const DWORD language = XGetLanguage();
+            ProfileSettings(i).ProfileSetting.Data.SetData(language == 8 || language == 7 || language == 1 ? 0 : 1);
+            return;
+        }
+}
+
+// 821f8010
+void UWarLeaderboards_DataStore::InitializeDataStore()
+{
+    Super::InitializeDataStore();
+    LeaderboardSettings = static_cast<USettings*>(StaticConstructObject(LeaderboardSettingsClass, GObjTransientPkg));
+    if (!LeaderboardSettings)
+        return;
+    SettingsProvider = static_cast<UUIDataProvider_Settings*>(StaticConstructObject(UUIDataProvider_Settings::StaticClass(), GObjTransientPkg));
+    SettingsProvider->BindSettings(LeaderboardSettings, 0);
+}
+
+// 821f80b0
+void UWarLeaderboards_DataStore::GetSupportedDataFields(TArray<FUIDataProviderField>& fields)
+{
+    Super::GetSupportedDataFields(fields);
+    fields.AddItem(FUIDataProviderField(FName(TEXT("Filters")), DATATYPE_Provider, SettingsProvider));
+}
+
+// 821d4f38: what is not the list of results is a filter
+FScriptInterface UWarLeaderboards_DataStore::ResolveListElementProvider(const FString& fieldName)
+{
+    FString rest(fieldName);
+    FString tag;
+    if (!ParseNextDataTag(rest, tag))
+        rest = tag;
+    if (FName(*rest) == StatsReadName)
+        return {this, static_cast<IUIListElementProvider*>(this)};
+    return SettingsProvider->ResolveListElementProvider(rest);
+}

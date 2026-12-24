@@ -2,6 +2,13 @@
 #include "UnLinker.h"
 #include "UnClass.h"
 
+// 82410698
+FNetObjectNotify::~FNetObjectNotify()
+{
+    if (GNetObjectNotify == this)
+        GNetObjectNotify = nullptr;
+}
+
 IMPLEMENT_CLASS(UPackage)
 
 TArray<UPackage*> UPackage::NetPackages;

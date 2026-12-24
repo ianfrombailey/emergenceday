@@ -1721,6 +1721,9 @@ class ACoverLink_Dynamic : public ACoverLink
     UBOOL GetFireLinkTo(INT slotIdx, const FCoverInfo& chkCover, BYTE type, TArray<BYTE>& actions) override; // 0x2c8, 821937f8
     UBOOL IsFireLinkValid(const FVector& lastLinkLocation) override; // 0x2d0, 82193968
     virtual void UpdateCoverLink(); // 0x2d4, 82192f98
+    void FindBase() override; // 821923c0
+    UBOOL AddMyMarker(AActor* scout) override; // 0x200, 82192e68
+    UBOOL HasFireLinkTo(INT slotIdx, const FCoverInfo& chkCover) override; // 0x2cc, 82193918
     BITFIELD bSkipPathUpdate : 1;
     BITFIELD bAddToPathNetwork : 1;
     BITFIELD bClearPaths : 1;
@@ -1829,6 +1832,8 @@ class AHeadTrackTarget : public AActor
 {
     DECLARE_CLASS(AHeadTrackTarget, AActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 821f8fa8
+    void PostEditChange(UProperty* property) override; // 0x44, 821f94d0
     FLOAT Radius;
     BITFIELD bEnabled : 1;
     class AActor* AlternateLookatActor;
@@ -1867,6 +1872,8 @@ class AKryllRepulsor : public AActor
 
     virtual void UpdateFearCost(); // 0x28c, 821f90e8
     virtual UBOOL Encompasses(FVector testLoc); // 0x288, 821f9090
+    void EditorApplyScale(const FVector& deltaScale, const FMatrix& scaleMatrix, const FVector* pivotLocation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown) override; // 0x104, 821f8fa8
+    void PostEditChange(UProperty* property) override; // 0x44, 821f9040
     FLOAT Radius;
     BITFIELD bEnabled : 1;
     class UDrawSphereComponent* SphereRenderComponent;
@@ -1879,6 +1886,8 @@ class AKryllRepulsorCone : public AKryllRepulsor
 {
     DECLARE_CLASS(AKryllRepulsorCone, AKryllRepulsor, UObject, 0x0, "WarfareGame", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 821f92c0
+    UBOOL Encompasses(FVector testLoc) override; // 0x288, 821f9348
     FLOAT Angle;
     class UDrawConeComponent* ConeRenderComponent;
 
@@ -1917,6 +1926,16 @@ class AWarPawn : public AGamePawn
     FVector CheckForLedges(FVector accelDir, FVector delta, FVector gravDir, INT& bCheckedFall, INT& bMustJump) override; // 0x31c, 821f0f30
     FLOAT MaxSpeedModifier() override; // 0x328, 821f0c98
     void CalcVelocity(FVector& accelDir, FLOAT deltaTime, FLOAT maxSpeed, FLOAT friction, INT bFluid, INT bBrake, INT bBuoyant) override; // 0x33c, 821eeeb0
+    UBOOL IsValidTargetFor(const AController* controller) const override; // 0x28c, 821c5c20
+    FLOAT GetGravityZ() override; // 0xdc, 821ee408
+    void NotifyBumpLevel(const FVector& hitLocation, const FVector& hitNormal) override; // 0x148, 821ee480
+    void TickSimulated(FLOAT deltaSeconds) override; // 0x154, 821f0128
+    void physicsRotation(FLOAT deltaTime, FVector oldVelocity) override; // 0x324, 821f0c38
+    void GetAnimControlSlotDesc(TArray<FAnimSlotDesc>& slotDescs) override; // 0x1d8, 821f1c58
+    void PreviewBeginAnimControl(const TArray<class UAnimSet*>& animSets) override; // 0x1dc, 821f1d58
+    void PreviewSetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition) override; // 0x1e0, 821f1de8
+    void PreviewSetAnimWeights(const TArray<FAnimSlotInfo>& slotInfos) override { MAT_SetAnimWeights(slotInfos); } // 0x1e4, 821f1e68
+    void PreviewFinishAnimControl() override; // 0x1e8, 821f1e78
     class UParticleSystem* GoreImpactParticle;
     FName FullBodyNodeName{NoInit};
     class UWarAnim_Slot* FullBodyNode;
@@ -3182,6 +3201,8 @@ class USeqAct_WarCheckPoint : public USequenceAction
 {
     DECLARE_CLASS(USeqAct_WarCheckPoint, USequenceAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821fa520
+    UBOOL UpdateOp(FLOAT deltaTime) override; // 0x108, 821fa850
     class UUIScene* CheckDeviceScene;
     BITFIELD bDisplayCheckpointingText : 1;
     BITFIELD bFireCheckPointActivedEvent : 1;
@@ -3220,6 +3241,7 @@ class USeqCond_GetDifficulty : public USequenceCondition
 {
     DECLARE_CLASS(USeqCond_GetDifficulty, USequenceCondition, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821ffe30
 };
 
 class USeqCond_HasCOGTag : public USequenceCondition
@@ -3274,6 +3296,7 @@ class USeqEvent_ReaverGunnerDied : public USequenceEvent
 {
     DECLARE_CLASS(USeqEvent_ReaverGunnerDied, USequenceEvent, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL CheckActivate(AActor* originator, AActor* instigator, UBOOL bTest = 0, const TArray<INT>* outputs = nullptr) override; // 0x128, 821ff288
 };
 
 class USeqEvt_Interaction : public USequenceEvent
@@ -3337,12 +3360,15 @@ class USeqVar_Anya : public USeqVar_Object
     DECLARE_CLASS(USeqVar_Anya, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
 
     UObject** GetObjectRef(INT index) override; // 0x118, 82201438
+    FString GetValueStr() override { return TEXT("Anya (Remote)"); } // 0x11c, 821ff788
 };
 
 class USeqVar_Dom : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_Dom, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
 
+    UObject** GetObjectRef(INT index) override; // 0x118, 821fffe8
+    FString GetValueStr() override { return TEXT("Dom"); } // 0x11c, 821ff890
 };
 
 class USeqVar_GenericRemoteSpeaker : public USeqVar_Object
@@ -3356,6 +3382,8 @@ class USeqVar_Marcus : public USeqVar_Object
 {
     DECLARE_CLASS(USeqVar_Marcus, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
 
+    UObject** GetObjectRef(INT index) override; // 0x118, 821fff70
+    FString GetValueStr() override { return TEXT("Marcus"); } // 0x11c, 821ffaa0
 };
 
 class USeqVar_WarCheckpoint : public USequenceVariable
@@ -3913,6 +3941,7 @@ class UUICond_CompareInt : public UUIAction
 {
     DECLARE_CLASS(UUICond_CompareInt, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 8217b838
     INT ValueA;
     INT ValueB;
 };
@@ -4440,12 +4469,14 @@ class AWarAirPathNode : public APathNode
 {
     DECLARE_CLASS(AWarAirPathNode, APathNode, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance) override; // 0x2b8, 82194208
 };
 
 class AWarPickupFactory : public APickupFactory
 {
     DECLARE_CLASS(AWarPickupFactory, APickupFactory, UObject, 0x1, "WarfareGame", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 821ee268
     FActionInfo PickupAction{NoInit};
     FCanvasIcon NoSymbolIcon;
     BITFIELD bDrawNoSymbolIfNeeded : 1;
@@ -5194,6 +5225,7 @@ class UWarProfileSettings : public UOnlineProfileSettings
     virtual UBOOL GetProfileSettingValueMappingIndex(INT profileSettingId, INT& valueIndex); // 0x118, 82184a70
     virtual UBOOL GetProfileSettingMappings(INT profileSettingId, TArray<FIdToStringMapping>& values); // 0x114, 821849b8
     virtual UBOOL GetCycleMap(INT cycleIdx, FString& mapName); // 0x124, 821f7cb8
+    void SetToDefaults() override; // 0x100, 821fa358
 
     void execDumpAchievementProgress(FFrame& Stack, RESULT_DECL);
     void execUpdateCoopChapter(FFrame& Stack, RESULT_DECL);
@@ -5245,6 +5277,8 @@ class AWarDestructibleObject : public AActor
     virtual void SetSubObjectStaticMesh(FDestructibleSubobject& subObj, class UStaticMesh* SM); // 0x290, 821f5640
     virtual void SetupComponents(); // 0x28c, 821f5350
     virtual void UnDestroy(); // 0x288, 821f5f30
+    void PostEditChange(UProperty* property) override; // 0x44, 821f55e8
+    void ResetHealths(); // 821f53c8
     class USoundCue* AmbientSoundCue;
     class UAudioComponent* AmbientSoundComponent;
     BITFIELD bComponentsSetUp : 1;
@@ -5538,6 +5572,7 @@ class AWarWeapon : public AWeapon
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8220dfe0
     virtual void GetActiveReloadValues(FLOAT& activeReloadStartTime, FLOAT& preReactionWindowDuration, FLOAT& superSweetSpotDuration, FLOAT& sweetSpotDuration); // 0x28c, 821f49c0
     virtual void DetermineActiveReloadSuccessOrFailure(); // 0x288, 821f4a88
+    void TickSpecial(FLOAT deltaSeconds) override; // 0x158, 821fba20
     FLOAT Range_Melee;
     FLOAT Range_Short;
     FLOAT Range_Medium;
@@ -5775,6 +5810,8 @@ class AWarPC : public AGamePlayerController
     virtual void GetByteMacAddress(BYTE* address); // 0x374, 821bdc00
     virtual FString MakeMaskedMacAddress(const BYTE* address); // 0x378, 821bdce8
     UBOOL Tick(FLOAT deltaSeconds, INT tickType) override; // 0x10c, 821f24c8
+    AActor* GetViewTarget() override; // 0x2e4, 821f2168
+    void HearSound(class USoundCue* cue, AActor* soundPlayer, const FVector& soundLocation, UBOOL bStopWhenOwnerDestroyed) override; // 0x350, 821f24a8
     TArray<FPostProcessInfo> PostProcessPresets{NoInit};
     TArray<FObjectiveInfo> Objectives{NoInit};
     class AActor* CameraLookAtFocusActor;
@@ -6029,6 +6066,9 @@ class UWarLeaderboards_DataStore : public UUIDataStore_OnlineStats
 {
     DECLARE_CLASS(UWarLeaderboards_DataStore, UUIDataStore_OnlineStats, UObject, 0x8, "WarfareGame", "Engine")
 
+    void InitializeDataStore() override; // 0xf8, 821f8010
+    void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 821f80b0
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 0x104, 821d4f38
     class UClass* LeaderboardSettingsClass;
     class USettings* LeaderboardSettings;
     class UUIDataProvider_Settings* SettingsProvider;
@@ -6123,6 +6163,10 @@ class AWarScout : public AScout
 {
     DECLARE_CLASS(AWarScout, AScout, UObject, 0x4, "WarfareGame", "Game")
 
+    void InitForPathing(ANavigationPoint* start, ANavigationPoint* end) override; // 0x340, 821c8ba8
+    FVector GetSize(FName desc) override; // 0x344, 821c8cd8
+    void SetPathColor(UReachSpec* spec) override; // 0x348, 821c8db8
+    UClass* GetDefaultReachSpecClass() override; // 0x354, 821c8cc0
 };
 
 class UWarSkelCtrl_CorpserIK : public USkelControlLimb
@@ -6588,6 +6632,10 @@ class AWarVehicle : public AWarVehicleBase
     virtual FRotator SeatWeaponRotation(INT seatIndex, FRotator newRot, UBOOL bReadValue); // 0x378, 822106e8
     virtual void ApplyWeaponRotation(INT seatIndex, FRotator newRotation); // 0x39c, 82211720
     void TickSpecial(FLOAT deltaSeconds) override; // 0x158, 822111a8
+    void PostEditChange(UProperty* property) override; // 0x44, 822105f8
+    FLOAT GetGravityZ() override { return AActor::GetGravityZ() * 2.f; } // 0xdc, 821ee450
+    void SteerTo(FVector direction) override; // 0x34c, 822119b8
+    UBOOL JumpOutCheck(AActor* goalActor, FLOAT distance, FLOAT zDiff) override; // 0x350, 82211d68
     BITFIELD bDriverHoldsFlag : 1;
     BITFIELD bCanCarryFlag : 1;
     BITFIELD bTeamLocked : 1;
@@ -6753,6 +6801,9 @@ class AWarWallPathNode : public APathNode
 
     UBOOL GetUpDir(FVector& up) override; // 0x29c, 82192c10
     void FindBase() override; // 82193c18
+    UBOOL CanConnectTo(ANavigationPoint* nav, UBOOL bCheckDistance) override; // 0x2b8, 821941b8
+    void AddForcedSpecs(AScout* scout) override; // 0x2b0, 821939b8
+    UBOOL IsUsableAnchorFor(APawn* pawn) override; // 0x2c0, 82194178
     FLOAT MaxJumpDist;
 };
 
@@ -6761,6 +6812,9 @@ class AWarWeaponPawn : public AWarVehicleBase
     DECLARE_CLASS(AWarWeaponPawn, AWarVehicleBase, UObject, 0x804, "WarfareGame", "Game")
 
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 82212068
+    void TickSpecial(FLOAT deltaSeconds) override; // 0x158, 82211e80
+    AVehicle* GetVehicleBase() override; // 0x2b8, 82211e78
+    UBOOL SharingVehicleWith(APawn* other) override { return other == this || other == Base; } // 0x330, 82212278
     class AWarVehicleWeapon* MyVehicleWeapon;
     class AWarVehicle* MyVehicle;
     INT MySeatIndex;
@@ -6770,6 +6824,7 @@ class AWarWeaponPickupFactory : public AWarPickupFactory
 {
     DECLARE_CLASS(AWarWeaponPickupFactory, AWarPickupFactory, UObject, 0x0, "WarfareGame", "Engine")
 
+    void PostEditChange(UProperty* property) override; // 0x44, 821c8878
     class UMaterialInstanceConstant* MIC_WeaponSkin;
     class UClass* WeaponPickupClass;
     BITFIELD bWeaponStay : 1;

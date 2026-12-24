@@ -67,7 +67,7 @@ ConvexMesh* NpConvexMesh::GetInternal() const
 }
 
 // 82965ef0
-NpTriangleMesh::NpTriangleMesh(TriangleMesh* core) : Core(core)
+NpTriangleMesh::NpTriangleMesh(CoreTriangleMesh* core) : Core(core)
 {
     GNxRemoteDebugger->createObject(this, NX_DBG_OBJECTTYPE_MESH, "NxTriangleMesh", NX_DBG_EVENTMASK_OBJECTS);
 }

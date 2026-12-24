@@ -1,0 +1,271 @@
+// decides which mips of the textures are in memory.
+#include "UnContentStreaming.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "UnClass.h"
+#include "UnConfig.h"
+#include "UnMisc.h"
+#include "UnModelCheck.h"
+#include "UnNavigation.h"
+#include "UnRenderResource.h"
+#include "UnSceneRenderTargets.h"
+#include "UnTextureResource.h"
+#include "UnWorld.h"
+
+FStreamingManagerCollection* GStreamingManager;
+INT GAvailableTextureMemory = 0; // 82bfac40, what is free in the texture memory
+
+namespace {
+
+constexpr INT MinResidentMips = 7;
+constexpr INT MaxResidentMips = 13;
+constexpr INT MaxRequestedBytesPerTick = 3 * 1024 * 1024;
+constexpr FLOAT MaxFudgeFactor = 10.f; // 82bb8440
+
+// 0 for 1 and less
+INT CeilLogTwo(DWORD value)
+{
+    INT result = 0;
+    while (result < 32 && (QWORD(1) << result) < value)
+        result++;
+    return result;
+}
+void WaitForRenderThread()
+{
+    INT fence = 0;
+    BeginFence(fence);
+    WaitForFence(fence);
+}
+
+} // namespace
+
+// 82445670
+void FStreamingManagerCollection::Tick(FLOAT deltaTime)
+{
+    for (INT i = 0; i < NumIterations; i++) {
+        // the render thread has to be done with the round before
+        if (i > 0)
+            WaitForRenderThread();
+        for (INT j = 0; j < StreamingManagers.Num(); j++)
+            StreamingManagers(j)->Tick(deltaTime);
+    }
+    NumIterations = 1;
+    GStreamingViewInfos.Empty();
+}
+// 82445790
+void FStreamingManagerCollection::BlockTillAllRequestsFinished()
+{
+    for (INT i = 0; i < StreamingManagers.Num(); i++)
+        StreamingManagers(i)->BlockTillAllRequestsFinished();
+}
+// 824457e8
+void FStreamingManagerCollection::NotifyLevelChange()
+{
+    for (INT i = 0; i < StreamingManagers.Num(); i++)
+        StreamingManagers(i)->NotifyLevelChange();
+}
+
+void NotifyStreamingOfLevelChange() { GStreamingManager->NotifyLevelChange(); }
+void TickTextureStreaming(FLOAT deltaTime) { GStreamingManager->Tick(deltaTime); }
+
+FStreamingManagerTexture::FStreamingManagerTexture()
+{
+    const TCHAR* const section = TEXT("TextureStreaming");
+    GConfig->GetInt(section, TEXT("HysteresisLimit"), HysteresisLimit, GEngineIni);
+    GConfig->GetInt(section, TEXT("DropMipLevelsLimit"), DropMipLevelsLimit, GEngineIni);
+    GConfig->GetInt(section, TEXT("StopIncreasingLimit"), StopIncreasingLimit, GEngineIni);
+    GConfig->GetInt(section, TEXT("StopStreamingLimit"), StopStreamingLimit, GEngineIni);
+    GConfig->GetInt(section, TEXT("MinRequestedMipsToConsider"), MinRequestedMipsToConsider, GEngineIni);
+    GConfig->GetFloat(section, TEXT("MinTimeToGuaranteeMinMipCount"), MinTimeToGuaranteeMinMipCount, GEngineIni);
+    GConfig->GetFloat(section, TEXT("MaxTimeToGuaranteeMinMipCount"), MaxTimeToGuaranteeMinMipCount, GEngineIni);
+    GConfig->GetFloat(section, TEXT("FudgeFactorIncreaseRateOfChange"), FudgeFactorIncreaseRateOfChange, GEngineIni);
+    GConfig->GetFloat(section, TEXT("FudgeFactorDecreaseRateOfChange"), FudgeFactorDecreaseRateOfChange, GEngineIni);
+    // the file has them in megabytes
+    HysteresisLimit <<= 20;
+    DropMipLevelsLimit <<= 20;
+    StopIncreasingLimit <<= 20;
+    StopStreamingLimit <<= 20;
+}
+
+// 82445b40
+void FStreamingManagerTexture::NotifyLevelChange()
+{
+    RemainingTicksToDisregardWorldTextures = 10;
+    LastLevelChangeTime = appSeconds();
+    bUseMinRequestedLimit = 1;
+}
+
+// the most that a handler asks for
+INT FStreamingManagerTexture::GetWantedMips(UTexture2D* texture) const
+{
+    const INT maxMips = std::max(1, texture->Mips.Num() - texture->CachedCombinedLODBias);
+    INT wanted = maxMips;
+    if (!texture->bGlobalForceMipLevelsToBeResident && !texture->bForceMiplevelsToBeResident && GEngine->bUseTextureStreaming) {
+        wanted = INDEX_NONE;
+        for (INT i = 0; i < TextureStreamingHandlers.Num(); i++)
+            wanted = std::max(wanted, TextureStreamingHandlers(i)->GetWantedMips(texture, GStreamingViewInfos, FudgeFactor, maxMips));
+        if (wanted == INDEX_NONE) {
+            FStreamingHandlerTextureLastRender lastRender;
+            wanted = lastRender.GetWantedMips(texture, GStreamingViewInfos, FudgeFactor, maxMips);
+        }
+    }
+    const INT least = std::min(maxMips, MinResidentMips);
+    wanted = wanted < least ? least : std::min(wanted, std::min(maxMips, MaxResidentMips));
+    // the mips of the tail are one block
+    return std::max(wanted, std::max(0, texture->Mips.Num() - texture->MipTailBaseIdx));
+}
+
+// 82445bb8
+void FStreamingManagerTexture::Tick(FLOAT deltaTime)
+{
+    if (!GNextStreamableTexture)
+        GNextStreamableTexture = GStreamableTextures;
+    if (GNextStreamableTexture == GStreamableTextures) {
+        NumStreamingTextures = 0;
+        NumRequestsInCancelationPhase = 0;
+        NumRequestsInUpdatePhase = 0;
+        NumRequestsInFinalizePhase = 0;
+        TotalIntermediateTexturesSize = 0;
+        NumIntermediateTextures = 0;
+        TotalStreamingTexturesSize = 0;
+        TotalStreamingTexturesMaxSize = 0;
+        NumTexturesIncreasing = 0;
+    }
+
+    INT updating = 0, finalizing = 0, canceling = 0, intermediateSize = 0, intermediateCount = 0, increasing = 0;
+    INT requestedBytes = 0;
+    INT available = GAvailableTextureMemory;
+    if (RemainingTicksToDisregardWorldTextures > 0)
+        RemainingTicksToDisregardWorldTextures--;
+    if (RemainingTicksToSuspendActivity > 0)
+        RemainingTicksToSuspendActivity--;
+    FudgeFactor = std::clamp(FudgeFactorRateOfChange * std::min(deltaTime, 0.1f) + FudgeFactor, 1.f, MaxFudgeFactor);
+
+    for (INT remaining = std::max(1, GNumStreamableTextures / 10); GNextStreamableTexture && remaining != 0;) {
+        remaining--;
+        UTexture2D* const texture = static_cast<UTexture2D*>(GNextStreamableTexture->Element);
+        GNextStreamableTexture = static_cast<FTextureLinkedListMirror*>(GNextStreamableTexture->Next);
+
+        if (RemainingTicksToDisregardWorldTextures && (texture->LODGroup == TEXTUREGROUP_World || texture->LODGroup == TEXTUREGROUP_WorldNormalMap))
+            continue;
+        if (!texture->bIsStreamable || texture->NeverStream || texture->Mips.Num() <= MinResidentMips ||
+            texture->PendingMipChangeRequestStatus.Value == INDEX_NONE)
+            continue;
+
+        const INT wantedMips = GetWantedMips(texture);
+        if (available <= StopStreamingLimit)
+            RemainingTicksToSuspendActivity = 3;
+        const UBOOL bIsActive = RemainingTicksToSuspendActivity == 0;
+        const UBOOL bIsReady = !texture->UpdateStreamingStatus();
+        const INT status = texture->PendingMipChangeRequestStatus.Value;
+
+        // a change that is no longer wanted is taken back
+        UBOOL bIsCanceling = texture->bHasCancelationPending;
+        const INT requested = texture->RequestedMips, resident = texture->ResidentMips;
+        if (!bIsReady && requested != wantedMips && !bIsCanceling &&
+            ((wantedMips < requested && wantedMips >= resident) || (wantedMips > requested && wantedMips <= resident)))
+            bIsCanceling = texture->CancelPendingMipChangeRequest();
+        if (bIsCanceling)
+            canceling++;
+        else if (status > 1)
+            updating++;
+        else if (status == 1)
+            finalizing++;
+        if (status > 0) {
+            intermediateSize += texture->GetSize(texture->RequestedMips);
+            intermediateCount++;
+            if (texture->RequestedMips > texture->ResidentMips)
+                increasing++;
+        }
+
+        if (!bIsReady || !bIsActive || wantedMips == texture->ResidentMips)
+            continue;
+        const UBOOL bMayIncrease = available > StopIncreasingLimit && !(bUseMinRequestedLimit && wantedMips < MinRequestedMipsToConsider);
+        if (wantedMips >= texture->ResidentMips && !bMayIncrease)
+            continue;
+        const INT size = texture->GetSize(wantedMips);
+        requestedBytes += size;
+        available -= size;
+        if (requestedBytes > MaxRequestedBytesPerTick)
+            remaining = 0;
+        texture->RequestedMips = wantedMips;
+        static_cast<FTexture2DResource*>(texture->Resource)->BeginUpdateMipCount();
+    }
+
+    if (available <= DropMipLevelsLimit)
+        FudgeFactorRateOfChange = FudgeFactorIncreaseRateOfChange;
+    else if (available > HysteresisLimit)
+        FudgeFactorRateOfChange = FudgeFactorDecreaseRateOfChange;
+    else
+        FudgeFactorRateOfChange = 0.f;
+
+    NumRequestsInUpdatePhase += updating;
+    NumRequestsInFinalizePhase += finalizing;
+    NumRequestsInCancelationPhase += canceling;
+    NumIntermediateTextures += intermediateCount;
+    TotalIntermediateTexturesSize += intermediateSize;
+    NumTexturesIncreasing += increasing;
+    if (!GNextStreamableTexture && bUseMinRequestedLimit) {
+        const FLOAT sinceLevelChange = static_cast<FLOAT>(appSeconds() - LastLevelChangeTime);
+        if ((sinceLevelChange > MinTimeToGuaranteeMinMipCount && increasing == 0) || sinceLevelChange > MaxTimeToGuaranteeMinMipCount)
+            bUseMinRequestedLimit = 0;
+    }
+}
+
+// 82446150
+void FStreamingManagerTexture::BlockTillAllRequestsFinished()
+{
+    WaitForRenderThread();
+    for (FObjectIterator it(UTexture2D::StaticClass()); it; ++it)
+        while (static_cast<UTexture2D*>(*it)->UpdateStreamingStatus())
+            appSleep(0);
+}
+
+// 82446218: as many mips as the texels of the instance have pixels on the screen
+INT FStreamingHandlerTextureStatic::GetWantedMips(UTexture2D* texture, const TArray<FStreamingViewInfo>& views, FLOAT fudgeFactor, INT maxMips)
+{
+    INT wanted = INDEX_NONE;
+    if (!views.Num())
+        return wanted;
+    for (INT i = 0; i < GWorld->Levels.Num(); i++) {
+        const TArray<FStreamableTextureInstance>* const instances = GWorld->Levels(i)->TextureToInstancesMap.Find(texture);
+        if (!instances)
+            continue;
+        for (INT j = 0; j < views.Num(); j++) {
+            const FStreamingViewInfo& view = views(j);
+            for (INT k = 0; k < instances->Num(); k++) {
+                const FStreamableTextureInstance& instance = (*instances)(k);
+                const FLOAT distanceSquared =
+                    SizeSquared(instance.Center - view.ViewOrigin) * (fudgeFactor * fudgeFactor) - instance.Radius * instance.Radius;
+                if (distanceSquared > 1.f) {
+                    const FLOAT screenSize = instance.Radius / std::sqrt(distanceSquared) * view.ScreenSize * 2.f;
+                    const INT pixels = static_cast<INT>(screenSize / (instance.Radius * 2.f) * instance.TexelFactor);
+                    wanted = std::max(wanted, CeilLogTwo(static_cast<DWORD>(pixels)) + 1);
+                } else {
+                    wanted = texture->Mips.Num();
+                }
+                if (wanted >= maxMips)
+                    return wanted;
+            }
+        }
+    }
+    return wanted;
+}
+// 824464d8
+INT FStreamingHandlerTextureLevelForced::GetWantedMips(UTexture2D* texture, const TArray<FStreamingViewInfo>&, FLOAT, INT maxMips)
+{
+    for (INT i = 0; i < GWorld->Levels.Num(); i++)
+        if (GWorld->Levels(i)->ForceStreamTextures.Find(texture))
+            return maxMips;
+    return INDEX_NONE;
+}
+// 82446478
+INT FStreamingHandlerTextureLastRender::GetWantedMips(UTexture2D* texture, const TArray<FStreamingViewInfo>&, FLOAT, INT maxMips)
+{
+    const FLOAT sinceRender = static_cast<FLOAT>(GCurrentTime - texture->Resource->LastRenderTime);
+    if (sinceRender < 45.f)
+        return maxMips;
+    return sinceRender < 90.f ? maxMips - 1 : 0;
+}

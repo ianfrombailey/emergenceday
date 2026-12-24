@@ -183,8 +183,8 @@ void UTerrainComponent::UpdatePatchBatches()
             mask.NumBits = layers.Num();
             for (INT i = 0; i < layers.Num(); i++) {
                 const FTerrainWeightedMaterial& layer = layers(i);
-                const BYTE* const row = &layer.Data(layer.Field10 * y + x);
-                const BYTE* const next = row + layer.Field10;
+                const BYTE* const row = &layer.Data(layer.SizeX * y + x);
+                const BYTE* const next = row + layer.SizeX;
                 if (row[0] + row[1] + next[0] + next[1])
                     mask.BitMask |= QWORD(1) << i;
             }

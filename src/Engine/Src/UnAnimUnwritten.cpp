@@ -13,11 +13,8 @@ void USkeletalMeshComponent::InitClothSim(void* physScene) { NOT_DECOMPILED(0x82
 void* GetWorldPhysScene() { return GWorld->RBPhysScene; }
 UBOOL ReleaseCloth(void* cloth, INT sceneIndex, UBOOL bHardwareScene) { NOT_DECOMPILED(0x82579560); }
 void MountFaceFXAnimSet(UFaceFXAsset* asset, UFaceFXAnimSet* animSet) { NOT_DECOMPILED(0x824ffe08); }
-void UPrimitiveComponent::UpdateBounds() { NOT_DECOMPILED(0x823fdb90); }
-void UPrimitiveComponent::SetTransformedToWorld() { NOT_DECOMPILED(0x823fef98); }
 void UPrimitiveComponent::SetBlockRigidBody(UBOOL bNewBlockRigidBody) { NOT_DECOMPILED(0x824144d0); }
 void UPrimitiveComponent::UpdateRBKinematicData() { NOT_DECOMPILED(0x82415f80); }
-UMaterialInstance* UMeshComponent::GetElementMaterial(INT index) const { NOT_DECOMPILED(0x823ff9c0); }
 void USkeletalMeshComponent::UpdateFaceFX(TArray<FBoneAtom>& atoms, UBOOL bTickFaceFX) { NOT_DECOMPILED(0x823ee668); }
 void USkeletalMeshComponent::BlendInPhysics() { NOT_DECOMPILED(0x82510458); }
 void USkeletalMeshComponent::UpdateRBBonesFromSpaceBases(UBOOL bMoveUnfixedBodies, UBOOL bTeleport) { NOT_DECOMPILED(0x82510678); }

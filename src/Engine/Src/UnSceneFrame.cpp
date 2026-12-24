@@ -169,7 +169,7 @@ void FSceneRenderer::Render()
 
     RenderPostProcess(SDPG_UnrealEdForeground + 1);
     for (INT i = 0; i < Views.Num(); i++)
-        if (!Views(i).bDrawnToFamilyTarget)
+        if (!Views(i).bGammaCorrected)
             FinishView(Views(i));
     RHISetRenderTargets(Context, target.RenderTargetSurfaceRHI, FSurfaceRHIRef());
     ClearBorders();

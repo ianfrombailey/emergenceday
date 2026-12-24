@@ -115,6 +115,12 @@ float PxcDistanceSegmentSegmentSquared(const PxcVec3& originA, const PxcVec3& di
             }
         }
     }
+    else if (-b0 >= a00)
+    {
+        // a first segment without length ends here too.
+        atS = 1.0f;
+        distance = a00 + b0 * 2.0f + c;
+    }
     else if (b0 <= 0.0f)
         t0();
     else
@@ -426,4 +432,98 @@ bool PxcSweepEdgeSegment(const PxcVec3& edge0, const PxcVec3& edge1, const PxcVe
         return false;
     point = PxcAddScaled(point, direction, -t);
     return PxcDot(PxcSub(edge0, point), PxcSub(edge1, point)) < 0.0f;
+}
+
+// 82aa3168
+float PxcDistancePointTriangleSquared(const PxcVec3& point, const PxcVec3& a, const PxcVec3& edge0, const PxcVec3& edge1, float* u, float* v)
+{
+    const PxcVec3 delta = PxcSub(a, point);
+    const float a00 = PxcDot(edge0, edge0);
+    const float a01 = PxcDot(edge1, edge0);
+    const float a11 = PxcDot(edge1, edge1);
+    const float b0 = PxcDot(delta, edge0);
+    const float b1 = PxcDot(delta, edge1);
+    const float c = PxcDot(delta, delta);
+    const float freeU = b1 * a01 - b0 * a11;
+    const float freeV = b0 * a01 - b1 * a00;
+    const float det = std::fabs(a11 * a00 - a01 * a01);
+    float atU = 0.0f;
+    float atV = 0.0f;
+    float distance = c;
+
+    const auto alongEdge = [&](float& at, float lengthSq, float slope) {
+        if (slope >= 0.0f)
+            return;
+        at = -slope >= lengthSq ? 1.0f : -(slope / lengthSq);
+        distance = -slope >= lengthSq ? slope * 2.0f + c + lengthSq : at * slope + c;
+    };
+    const auto inside = [&] { distance = (b1 * 2.0f + (atV * a11 + atU * a01)) * atV + (b0 * 2.0f + (atV * a01 + atU * a00)) * atU + c; };
+    const auto endU = [&] { atU = 1.0f; distance = b0 * 2.0f + c + a00; };
+    const auto endV = [&] { atV = 1.0f; distance = b1 * 2.0f + c + a11; };
+    const float farSq = a00 - a01 * 2.0f + a11;
+
+    if (!(freeV + freeU > det))
+    {
+        if (freeU < 0.0f)
+            freeV < 0.0f && b0 < 0.0f ? alongEdge(atU, a00, b0) : alongEdge(atV, a11, b1);
+        else if (freeV < 0.0f)
+            alongEdge(atU, a00, b0);
+        else if (det == 0.0f)
+            distance = 3.4028234663852886e+38f;
+        else
+        {
+            atU = 1.0f / det * freeU;
+            atV = 1.0f / det * freeV;
+            inside();
+        }
+    }
+    else if (freeU < 0.0f)
+    {
+        const float low = b0 + a01;
+        const float high = b1 + a11;
+        if (!(high > low))
+            high > 0.0f ? alongEdge(atV, a11, b1) : endV();
+        else if (high - low >= farSq)
+            endU();
+        else
+        {
+            atU = (high - low) / farSq;
+            atV = 1.0f - atU;
+            inside();
+        }
+    }
+    else if (freeV < 0.0f)
+    {
+        const float low = b1 + a01;
+        const float high = b0 + a00;
+        if (!(high > low))
+            high > 0.0f ? alongEdge(atU, a00, b0) : endU();
+        else if (high - low >= farSq)
+            endV();
+        else
+        {
+            atV = (high - low) / farSq;
+            atU = 1.0f - atV;
+            inside();
+        }
+    }
+    else
+    {
+        const float over = b1 + a11 - a01 - b0;
+        if (!(over > 0.0f))
+            endV();
+        else if (over >= farSq)
+            endU();
+        else
+        {
+            atU = over / farSq;
+            atV = 1.0f - atU;
+            inside();
+        }
+    }
+    if (u)
+        *u = atU;
+    if (v)
+        *v = atV;
+    return std::fabs(distance);
 }

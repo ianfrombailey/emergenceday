@@ -1,0 +1,202 @@
+// depth of field with bloom, alone and together with the color curves and the gamma of the display.
+#include "UnClient.h"
+#include "UnScenePostProcess.h"
+#include "UnWorld.h"
+
+// 82520480: the settings of the world win over those of the effect
+FDOFAndBloomSceneProxy::FDOFAndBloomSceneProxy(const UDOFAndBloomEffect& effect, const FPostProcessSettings* settings)
+    : FPostProcessSceneProxy(effect), FalloffExponent(settings ? settings->DOF_FalloffExponent : effect.FalloffExponent),
+      BlurKernelSize(settings ? settings->DOF_BlurKernelSize : effect.BlurKernelSize),
+      MaxNearBlurAmount(settings ? settings->DOF_MaxNearBlurAmount : effect.MaxNearBlurAmount),
+      MaxFarBlurAmount(settings ? settings->DOF_MaxFarBlurAmount : effect.MaxFarBlurAmount),
+      ModulateBlurColor(settings ? settings->DOF_ModulateBlurColor : effect.ModulateBlurColor), FocusType(settings ? settings->DOF_FocusType : effect.FocusType),
+      FocusInnerRadius(settings ? settings->DOF_FocusInnerRadius : effect.FocusInnerRadius),
+      FocusDistance(settings ? settings->DOF_FocusDistance : effect.FocusDistance), FocusPosition(settings ? settings->DOF_FocusPosition : effect.FocusPosition),
+      BloomScale(settings ? settings->Bloom_Scale : effect.BloomScale)
+{
+    if (settings && !settings->bEnableDOF)
+        MaxNearBlurAmount = MaxFarBlurAmount = 0.f;
+    if (settings && !settings->bEnableBloom)
+        BloomScale = 0.f;
+}
+// 825202a0
+void FDOFAndBloomSceneProxy::SetFocusParameters(FCommandContextRHI* context, FShader* shader, const FDOFAndBloomShaderParameters& parameters) const
+{
+    const FLOAT packed[4] = {FocusDistance, 1.f / FocusInnerRadius, FalloffExponent, 0.f};
+    SetPixelShaderValue(context, shader, parameters.PackedParameters, packed);
+    const FLOAT clamp[4] = {MaxNearBlurAmount, MaxFarBlurAmount, 0.f, 0.f};
+    SetPixelShaderValue(context, shader, parameters.MinMaxBlurClamp, clamp);
+}
+// the first part of 825205f8 and 82544148: the scene in the small picture, blurred
+void FDOFAndBloomSceneProxy::Gather(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY) const
+{
+    const DWORD factor = GSceneRenderTargets.FilterDownsampleFactor;
+    const DWORD bufferSizeX = GSceneRenderTargets.BufferSizeX, bufferSizeY = GSceneRenderTargets.BufferSizeY;
+    SetPostProcessStates(context);
+    RHISetRenderTargets(context, GFilterColorSurface, FSurfaceRHIRef());
+    RHIClear(context, 1, {0.f, 0.f, 0.f, 0.f}, 0, 0.f, 0, 0);
+
+    auto* const vertexShader = GetPostProcessShader<FDOFAndBloomGatherVertexShader>();
+    // the shader takes two samples in one register, the second with its parts swapped
+    const auto getOffset = [factor](DWORD texel, DWORD size) { return (static_cast<FLOAT>(texel) - static_cast<FLOAT>(factor) * 0.5f) / static_cast<FLOAT>(size); };
+    const DWORD secondX = factor > 1 ? 1 : 0;
+    const FLOAT offsets[4] = {getOffset(0, bufferSizeX), getOffset(0, bufferSizeY), getOffset(0, bufferSizeY), getOffset(secondX, bufferSizeX)};
+    SetVertexShaderValue(context, vertexShader, vertexShader->SampleOffsets, offsets);
+
+    auto* const pixelShader = GetPostProcessShader<FDOFAndBloomGatherPixelShader>();
+    SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);
+    pixelShader->SceneTextures.Set(context, view, pixelShader);
+    SetPixelShaderValue(context, pixelShader->BloomScale, BloomScale);
+    static FBoundShaderStateRHIRef boundState; // 82c0d584
+    SetPostProcessShaders(context, boundState, vertexShader, pixelShader);
+    DrawDenormalizedQuad(context, 1.f, 1.f, static_cast<FLOAT>(smallSizeX), static_cast<FLOAT>(smallSizeY), static_cast<FLOAT>(view.RenderTargetX),
+                         static_cast<FLOAT>(view.RenderTargetY), static_cast<FLOAT>(static_cast<INT>(view.SizeX)), static_cast<FLOAT>(static_cast<INT>(view.SizeY)),
+                         GSceneRenderTargets.FilterBufferSizeX, GSceneRenderTargets.FilterBufferSizeY, bufferSizeX, bufferSizeY);
+    RHICopyToResolveTarget(GFilterColorSurface, 0, FResolveParams());
+    GaussianBlurSmallPicture(context, smallSizeX, smallSizeY, BlurKernelSize);
+}
+// from the corners of the rectangle to the texels of the scene, for a rectangle at the same place in both
+static void SetSceneCoordinates(FCommandContextRHI* context, FDOFAndBloomBlendVertexShader* shader)
+{
+    const FLOAT values[4] = {0.5f, -0.5f, 0.5f / static_cast<FLOAT>(GSceneRenderTargets.BufferSizeY) + 0.5f, 0.5f / static_cast<FLOAT>(GSceneRenderTargets.BufferSizeX) + 0.5f};
+    SetVertexShaderValue(context, shader, shader->SceneCoordinateScaleBias, values);
+}
+// the scene at its place in the targets with all of the small picture over it
+static void DrawBlend(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY)
+{
+    DrawDenormalizedQuad(context, static_cast<FLOAT>(view.RenderTargetX), static_cast<FLOAT>(view.RenderTargetY), static_cast<FLOAT>(static_cast<INT>(view.SizeX)),
+                         static_cast<FLOAT>(static_cast<INT>(view.SizeY)), 1.f, 1.f, static_cast<FLOAT>(smallSizeX), static_cast<FLOAT>(smallSizeY),
+                         GSceneRenderTargets.BufferSizeX, GSceneRenderTargets.BufferSizeY, GSceneRenderTargets.FilterBufferSizeX, GSceneRenderTargets.FilterBufferSizeY);
+}
+static DWORD GetSmallSize(FLOAT size) { return static_cast<DWORD>(static_cast<INT>(size)) / GSceneRenderTargets.FilterDownsampleFactor; }
+
+UBOOL FDOFAndBloomSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
+{
+    const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
+    Gather(context, view, smallSizeX, smallSizeY);
+
+    RHISetRenderTargets(context, GSceneColorSurface, GSceneDepthSurface);
+    auto* const vertexShader = GetPostProcessShader<FDOFAndBloomBlendVertexShader>();
+    SetSceneCoordinates(context, vertexShader);
+    auto* const pixelShader = GetPostProcessShader<FDOFAndBloomBlendPixelShader>();
+    SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);
+    pixelShader->SceneTextures.Set(context, view, pixelShader);
+    SetTextureParameter(context, pixelShader, pixelShader->BlurredImage, TStaticSamplerState<SF_Bilinear>::GetRHI(), GFilterColorTexture);
+    static FBoundShaderStateRHIRef boundState; // 82c0d58c
+    SetPostProcessShaders(context, boundState, vertexShader, pixelShader);
+    DrawBlend(context, view, smallSizeX, smallSizeY);
+    RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
+    return 1;
+}
+
+namespace {
+class FUberPostProcessSceneProxy final : public FDOFAndBloomSceneProxy {
+public:
+    // 82543fe8
+    FUberPostProcessSceneProxy(const UUberPostProcessEffect& effect, const FPostProcessSettings* settings)
+        : FDOFAndBloomSceneProxy(effect, settings), SceneShadows(settings ? settings->Scene_Shadows : effect.SceneShadows),
+          SceneHighLights(settings ? settings->Scene_HighLights : effect.SceneHighLights), SceneMidTones(settings ? settings->Scene_MidTones : effect.SceneMidTones),
+          SceneDesaturation(settings ? settings->Scene_Desaturation : effect.SceneDesaturation)
+    {
+        if (settings && !settings->bEnableSceneEffect) {
+            SceneShadows = FVector{0.f, 0.f, 0.f};
+            SceneHighLights = SceneMidTones = FVector{1.f, 1.f, 1.f};
+            SceneDesaturation = 0.f;
+        }
+    }
+    UBOOL Render(FCommandContextRHI* context, DWORD depthPriorityGroup, FViewInfo& view, const FMatrix& canvasTransform) override; // 82544148
+
+private:
+    void SetColorCurves(FCommandContextRHI* context, FUberPostProcessBlendPixelShader* shader) const; // 82543a38
+
+    FVector SceneShadows;    // 0x38
+    FVector SceneHighLights; // 0x44
+    FVector SceneMidTones;   // 0x50
+    FLOAT SceneDesaturation; // 0x5c
+};
+void FUberPostProcessSceneProxy::SetColorCurves(FCommandContextRHI* context, FUberPostProcessBlendPixelShader* shader) const
+{
+    const FLOAT highLights[4] = {1.f / SceneHighLights.X, 1.f / SceneHighLights.Y, 1.f / SceneHighLights.Z, 0.f};
+    SetPixelShaderValue(context, shader, shader->SceneInverseHighLights, highLights);
+    const FLOAT shadows[4] = {SceneShadows.X, SceneShadows.Y, SceneShadows.Z, 1.f - SceneDesaturation};
+    SetPixelShaderValue(context, shader, shader->SceneShadowsAndDesaturation, shadows);
+    const FLOAT midTones[4] = {SceneMidTones.X, SceneMidTones.Y, SceneMidTones.Z, 1.f};
+    SetPixelShaderValue(context, shader, shader->SceneMidTones, midTones);
+    const FLOAT luminance[4] = {SceneDesaturation * 0.3f, SceneDesaturation * 0.59f, SceneDesaturation * 0.11f, 0.f};
+    SetPixelShaderValue(context, shader, shader->SceneScaledLuminanceWeights, luminance);
+}
+// 82543bf8: the overlay is laid over the picture before the gamma
+void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelShader* shader, const FLinearColor& colorScale, const FLinearColor& overlay, FLOAT gamma)
+{
+    const FLOAT opacity = 1.f - overlay.A;
+    const FLOAT scale[4] = {colorScale.R * opacity, colorScale.G * opacity, colorScale.B * opacity, 1.f / gamma};
+    SetPixelShaderValue(context, shader, shader->GammaColorScaleAndInverse, scale);
+    const FLOAT overlayColor[4] = {overlay.R / scale[0] * overlay.A, overlay.G / scale[1] * overlay.A, overlay.B / scale[2] * overlay.A, 0.f};
+    SetPixelShaderValue(context, shader, shader->GammaOverlayColor, overlayColor);
+}
+UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
+{
+    const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
+    Gather(context, view, smallSizeX, smallSizeY);
+
+    const FRenderTarget& target = *view.Family->RenderTarget;
+    if (bTerminatesPostProcessChain)
+        RHISetRenderTargets(context, target.RenderTargetSurfaceRHI, FSurfaceRHIRef());
+    else
+        RHISetRenderTargets(context, GLightAttenuationSurface, GSceneDepthSurface);
+    view.bGammaCorrected = 1;
+
+    auto* const vertexShader = GetPostProcessShader<FDOFAndBloomBlendVertexShader>();
+    auto* const pixelShader = GetPostProcessShader<FUberPostProcessBlendPixelShader>();
+    SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);
+    SetColorCurves(context, pixelShader);
+    SetGammaParameters(context, pixelShader, view.ColorScale, view.OverlayColor, GEngine->Client->DisplayGamma);
+    pixelShader->SceneTextures.Set(context, view, pixelShader);
+    SetTextureParameter(context, pixelShader, pixelShader->BlurredImage, TStaticSamplerState<SF_Bilinear>::GetRHI(), GFilterColorTexture);
+    static FBoundShaderStateRHIRef boundState; // 82c0d820
+    SetPostProcessShaders(context, boundState, vertexShader, pixelShader);
+
+    if (bTerminatesPostProcessChain) {
+        // the view has another place in the target than in the picture of the scene
+        const FLOAT targetSizeX = static_cast<FLOAT>(target.GetSizeX()), targetSizeY = static_cast<FLOAT>(target.GetSizeY());
+        const FLOAT bufferSizeX = static_cast<FLOAT>(GSceneRenderTargets.BufferSizeX), bufferSizeY = static_cast<FLOAT>(GSceneRenderTargets.BufferSizeY);
+        const FLOAT scaleX = targetSizeX / bufferSizeX * 0.5f, scaleY = targetSizeY / bufferSizeY;
+        const FLOAT scaleBias[4] = {scaleX, scaleY * -0.5f,
+                                    scaleY * 0.5f + 0.5f / bufferSizeY - (view.Y - static_cast<FLOAT>(view.RenderTargetY)) / bufferSizeY,
+                                    0.5f / bufferSizeX + scaleX - (view.X - static_cast<FLOAT>(view.RenderTargetX)) / bufferSizeX};
+        SetVertexShaderValue(context, vertexShader, vertexShader->SceneCoordinateScaleBias, scaleBias);
+        DrawDenormalizedQuad(context, view.X, view.Y, view.SizeX, view.SizeY, 1.f, 1.f, static_cast<FLOAT>(smallSizeX), static_cast<FLOAT>(smallSizeY),
+                             target.GetSizeX(), target.GetSizeY(), GSceneRenderTargets.FilterBufferSizeX, GSceneRenderTargets.FilterBufferSizeY);
+        return 1;
+    }
+    SetSceneCoordinates(context, vertexShader);
+    DrawBlend(context, view, smallSizeX, smallSizeY);
+    FResolveParams rectangle;
+    rectangle.X1 = view.RenderTargetX;
+    rectangle.Y1 = view.RenderTargetY;
+    rectangle.X2 = view.RenderTargetX + static_cast<INT>(view.SizeX);
+    rectangle.Y2 = view.RenderTargetY + static_cast<INT>(view.SizeY);
+    RHICopyToResolveTarget(GLightAttenuationSurface, 1, rectangle);
+    return 1;
+}
+} // namespace
+
+// 82521040
+FPostProcessSceneProxy* UDOFAndBloomEffect::CreateSceneProxy(const FPostProcessSettings* settings)
+{
+    if (settings && !settings->bEnableDOF && !settings->bEnableBloom)
+        return nullptr;
+    return new FDOFAndBloomSceneProxy(*this, settings);
+}
+// 82544e78
+FPostProcessSceneProxy* UUberPostProcessEffect::CreateSceneProxy(const FPostProcessSettings* settings)
+{
+    return new FUberPostProcessSceneProxy(*this, settings);
+}
+
+// 82543980: it ends the scene, so it cannot come earlier
+void UUberPostProcessEffect::PostEditChange(UProperty* property)
+{
+    SceneDPG = SDPG_PostProcess;
+    Super::PostEditChange(property);
+}

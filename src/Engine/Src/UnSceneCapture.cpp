@@ -7,7 +7,11 @@
 #include "UnMisc.h"
 #include "UnNavigation.h"
 #include "UnOutputDevice.h"
+#include "UnParticleRender.h"
 #include "UnScene.h"
+#include "UnScenePrivate.h"
+#include "UnSceneRenderTargets.h"
+#include "UnTextureResource.h"
 #include "UnWorld.h"
 
 FLinearColor MakeLinearColor(const FColor& color); // 8238a2c0
@@ -169,9 +173,53 @@ FMatrix FSceneCaptureProbeCube::CalcCubeFaceViewMatrix(INT face) const
     return MakeBasisVectorMatrix(Cross(up, direction), up, direction, -WorldLocation);
 }
 
-// 8250afc0, 8250b428: they build the views and call the scene renderer
-void FSceneCaptureProbe2D::CaptureScene(FSceneRenderer*) { NOT_DECOMPILED(0x8250afc0); }
-void FSceneCaptureProbeCube::CaptureScene(FSceneRenderer*) { NOT_DECOMPILED(0x8250b428); }
+// draws the scene for a probe with a single view, into the target of its texture
+static void RenderCapture(const FSceneCaptureProbe& probe, FSceneRenderer* renderer, const FRenderTarget* target, const FMatrix& view,
+    const FMatrix& projection)
+{
+    const AWorldInfo* info = GWorld->GetWorldInfo();
+    const FSceneView& parent = renderer->Views(0);
+    FSceneViewFamilyContext family;
+    family.RenderTarget = target;
+    family.Scene = renderer->Scene;
+    family.ShowFlags = probe.ShowFlags;
+    family.CurrentTime = info->TimeSeconds;
+    family.CurrentRealTime = info->RealTimeSeconds;
+    family.bResolveScene = 0;
+    family.Views.AddItem(new FSceneView(&family, const_cast<FSceneViewState*>(parent.State), nullptr, parent.ViewActor, nullptr, nullptr, nullptr, 0.f, 0.f,
+        static_cast<FLOAT>(target->GetSizeX()), static_cast<FLOAT>(target->GetSizeY()), view, projection, probe.BackgroundColor,
+        FLinearColor{0.f, 0.f, 0.f, 0.f}, FLinearColor{1.f, 1.f, 1.f, 1.f}, TArray<const FPrimitiveSceneInfo*>()));
+
+    FSceneRenderer captureRenderer(&family, nullptr, renderer->CanvasTransform);
+    captureRenderer.Context = renderer->Context;
+    captureRenderer.Render();
+    RHICopyToResolveTarget(target->RenderTargetSurfaceRHI, 0, FResolveParams());
+}
+
+static UBOOL CanCapture(const UTexture* texture, const FSceneRenderer* renderer)
+{
+    return texture && texture->Resource && texture->Resource->bInitialized && renderer->Views.Num();
+}
+
+// 8250afc0
+void FSceneCaptureProbe2D::CaptureScene(FSceneRenderer* renderer)
+{
+    if (CanCapture(TextureTarget, renderer))
+        RenderCapture(*this, renderer, static_cast<FTextureRenderTarget2DResource*>(TextureTarget->Resource), ViewMatrix, ProjMatrix);
+}
+// 8250b428: six pictures, one for each side
+void FSceneCaptureProbeCube::CaptureScene(FSceneRenderer* renderer)
+{
+    if (!CanCapture(TextureTarget, renderer))
+        return;
+    auto* target = static_cast<FTextureRenderTargetCubeResource*>(TextureTarget->Resource);
+    const FMatrix projection =
+        MakePerspectiveMatrix(3.14159265f / 4.f, static_cast<FLOAT>(target->GetSizeX()), static_cast<FLOAT>(target->GetSizeY()), NearPlane);
+    for (INT face = 0; face < 6; face++) {
+        target->SetCurrentTargetFace(face);
+        RenderCapture(*this, renderer, target, CalcCubeFaceViewMatrix(face), projection);
+    }
+}
 
 // 8250bab0
 void USceneCapturePortalComponent::execSetCaptureParameters(FFrame& Stack, RESULT_DECL)

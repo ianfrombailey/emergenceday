@@ -78,7 +78,7 @@ UBOOL AVehicle::AdjustRise(FLOAT zDiff, UBOOL bLand, FLOAT distance, AActor* goa
         // far from the goal it sinks slower
         const FLOAT drop = 400.f - std::fabs(zDiff) >= 0.f ? 400.f : std::fabs(zDiff);
         if (!(distance > drop))
-            return CanLandNear(goalActor, distance, zDiff) != 0;
+            return JumpOutCheck(goalActor, distance, zDiff) != 0;
         Rise = ClampInput((distance - drop) * scale);
         return 0;
     }

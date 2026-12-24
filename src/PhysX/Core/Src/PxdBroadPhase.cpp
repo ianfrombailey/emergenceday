@@ -36,7 +36,7 @@ void PxdBroadPhaseEntitySetVec3(PxdHandle entity, int parameter, const NxVec3& v
 }
 
 // 829f5110
-void PxdBroadPhaseUpdate(PxdHandle context) { PxdGetContext(context)->UpdateBroadPhase(); }
+PxdHandle PxdBroadPhaseUpdate(PxdHandle context) { return PxdGetContext(context)->UpdateBroadPhase(); }
 
 // 829f5140
 u32 PxdBroadPhaseGetOverlapCount(PxdHandle context, int list)

@@ -645,3 +645,21 @@ void AWarGame::LoadMultiPlayerSettings(const FString& gameTypeExtension)
     ReloadDifficultyIni(FName(TEXT("Weapon")), gameTypeExtension);
     ReloadDifficultyIni(FName(TEXT("Pawn")), gameTypeExtension);
 }
+
+// 821f2168
+AActor* AWarPC::GetViewTarget()
+{
+    Super::GetViewTarget();
+    if (bForceNoFreeCam && WorldInfo->TimeSeconds - LastForceViewTargetTime < 0.1f && (!ViewTarget || ViewTarget->bDeleteMe || ViewTarget == this)) {
+        LastForceViewTargetTime = WorldInfo->TimeSeconds;
+        ProcessEvent(FindFunctionChecked(FName(TEXT("ForceViewTarget"))), nullptr);
+    }
+    return ViewTarget;
+}
+
+// 821f24a8
+void AWarPC::HearSound(USoundCue* cue, AActor* soundPlayer, const FVector& soundLocation, UBOOL bStopWhenOwnerDestroyed)
+{
+    if (!bDedicatedServerSpectator || soundPlayer == this)
+        Super::HearSound(cue, soundPlayer, soundLocation, bStopWhenOwnerDestroyed);
+}

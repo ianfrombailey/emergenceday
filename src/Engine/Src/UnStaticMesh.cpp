@@ -1,3 +1,4 @@
+#include "UnkDOPTree.h"
 #include "UnStaticMesh.h"
 #include <cstring>
 #include "UnLinker.h"
@@ -208,8 +209,11 @@ void UStaticMesh::Serialize(FArchive& ar)
     ar << LODInfo << ThumbnailAngle;
     if (ar.ArVer > 0xe1)
         ar << ThumbnailDistance;
-    if (ar.ArVer < 0xf1 && ar.ArIsLoading)
-        NOT_DECOMPILED(0x824c5a00); // builds the collision tree of older files again
+    if (ar.ArVer < 0xf1 && ar.ArIsLoading) {
+        TArray<FkDOPBuildCollisionTriangle> triangles;
+        GetCollisionTriangles(LODModels(0), triangles);
+        BuildkDOPTree(triangles, CollisionNodes, CollisionTriangles);
+    }
     if (ar.ArIsLoading && ar.ArVer < 0x10c) {
         LODDistanceRatio = 1.f;
         UseSimpleBoxCollision = 1;

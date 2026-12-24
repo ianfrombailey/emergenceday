@@ -82,6 +82,14 @@ void PxsContactManager::PrepareRows(PxsSolverRows& rows, float dt, PxsThreadCont
     thread.InContactTest = 0;
 }
 
+// 82a63e48
+u32 PxsContext::UpdateBroadPhase()
+{
+    PxcProfileScope scope(Profiler.GetZone(PXS_ZONE_BROAD_PHASE));
+    Tasks[0].Status = BroadPhase.Update() ? PXD_TASK_DONE : PXD_TASK_IDLE;
+    return Tasks[0].Handle;
+}
+
 // 82a66138
 u32 PxsContext::UpdateContacts(float dt)
 {

@@ -15,6 +15,7 @@ add_library(WarfareGame STATIC
     Src/WarGameDataStore.cpp
     Src/WarGameSettings.cpp
     Src/WarGUDManager.cpp
+    Src/WarMiscNatives.cpp
     Src/WarPawnCover.cpp
     Src/WarTurret.cpp
     Src/WarCoverLink.cpp

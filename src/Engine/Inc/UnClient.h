@@ -17,7 +17,7 @@ class UClient : public UObject, public FExec {
 
     void StaticConstructor();                 // 824a47e0
     void InitializeIntrinsicPropertyValues(); // 824a4978
-    UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override { NOT_DECOMPILED(0x824a49b8); }
+    UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 824a49b8
     virtual void Init(UEngine* engine) {}                      // 0xc8, 82482408
     virtual void Tick(FLOAT deltaTime) {}                      // 0xcc, 82482408
     // the window with its viewport, null when there is none
@@ -38,11 +38,11 @@ class UServerCommandlet : public UCommandlet {
     DECLARE_CLASS(UServerCommandlet, UCommandlet, UObject, 0x10000008, "Engine", "Engine")
 
     void InitializeIntrinsicPropertyValues(); // 82288698
-    INT Main(const FString& params) override { NOT_DECOMPILED(0x82287d70); }
+    INT Main(const FString& params) override; // 82287d70
 };
 class USmokeTestCommandlet : public UCommandlet {
     DECLARE_CLASS(USmokeTestCommandlet, UCommandlet, UObject, 0x10000008, "Engine", "Engine")
 
     void InitializeIntrinsicPropertyValues(); // 82288698, one function for both
-    INT Main(const FString& params) override { NOT_DECOMPILED(0x82287f10); }
+    INT Main(const FString& params) override; // 82287f10
 };

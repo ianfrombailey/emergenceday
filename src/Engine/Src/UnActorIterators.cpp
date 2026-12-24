@@ -3,8 +3,10 @@
 #include "UnActorIterator.h"
 #include "UnClass.h"
 #include "UnMemStack.h"
+#include "UnNavigationOctree.h"
 #include "UnScript.h"
 #include "UnTraceHitInfo.h"
+#include "UnWorld.h"
 
 constexpr BYTE EX_IteratorNext = 0x31;
 constexpr DWORD VISIBLETRACE_Flags = 0x2286;
@@ -306,4 +308,119 @@ void AVolume::execEncompasses(FFrame& Stack, RESULT_DECL)
     P_GET_OBJECT(AActor, other);
     P_FINISH;
     *static_cast<UBOOL*>(Result) = Encompasses(other->Location);
+}
+
+// 8236b1a8
+void AWorldInfo::execAllPawns(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UClass, baseClass);
+    P_GET_REF(APawn*, out, nullptr);
+    P_FINISH;
+    APawn* item = PawnList;
+    RunIterator(Stack, [&] {
+        *out = item;
+        if (item)
+            item = item->NextPawn;
+        return *out != nullptr;
+    });
+}
+
+// 8236ae88
+void AWorldInfo::execAllControllers(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UClass, baseClass);
+    P_GET_REF(AController*, out, nullptr);
+    P_FINISH;
+    AController* item = ControllerList;
+    RunIterator(Stack, [&] {
+        *out = item;
+        if (item)
+            item = item->NextController;
+        return *out != nullptr;
+    });
+}
+
+// 8236a338
+void AWorldInfo::execAllNavigationPoints(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UClass, baseClass);
+    P_GET_REF(ANavigationPoint*, out, nullptr);
+    P_FINISH;
+    ANavigationPoint* item = NavigationPointList;
+    RunIterator(Stack, [&] {
+        *out = item;
+        if (item)
+            item = item->nextNavigationPoint;
+        return *out != nullptr;
+    });
+}
+
+// 8236a6a0
+void AWorldInfo::execRadiusNavigationPoints(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UClass, baseClass);
+    P_GET_REF(ANavigationPoint*, out, nullptr);
+    P_GET_STRUCT(FVector, point);
+    P_GET_FLOAT(radius);
+    P_FINISH;
+    TArray<FNavigationOctreeObject*> objects;
+    if (NavigationPointList)
+        GWorld->NavigationOctree->RadiusCheck(point, radius, objects);
+    INT index = 0;
+    RunIterator(Stack, [&] {
+        *out = nullptr;
+        for (; index < objects.Num() && !*out; index++)
+            if (objects(index)->OwnerType & NAVOCTREE_NavigationPoint)
+                *out = static_cast<ANavigationPoint*>(objects(index)->Owner);
+        return *out != nullptr;
+    });
+}
+
+// 8236ab30
+void AWorldInfo::execNavigationPointCheck(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STRUCT(FVector, point);
+    P_GET_STRUCT(FVector, extent);
+    P_GET_OPTX_POINTER(TArray<ANavigationPoint*>, navs);
+    P_GET_OPTX_POINTER(TArray<UReachSpec*>, specs);
+    P_FINISH;
+    TArray<FNavigationOctreeObject*> objects;
+    GWorld->NavigationOctree->OverlapCheck(point, extent, objects);
+    for (INT i = 0; i < objects.Num(); i++) {
+        const FNavigationOctreeObject& object = *objects(i);
+        if (!object.Owner)
+            continue;
+        if (object.OwnerType & NAVOCTREE_NavigationPoint) {
+            if (navs)
+                navs->AddItem(static_cast<ANavigationPoint*>(object.Owner));
+        } else if ((object.OwnerType & NAVOCTREE_ReachSpec) && specs) {
+            specs->AddItem(static_cast<UReachSpec*>(object.Owner));
+        }
+    }
+}
+
+// 82349d30: the position in a link is not set back when the next link starts, so later links lose their first variables
+void USequenceOp::execLinkedVariables(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(UClass, varClass);
+    P_GET_REF(USequenceVariable*, out, nullptr);
+    P_GET_OPTX(FString, desc, FString());
+    P_FINISH;
+    if (!varClass)
+        Stack.Logf(NAME_ScriptWarning, TEXT("VarClass of None passed into SequenceOp::LinkedVariables()"));
+    INT link = 0, index = 0;
+    RunIterator(Stack, [&] {
+        *out = nullptr;
+        for (; varClass && link < VariableLinks.Num(); link++) {
+            const FSeqVarLink& variables = VariableLinks(link);
+            if (desc.Len() && appStricmp(*variables.LinkDesc, *desc) != 0)
+                continue;
+            for (; index < variables.LinkedVariables.Num() && !*out; index++)
+                if (variables.LinkedVariables(index) && variables.LinkedVariables(index)->IsA(varClass))
+                    *out = variables.LinkedVariables(index);
+            if (*out)
+                return true;
+        }
+        return false;
+    });
 }

@@ -34,6 +34,7 @@ constexpr BYTE CLASSPLATFORM_Inherit = 0x3c;
 // property flags
 constexpr QWORD CPF_Edit = 0x1;
 constexpr QWORD CPF_Const = 0x2;
+constexpr QWORD CPF_Input = 0x4;
 constexpr QWORD CPF_ExportObject = 0x8;
 constexpr QWORD CPF_OptionalParm = 0x10;
 constexpr QWORD CPF_Net = 0x20;
@@ -355,6 +356,7 @@ class UPackage : public UObject {
     DWORD PackageFlags;                  // 0x94
 
     static constexpr DWORD PKG_ServerSideOnly = 0x4;
+    static constexpr DWORD PKG_Cooked = 0x8;
     static constexpr DWORD PKG_PlayInEditor = 0x100000;
 
     // makes room for its net objects. for a package stored inside an other one give the number of its export.
@@ -389,7 +391,7 @@ extern FObjectPropagator* GObjectPropagator; // 82bbdeb0 is the object itself
 // told when objects gain and lose their network index
 class FNetObjectNotify {
 public:
-    virtual ~FNetObjectNotify() = default;
+    virtual ~FNetObjectNotify(); // 82410698
     virtual void NotifyNetPackageAdded(UPackage* package) = 0;
     virtual void NotifyNetPackageRemoved(UPackage* package) = 0;
     virtual void NotifyNetObjectRemoved(UObject* object) = 0;
@@ -463,7 +465,7 @@ public:
     INT TotalSize() override { return Bytes.Num(); } // 82363470
     void Seek(INT position) override;                // 82363478
 
-private:
+protected:
     void SetRootObject(UObject* root); // 8242f348
     void LoadObject(UObject* object);
 

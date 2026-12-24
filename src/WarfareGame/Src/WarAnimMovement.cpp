@@ -348,6 +348,7 @@ void UWarAnim_BlendAnimsByAim::HandleSliderMove(INT sliderIndex, INT valueIndex,
     else
         Aim.Y = (newValue - 0.5f) * -2.f;
 }
+// 8219e0e8
 FString UWarAnim_BlendAnimsByAim::GetSliderDrawValue(INT sliderIndex) { return Printf(TEXT("%0.2f,%0.2f"), Aim.X, Aim.Y); }
 
 // the way the pawn moves over the ground: its own velocity or the one of the animation, whichever is faster
@@ -401,6 +402,7 @@ void UWarAnim_ReverseByDirection::HandleSliderMove(INT sliderIndex, INT valueInd
     SliderPosition = newValue;
     bReversed = newValue >= 0.5f;
 }
+// 8219f160
 FString UWarAnim_ReverseByDirection::GetSliderDrawValue(INT sliderIndex) { return Printf(SliderPosition < 0.5f ? TEXT("Forward") : TEXT("Reversed")); }
 
 // 8219f1c0
@@ -455,6 +457,7 @@ void UWarAnim_BlendAnimsByDirection::TickAnim(FLOAT deltaSeconds, FLOAT totalWei
 // 8219f750, 8219f770 and 8219f790
 FLOAT UWarAnim_BlendAnimsByDirection::GetSliderPosition(INT sliderIndex, INT valueIndex) { return DirAngle * 0.31830987f * 0.5f + 0.5f; }
 void UWarAnim_BlendAnimsByDirection::HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) { DirAngle = (newValue - 0.5f) * 6.2831853f; }
+// 8219f790
 FString UWarAnim_BlendAnimsByDirection::GetSliderDrawValue(INT sliderIndex) { return Printf(TEXT("%3.2f%c"), DirAngle * 57.29578f, 0xb0); }
 
 // 8219d5b8
@@ -852,6 +855,7 @@ void UWarAnim_TurnInPlace::GetBoneAtoms(TArray<FBoneAtom>& atoms, const TArray<B
 // 821a0290, 821a02c0 and 821a0318
 FLOAT UWarAnim_TurnInPlace::GetSliderPosition(INT sliderIndex, INT valueIndex) { return YawOffset * (1.f / 131072.f) + 0.5f; }
 void UWarAnim_TurnInPlace::HandleSliderMove(INT sliderIndex, INT valueIndex, FLOAT newValue) { YawOffset = static_cast<INT>(std::ceil((newValue - 0.5f) * 131072.f)); }
+// 821a0318
 FString UWarAnim_TurnInPlace::GetSliderDrawValue(INT sliderIndex) { return Printf(TEXT("Yaw Offset: %d"), YawOffset); }
 
 // 821a06f8

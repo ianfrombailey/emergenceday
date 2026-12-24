@@ -31,6 +31,39 @@ struct SphereCache : VolumeCache
     NxReal FatCoefficient = 1.1f;
 };
 
+struct Capsule : Segment
+{
+    NxReal Radius = 0.0f;
+};
+
+struct CapsuleCache : VolumeCache
+{
+    Segment Previous;
+    NxReal FatRadiusSq = 0.0f;
+    NxReal FatCoefficient = 1.1f;
+};
+
+// the rows of Axes are the directions of the box.
+struct OrientedBox
+{
+    NxVec3 Center;
+    NxVec3 Extents;
+    NxVec3 Axes[3];
+
+    NxVec3 ToLocal(const NxVec3& point) const
+    {
+        const NxVec3 d = point - Center;
+        return {d.Dot(Axes[0]), d.Dot(Axes[1]), d.Dot(Axes[2])};
+    }
+    bool Contains(const OrientedBox& other) const;
+};
+
+struct BoxCache : VolumeCache
+{
+    OrientedBox Previous;
+    NxReal FatCoefficient = 1.1f;
+};
+
 struct NodeBox
 {
     NxVec3 Center;
@@ -135,7 +168,53 @@ private:
     Plane* Planes = nullptr;  // 38
 };
 
+// finds what a capsule touches.
+class CapsuleCollider final : public VolumeCollider
+{
+public:
+    bool Collide(CapsuleCache& cache, const Capsule& capsule, const HybridModel* model, const Matrix4x4* capsuleToWorld = nullptr, const Matrix4x4* modelToWorld = nullptr);
+    bool Collide(CapsuleCache& cache, const Capsule& capsule, const AABBTreeNode* tree);
+
+private:
+    friend class VolumeCollider;
+    bool Init(CapsuleCache& cache, const Capsule& capsule, const Matrix4x4* capsuleToWorld, const Matrix4x4* modelToWorld);
+    NodeState TestNode(const NodeBox& box, u32& mask) const;
+    bool TouchesTriangle(const NxVec3& a, const NxVec3& b, const NxVec3& c, bool inLeaf) const;
+
+    Segment Line;              // 34
+    NxVec3 HalfLength;         // 4c
+    NxVec3 HalfLengthAbs;      // 58
+    NxVec3 Center;             // 64
+    NxReal Radius = 0.0f;      // 70
+    NxReal RadiusSq = 0.0f;    // 74
+    OrientedBox Bounds;        // 78
+};
+
+// finds what an oriented box touches.
+class BoxCollider final : public VolumeCollider
+{
+public:
+    bool Collide(BoxCache& cache, const OrientedBox& box, const HybridModel* model, const Matrix4x4* boxToWorld = nullptr, const Matrix4x4* modelToWorld = nullptr);
+    bool Collide(BoxCache& cache, const OrientedBox& box, const AABBTreeNode* tree);
+
+private:
+    friend class VolumeCollider;
+    bool Init(BoxCache& cache, const OrientedBox& box, const Matrix4x4* boxToWorld, const Matrix4x4* modelToWorld);
+    void PrepareWalk();
+    NodeState TestNode(const NodeBox& box, u32& mask) const;
+    bool TouchesTriangle(const NxVec3& a, const NxVec3& b, const NxVec3& c, bool inLeaf) const;
+
+    NxVec3 AxesAbs[3];         // 34, a little larger than the axes
+    OrientedBox Box;           // 7c axes, ac center, b8 extents, in the space of the model
+    NxVec3 Reach;              // 110, the box along the axes of the model
+    NxVec3 CrossReach[3];      // 120, the box along the crosses of the axes, by model axis
+    bool FullTest = true;      // 174, tests the crosses in every node and not only in the first
+};
+
+f32 DistancePointTriangleSquared(const NxVec3& point, const NxVec3& a, const NxVec3& b, const NxVec3& c);
+f32 DistanceSegmentTriangleSquared(const Segment& segment, const NxVec3& a, const NxVec3& b, const NxVec3& c);
 bool TriangleTouchesBox(const NxVec3& center, const NxVec3& extents, const NxVec3& a, const NxVec3& b, const NxVec3& c);
 NxVec3 TransformPoint(const NxVec3& point, const Matrix4x4& matrix);
+NxVec3 RotateInverse(const NxVec3& vector, const Matrix4x4& matrix);
 NxVec3 TransformPointInverse(const NxVec3& point, const Matrix4x4& matrix);
 }

@@ -1,4 +1,5 @@
 // the game's vehicles: damage on the body, burning wrecks, seats, and the engine of the car.
+#include <algorithm>
 #include <cmath>
 
 #include "UnAnim.h"
@@ -351,3 +352,44 @@ void UWarVehicleSimCar::UpdateVehicle(ASVehicle* vehicle, FLOAT deltaTime)
         wheel->Steer = wheel->SteerFactor * ActualSteering;
     }
 }
+
+// 822105f8
+void AWarVehicle::PostEditChange(UProperty* property)
+{
+    FName name = property ? FName(*property->GetName()) : FName(NAME_None);
+    ProcessEvent(FindFunctionChecked(FName(TEXT("OnPropertyChange"))), &name);
+    Super::PostEditChange(property);
+}
+
+// 822119b8
+void AWarVehicle::SteerTo(FVector)
+{
+    Throttle = 0.f;
+    OutputBrake = 1.f;
+}
+
+// 82211d68: once a second the driver may leave near the goal. true when nobody drives any more
+UBOOL AWarVehicle::JumpOutCheck(AActor* goalActor, FLOAT distance, FLOAT zDiff)
+{
+    if (!goalActor || !(zDiff > -500.f) || !(WorldInfo->TimeSeconds - LastJumpOutCheck > 1.f))
+        return 0;
+    FLOAT radius, height;
+    goalActor->GetBoundingCylinder(radius, height);
+    if (!(distance < std::min(ObjectiveGetOutDist, radius * 2.f)))
+        return 0;
+    LastJumpOutCheck = WorldInfo->TimeSeconds;
+    ProcessEvent(FindFunctionChecked(WARFAREGAME_JumpOutCheck), nullptr);
+    return Controller == nullptr;
+}
+
+// 82211e80: the seat follows the player, or the vehicle when nobody plays
+void AWarWeaponPawn::TickSpecial(FLOAT)
+{
+    if (!Controller || !MyVehicle)
+        return;
+    const AWarPC* const player = Cast<AWarPC>(Controller);
+    MyVehicle->ApplyWeaponRotation(MySeatIndex, player ? player->Rotation : MyVehicle->Rotation);
+}
+
+// 82211e78
+AVehicle* AWarWeaponPawn::GetVehicleBase() { return MyVehicle; }

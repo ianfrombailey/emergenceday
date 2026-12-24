@@ -25,7 +25,7 @@ public:
     virtual void LostFocus(FViewport* viewport) {}                                                          // 0x30
     virtual void ReceivedFocus(FViewport* viewport) {}                                                      // 0x34
     virtual void CloseRequested(FViewport* viewport) {}                                                     // 0x38
-    virtual UBOOL Slot3C() { return 0; }                                                                    // 0x3c, 82790788
+    virtual UBOOL RequiresHitProxyStorage() { return 0; }                                                   // 0x3c, 82790788
     virtual UBOOL Slot40() { return 0; }                                                                    // 0x40, 82790788
     virtual UBOOL HasSoftwareCursor() { return 0; }                                                                    // 0x44
 };

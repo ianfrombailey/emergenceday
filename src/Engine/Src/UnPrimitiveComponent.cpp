@@ -6,6 +6,8 @@
 #include "UnScene.h"
 #include "UnWorld.h"
 
+#include <algorithm>
+
 static UBOOL IsInCollisionHash(const UPrimitiveComponent* component)
 {
     return component->CollideActors && (!component->Owner || component->Owner->bCollideActors);
@@ -80,6 +82,24 @@ FBoxSphereBounds BoxBounds(const FBox& box)
     const FVector& e = bounds.BoxExtent;
     bounds.SphereRadius = std::sqrt(e.Z * e.Z + (e.X * e.X + e.Y * e.Y));
     return bounds;
+}
+
+// 824cba18, 824571c8
+FBoxSphereBounds UnionBounds(const FBoxSphereBounds& a, const FBoxSphereBounds& b)
+{
+    FBox box;
+    box.Min = MakeVector(std::min(a.Origin.X - a.BoxExtent.X, b.Origin.X - b.BoxExtent.X), std::min(a.Origin.Y - a.BoxExtent.Y, b.Origin.Y - b.BoxExtent.Y),
+                         std::min(a.Origin.Z - a.BoxExtent.Z, b.Origin.Z - b.BoxExtent.Z));
+    box.Max = MakeVector(std::max(a.Origin.X + a.BoxExtent.X, b.Origin.X + b.BoxExtent.X), std::max(a.Origin.Y + a.BoxExtent.Y, b.Origin.Y + b.BoxExtent.Y),
+                         std::max(a.Origin.Z + a.BoxExtent.Z, b.Origin.Z + b.BoxExtent.Z));
+    box.IsValid = 1;
+    FBoxSphereBounds result = BoxBounds(box);
+    const auto reach = [&result](const FBoxSphereBounds& part) {
+        const FVector offset = part.Origin - result.Origin;
+        return part.SphereRadius + std::sqrt(offset.X * offset.X + offset.Z * offset.Z + offset.Y * offset.Y);
+    };
+    result.SphereRadius = std::min(result.SphereRadius, std::max(reach(a), reach(b)));
+    return result;
 }
 
 static FLOAT Larger(FLOAT a, FLOAT b) { return a >= b ? a : b; }

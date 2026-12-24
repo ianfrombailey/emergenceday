@@ -81,6 +81,7 @@ template <class T> struct PxcListLink
     T* Owner = nullptr;
 
     PxcListLink() = default;
+    explicit PxcListLink(T* owner) : Owner(owner) {}
     PxcListLink(const PxcListLink&) = delete;
     PxcListLink& operator=(const PxcListLink&) = delete;
 

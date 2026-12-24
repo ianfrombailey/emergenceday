@@ -567,3 +567,168 @@ void USeqVar_External::OnConnect(USequenceObject* object, INT linkIndex)
     }
     static_cast<USequence*>(Outer)->UpdateConnectors();
 }
+
+// 8234dca8: the named variables may lie in any level, so every matinee looks at its data again
+void USequence::UpdateInterpActionConnectors()
+{
+    TArray<USequenceObject*> objects;
+    FindSeqObjectsByClass(USeqAct_Interp::StaticClass(), objects, 1);
+    for (INT i = 0; i < objects.Num(); i++)
+        static_cast<USeqAct_Interp*>(objects(i))->UpdateConnectorsFromData();
+}
+
+// the sequence at the top of those the object lies in
+static USequence* GetRootSequence(USequenceObject* object)
+{
+    USequence* root = Cast<USequence>(object);
+    for (USequence* parent = object->ParentSequence; parent; parent = parent->ParentSequence)
+        root = parent;
+    return root;
+}
+
+// a variable has another name: what looks for one by name may have found or lost it
+static void UpdateNamedVariables(USequenceVariable* variable)
+{
+    const TArray<USequenceObject*>& objects = variable->ParentSequence->SequenceObjects;
+    for (INT i = 0; i < objects.Num(); i++)
+        if (USeqVar_Named* const named = Cast<USeqVar_Named>(objects(i)))
+            named->UpdateStatus();
+    GetRootSequence(variable)->UpdateInterpActionConnectors();
+}
+
+// 8234f1f8
+void USequenceVariable::PostEditChange(UProperty* property)
+{
+    if (property && property->GetFName() == FName(TEXT("VarName")))
+        UpdateNamedVariables(this);
+    Super::PostEditChange(property);
+}
+
+// 82351970
+void USeqVar_Named::PostEditChange(UProperty* property)
+{
+    if (property && property->GetFName() == FName(TEXT("FindVarName")))
+        UpdateNamedVariables(this);
+    Super::PostEditChange(property);
+}
+
+// 82351a88: good when the nearest sequence that has a variable of the name has one of the right type
+void USeqVar_Named::UpdateStatus()
+{
+    bStatusIsOk = 0;
+    if (!ExpectedType || FindVarName == NAME_None)
+        return;
+    const ULevel* const level = GWorld->PersistentLevel;
+    for (USequence* sequence = ParentSequence; sequence;) {
+        for (INT i = 0; i < sequence->SequenceObjects.Num(); i++) {
+            const USequenceVariable* const variable = Cast<USequenceVariable>(sequence->SequenceObjects(i));
+            if (variable && variable->VarName == FindVarName) {
+                bStatusIsOk = variable->Class->IsChildOf(ExpectedType);
+                return;
+            }
+        }
+        // the last place to look is the sequence of the level
+        USequence* const root = level->GameSequences.Num() > 0 ? level->GameSequences(0) : nullptr;
+        sequence = sequence->ParentSequence ? sequence->ParentSequence : sequence != root ? root : nullptr;
+    }
+}
+
+// 82351788
+FString USeqVar_External::GetValueStr()
+{
+    if (!ExpectedType || ExpectedType == USequenceVariable::StaticClass())
+        return TEXT("Ext. ???");
+    return Printf(TEXT("Ext. %s"), *static_cast<USequenceVariable*>(ExpectedType->GetDefaultObject())->ObjName);
+}
+
+// 82338c58
+FString USeqVar_UIRange::GetValueStr()
+{
+    return Printf(TEXT("%.2f (%.2f/%.2f)"), RangeValue.GetCurrentValue(), RangeValue.MinValue, RangeValue.MaxValue);
+}
+
+// 82338cd8: a range, or an array of them
+UBOOL USeqVar_UIRange::SupportsProperty(UProperty* property)
+{
+    const UStructProperty* range = Cast<UStructProperty>(property);
+    if (!range) {
+        const UArrayProperty* const array = Cast<UArrayProperty>(property);
+        range = array ? Cast<UStructProperty>(array->Inner) : nullptr;
+    }
+    if (!range)
+        return 0;
+    static const UScriptStruct* const rangeStruct = static_cast<UScriptStruct*>(
+        UObject::StaticFindObject(UScriptStruct::StaticClass(), UUIRoot::StaticClass(), TEXT("UIRangeData")));
+    for (const UField* type = range->Struct; type; type = type->SuperField)
+        if (type == rangeStruct)
+            return 1;
+    return 0;
+}
+
+// 82338af0
+static void GetRangeVars(USequenceOp* op, TArray<FUIRangeData*>& values, const FString& description)
+{
+    for (INT i = 0; i < op->VariableLinks.Num(); i++) {
+        const FSeqVarLink& link = op->VariableLinks(i);
+        if ((description.Len() > 0 && appStricmp(*link.LinkDesc, *description) != 0) || !SupportsVariableType(link, USeqVar_UIRange::StaticClass(), 0))
+            continue;
+        for (INT j = 0; j < link.LinkedVariables.Num(); j++)
+            if (USequenceVariable* const variable = link.LinkedVariables(j))
+                if (FUIRangeData* const value = variable->GetRangeRef())
+                    values.AddItem(value);
+    }
+}
+
+static FUIRangeData& RangeAt(BYTE* data, const UProperty* property, INT index)
+{
+    return *reinterpret_cast<FUIRangeData*>(data + property->ElementSize * index);
+}
+
+// 82338dd0
+void USeqVar_UIRange::PublishValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property || !SupportsProperty(property))
+        return;
+    TArray<FUIRangeData*> values;
+    GetRangeVars(op, values, link.LinkDesc);
+    BYTE* const member = reinterpret_cast<BYTE*>(op) + property->Offset;
+    if (property->IsA(UStructProperty::StaticClass())) {
+        for (INT i = 0; i < std::min(property->ArrayDim, values.Num()); i++)
+            RangeAt(member, property, i) = *values(i);
+    } else {
+        TArray<FUIRangeData>& array = *reinterpret_cast<TArray<FUIRangeData>*>(member);
+        array.Empty(values.Num());
+        for (INT i = 0; i < values.Num(); i++)
+            array.AddItem(*values(i));
+    }
+}
+
+// 82338fd8: variables beyond the elements of the member take the first one
+void USeqVar_UIRange::PopulateValue(USequenceOp* op, UProperty* property, FSeqVarLink& link)
+{
+    if (!op || !property || !SupportsProperty(property))
+        return;
+    TArray<FUIRangeData*> values;
+    GetRangeVars(op, values, link.LinkDesc);
+    BYTE* const member = reinterpret_cast<BYTE*>(op) + property->Offset;
+    if (property->IsA(UStructProperty::StaticClass())) {
+        for (INT i = 0; i < values.Num(); i++)
+            *values(i) = RangeAt(member, property, i < property->ArrayDim ? i : 0);
+    } else {
+        const TArray<FUIRangeData>& array = *reinterpret_cast<const TArray<FUIRangeData>*>(member);
+        for (INT i = 0; i < std::min(values.Num(), array.Num()); i++)
+            *values(i) = array(i);
+    }
+}
+
+// 821fcc40
+FString USeqVar_Object::GetValueStr() { return ObjValue ? ObjValue->GetName() : FString(TEXT("???")); }
+
+// 821fcd10
+UBOOL USeqVar_Object::SupportsProperty(UProperty* property)
+{
+    if (property->IsA(UObjectProperty::StaticClass()))
+        return 1;
+    const UArrayProperty* const array = Cast<UArrayProperty>(property);
+    return array && array->Inner->IsA(UObjectProperty::StaticClass());
+}

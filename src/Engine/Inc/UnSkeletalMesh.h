@@ -47,7 +47,7 @@ public:
     TArray<FSoftSkinVertex> Vertices; // 0x1c
     UBOOL bUsedByCPU = 0;             // 0x2c, the mesh is skinned without the device
 
-    void InitRHI() override { NOT_DECOMPILED(0x825c4c20); }
+    void InitRHI() override; // 825c4c20
 };
 
 // what 8210d1f8 holds, one number for each vertex
@@ -72,6 +72,7 @@ struct FStaticLODModel {
     FWordBulkData RawPointIndices;                 // 0xb4
 
     void Serialize(FArchive& ar, UObject* owner); // 82473278
+    void BuildVertexBuffer(); // 824733b0, from the vertices of the chunks
 };
 
 // a vertex that a morph target moves (0x14 bytes)
@@ -119,6 +120,8 @@ class UShadowMap1D : public UObject, public FVertexBuffer {
 
 // script only knows these as mirrors of an array
 static_assert(sizeof(TIndirectArray<FStaticLODModel>) == sizeof(FIndirectArray_Mirror));
+extern TArray<void*> GPendingKillClothMeshes; // 82c0daa0, let go of once no scene uses them
+
 inline TIndirectArray<FStaticLODModel>& LODModels(USkeletalMesh* mesh) { return reinterpret_cast<TIndirectArray<FStaticLODModel>&>(mesh->LODModels); }
 inline TMap<FName, INT>& BoneIndexMap(USkeletalMesh* mesh) { return reinterpret_cast<TMap<FName, INT>&>(mesh->NameIndexMap); }
 inline TArray<FMorphTargetLODModel>& MorphLODModels(UMorphTarget* target) { return reinterpret_cast<TArray<FMorphTargetLODModel>&>(target->MorphLODModels); }

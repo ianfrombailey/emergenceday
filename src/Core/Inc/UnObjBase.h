@@ -173,6 +173,7 @@ class UObject {
     virtual UBOOL NeedsLoadForClient() const { return !(ObjectFlags & RF_NotForClient); } // 0x58
     virtual UBOOL NeedsLoadForServer() const { return !(ObjectFlags & RF_NotForServer); } // 0x5c
     virtual UBOOL NeedsLoadForEdit() const { return !(ObjectFlags & RF_NotForEdit); }     // 0x60
+    virtual void PostEditImport() {}                         // 0x64
     virtual void NetDirty(UProperty* property) {}            // 0x74
     // runs a script function. parms holds its parameters one after the other.
     // 0x98: makes the object again from its archetype, keeping its own changes when reinitialize is not set

@@ -8,6 +8,7 @@ class ULightMapTexture2D : public UTexture2D {
     DECLARE_CLASS(ULightMapTexture2D, UTexture2D, UObject, 0x10000000, "Engine", "Engine")
 
     void Serialize(FArchive& ar) override;
+    FString GetDesc() override; // 82528ca8
 };
 
 constexpr INT NUM_DIRECTIONAL_LIGHTMAP_COEFFICIENTS = 3;

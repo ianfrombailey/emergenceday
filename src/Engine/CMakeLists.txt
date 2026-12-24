@@ -1,7 +1,9 @@
 add_library(Engine STATIC
     Src/EngineClasses.cpp
+    Src/EngineNames.cpp
     Src/EngineNativeStubs.cpp
     Src/EmptyNatives.cpp
+    Src/UnActorRigidBody.cpp
     Src/UnActorNatives.cpp
     Src/UnObjectNatives.cpp
     Src/UnUINatives.cpp
@@ -16,9 +18,12 @@ add_library(Engine STATIC
     Src/UnWorldSpawn.cpp
     Src/UnSequence.cpp
     Src/UnSequenceActors.cpp
+    Src/UnSequenceDraw.cpp
     Src/UnSequenceEvent.cpp
     Src/UnSequenceLevels.cpp
+    Src/UnSequenceMusic.cpp
     Src/UnSequenceOps.cpp
+    Src/UnInput.cpp
     Src/UnSequenceVariables.cpp
     Src/UnActorBase.cpp
     Src/UnActorErrors.cpp
@@ -44,8 +49,20 @@ add_library(Engine STATIC
     Src/UnActorDebug.cpp
     Src/UnSoundCue.cpp
     Src/UnStatChart.cpp
+    Src/UnDecalComponent.cpp
     Src/UnDecalManager.cpp
     Src/UnDebugRender.cpp
+    Src/UnCoverMesh.cpp
+    Src/UnHitProxies.cpp
+    Src/UnPrimitiveOctree.cpp
+    Src/UnPrimitiveProperties.cpp
+    Src/UnStaticMeshComponent.cpp
+    Src/UnSmallNatives.cpp
+    Src/UnShapeComponents.cpp
+    Src/UnCylinderComponent.cpp
+    Src/UnContentStreaming.cpp
+    Src/UnRenderingThread.cpp
+    Src/UnStartupPackages.cpp
     Src/UnGameViewportExec.cpp
     Src/UnAudio.cpp
     Src/UnSoundNodes.cpp
@@ -60,6 +77,7 @@ add_library(Engine STATIC
     Src/UnNavigationPoint.cpp
     Src/UnCoverGroup.cpp
     Src/UnActorEdit.cpp
+    Src/UnActorFactoryMenu.cpp
     Src/UnNavigationReview.cpp
     Src/UnRigidBodyEvents.cpp
     Src/UnActorFactory.cpp
@@ -82,11 +100,13 @@ add_library(Engine STATIC
     Src/UnInterp.cpp
     Src/UnInterpGroup.cpp
     Src/UnInterpKeyTracks.cpp
+    Src/UnInterpEditor.cpp
     Src/UnInterpMove.cpp
     Src/UnInterpTracks.cpp
     Src/UnTickable.cpp
     Src/UnDecalLifetime.cpp
     Src/UnWorldTick.cpp
+    Src/UnAnimNodeDraw.cpp
     Src/UnAnimNodeEdit.cpp
     Src/UnComponentFactory.cpp
     Src/UnLightMap.cpp
@@ -103,6 +123,7 @@ add_library(Engine STATIC
     Src/UnConn.cpp
     Src/UnNetServer.cpp
     Src/UnMaterial.cpp
+    Src/UnMaterialTranslator.cpp
     Src/UnMaterialInstanceConstant.cpp
     Src/UnMaterialExpression.cpp
     Src/UnMaterialExpressionMath.cpp
@@ -112,6 +133,8 @@ add_library(Engine STATIC
     Src/UnConvexHull.cpp
     Src/UnVertexFactory.cpp
     Src/UnVertexFactoryDevice.cpp
+    Src/UnMeshLifetime.cpp
+    Src/UnMiscNatives.cpp
     Src/UnMeshResources.cpp
     Src/UnUIStyle.cpp
     Src/UnUIScene.cpp
@@ -148,6 +171,11 @@ add_library(Engine STATIC
     Src/UnFaceFXAsset.cpp
     Src/UnPostLoad.cpp
     Src/UnTerrain.cpp
+    Src/UnTerrainEdit.cpp
+    Src/UnTerrainLayers.cpp
+    Src/UnTerrainPatch.cpp
+    Src/UnTerrainCollision.cpp
+    Src/UnkDOPTree.cpp
     Src/UnModel.cpp
     Src/UnRenderResource.cpp
     Src/UnSerialize.cpp
@@ -172,23 +200,26 @@ add_library(Engine STATIC
     Src/UnSkeletalMesh.cpp
     Src/UnStaticMesh.cpp
     Src/UnPrimitiveDraw.cpp
+    Src/UnPrimitiveDrawBrush.cpp
     Src/UnPrimitiveDrawFrustum.cpp
     Src/UnPrimitiveDrawLines.cpp
     Src/UnPrimitiveDrawMesh.cpp
+    Src/UnPrimitiveDrawModel.cpp
     Src/UnPrimitiveDrawProxy.cpp
     Src/UnDistributionCurveEd.cpp
     Src/UnStaticMeshRenderBox.cpp
     Src/UnStaticMeshRenderCollision.cpp
     Src/UnStaticMeshRenderDecal.cpp
     Src/UnStaticMeshRenderDecalModel.cpp
+    Src/UnStaticMeshRenderProxy.cpp
     Src/UnStaticMeshRenderShapes.cpp
     Src/UnTexture.cpp
     Src/UnTextureResource.cpp
     Src/UnRHI.cpp
     Src/UnLight.cpp
+    Src/UnLightEnvironment.cpp
     Src/UnMapCheck.cpp
     Src/UnSceneCapture.cpp
-    Src/EngineNames.cpp
     Src/UnMatrix.cpp
     Src/UnAnimNode.cpp
     Src/UnAnimNodeBlends.cpp
@@ -201,6 +232,10 @@ add_library(Engine STATIC
     Src/UnSkeletalComponentBones.cpp
     Src/UnSkeletalComponentUpdate.cpp
     Src/UnPrimitiveComponent.cpp
+    Src/UnPrefab.cpp
+    Src/UnUIController.cpp
+    Src/UnPhysicalMaterial.cpp
+    Src/UnSequenceMover.cpp
     Src/UnFaceFXSupport.cpp
     Src/UnSkeletalMeshActor.cpp
     Src/UnActorNativesMove.cpp
@@ -210,6 +245,7 @@ add_library(Engine STATIC
     Src/UnTcpNetDriver.cpp
     Src/UnTcpNetDriverXe.cpp
     Src/UnLineBatchComponent.cpp
+    Src/UnLinkedObjDrawUtils.cpp
     Src/UnAnimSequence.cpp
     Src/UnAnimNotify.cpp
     Src/UnMorphNodes.cpp
@@ -267,10 +303,16 @@ add_library(Engine STATIC
     Src/UnSceneTargets.cpp
     Src/UnSceneFog.cpp
     Src/UnSceneGamma.cpp
+    Src/UnSceneDepthOfField.cpp
+    Src/UnSceneMaterialEffect.cpp
+    Src/UnSceneMotionBlur.cpp
+    Src/UnScenePostProcess.cpp
+    Src/UnSceneUberPostProcess.cpp
     Src/UnSceneDistortion.cpp
     Src/UnSceneOcclusion.cpp
     Src/UnSceneLights.cpp
     Src/UnBatchedElements.cpp
+    Src/UnDownloadedContent.cpp
     Src/ParticlesUnwritten.cpp
 )
 target_include_directories(Engine PUBLIC Inc)

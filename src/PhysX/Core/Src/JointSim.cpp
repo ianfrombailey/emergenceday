@@ -9,7 +9,7 @@
 namespace
 {
 constexpr const char* JointFile = NX_SOURCE_FILE("Core\\Common\\src\\Joint.cpp");
-constexpr NxReal WakeInterval = 0.4f;
+constexpr NxReal WakeInterval = 20.0f * 0.02f;
 
 // the walk over limit planes is shared by all joints, as in the public interface. 82bd316c
 JointSim::LimitPlane* GLimitPlaneIterator;

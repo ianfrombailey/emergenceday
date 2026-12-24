@@ -11,7 +11,7 @@ namespace
 {
 constexpr int VISUALIZE_BODY_JOINT_GROUPS = 0x16;
 constexpr NxReal ResetWakeCounter = 0.39999998f;
-constexpr NxReal JointWakeCounter = 0.4f;
+constexpr NxReal JointWakeCounter = 20.0f * 0.02f;
 constexpr NxU32 RootColor = 0xffffff00;
 constexpr NxU32 MemberColor = 0xffffffff;
 }

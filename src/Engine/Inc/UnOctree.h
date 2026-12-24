@@ -9,6 +9,13 @@ struct FOctreeNodeBounds {
     FLOAT Extent;
 };
 
+// the child with this index: bit 2 is the upper half in x, bit 1 in y and bit 0 in z
+FOctreeNodeBounds GetChildBounds(const FOctreeNodeBounds& bounds, INT child); // 825695e8
+// the child that holds the whole box, -1 when it reaches into more than one
+INT FindChild(const FOctreeNodeBounds& bounds, const FBox& box); // 823b1d58
+// every child the box reaches into, the last one first
+INT FindChildren(const FOctreeNodeBounds& bounds, const FBox& box, INT (&children)[8]); // 823b1c10
+
 class FNavigationOctreeNode {
 public:
     FNavigationOctreeNode* Children;          // eight of them or none

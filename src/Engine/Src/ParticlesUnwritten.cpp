@@ -8,3 +8,5 @@
 #include "UnTerrainRender.h"
 #include "UnScenePrivate.h"
 
+void UBrushComponent::BuildSimpleBrushCollision() { NOT_DECOMPILED(0x824188d8); }
+void UBrushComponent::BuildPhysBrushData() { NOT_DECOMPILED(0x82418970); }

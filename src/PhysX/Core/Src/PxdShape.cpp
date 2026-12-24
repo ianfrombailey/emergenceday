@@ -48,14 +48,33 @@ void PxdShapeSetFloat(PxdHandle shape, int parameter, NxReal value)
         {
         case PXD_SHAPE_RADIUS: object->SetRadius(value); return;
         case PXD_SHAPE_HALF_HEIGHT: object->SetHalfHeight(value); return;
-        case PXD_SHAPE_FLOAT_10: object->SetFloat10(value); return;
-        case PXD_SHAPE_FLOAT_11: object->SetFloat11(value); return;
-        case PXD_SHAPE_FLOAT_12: object->SetFloat12(value); return;
+        case PXD_SHAPE_ROW_SCALE: object->SetRowScale(value); return;
+        case PXD_SHAPE_COLUMN_SCALE: object->SetColumnScale(value); return;
+        case PXD_SHAPE_HEIGHT_SCALE: object->SetHeightScale(value); return;
         case PXD_SHAPE_FLOAT_13: object->SetFloat13(value); return;
         case PXD_SHAPE_FLOAT_14: object->SetFloat14(value); return;
         }
     }
     PxdReportError(1, "Invalid handle/type combination: %s\n", "PxdShapeSetFloat");
+}
+
+// 82a41130
+void PxdShapeSetInt(PxdHandle shape, int parameter, u32 value)
+{
+    if (GetKind(shape) == HANDLE_SHAPE)
+    {
+        PxdShape* object = PxdGetContextOf(shape)->GetShape(shape);
+        switch (parameter)
+        {
+        case PXD_SHAPE_INT_6: object->SetInt6(value); return;
+        case PXD_SHAPE_INT_7: object->SetInt7(value); return;
+        case PXD_SHAPE_INT_8: object->SetInt8(value); return;
+        case PXD_SHAPE_HEIGHT_FIELD_FLAGS: object->SetHeightFieldFlags(value); return;
+        case PXD_SHAPE_HOLE_MATERIAL: object->SetHoleMaterial(value); return;
+        case PXD_SHAPE_SMOOTH_SPHERE: object->SetSmoothSphere(value != 0); return;
+        }
+    }
+    PxdReportError(1, "Invalid handle/type combination: %s\n", "PxdShapeSetInt");
 }
 
 // 82a412f0

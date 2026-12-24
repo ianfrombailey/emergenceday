@@ -35,7 +35,7 @@ PxsSolverRow& PxsSolverRows::Add(PxsRowType type, PxsSolverBody* bodyA, PxsSolve
     row.Enabled = 1;
     row.BodyA = bodyA ? bodyA : World;
     row.BodyB = bodyB ? bodyB : World;
-    const u32 iterations = row.BodyA->SolverIterations < row.BodyB->SolverIterations ? row.BodyA->SolverIterations : row.BodyB->SolverIterations;
+    const u32 iterations = row.BodyA->SolverIterations > row.BodyB->SolverIterations ? row.BodyA->SolverIterations : row.BodyB->SolverIterations;
     row.Iterations = static_cast<u8>(iterations);
     row.MaxForce = 3.40282347e+38f;
     return row;

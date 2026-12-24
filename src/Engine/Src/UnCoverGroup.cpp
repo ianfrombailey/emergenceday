@@ -153,3 +153,8 @@ UBOOL AVehicle::IsRelevancyOwnerFor(AActor*, AActor* actorOwner)
 {
     return actorOwner == this || (Driver && actorOwner == Driver);
 }
+
+// 82326b18
+FPlane ULadderReachSpec::PathColor() { return MakeColor(1.f, 0.5f, 1.f); }
+// 82326a58
+FPlane UProscribedReachSpec::PathColor() { return MakeColor(1.f, 0.f, 0.f); }

@@ -276,5 +276,8 @@ struct FPackagePrecacheInfo {
 };
 extern TMap<FString, FPackagePrecacheInfo> GPackagePrecacheMap; // 82bbece4
 
+// starts to read a whole package into memory for its loader (82499a90)
+void appPreloadPackage(const TCHAR* name);
+
 // 8242c098: reads a file ahead in the background
 FArchive* appCreateAsyncReader(const TCHAR* filename);

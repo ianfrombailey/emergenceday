@@ -82,13 +82,13 @@ public:
     // by the triangle number of the low level.
     virtual u16 GetTriangleMaterial(u32 triangle) const { return Material; }
     virtual u32 GetApiTriangle(u32 triangle) const { return triangle; }
-    // 829da328: cloth that touches the mesh wants to change the contacts of the pair.
+    // 829da328: the new contact gets the mesh pages that the other shape touches.
     virtual void OnLowLevelContactMade(ContactPair& pair) {}
 
     // takes the shape out of its actor and the scene and deletes it.
-    void ReleaseShape();
+    virtual void ReleaseShape();                        // 00
     // no more moves and overlaps, the pairs are deleted.
-    void LeaveScene();
+    virtual void LeaveScene();                          // 1d0
     void SetSkeleton(CCDSkeleton* skeleton);
     // the pairs of the actor lose the parts with this shape.
     void RemoveContactParts();

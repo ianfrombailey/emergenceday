@@ -1,8 +1,10 @@
 // how the game's pawns move: along cover, over ledges, up and down steps, and the ragdolls of the dead.
+#include <algorithm>
 #include <cmath>
 
 #include "UnClass.h"
 #include "UnMatrix.h"
+#include "UnMisc.h"
 #include "UnNavigation.h"
 #include "UnScript.h"
 #include "UnWorld.h"
@@ -529,4 +531,114 @@ void AWarWeapon::DetermineActiveReloadSuccessOrFailure()
     // 821ce318
     parms.bValue = 1;
     SendEvent(this, WARFAREGAME_LocalFailedActiveReload, &parms);
+}
+
+// 821c5c20
+UBOOL AWarPawn::IsValidTargetFor(const AController* controller) const
+{
+    if (bInStateReviving || !controller || Health <= 0 || bDeleteMe)
+        return 0;
+    if (!PlayerReplicationInfo || !controller->PlayerReplicationInfo || (WorldInfo->Game && !WorldInfo->Game->bTeamGame))
+        return 1;
+    return PlayerReplicationInfo->Team != controller->PlayerReplicationInfo->Team;
+}
+
+// 821ee408: bodies fall faster
+FLOAT AWarPawn::GetGravityZ() { return Super::GetGravityZ() * (Health < 1 ? 2.f : 1.f); }
+
+// 821ee480
+void AWarPawn::NotifyBumpLevel(const FVector& hitLocation, const FVector& hitNormal)
+{
+    struct {
+        FVector HitLocation, HitNormal;
+    } parms = {hitLocation, hitNormal};
+    ProcessEvent(FindFunctionChecked(WARFAREGAME_BumpLevel), &parms);
+    LastBumpTime = GWorld->GetWorldInfo()->TimeSeconds;
+}
+
+// 821f0128
+void AWarPawn::TickSimulated(FLOAT deltaSeconds)
+{
+    if (!bHardAttach && Physics != PHYS_RigidBody && Physics != PHYS_Interpolating && SpecialMove && SpecialMoves(SpecialMove))
+        SpecialMoves(SpecialMove)->PrePerformPhysics(deltaSeconds);
+    Super::TickSimulated(deltaSeconds);
+}
+
+// 821f0c38
+void AWarPawn::physicsRotation(FLOAT deltaTime, FVector oldVelocity)
+{
+    if (SpecialMove && SpecialMoves(SpecialMove) && SpecialMoves(SpecialMove)->bLockPawnRotation)
+        return;
+    Super::physicsRotation(deltaTime, oldVelocity);
+}
+
+// 821f1c58: a slot for each named node, with all its channels but the first
+void AWarPawn::GetAnimControlSlotDesc(TArray<FAnimSlotDesc>& slotDescs)
+{
+    if (!Mesh)
+        return;
+    if (!Mesh->Animations) {
+        appMsgf(0, TEXT("SkeletalMeshActorMAT has no AnimTree Instance."));
+        return;
+    }
+    for (INT i = 0; i < BodyStanceNodes.Num(); i++) {
+        const INT channels = BodyStanceNodes(i)->Children.Num() - 1;
+        if (BodyStanceNodes(i)->NodeName == NAME_None || channels <= 0)
+            continue;
+        FAnimSlotDesc desc;
+        desc.SlotName = BodyStanceNodes(i)->NodeName;
+        desc.NumChannels = channels;
+        slotDescs.AddItem(desc);
+    }
+}
+
+static void RefreshPose(USkeletalMeshComponent* mesh)
+{
+    mesh->UpdateSkelPose(0.f, 0);
+    if (mesh->bAttached)
+        mesh->UpdateTransform();
+}
+
+// 821f1d58
+void AWarPawn::PreviewBeginAnimControl(const TArray<UAnimSet*>& animSets)
+{
+    if (!Mesh)
+        return;
+    if (!Mesh->Animations && Mesh->AnimTreeTemplate)
+        Mesh->Animations = Mesh->AnimTreeTemplate->CopyAnimTree(Mesh);
+    MAT_BeginAnimControl(animSets);
+    Mesh->InitAnimTree();
+}
+
+// 821f1de8
+void AWarPawn::PreviewSetAnimPosition(FName slotName, INT channelIndex, FName inAnimSeqName, FLOAT inPosition)
+{
+    if (!Mesh)
+        return;
+    MAT_SetAnimPosition(slotName, channelIndex, inAnimSeqName, inPosition, 0);
+    RefreshPose(Mesh);
+}
+
+// 821f1e78
+void AWarPawn::PreviewFinishAnimControl()
+{
+    if (!Mesh)
+        return;
+    MAT_FinishAnimControl();
+    Mesh->Animations = nullptr;
+    RefreshPose(Mesh);
+}
+
+// 821fba20: the light at the muzzle pulses
+void AWarWeapon::TickSpecial(FLOAT deltaSeconds)
+{
+    if (!MuzzleFlashLight || !MuzzleFlashLight->bEnabled)
+        return;
+    const AWarWeapon* const defaults = Cast<AWarWeapon>(Class->GetDefaultObject());
+    if (!defaults || !defaults->MuzzleFlashLight)
+        return;
+    const FLOAT pulse = std::clamp(MuzzleLightPulseExp * std::cos(MuzzleLightPulseTime), 0.f, 1.f);
+    MuzzleFlashLight->Brightness = defaults->MuzzleFlashLight->Brightness * pulse;
+    MuzzleFlashLight->bDirty = 1;
+    MuzzleLightPulseTime += MuzzleLightPulseFreq * deltaSeconds;
 }

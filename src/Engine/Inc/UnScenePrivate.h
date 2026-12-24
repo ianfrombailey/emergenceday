@@ -235,6 +235,7 @@ struct FMotionBlurParameters {
 // an effect of the post process chain as the rendering thread draws it
 struct FViewInfo;
 struct FPostProcessSceneProxy {
+    explicit FPostProcessSceneProxy(const class UPostProcessEffect& effect);
     virtual ~FPostProcessSceneProxy() = default; // 0x00
     // 1 when it reads the velocities. it can set how they are made.
     virtual UBOOL RequiresVelocities(FMotionBlurParameters& parameters) const { return 0; } // 0x08
@@ -315,7 +316,7 @@ struct FViewInfo : FSceneView {
     TArray<FOcclusionQueryRHIRef> PrimitiveQueries;                // 0x23c, by number in the scene
     INT NumVisibleStaticMeshes = 0;                                // 0x56c
     INT NumVisibleDynamicPrimitives = 0;                           // 0x570
-    UBOOL bDrawnToFamilyTarget = 0;                                // 0x50c, by the last effect of the post process chain
+    UBOOL bGammaCorrected = 0;                                     // 0x50c, an effect has made the picture for the display, in the light attenuation or in the target
     UBOOL IsOccluded(const FPrimitiveSceneInfo* primitive) const
     {
         return State && static_cast<const FSceneRenderViewState*>(State)->IsOccluded(primitive->Component);

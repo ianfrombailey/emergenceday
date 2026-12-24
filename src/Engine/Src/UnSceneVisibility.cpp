@@ -124,7 +124,7 @@ static FLOAT DotAxes(const FPlane& a, const FPlane& b) { return a.Y * b.Y + a.X 
 void FSceneRenderer::InitPreviousMatrices(FViewInfo& view) const
 {
     view.bIgnoreLastFrameOcclusion = 0;
-    view.bDrawnToFamilyTarget = 0;
+    view.bGammaCorrected = 0;
     auto* const state = static_cast<FSceneRenderViewState*>(const_cast<FSceneViewState*>(view.State));
     if (!state || !view.bNeedsVelocities)
         return;

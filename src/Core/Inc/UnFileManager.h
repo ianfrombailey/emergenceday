@@ -99,6 +99,8 @@ public:
 };
 
 // 820bc3c0
+void ShowDirtyDisc(); // 8245d088, does not come back
+
 class FFileManagerXenon : public FFileManagerGeneric {
 public:
     void Init(UBOOL startup) override;

@@ -31,7 +31,7 @@ struct SphereCoreDesc : ShapeCoreDesc { NxReal radius = 0.0f; };
 struct BoxCoreDesc : ShapeCoreDesc { NxVec3 dimensions; };
 struct CapsuleCoreDesc : ShapeCoreDesc { NxReal radius = 0.0f, height = 0.0f; u32 flags = 0; };
 struct ConvexCoreDesc : ShapeCoreDesc { ConvexMesh* mesh = nullptr; u32 meshFlags = 0; NxReal scale = 0.0f; };
-struct TriangleMeshCoreDesc : ShapeCoreDesc { TriangleMesh* mesh = nullptr; u32 meshFlags = 0, pagingMode = 0; NxReal scale = 0.0f; };
+struct TriangleMeshCoreDesc : ShapeCoreDesc { CoreTriangleMesh* mesh = nullptr; u32 meshFlags = 0, pagingMode = 0; NxReal scale = 0.0f; };
 struct HeightFieldCoreDesc : ShapeCoreDesc
 {
     HeightField* heightField = nullptr;

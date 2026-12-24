@@ -12,7 +12,12 @@
 #include "PairFlags.h"
 #include "PruningEngine.h"
 #include "PxdConstraint.h"
+#include "TriggerPairs.h"
 
+class WheelShapeSim;
+class NxUserContactReport;
+class MeshShapeSim;
+class MeshPageInteraction;
 class Body;
 class BodyShape;
 class ContactCore;
@@ -72,11 +77,14 @@ struct SceneStatistic
         for (s32 seen = Maximum; now > seen && !Maximum.compare_exchange_weak(seen, now);) {}
     }
 
+    void KeepMaximum() { if (Current > Maximum) Maximum = Current.load(); }
+
     std::atomic<s32> Current{0};
     std::atomic<s32> Maximum{0};
 };
 
 constexpr u32 SCENE_FILTERS_CHANGED = 0x8;
+constexpr u32 SCENE_KEEPS_CONTACT_POINTS = 0x10;     // a debugger wants to see them
 
 class Scene
 {
@@ -114,6 +122,8 @@ public:
     void OnShapeDeleted(ShapeSim* shape);
     u32 GetShapeCount() const { return ShapeCount; }                    // 8298cb70
     // the pair tables and the pruners get room for this many shapes.
+    void AddWheel(WheelShapeSim* wheel);
+    void RemoveWheel(WheelShapeSim* wheel);
     void ReserveShapes(u32 count);
 
     void SetTiming(NxReal timeStep)                                     // 8298c810
@@ -155,6 +165,9 @@ public:
 
     // the bodies that are held together by contacts and joints with this one.
     u32 GetIslandSize(Body* body);                                      // 8298d0a0
+    // one step of the simulation.
+    void Step();
+
     // the lists of the last step are empty again.
     void ForgetActivityChanges()                                        // 82991b68
     {
@@ -196,11 +209,13 @@ public:
     bool FilterBool = false;                            // 28c
     s32 PairCount = 0;                                  // 308
     s32 MaxPairCount = 0;                               // 30c
+    SceneStatistic StepStatistics[4];                   // 310: the second counts the awake actors
     u32 SceneFlags = 0;                                 // 304
     CoreArray<Body*> SeparatedBodies;                   // 564: two bodies for each deleted pair that touched
     NxVec3 Gravity;                                     // 48
     bool GravityChanged = false;                        // 54
-    CoreArray<ShapeSim*> Wheels;                        // 98: the wheel type is not written yet
+    CoreArray<WheelShapeSim*> Wheels;                   // 98
+    CoreArray<WheelShapeSim*> TouchingWheels;           // ac: the ones with a contact in this step
     Effector* Effectors = nullptr;       // 94
     BroadPhase Broad;                                   // ec
     PruningEngine Pruning;                              // 114
@@ -220,6 +235,7 @@ public:
     JointBreakEvent* JointBreaks = nullptr;             // e8
     NxReal TimeStep = 0.0f;                             // 58
     NxReal InverseTimeStep = 0.0f;                      // 5c
+    NxReal Time = 0.0f;                                 // 68
     u32 StepCount = 0;                                  // 60: steps in one simulate call
     NxReal InverseStepCount = 0.0f;                     // 64
     u32 StepsLeft = 0;                                  // 70
@@ -238,5 +254,25 @@ public:
     u32 BroadPhaseFlags = 0;                            // 534
     CoreArray<Body*> ChangedBodies;                     // 53c
     PxActor* StaticActor = nullptr;                     // 538
+    NxUserContactReport* ContactReport = nullptr;       // 158
+    CoreArray<TriggerEvent> TriggerEvents;              // c0: for the api
+    CoreArray<u32> ContactEvents;                       // d4: for the api
+    int TaskError = 0;                                  // 5a4: the first one
+    bool IsHardware = false;                            // the console asks the virtual at 08
     CoreArray<Interaction*> Refilter;                   // 550
+    CoreArray<MeshShapeSim*> ShapesWithUnusedPages;     // 578
+    CoreArray<MeshPageInteraction*> SleepingPages;      // 58c: they give their pages back after the step
+
+private:
+    void BeginStep();                                   // 8298e9f8
+    void AdvanceWheels();                               // 8298ede0
+    void WakeSeparatedBodies();                         // 8298ee48
+    void PrepareSolver();                               // 8298f988
+    void UpdateContactPoints();                         // 8298d978
+    void ReadBodies();
+    void UpdateTouches();
+    void FinishSolver();                                // 8298faf8
+    void ReportEvents();                                // 8298c978
+    void WaitForTask(PxdHandle task, const char* message, int line);
+    void UpdateBroadPhase();
 };

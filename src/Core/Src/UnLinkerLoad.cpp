@@ -1,6 +1,8 @@
 // the loader: reads the tables of a package file step by step, then makes objects from it.
 #include <algorithm>
 
+#include "UnAsyncIO.h"
+#include "UnCompression.h"
 #include "UnCompression.h"
 #include "UnConfig.h"
 #include "UnFile.h"
@@ -684,4 +686,23 @@ void UPackage::InitNetInfo(ULinkerLoad* linker, INT exportIndex)
     Guid = entry.PackageGuid;
     if (linker->LinkerRoot != this)
         ForcedExportBasePackageName = linker->LinkerRoot->GetFName();
+}
+
+void appPreloadPackage(const TCHAR* name)
+{
+    FString file;
+    GPackageFileCache->FindPackageFile(name, nullptr, file);
+    FPackagePrecacheInfo& info = GPackagePrecacheMap.Set(file, FPackagePrecacheInfo{});
+    std::atomic<INT>* const pending = new std::atomic<INT>(1);
+    info.PendingReads = reinterpret_cast<volatile INT*>(pending);
+
+    const INT uncompressedSize = GFileManager->UncompressedFileSize(*file);
+    const INT size = GFileManager->FileSize(*file);
+    constexpr INT Priority = 2;
+    info.PackageDataSize = uncompressedSize != -1 ? uncompressedSize : size;
+    info.PackageData = GMalloc->Malloc(info.PackageDataSize, DEFAULT_ALIGNMENT);
+    if (uncompressedSize != -1)
+        GAsyncIOSystem->LoadCompressedData(file, 0, size, uncompressedSize, info.PackageData, COMPRESS_LZO, pending, Priority);
+    else
+        GAsyncIOSystem->LoadData(file, 0, size, info.PackageData, pending, Priority);
 }

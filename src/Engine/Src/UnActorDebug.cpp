@@ -1,4 +1,6 @@
 // what an actor can do for debugging: console commands, charts and lines in the world.
+#include "EngineNames.h"
+#include "UnConsoleOutput.h"
 #include "UnMath.h"
 #include "UnOutputDevices.h"
 #include "UnStatChart.h"
@@ -54,6 +56,20 @@ FString AActor::ConsoleCommand(const FString& command, UBOOL bWriteToLog)
     while (ParseLine(stream, line, 256))
         GEngine->Exec(line, out);
     return bWriteToLog ? FString() : text.Text;
+}
+
+// 82396fe8: the player takes the commands. without bWriteToLog the output is the result
+FString APlayerController::ConsoleCommand(const FString& command, UBOOL bWriteToLog)
+{
+    if (!Player)
+        return FString();
+    FConsoleOutputDevice out(GEngine->GameViewport ? GEngine->GameViewport->ViewportConsole : nullptr);
+    const FString commands = command.Left(1000);
+    const TCHAR* stream = *commands;
+    TCHAR line[256];
+    while (ParseLine(stream, line, 256))
+        Player->Exec(line, out);
+    return bWriteToLog ? FString() : out.Text;
 }
 
 // 82322878

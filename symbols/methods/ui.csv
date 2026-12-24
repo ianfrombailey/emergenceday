@@ -1032,3 +1032,7 @@ WarCheckpointManager,"virtual UBOOL LoadCheckpointData(const FString& overrideFi
 WarCheckpoint,"void PostEditChange(UProperty* property) override; // 0x44, 821b50b8"
 SeqVar_WarCheckpoint,"FString GetValueStr() override; // 0x11c, 821b52d0"
 SeqVar_WarCheckpoint,"UBOOL SupportsProperty(UProperty* property) override; // 0x120, 821b53a8"
+UIInteraction,"void Init() override; // 0xcc, 822f0260"
+UIInteraction,"UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 0x00 of FExec, 822f1468"
+UIInteraction,"void InitializeGlobalDataStore(); // 822f01a0"
+UIInteraction,"class UUISkin* LoadInitialSkin() const; // 822f1240"

@@ -19,10 +19,10 @@ public:
     virtual NxInertiaTensor GetMassInformation() const = 0;                             // 28
 };
 
-class TriangleMesh
+class CoreTriangleMesh
 {
 public:
-    virtual ~TriangleMesh() = default;                                                  // 00
+    virtual ~CoreTriangleMesh() = default;                                                  // 00
     virtual bool Load(const NxStream& stream) = 0;                                      // 04
     virtual bool SaveToDesc(NxTriangleMeshDesc& desc) const = 0;                        // 08
     virtual bool LoadPMap(const NxPMap& pmap) = 0;                                      // 0c
@@ -30,7 +30,7 @@ public:
     virtual u32 GetPMapSize() const = 0;                                                // 14
     virtual bool GetPMapData(NxPMap& pmap) const = 0;                                   // 18
     virtual u32 GetPMapDensity() const = 0;                                             // 1c
-    virtual u32 GetReferenceCount() const = 0;                                          // 20
+    virtual u16 GetTriangleMaterial(u32 triangle) const = 0;                            // 20
     virtual u32 GetSubmeshCount() const = 0;                                            // 24
     virtual u32 GetCount(u32 submesh, NxInternalArray array) const = 0;                 // 28
     virtual NxInternalFormat GetFormat(u32 submesh, NxInternalArray array) const = 0;   // 2c
@@ -56,7 +56,7 @@ public:
     virtual NxReal GetThickness() const = 0;                            // 2c
     virtual NxReal GetConvexEdgeThreshold() const = 0;                  // 30
     virtual u32 GetFlags() const = 0;                                   // 34
-    virtual NxReal GetHeight(NxReal x, NxReal z) const = 0;             // 38
+    virtual const void* GetCells() const = 0;                           // 38
 };
 
 class NpConvexMesh final : public NxConvexMesh
@@ -86,7 +86,7 @@ public:
 class NpTriangleMesh final : public NxTriangleMesh
 {
 public:
-    explicit NpTriangleMesh(TriangleMesh* core);
+    explicit NpTriangleMesh(CoreTriangleMesh* core);
     ~NpTriangleMesh();
 
     bool saveToDesc(NxTriangleMeshDesc& desc) const override;
@@ -112,10 +112,10 @@ public:
     u32 getPMapDensity() const override { return Core->GetPMapDensity(); }
     bool load(const NxStream& stream) override;
     // 82965c90
-    u32 getReferenceCount() const override { return Core->GetReferenceCount(); }
+    u16 getTriangleMaterial(u32 triangle) const override { return Core->GetTriangleMaterial(triangle); }
 
     u32 UseCount = 0;   // 04
-    TriangleMesh* Core; // 08
+    CoreTriangleMesh* Core; // 08
 };
 
 class NpHeightField final : public NxHeightField
@@ -136,7 +136,7 @@ public:
     NxReal getConvexEdgeThreshold() const override { return Core->GetConvexEdgeThreshold(); }
     u32 getFlags() const override { return Core->GetFlags(); }
     // 82967228
-    NxReal getHeight(NxReal x, NxReal z) const override { return Core->GetHeight(x, z); }
+    const void* getCells() const override { return Core->GetCells(); }
 
     u32 UseCount = 0;   // 04
     HeightField* Core;  // 08

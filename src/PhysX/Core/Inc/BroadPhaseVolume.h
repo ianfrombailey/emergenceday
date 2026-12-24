@@ -46,11 +46,6 @@ private:
 };
 
 // the actor of a shape that has no body of its own.
-// 829dc160 makes one for a cloth and an actor that it can touch.
-class ClothInteraction;
-void CreateClothInteraction(PxActor* cloth, PxActor* other);
-ShapeSim* GetAttachedShape(const PxActor* cloth);               // 5c
-
 class ShapeActor : public PxActor
 {
 public:

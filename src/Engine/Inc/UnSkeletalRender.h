@@ -47,26 +47,6 @@ struct FGPUSkinVertexFactoryShaderParameters final : FVertexFactoryShaderParamet
     FShaderParameter MaxBoneInfluences; // 0x10
 };
 
-// every vertex twice, the second one is pushed away from the light. vtable 8212f82c
-class FSkinShadowVertexBuffer : public FVertexBuffer {
-public:
-    struct FVertex {
-        FVector Position;
-        FLOAT Extrusion;
-    };
-
-    FSkinShadowVertexBuffer(FLOAT baseExtrusion, INT numVertices) : NumVertices(numVertices * 2) { VertexFactory.BaseExtrusion = baseExtrusion; } // 8257f268
-    void InitRHI() override; // 8257f310
-    void Init() override;    // 8257f3a0
-    void Release() override; // 8257f470
-    FString GetFriendlyName() const override { return TEXT("Shadow volume vertices"); } // 8257f4b8
-    // positions of the skinned vertices, one each stride bytes
-    void Update(const void* positions, INT count, INT stride); // 8257f120
-
-    INT NumVertices;                         // 0x18
-    FLocalShadowVertexFactory VertexFactory; // 0x24
-};
-
 // what the game thread hands over for one picture
 struct FDynamicSkelMeshObjectData {
     FDynamicSkelMeshObjectData(const USkeletalMeshComponent* component, INT lodIndex);

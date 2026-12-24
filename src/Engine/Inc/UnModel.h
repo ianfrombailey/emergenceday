@@ -97,17 +97,17 @@ class FModelVertexBuffer : public FVertexBuffer {
 public:
     TArray<FModelVertex> Vertices; // 0x1c
 
-    void InitRHI() override { NOT_DECOMPILED(0x825c4c20); }
+    void InitRHI() override; // 825c4c20
 };
 
 // the points of the nodes once as they are and once pushed away from the light
-class FModelShadowVertexBuffer : public FVertexBuffer {
+class FModelShadowVertexBuffer final : public FSkinShadowVertexBuffer {
 public:
-    explicit FModelShadowVertexBuffer(UModel* model) : Model(model) {}
-    void InitRHI() override { NOT_DECOMPILED(0x825c4cd8); }
+    explicit FModelShadowVertexBuffer(UModel* model) : FSkinShadowVertexBuffer(0.f, 0), Model(model) {}
+    void InitRHI() override; // 825c4cd8
 
 private:
-    UModel* Model;
+    UModel* Model; // 0xe0
 };
 
 // triangles with 32 bit indices, made on the console
@@ -152,6 +152,12 @@ class UModel : public UObject {
     void Serialize(FArchive& ar) override; // 8252c930
     void PostLoad() override;              // 8252cbb0
     void InitResources();                  // 8252d528
+    void ReleaseResources();               // 8252d470
+    void Modify(UBOOL alwaysMarkDirty = 0) override; // 8252cdc0
+    void BeginDestroy() override;          // 8252cd78
+    UBOOL IsReadyForFinishDestroy() override { return ReleaseResourcesFence == 0; } // 8252cdb0
+    void PostDuplicate() override;         // 8252cd28
+    UBOOL Rename(const TCHAR* newName = nullptr, UObject* newOuter = nullptr, DWORD flags = 0) override; // 8252cc48
     void BuildShadowData();                // 8252dc38
     // takes everything out. the surfaces, points and vectors can stay
     void EmptyModel(INT emptySurfInfo, INT emptyPolys); // 8252cde8

@@ -1,6 +1,7 @@
 // the entities of the actors in the low level broad phase.
 #include "Body.h"
 #include "ContactCore.h"
+#include "MeshShapeSim.h"
 #include "Scene.h"
 #include "ShapeSim.h"
 
@@ -128,15 +129,15 @@ void BroadPhase::AddOverlaps(Scene* scene)
     if (added)
     {
         PxdBroadPhaseGetOverlaps(scene->LowLevelScene, PXD_NEW_OVERLAPS, Overlaps);
-        // the cloths come after all the contacts, their overlaps gather at the front.
-        u32 clothCount = 0;
+        // the mesh pages come after all the contacts, their overlaps gather at the front.
+        u32 pageCount = 0;
         for (u32 i = 0; i < added; ++i)
         {
             const PxdOverlap overlap = Overlaps[i];
             auto* a = static_cast<PxActor*>(overlap.owner[0]);
             auto* b = static_cast<PxActor*>(overlap.owner[1]);
-            const bool isVolumeA = a->Type == PX_ACTOR_VOLUME && b->Type != PX_ACTOR_CLOTH;
-            const bool isVolumeB = b->Type == PX_ACTOR_VOLUME && a->Type != PX_ACTOR_CLOTH;
+            const bool isVolumeA = a->Type == PX_ACTOR_VOLUME && b->Type != PX_ACTOR_MESH_PAGE;
+            const bool isVolumeB = b->Type == PX_ACTOR_VOLUME && a->Type != PX_ACTOR_MESH_PAGE;
             if (isVolumeA || isVolumeB)
             {
                 if (Events)
@@ -145,8 +146,8 @@ void BroadPhase::AddOverlaps(Scene* scene)
             }
             if (a->Type == PX_ACTOR_VOLUME || b->Type == PX_ACTOR_VOLUME)
                 continue;
-            // two cloths do not meet.
-            const bool withCloth = (a->Type == PX_ACTOR_CLOTH) != (b->Type == PX_ACTOR_CLOTH);
+            // two pages do not meet.
+            const bool withPage = (a->Type == PX_ACTOR_MESH_PAGE) != (b->Type == PX_ACTOR_MESH_PAGE);
             if (Contacts->ContinuousRequested)
             {
                 if (a->Type != PX_ACTOR_SHAPE)
@@ -158,19 +159,19 @@ void BroadPhase::AddOverlaps(Scene* scene)
             ShapeSim* shapeB = GetShapeOf(b);
             if (shapeA && shapeB && (shapeA->OwnerBody || shapeB->OwnerBody))
                 Contacts->CreatePair(shapeA, shapeB);
-            if (withCloth)
-                Overlaps[clothCount++] = overlap;
+            if (withPage)
+                Overlaps[pageCount++] = overlap;
         }
-        for (u32 i = 0; i < clothCount; ++i)
+        for (u32 i = 0; i < pageCount; ++i)
         {
-            auto* cloth = static_cast<PxActor*>(Overlaps[i].owner[0]);
+            auto* page = static_cast<PxActor*>(Overlaps[i].owner[0]);
             auto* other = static_cast<PxActor*>(Overlaps[i].owner[1]);
-            if (cloth->Type != PX_ACTOR_CLOTH)
-                std::swap(cloth, other);
+            if (page->Type != PX_ACTOR_MESH_PAGE)
+                std::swap(page, other);
             const ShapeSim* shape = GetShapeOf(other);
-            const ShapeSim* attached = GetAttachedShape(cloth);
+            const ShapeSim* attached = static_cast<MeshPage*>(page)->OwnerShape;
             if (shape->Type != NX_SHAPE_WHEEL && attached != shape && (attached->OwnerBody || shape->OwnerBody))
-                CreateClothInteraction(cloth, other);
+                new MeshPageInteraction(static_cast<MeshPage*>(page), other);
         }
     }
     if (lost)
@@ -182,16 +183,16 @@ void BroadPhase::AddOverlaps(Scene* scene)
 void BroadPhase::RemoveOverlaps(CoreArray<u32>& contactEvents)
 {
     UpdateMovedShapes();
-    // a cloth finds its interactions in its own list, before the contacts go.
+    // a mesh page finds its interactions in its own list, before the contacts go.
     for (u32 i = 0; i < LostOverlapCount; ++i)
     {
-        auto* cloth = static_cast<PxActor*>(Overlaps[i].owner[0]);
+        auto* page = static_cast<PxActor*>(Overlaps[i].owner[0]);
         auto* other = static_cast<PxActor*>(Overlaps[i].owner[1]);
-        if (cloth->Type != PX_ACTOR_CLOTH)
-            std::swap(cloth, other);
-        if (cloth->Type != PX_ACTOR_CLOTH)
+        if (page->Type != PX_ACTOR_MESH_PAGE)
+            std::swap(page, other);
+        if (page->Type != PX_ACTOR_MESH_PAGE)
             continue;
-        for (Interaction* interaction : cloth->Interactions)
+        for (Interaction* interaction : page->Interactions)
             if (interaction->Actors[1] == other)
             {
                 delete interaction;
@@ -230,9 +231,9 @@ void BroadPhase::RemoveOverlaps(CoreArray<u32>& contactEvents)
 void BroadPhase::RemoveShape(ShapeSim* shape)
 {
     PxActor* actor = GetActorOf(*shape);
-    // the cloths first, they look at the contacts.
+    // the mesh pages first, they look at the contacts.
     for (u32 i = actor->Interactions.Size(); i-- > 0;)
-        if (actor->Interactions[i]->Type == INTERACTION_CLOTH)
+        if (actor->Interactions[i]->Type == INTERACTION_MESH_PAGE)
             delete actor->Interactions[i];
     for (u32 i = actor->Interactions.Size(); i-- > 0;)
     {

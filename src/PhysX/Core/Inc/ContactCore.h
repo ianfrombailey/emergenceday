@@ -1,22 +1,28 @@
 // makes and deletes the contact pairs, generates their contacts and reports them. numbers are console offsets.
 #pragma once
 
+#include "IceCore.h"
 #include "ContactPair.h"
 #include "TriggerPairs.h"
 
+#include <memory>
 #include <mutex>
 #include <thread>
+
+namespace Opcode { class HybridRayCollider; }
 
 // what one thread needs while it makes contacts. the caches of the contact functions belong here too.
 class ContactContext : public CoreObject
 {
 public:
-    explicit ContactContext(Scene* scene) : OwnerScene(scene) {}
-    virtual ~ContactContext() = default;
+    explicit ContactContext(Scene* scene);
+    virtual ~ContactContext();
 
     Scene* OwnerScene;                                  // 14
     int UseCount = 0;                                   // 18
+    IceContainer Touched;                               // 28: triangles of the last question about a height field
     CoreArray<TriggerPair> Triggers;                    // 40
+    std::unique_ptr<Opcode::HybridRayCollider> RayCollider;     // 644: inside the context on the console
     std::thread::id Thread;                             // the console has a thread local slot in the core, at 10
 };
 

@@ -26,6 +26,7 @@ enum PxdConstraintFloat
     PXD_CONSTRAINT_MIN_FORCE = 6,
     PXD_CONSTRAINT_MAX_FORCE = 7,
     PXD_CONSTRAINT_APPLIED_FORCE = 8,
+    PXD_CONSTRAINT_SPRING = 9,
 };
 
 enum PxdConstraintInt
@@ -40,7 +41,7 @@ enum PxdConstraintForceKind
     PXD_FORCE_ANGULAR,
 };
 
-// console offsets. the constructor is 829abdc0 and sets only the spring.
+// console offsets. the constructor is 829abdc0, all but the spring is zero.
 struct PxdConstraintDesc
 {
     u32 type = 0;                       // 00
@@ -54,6 +55,7 @@ struct PxdConstraintDesc
     NxReal spring = NX_MAX_REAL;        // 4c: rigid by default
     NxReal damping = 0.0f;              // 50
     u32 forceLimited = 0;               // 54
+    u32 contact = 0;                    // 58: only the wheel sets it, for the rows that push
 };
 
 enum PxdJointMotion
@@ -116,7 +118,11 @@ struct PxdForceTorque
 enum NxSdkParameter
 {
     NX_SKIN_WIDTH = 1,
+    NX_VISUALIZATION_SCALE = 9,
     NX_VISUALIZE_COLLISION_SHAPES = 39,
+    NX_VISUALIZE_COLLISION_VERTEX_NORMALS = 42,
+    NX_VISUALIZE_COLLISION_FACE_NORMALS = 43,
+    NX_VISUALIZE_COLLISION_EDGES = 44,
     NX_VISUALIZE_COLLISION_SKELETONS = 51,
 };
 // 82bd2cb8: the parameters of the sdk.

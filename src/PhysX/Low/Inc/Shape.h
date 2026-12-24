@@ -8,7 +8,7 @@ class CCDSkeleton;
 class ConvexMesh;
 class NpShape;
 class NxShape;
-class TriangleMesh;
+class CoreTriangleMesh;
 struct NxRay;
 struct NxTriangle;
 struct NxRaycastHit;
@@ -136,7 +136,7 @@ public:
 class TriangleMeshShape : public Shape
 {
 public:
-    virtual TriangleMesh* GetMesh() const = 0;                                          // 130
+    virtual CoreTriangleMesh* GetMesh() const = 0;                                          // 130
     virtual NxTriangleMesh* GetNxMesh() const = 0;                                      // 138
     virtual bool MapPageInstance(u32 pageIndex) = 0;                                    // 13c
     virtual void UnmapPageInstance(u32 pageIndex) = 0;                                  // 140
@@ -145,7 +145,7 @@ public:
     virtual bool GetTriangle(NxTriangle& world, NxTriangle* edge, u32* flags, u32 index, bool worldTranslation,
                              bool worldRotation) const = 0;                             // 158
     virtual bool OverlapAABBTriangles(const NxBounds3& bounds, u32 flags,
-                                      NxUserEntityReport<NxU32>* callback) const = 0;   // 15c
+                                      NxU32& count, const NxU32*& triangles) const = 0; // 15c
 };
 
 class HeightFieldShape : public Shape
@@ -156,7 +156,7 @@ public:
     virtual bool GetTriangle(NxTriangle& world, NxTriangle* edge, u32* flags, u32 index, bool worldTranslation,
                              bool worldRotation) const = 0;                             // 158
     virtual bool OverlapAABBTriangles(const NxBounds3& bounds, u32 flags,
-                                      NxUserEntityReport<NxU32>* callback) const = 0;   // 15c
+                                      NxU32& count, const NxU32*& triangles) const = 0; // 15c
     virtual NxHeightField* GetHeightField() const = 0;                                  // 174
     virtual NxReal GetHeightScale() const = 0;                                          // 178
     virtual void SetHeightScale(NxReal scale) = 0;                                      // 17c

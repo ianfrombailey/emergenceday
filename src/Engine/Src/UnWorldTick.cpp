@@ -14,7 +14,6 @@ constexpr INT TG_PreAsyncWork = 0;
 constexpr INT TG_DuringAsyncWork = 1;
 constexpr INT TG_PostAsyncWork = 2;
 
-constexpr QWORD CPF_Input = 0x4;
 constexpr DWORD CALLBACK_WorldTickFinished = 0x30;
 constexpr FLOAT MIN_FRAME_TIME = 0.0005f;
 constexpr FLOAT MAX_FRAME_TIME = 0.4f;
@@ -379,8 +378,8 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
 
 static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
 {
-    for (INT i = 0; i < FTickable::Objects.Num(); i++) {
-        FTickable* const object = FTickable::Objects(i);
+    for (INT i = 0; i < FTickableObject::Objects.Num(); i++) {
+        FTickableObject* const object = FTickableObject::Objects(i);
         if (object->IsTickable() && (!bPaused || object->IsTickableWhenPaused()))
             object->Tick(deltaSeconds);
     }

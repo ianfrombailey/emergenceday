@@ -11,7 +11,7 @@
 #include "UnOutputDevices.h"
 
 // 8245d088: the screen for a disc that cannot be read. it does not come back.
-static void ShowDirtyDisc() { NOT_PORTED(0x8245d088); }
+void ShowDirtyDisc() { NOT_PORTED(0x8245d088); }
 
 // ---- names
 

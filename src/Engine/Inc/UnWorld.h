@@ -121,8 +121,11 @@ class ULevel : public ULevelBase {
 
     void StaticConstructor();              // 8243ee88
     void Serialize(FArchive& ar) override; // 8243eff0
+    void PreSave() override;               // 8243f848
+    void AddReferencedObjects(TArray<UObject*>& objects) override; // 8243ef90
     void PostLoad() override;              // 8243fd68
 
+    const FKCachedConvexData* GetStaticMeshPhysData(UStaticMesh* mesh, const FVector& scale3D) const; // 82481418
     AWorldInfo* GetWorldInfo() const; // 82440848
     void RemoveFromNavList(ANavigationPoint* nav); // 82440d78
     void AddToNavList(ANavigationPoint* nav);      // 82440cd0
@@ -157,6 +160,9 @@ public:
     virtual FCheckResult* ActorEncroachmentCheck(FMemStack& mem, AActor* actor, FVector location, FRotator rotation, DWORD traceFlags) = 0; // 0x1c
     // the actors a sphere overlaps, those of the owner are left out
     virtual FCheckResult* ActorOverlapCheck(FMemStack& mem, AActor* owner, const FVector& location, FLOAT radius) = 0; // 0x20
+    // the components whose bounds overlap the box
+    virtual void GetIntersectingPrimitives(const FBox& box, TArray<UPrimitiveComponent*>& primitives) = 0; // 0x24
+    virtual void GetPrimitives(TArray<UPrimitiveComponent*>& primitives) = 0; // 0x28
     virtual UBOOL Exec(const TCHAR* cmd, class FOutputDevice& ar) = 0; // 0x2c
 };
 

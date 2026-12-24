@@ -44,6 +44,10 @@ public:
     virtual void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const {}      // 0x0c
     virtual void GetTextureValue(const FMaterialRenderContext& context, const void*& value) const {}      // 0x10
     virtual void GetGameThreadTextureValue(UMaterialInstance* instance, UTexture*& value) const {}        // 0x14
+    // whether the value is known when the shader is written
+    virtual UBOOL IsConstant() const { return 0; }                                                        // 0x18
+    // for another one of the same kind: whether both give the same value
+    virtual UBOOL IsIdentical(const FMaterialUniformExpression* other) const { return 0; }                // 0x1c
 
     void AddRef() { NumRefs++; }
     void Release()
@@ -71,6 +75,12 @@ public:
 
     void Serialize(FArchive& ar) override; // 82502828
     void GetNumberValue(const FMaterialRenderContext&, FLinearColor& value) const override { value = Value; } // 82502878
+    UBOOL IsConstant() const override { return 1; } // 823e2388
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 825028a0
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionConstant*>(other);
+        return ValueType == o->ValueType && Value.R == o->Value.R && Value.G == o->Value.G && Value.B == o->Value.B && Value.A == o->Value.A;
+    }
 };
 
 class FMaterialUniformExpressionTexture : public FMaterialUniformExpression {
@@ -81,17 +91,24 @@ public:
     void Serialize(FArchive& ar) override { SerializeObject(ar, Value); }                                       // 82502968
     void GetTextureValue(const FMaterialRenderContext&, const void*& value) const override { value = Value ? Value->Resource : nullptr; } // 82502988
     void GetGameThreadTextureValue(UMaterialInstance*, UTexture*& value) const override { value = Value; }      // 825029b0
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionTexture*>(other);
+        return Value == o->Value;
+    }
 };
 
 class FMaterialUniformExpressionTime : public FMaterialUniformExpression {
     DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTime)
 public:
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override { value.R = context.CurrentTime; } // 82502a28
+    UBOOL IsIdentical(const FMaterialUniformExpression*) const override { return 1; } // 823e2388
 };
 class FMaterialUniformExpressionRealTime : public FMaterialUniformExpression {
     DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionRealTime)
 public:
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override { value.R = context.CurrentRealTime; } // 82502aa0
+    UBOOL IsIdentical(const FMaterialUniformExpression*) const override { return 1; } // 823e2388
 };
 
 // parameters have the value of the material when the instance does not change them
@@ -103,6 +120,11 @@ public:
 
     void Serialize(FArchive& ar) override; // 82502b18
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82502b60
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82502bf0
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionVectorParameter*>(other);
+        return ParameterName == o->ParameterName && DefaultValue.R == o->DefaultValue.R && DefaultValue.G == o->DefaultValue.G && DefaultValue.B == o->DefaultValue.B && DefaultValue.A == o->DefaultValue.A;
+    }
 };
 class FMaterialUniformExpressionScalarParameter : public FMaterialUniformExpression {
     DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionScalarParameter)
@@ -112,6 +134,11 @@ public:
 
     void Serialize(FArchive& ar) override; // 82502cc8
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82502d20
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82502d98
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionScalarParameter*>(other);
+        return ParameterName == o->ParameterName && DefaultValue == o->DefaultValue;
+    }
 };
 class FMaterialUniformExpressionTextureParameter : public FMaterialUniformExpression {
     DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionTextureParameter)
@@ -122,6 +149,11 @@ public:
     void Serialize(FArchive& ar) override; // 82502e88
     void GetTextureValue(const FMaterialRenderContext& context, const void*& value) const override; // 82502ee0
     void GetGameThreadTextureValue(UMaterialInstance* instance, UTexture*& value) const override; // 82502f58
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82502fc0
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionTextureParameter*>(other);
+        return ParameterName == o->ParameterName && DefaultValue == o->DefaultValue;
+    }
 };
 
 class FMaterialUniformExpressionSine : public FMaterialUniformExpression {
@@ -132,6 +164,12 @@ public:
 
     void Serialize(FArchive& ar) override; // 82503070
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825030c0
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82503148
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionSine*>(other);
+        return X.Reference == o->X.Reference && bIsCosine == o->bIsCosine;
+    }
 };
 
 class FMaterialUniformExpressionSquareRoot : public FMaterialUniformExpression {
@@ -141,6 +179,12 @@ public:
 
     void Serialize(FArchive& ar) override { ar << X; } // 825045e0
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825031e8
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionSquareRoot*>(other);
+        return X.Reference == o->X.Reference;
+    }
 };
 
 class FMaterialUniformExpressionPeriodic : public FMaterialUniformExpression {
@@ -150,6 +194,12 @@ public:
 
     void Serialize(FArchive& ar) override { ar << X; } // 825045e0
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503670
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionPeriodic*>(other);
+        return X.Reference == o->X.Reference;
+    }
 };
 
 class FMaterialUniformExpressionFloor : public FMaterialUniformExpression {
@@ -159,6 +209,12 @@ public:
 
     void Serialize(FArchive& ar) override { ar << X; } // 825045e0
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825040b8
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionFloor*>(other);
+        return X.Reference == o->X.Reference;
+    }
 };
 
 class FMaterialUniformExpressionCeil : public FMaterialUniformExpression {
@@ -168,6 +224,12 @@ public:
 
     void Serialize(FArchive& ar) override { ar << X; } // 825045e0
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82504238
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionCeil*>(other);
+        return X.Reference == o->X.Reference;
+    }
 };
 
 class FMaterialUniformExpressionFrac : public FMaterialUniformExpression {
@@ -177,6 +239,12 @@ public:
 
     void Serialize(FArchive& ar) override { ar << X; } // 825045e0
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825043b8
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionFrac*>(other);
+        return X.Reference == o->X.Reference;
+    }
 };
 
 class FMaterialUniformExpressionAbs : public FMaterialUniformExpression {
@@ -186,6 +254,12 @@ public:
 
     void Serialize(FArchive& ar) override { ar << X; } // 825045e0
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 825045f0
+    UBOOL IsConstant() const override { return X.Reference->IsConstant(); } // 82503130
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82504660
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionAbs*>(other);
+        return X.Reference == o->X.Reference;
+    }
 };
 
 class FMaterialUniformExpressionMin : public FMaterialUniformExpression {
@@ -196,6 +270,12 @@ public:
 
     void Serialize(FArchive& ar) override; // 82503b40
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503a28
+    UBOOL IsConstant() const override { return A.Reference->IsConstant() && B.Reference->IsConstant(); } // 82503558
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82503c28
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionMin*>(other);
+        return A.Reference == o->A.Reference && B.Reference == o->B.Reference;
+    }
 };
 
 class FMaterialUniformExpressionMax : public FMaterialUniformExpression {
@@ -206,6 +286,12 @@ public:
 
     void Serialize(FArchive& ar) override; // 82503b40, the same function
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503b80
+    UBOOL IsConstant() const override { return A.Reference->IsConstant() && B.Reference->IsConstant(); } // 82503558
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82503c28
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionMax*>(other);
+        return A.Reference == o->A.Reference && B.Reference == o->B.Reference;
+    }
 };
 
 class FMaterialUniformExpressionAppendVector : public FMaterialUniformExpression {
@@ -217,6 +303,12 @@ public:
 
     void Serialize(FArchive& ar) override; // 82503820
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503878
+    UBOOL IsConstant() const override { return A.Reference->IsConstant() && B.Reference->IsConstant(); } // 82503558
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82503978
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionAppendVector*>(other);
+        return A.Reference == o->A.Reference && B.Reference == o->B.Reference && NumComponentsA == o->NumComponentsA;
+    }
 };
 
 enum EFoldedMathOperation {
@@ -235,6 +327,7 @@ public:
 
     void Serialize(FArchive& ar) override; // 825032a8
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503300
+    UBOOL IsConstant() const override { return A.Reference->IsConstant() && B.Reference->IsConstant(); } // 82503558
 };
 
 class FMaterialUniformExpressionClamp : public FMaterialUniformExpression {
@@ -246,6 +339,12 @@ public:
 
     void Serialize(FArchive& ar) override; // 82503d88
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503dd0
+    UBOOL IsConstant() const override { return Input.Reference->IsConstant() && Min.Reference->IsConstant() && Max.Reference->IsConstant(); } // 82503ed8
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 82503978
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionClamp*>(other);
+        return Input.Reference == o->Input.Reference && Min.Reference == o->Min.Reference && Max.Reference == o->Max.Reference;
+    }
 };
 
 // what the shaders of a material need

@@ -2,10 +2,14 @@
 #include "Body.h"
 #include "CompoundShapeSim.h"
 #include "ContactCore.h"
+#include "ConvexShapeSim.h"
+#include "HeightFieldShapeSim.h"
+#include "MeshShapeSim.h"
 #include "Scene.h"
 #include "SimpleShapes.h"
 #include "ShapeSim.h"
 #include "SpringAndDamperEffector.h"
+#include "WheelShapeSim.h"
 
 namespace
 {
@@ -27,12 +31,6 @@ private:
 u16 GetPairId(const ShapeSim* shape) { return static_cast<u16>(shape->BroadPhaseGroup); }
 }
 
-// the shape types, not written yet.
-ShapeSim* CreateWheelShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829dead0); return nullptr; }
-ShapeSim* CreateConvexShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829e44a0); return nullptr; }
-ShapeSim* CreateMeshShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829dde18); return nullptr; }
-ShapeSim* CreateHeightFieldShape(const ShapeCoreDesc&, Scene*, u32) { NOT_DECOMPILED(0x829caa08); return nullptr; }
-
 // 8298dd48
 ShapeSim* Scene::CreateShape(const ShapeCoreDesc& desc)
 {
@@ -44,10 +42,10 @@ ShapeSim* Scene::CreateShape(const ShapeCoreDesc& desc)
     case NX_SHAPE_SPHERE: shape = new SphereShapeSim(static_cast<const SphereCoreDesc&>(desc), this, ShapeIds.Take()); break;
     case NX_SHAPE_BOX: shape = new BoxShapeSim(static_cast<const BoxCoreDesc&>(desc), this, ShapeIds.Take()); break;
     case NX_SHAPE_CAPSULE: shape = new CapsuleShapeSim(static_cast<const CapsuleCoreDesc&>(desc), this, ShapeIds.Take()); break;
-    case NX_SHAPE_WHEEL: shape = CreateWheelShape(desc, this, ShapeIds.Take()); break;
-    case NX_SHAPE_CONVEX: shape = CreateConvexShape(desc, this, ShapeIds.Take()); break;
-    case NX_SHAPE_MESH: shape = CreateMeshShape(desc, this, ShapeIds.Take()); break;
-    case NX_SHAPE_HEIGHTFIELD: shape = CreateHeightFieldShape(desc, this, ShapeIds.Take()); break;
+    case NX_SHAPE_WHEEL: shape = new WheelShapeSim(static_cast<const WheelCoreDesc&>(desc), this, ShapeIds.Take()); break;
+    case NX_SHAPE_CONVEX: shape = new ConvexShapeSim(static_cast<const ConvexCoreDesc&>(desc), this, ShapeIds.Take()); break;
+    case NX_SHAPE_MESH: shape = new MeshShapeSim(static_cast<const TriangleMeshCoreDesc&>(desc), this, ShapeIds.Take()); break;
+    case NX_SHAPE_HEIGHTFIELD: shape = new HeightFieldShapeSim(static_cast<const HeightFieldCoreDesc&>(desc), this, ShapeIds.Take()); break;
     case NX_SHAPE_COMPOUND:
         shape = new CompoundShapeSim(desc, static_cast<const CompoundCoreDesc&>(desc).capacity, this, ShapeIds.Take());
         break;
@@ -162,7 +160,7 @@ void Scene::OnShapeDeleted(ShapeSim* shape)
     Contacts->RemoveTriggerShape(shape);
     ShapeIds.Return(shape->BroadPhaseGroup);
     RemoveShapePairFlags(shape);
-    for (ShapeSim* wheel : Wheels)
+    for (WheelShapeSim* wheel : Wheels)
         wheel->ForgetContactShape(shape);
 }
 

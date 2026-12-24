@@ -42,7 +42,7 @@ enum ContactPartFlag : u32
     PART_NO_RESPONSE = 0x20,
     PART_TOUCHES = 0x40,
     PART_FILTERED = 0x80,
-    PART_ADJUSTED_FOR_CLOTH = 0x100,
+    PART_WAITS_FOR_PAGE = 0x100,
     PART_ASLEEP = 0x200,
 };
 
@@ -188,11 +188,14 @@ public:
     // false when a sleeping side keeps the low level contacts asleep.
     bool IsAwake() const;
     void CreateLowLevelContact(ContactPart& part);
+    // a contact of the low level begins or ends. the end tells when the whole pair lets go and the scene has to know.
+    void BeginPartTouch(ContactPart& part);
+    bool EndPartTouch(ContactPart& part);
     // the last part that touched does not any more.
     void OnTouchLost();
-    // the contacts of these shapes are adjusted while they touch a cloth.
-    void SetAdjustedForCloth(const ShapeSim* shape, bool adjusted);
-    bool IsAdjustedForCloth(const ShapeSim* shape) const;   // 829bfa78
+    // the contacts of these shapes go without the low level while a page they touch is not mapped.
+    void SetWaitingForPages(const ShapeSim* shape, bool waits);
+    bool IsWaitingForPages(const ShapeSim* shape) const;   // 829bfa78
 
     // the contact functions report here.
     void AddContact(ShapeSim* a, ShapeSim* b, const NxVec3& point, const NxVec3& normal, u16 material0, u16 material1, NxReal separation,

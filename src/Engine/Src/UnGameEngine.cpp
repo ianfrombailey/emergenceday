@@ -1,4 +1,5 @@
 // the engine of the game: start and end, the way from one map to the next, the frame and the console commands.
+#include "UnMemStack.h"
 #include <algorithm>
 #include "Crt.h"
 #include "EngineEnums.h"
@@ -26,16 +27,13 @@
 
 FLOAT GetEngineMaxTickRate(UEngine* engine);                         // 824280e8
 void RegisterKeyNames();                                             // 82283c80
-void FlushRenderingCommands();                                       // 824453f8
 void NotifyStreamingOfLevelChange();                                 // slot 0x0c of 82be81e4
 void TickTextureStreaming(FLOAT deltaTime);                          // slot 0x04 of 82be81e4
 void CaptureViewportMouse(void* viewport, UBOOL bCapture);           // slot 0x10 of the viewport
-void ResumeRendering();                                              // 8254ffd0
-void StartRenderingThread();                                         // 82445050
-void StopRenderingThread();                                          // 82445138
 void AllowCloseNotify(APlayerController* player);                    // the flag of the game's controller
 
 extern UBOOL GViewportNeedsRedraw; // 82bfa0d4
+void ClearURLDefaults();
 extern FString DefaultLocalMap;    // 82c0cad8
 
 UBOOL GIsBenchmarking = 0;                 // 82bf5268
@@ -113,7 +111,7 @@ struct FResumeRenderingCommand : FRenderCommand {
     DWORD Execute() override
     {
         GIsRenderingSuspended = 0;
-        ResumeRendering();
+        AcquireThreadOwnership();
         return sizeof(*this);
     }
     const TCHAR* DescribeCommand() const override { return TEXT("ResumeRendering"); }
@@ -125,7 +123,7 @@ void SetRenderingSuspended(UBOOL bSuspended)
     if (!GIsThreadedRendering) {
         GIsRenderingSuspended = bSuspended;
         if (!bSuspended)
-            ResumeRendering();
+            AcquireThreadOwnership();
     } else if (bSuspended) {
         EnqueueRenderCommand<FSuspendRenderingCommand>();
     } else {
@@ -164,6 +162,20 @@ void UGameViewportClient::SetViewportFrame(void* frame)
     Viewport = frame ? static_cast<FViewportFrame*>(frame)->GetViewport() : nullptr;
     if (UIController)
         UIController->SceneClient->SetRenderViewport(static_cast<FViewport*>(Viewport));
+}
+
+// 82286d90
+void UEngine::FinishDestroy()
+{
+    if (!HasAnyFlags(RF_ClassDefaultObject)) {
+        Client = nullptr;
+        GEngine = nullptr;
+        ClearURLDefaults();
+        FMemStack::Tick();
+        delete GStatChart;
+        GStatChart = nullptr;
+    }
+    Super::FinishDestroy();
 }
 
 // 82286f00: ends the players whose window is closed

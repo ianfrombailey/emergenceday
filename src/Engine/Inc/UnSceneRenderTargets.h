@@ -49,6 +49,7 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
 extern TRefCountPtr<FRHISurface> GBackBufferSurface; // 82becb9c
 void RHISetScissorRect(FCommandContextRHI* context, UBOOL bEnable, INT minX, INT minY, INT maxX, INT maxY); // 8254e8c8
 void RHISetViewport(const FViewportRHI& viewport); // 8222abf8
+extern INT GTilingMode;        // 82bb6b50
 extern INT GUseTiledRendering; // 82bb6bb8, the world is drawn in tiles with more samples
 // the world is drawn once into the depth and then with all samples, a tile at a time
 void RHIBeginTiledDepthPass();  // 8254f4c0
@@ -72,6 +73,8 @@ void RHIClear(FCommandContextRHI* context, DWORD flags, DWORD stencil, FLOAT dep
 // 8254f3d0: 1 is far for the depth
 void RHIClear(FCommandContextRHI* context, UBOOL bClearColor, const FLinearColor& color, UBOOL bClearDepth, FLOAT depth, UBOOL bClearStencil, DWORD stencil);
 void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable);
+void RHISetColorWriteMask(FCommandContextRHI* context, DWORD mask); // a bit for red, green, blue and alpha
+void RHIPresent(UBOOL bLockToVsync); // 824a5170
 extern INT GScreenWidth;  // 82bb6fec
 extern INT GScreenHeight; // 82bb6ff0
 

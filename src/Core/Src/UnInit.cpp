@@ -16,6 +16,7 @@ UBOOL GIsSilent;
 UBOOL GIsTimeAvailable;
 UBOOL GIsEpicInternal;
 UBOOL GIsRequestingExit;
+void (*GFlushStreaming)();
 
 static bool IsBlank(TCHAR c) { return c == ' ' || c == '\t'; }
 
@@ -63,7 +64,7 @@ void UObject::SetLanguage(const TCHAR* language)
 }
 
 // 8245d3e0: the language the console is set to
-static FString GetConsoleLanguage()
+FString GetConsoleLanguage()
 {
     constexpr DWORD Spanish = 5;
     const DWORD language = SystemSettings::GetLanguage();

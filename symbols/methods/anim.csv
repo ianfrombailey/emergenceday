@@ -338,3 +338,8 @@ SkelControlLimb,"void DrawSkelControl3D(const struct FSceneView* view, struct FP
 SkelControlFootPlacement,"void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;"
 SkelControlWheel,"void CalculateNewBoneTransforms(INT boneIndex, class USkeletalMeshComponent* component, TArray<FMatrix>& newMatrices) override;"
 SkeletalMeshComponent,"FPrimitiveSceneProxy* CreateSceneProxy() override; // 0x17c, 82476478"
+AnimationCompressionAlgorithm,"virtual void DoReduction(class UAnimSequence* sequence) {} // 0xc8"
+AnimationCompressionAlgorithm_BitwiseCompressOnly,"void DoReduction(class UAnimSequence* sequence) override; // 824ed108"
+AnimationCompressionAlgorithm_RemoveEverySecondKey,"void DoReduction(class UAnimSequence* sequence) override; // 824ed1a0"
+AnimationCompressionAlgorithm_RemoveTrivialKeys,"void DoReduction(class UAnimSequence* sequence) override; // 824eda68"
+AnimationCompressionAlgorithm_RevertToRaw,"void DoReduction(class UAnimSequence* sequence) override; // 824edde0"

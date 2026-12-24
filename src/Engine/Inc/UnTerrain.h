@@ -51,12 +51,13 @@ FArchive& operator<<(FArchive& ar, FTerrainMaterial& resource); // 825ab7a0
 struct FTerrainWeightedMaterial {
     virtual ~FTerrainWeightedMaterial() = default;
     TArray<BYTE> Data;              // 0x04
-    INT Field10 = 0;
-    INT Field14 = 0;
+    INT SizeX = 0;                  // 0x10, at least the vertices
+    INT SizeY = 0;                  // 0x14
     UObject* Terrain = nullptr;     // 0x18
     UBOOL bHighlighted = 0;         // 0x1c
     FColor HighlightColor{};        // 0x20
-    INT Field24[2]{};
+    UBOOL bWireframeHighlighted = 0; // 0x24
+    FColor WireframeColor{};        // 0x28
     UTerrainMaterial* Material = nullptr; // 0x2c
 };
 FArchive& operator<<(FArchive& ar, FTerrainWeightedMaterial& material); // 824c4ee8

@@ -4,7 +4,4 @@
 #include "Scene.h"
 
 void CollideContinuously(ShapeSim*, ShapeSim*, Scene&) { NOT_DECOMPILED(0x82996650); }
-void CreateClothInteraction(PxActor*, PxActor*) { NOT_DECOMPILED(0x829dc160); }
-ShapeSim* GetAttachedShape(const PxActor*) { NOT_DECOMPILED(0x829b9e08); return nullptr; }
 void ClothManager::OnShapeDeleted(ShapeSim*) { NOT_DECOMPILED(0x829b55d8); }
-void AddWheelContact(ShapeSim&, Body* const[2], const NxVec3&, const NxVec3&, ShapeSim&, u16) { NOT_DECOMPILED(0x829df158); }

@@ -73,4 +73,5 @@ void PxdAtomRelease(PxdHandle atom);
 void PxdAtomSetInt(PxdHandle atom, int parameter, u32 value);
 // values has two floats, four for the mass, six for velocities and 13 for the state.
 void PxdAtomSetVector(PxdHandle atom, int parameter, const NxReal* values);
+void PxdAtomGetVector(PxdHandle atom, int parameter, NxReal* values);        // 829abb78
 void PxdAtomSetPose(PxdHandle atom, const PxdAtomPose& pose);

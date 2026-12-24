@@ -1,4 +1,5 @@
 // the contacts that the software finds, and what the materials and the game change on the points of the low level.
+#include "WheelShapeSim.h"
 #include "ContactPair.h"
 
 #include "Body.h"
@@ -8,7 +9,6 @@
 #include <cmath>
 
 // 829df158: a wheel does not make a contact point, it rolls on it.
-void AddWheelContact(ShapeSim& wheel, Body* const bodies[2], const NxVec3& point, const NxVec3& normal, ShapeSim& other, u16 material);
 
 namespace
 {
@@ -106,9 +106,9 @@ void ContactPair::AddContact(ShapeSim* a, ShapeSim* b, const NxVec3& point, cons
     // 829bf358
     Body* const bodies[2] = {a->OwnerBody, b->OwnerBody};
     if (a->Type == NX_SHAPE_WHEEL)
-        AddWheelContact(*a, bodies, point, normal, *b, material1);
+        static_cast<WheelShapeSim*>(a)->AddContact(bodies, point, normal, *b, material1);
     else
-        AddWheelContact(*b, bodies, point, normal, *a, material1);
+        static_cast<WheelShapeSim*>(b)->AddContact(bodies, point, normal, *a, material1);
 }
 
 // 829c3588

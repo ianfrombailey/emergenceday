@@ -178,7 +178,7 @@ void RemoveFromNode(FNavigationOctreeObject* object)
 }
 
 // the child with this index: bit 2 is the upper half in x, bit 1 in y and bit 0 in z. 825695e8
-static FOctreeNodeBounds GetChildBounds(const FOctreeNodeBounds& bounds, INT child)
+FOctreeNodeBounds GetChildBounds(const FOctreeNodeBounds& bounds, INT child)
 {
     FOctreeNodeBounds result;
     const FLOAT extent = bounds.Extent * 0.5f;
@@ -190,7 +190,7 @@ static FOctreeNodeBounds GetChildBounds(const FOctreeNodeBounds& bounds, INT chi
 }
 
 // 823b1d58: the child that holds the whole box, -1 when it reaches into more than one
-static INT FindChild(const FOctreeNodeBounds& bounds, const FBox& box)
+INT FindChild(const FOctreeNodeBounds& bounds, const FBox& box)
 {
     INT child = 0;
     if (box.Min.X > bounds.Center.X)
@@ -209,7 +209,7 @@ static INT FindChild(const FOctreeNodeBounds& bounds, const FBox& box)
 }
 
 // 823b1c10: every child the box reaches into, the last one first
-static INT FindChildren(const FOctreeNodeBounds& bounds, const FBox& box, INT (&children)[8])
+INT FindChildren(const FOctreeNodeBounds& bounds, const FBox& box, INT (&children)[8])
 {
     const auto inHalf = [](FLOAT min, FLOAT max, FLOAT center, INT bUpper) { return bUpper ? max > center : !(min > center); };
     INT count = 0;

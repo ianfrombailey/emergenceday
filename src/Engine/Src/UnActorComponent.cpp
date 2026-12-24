@@ -8,6 +8,8 @@
 // 82bbe1d4: components that are edited wait here for their attach
 static TMap<UActorComponent*, FComponentReattachContext*> EditReattachContexts;
 
+void AddBox(FBox& box, const FBox& other); // 82324778
+
 template <class T>
 static INT RemoveAllItems(TArray<T>& array, const T& item)
 {
@@ -129,6 +131,13 @@ void UActorComponent::ConditionalUpdateTransform(const FMatrix& parentToWorld)
 {
     bDirty = 0;
     SetParentToWorld(parentToWorld);
+    if (bAttached)
+        UpdateTransform();
+}
+
+// 823b6938
+void UActorComponent::ConditionalUpdateTransform()
+{
     if (bAttached)
         UpdateTransform();
 }
@@ -257,4 +266,16 @@ void AActor::ForceUpdateComponents(UBOOL bCollisionUpdate)
             Components(i)->bDirty = 1;
     if (!IsPendingKill() && !(ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
         UpdateComponents(bCollisionUpdate);
+}
+
+// 82321240: the box around all attached primitives, those that do not collide only when asked for
+FBox AActor::GetComponentsBoundingBox(UBOOL bNonColliding)
+{
+    FBox box = {};
+    for (INT i = 0; i < Components.Num(); i++) {
+        const UPrimitiveComponent* const primitive = Cast<UPrimitiveComponent>(Components(i));
+        if (primitive && primitive->bAttached && (bNonColliding || primitive->CollideActors))
+            AddBox(box, {primitive->Bounds.Origin - primitive->Bounds.BoxExtent, primitive->Bounds.Origin + primitive->Bounds.BoxExtent, 1});
+    }
+    return box;
 }

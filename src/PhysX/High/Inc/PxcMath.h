@@ -35,6 +35,12 @@ inline PxcVec3 PxcCross(const PxcVec3& a, const PxcVec3& b)
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
+inline PxcVec3 PxcNormalizeOrZero(const PxcVec3& v)
+{
+    const float lengthSq = v.x * v.x + (v.z * v.z + v.y * v.y);
+    return lengthSq > 0.0f ? PxcScale(v, 1.0f / std::sqrt(lengthSq)) : PxcVec3{};
+}
+
 inline PxcVec3 PxcAxisX(const PxcQuat& q)
 {
     return {1.0f - (q.y * q.y + q.z * q.z) * 2.0f, (q.x * q.y + q.w * q.z) * 2.0f, (q.x * q.z - q.w * q.y) * 2.0f};

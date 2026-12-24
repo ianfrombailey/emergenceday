@@ -2,6 +2,7 @@
 #include <cmath>
 #include <vector>
 
+#include "UnContentStreaming.h"
 #include "UnAudio.h"
 #include "EngineNames.h"
 #include "UnCanvas.h"
@@ -34,13 +35,7 @@ UBOOL GShowLevelStatus;                  // 82bfa0d0
 UBOOL GIsScreenshotRequested;            // 82bfa0c0
 UBOOL GIsDumpingMovie;                   // 82bf526c
 
-// what texture streaming goes by
-struct FStreamingViewInfo {
-    FVector ViewOrigin;
-    FLOAT ScreenSize;
-    FLOAT FOVScreenSize;
-};
-TArray<FStreamingViewInfo> GStreamingViewInfos; // 82c0cb48
+TArray<FStreamingViewInfo> GStreamingViewInfos;
 
 static constexpr FLinearColor Black{0.f, 0.f, 0.f, 1.f}, White{1.f, 1.f, 1.f, 1.f}; // 82bbe160, 82bbe150
 

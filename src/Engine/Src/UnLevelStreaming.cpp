@@ -12,6 +12,7 @@
 #include "UnNetwork.h"
 #include "UnParticleRender.h"
 #include "UnWorld.h"
+#include "UnUI.h"
 
 void FlushRenderingCommands();                 // 824453f8
 void NotifyStreamingOfLevelChange();           // slot 0xc of 82be81e4
@@ -800,6 +801,14 @@ UBOOL ULevelStreamingDistance::ShouldBeLoaded(const FVector& viewLocation)
     const FLOAT y = Origin.Y - viewLocation.Y;
     const FLOAT z = Origin.Z - viewLocation.Z;
     return std::sqrt(x * x + z * z + y * y) <= MaxDistance;
+}
+
+// 823794c8: the level moves with its offset
+void ULevelStreaming::PostEditChangeChain(FEditPropertyChain& chain)
+{
+    if (chain.Size > 0 && chain.Head->Property && chain.Head->Property->GetFName() == FName(TEXT("Offset")))
+        GWorld->UpdateLevelStreaming(nullptr);
+    PostEditChange(chain.ActivePropertyNode->Property);
 }
 
 // 82358320

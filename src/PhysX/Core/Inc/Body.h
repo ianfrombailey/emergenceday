@@ -144,6 +144,10 @@ public:
     void OnMassPoseChanged();
 
     // the parts of a simulation step.
+    // the new pose and velocity to the low level.
+    void SendChanges();
+    // the result of the solver.
+    void ReadStep();
     void UpdateKinematicVelocity(NxReal timeStep, NxReal inverseTimeStep);
     // share divides the force between the contacts of the body, always sends it when nothing has changed too.
     void SendForces(NxReal timeStep, NxReal inverseTimeStep, bool always, bool share);
@@ -177,8 +181,6 @@ private:
     void MovedByStep(const Pose& pose);
     void SetVelocities(const NxVec3& linear, const NxVec3& angular);
     void RefilterContacts();
-    // the new pose and velocity to the low level.
-    void SendChanges();
     void SendZeros(int parameter);
     const NxMat33& GetWorldInverseInertia();
     void MergeIslands(Body* other);

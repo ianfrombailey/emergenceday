@@ -6,6 +6,29 @@
 
 class FIndexBuffer;
 
+inline DWORD GetTypeHash(const FLightSceneInfo* light) { return static_cast<DWORD>(light->Id); }
+
+// the volumes that lights which never move throw behind a primitive that never moves, vtable 82130590
+class FShadowVolumeCache final : public FRenderResource {
+public:
+    struct FVolume {
+        FBufferRHIRef IndexBufferRHI;
+        INT NumTriangles = 0;
+    };
+
+    ~FShadowVolumeCache() override { Release(); }
+    void ReleaseRHI() override { Volumes.Empty(); } // 825bf928
+    // keeps a copy of the indices
+    const FVolume& Add(const FLightSceneInfo* light, const TArray<WORD>& indices); // 825bf6b0
+    void Remove(const FLightSceneInfo* light) { Volumes.Remove(light); }           // 825bf868
+    const FVolume* Find(const FLightSceneInfo* light) const { return Volumes.Find(light); }
+    static void Draw(class FShadowVolumeDrawInterface* svdi, const FVolume& volume, const FLocalShadowVertexFactory& vertexFactory,
+                     const FMatrix& localToWorld);
+
+private:
+    TMap<const FLightSceneInfo*, FVolume> Volumes; // 0x14
+};
+
 class FShadowVolumeDrawInterface {
 public:
     FShadowVolumeDrawInterface(FCommandContextRHI* context, const FLightSceneInfo* light, DWORD depthPriorityGroup);

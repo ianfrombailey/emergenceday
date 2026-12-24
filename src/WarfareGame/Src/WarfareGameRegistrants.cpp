@@ -1,5 +1,6 @@
 // the natives and classes of WarfareGame. written by tools/gen_registrants.py, do not edit.
 #include "UnClass.h"
+#include "WarContent.h"
 #include "WarfareGameClasses.h"
 
 static const FNativeFunction WarfareGameNatives[] = {
@@ -285,6 +286,7 @@ void AutoInitializeRegistrantsWarfareGame(INT& lookup)
     RegisterNatives(WarfareGameNatives);
     GNativeLookups[lookup++] = FindWarfareGameNative;
     UActorFactoryPushable::StaticClass();
+    UCheckpointEditCommandlet::StaticClass();
     ACoverLink_Dynamic::StaticClass();
     ACoverLink_Stationary::StaticClass();
     ACoverSlotMarker_Dynamic::StaticClass();

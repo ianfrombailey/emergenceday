@@ -1,8 +1,11 @@
 // what the editor does with actors: scaling them with the mouse, and the properties that follow a change.
 #include "UnComponentReattach.h"
+#include "UnCountMem.h"
 #include "UnMatrix.h"
 #include "UnMisc.h"
 #include "UnNavigation.h"
+
+void BuildModelBound(UModel* model); // 8252d370
 
 constexpr FLOAT DragScale = 500.f;
 constexpr INT CALLBACK_UpdateUI = 0x19;
@@ -29,7 +32,7 @@ static void ScaleCylinder(FLOAT& radius, FLOAT& height, const FVector& drag, UBO
 }
 
 // the length of the drag on top of the value, it shrinks when no side of the drag is positive
-static FLOAT ScaleLength(FLOAT value, const FVector& drag)
+FLOAT ScaleLength(FLOAT value, const FVector& drag)
 {
     const FLOAT sign = (drag.X <= 0.f && drag.Y <= 0.f && drag.Z <= 0.f) ? -1.f : 1.f;
     return NotNegative(std::fma(sqrtf(SizeSquared(drag)), sign, value));
@@ -246,4 +249,226 @@ void ADecalActor::EditorApplyScale(const FVector& deltaScale, const FMatrix&, co
     Decal->FarPlane = Decal->NearPlane >= Decal->FarPlane ? Decal->NearPlane : Decal->FarPlane;
     Decal->Width = NotNegative(Decal->Width + drag.Y);
     Decal->Height = NotNegative(Decal->Height - drag.Z);
+}
+
+// 82322a20
+void ABrush::PostEditChange(UProperty* property)
+{
+    if (Brush)
+        BuildModelBound(Brush);
+    Super::PostEditChange(property);
+}
+
+// 82322a70: the brush lies where the other one does
+void ABrush::CopyPosRotScaleFrom(ABrush* other)
+{
+    Location = other->Location;
+    Rotation = other->Rotation;
+    PrePivot = other->PrePivot;
+    BuildModelBound(Brush);
+    ClearComponents();
+    if (!IsPendingKill() && !(ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
+        UpdateComponents(0);
+}
+
+// 82322c48
+void ABrush::InitPosRotScale()
+{
+    Location = MakeVector(0.f, 0.f, 0.f);
+    Rotation = FRotator{0, 0, 0};
+    PrePivot = MakeVector(0.f, 0.f, 0.f);
+}
+
+// 82323140
+void AVolume::PostEditImport() { GEngine->OnVolumeImported(this); }
+
+// 82323138: a volume turns like any actor
+void AVolume::EditorApplyRotation(const FRotator& deltaRotation, UBOOL bAltDown, UBOOL bShiftDown, UBOOL bCtrlDown)
+{
+    AActor::EditorApplyRotation(deltaRotation, bAltDown, bShiftDown, bCtrlDown);
+}
+
+// the lines that show what the camera sees
+void ACameraActor::UpdateDrawFrustum()
+{
+    if (!DrawFrustum)
+        return;
+    DrawFrustum->FrustumAngle = FOVAngle;
+    DrawFrustum->FrustumStartDist = 10.f;
+    DrawFrustum->FrustumEndDist = 1000.f;
+    DrawFrustum->FrustumAspectRatio = AspectRatio;
+}
+
+// 82421c30
+void ACameraActor::PostEditChange(UProperty* property)
+{
+    UpdateDrawFrustum();
+    Super::PostEditChange(property);
+}
+
+// 82421bc0
+void ACameraActor::UpdateComponents(UBOOL bCollisionUpdate)
+{
+    Super::UpdateComponents(bCollisionUpdate);
+    UpdateDrawFrustum();
+}
+
+// 82421a50: only the editor has the mesh of the camera
+void ACameraActor::Spawned()
+{
+    if (MeshComp && !MeshComp->StaticMesh) {
+        UStaticMesh* const mesh
+            = static_cast<UStaticMesh*>(UObject::StaticFindObject(UStaticMesh::StaticClass(), nullptr, TEXT("EditorMeshes.MatineeCam_SM")));
+        if (mesh) {
+            FComponentReattachContext reattach(MeshComp);
+            MeshComp->StaticMesh = mesh;
+        }
+    }
+    UpdateDrawFrustum();
+}
+
+// the reverb and post process volumes of the level are lists, the one with the highest priority first
+template <class VolumeType> static void RemoveVolume(VolumeType*& first, VolumeType* volume)
+{
+    VolumeType** link = &first;
+    while (*link && *link != volume)
+        link = &(*link)->NextLowerPriorityVolume;
+    if (*link)
+        *link = volume->NextLowerPriorityVolume;
+    volume->NextLowerPriorityVolume = nullptr;
+}
+
+template <class VolumeType> static void InsertVolume(VolumeType*& first, VolumeType* volume)
+{
+    VolumeType** link = &first;
+    while (*link && *link != volume && !((*link)->Priority < volume->Priority))
+        link = &(*link)->NextLowerPriorityVolume;
+    if (*link == volume)
+        return;
+    volume->NextLowerPriorityVolume = *link;
+    *link = volume;
+}
+
+// 82535808
+void AReverbVolume::ClearComponents()
+{
+    Super::ClearComponents();
+    if (GWorld)
+        RemoveVolume(GWorld->GetWorldInfo()->HighestPriorityReverbVolume, this);
+}
+
+// 825358a0
+void AReverbVolume::UpdateComponents(UBOOL bCollisionUpdate)
+{
+    Super::UpdateComponents(bCollisionUpdate);
+    InsertVolume(GWorld->GetWorldInfo()->HighestPriorityReverbVolume, this);
+}
+
+// 82535550
+void APostProcessVolume::ClearComponents()
+{
+    Super::ClearComponents();
+    if (GWorld)
+        RemoveVolume(GWorld->GetWorldInfo()->HighestPriorityPostProcessVolume, this);
+}
+
+// 825355e8
+void APostProcessVolume::UpdateComponents(UBOOL bCollisionUpdate)
+{
+    Super::UpdateComponents(bCollisionUpdate);
+    InsertVolume(GWorld->GetWorldInfo()->HighestPriorityPostProcessVolume, this);
+}
+
+// 8252a9e8: every light looks at its volumes again
+void ALightVolume::PostEditChange(UProperty* property)
+{
+    for (FObjectIterator it(ULightComponent::StaticClass()); it; ++it)
+        static_cast<ULightComponent*>(*it)->UpdateVolumes();
+    if (Brush)
+        BuildModelBound(Brush);
+    AActor::PostEditChange(property);
+}
+
+// 824ef658
+void ADecalActor::PostEditChange(UProperty* property)
+{
+    Decal->Location = Location;
+    Decal->Orientation = Rotation;
+    Super::PostEditChange(property);
+}
+
+// 824ef6a8
+void ADecalActor::PostEditMove(UBOOL bFinished)
+{
+    Super::PostEditMove(bFinished);
+    FComponentReattachContext reattach(Decal);
+    Decal->Location = Location;
+    Decal->Orientation = Rotation;
+}
+
+// 822e6508
+void AAmbientSound::UpdateComponents(UBOOL bCollisionUpdate)
+{
+    Super::UpdateComponents(bCollisionUpdate);
+    if (bAutoPlay && AudioComponent && !AudioComponent->bWasPlaying) {
+        AudioComponent->Play();
+        bIsPlaying = 1;
+    }
+}
+
+// 822e6920: the actor has a cue and a node of its own, nothing else may refer to them
+void AAmbientSoundSimple::ConnectSoundObjects()
+{
+    if (!AudioComponent)
+        return;
+    SoundCueInstance->FirstNode = SoundNodeInstance;
+    AudioComponent->SoundCue = SoundCueInstance;
+    AmbientProperties = SoundNodeInstance;
+    SoundNodeInstance->ObjectFlags &= ~RF_Public;
+    SoundCueInstance->ObjectFlags &= ~RF_Public;
+}
+
+// 822e6988
+void AAmbientSoundSimple::PreEditChange(UProperty* property)
+{
+    Super::PreEditChange(property);
+    if (AudioComponent) {
+        AudioComponent->SoundCue = nullptr;
+        AmbientProperties = nullptr;
+    }
+}
+
+// 822e69d0
+void AAmbientSoundSimple::PostEditChange(UProperty* property)
+{
+    if (AudioComponent) {
+        ConnectSoundObjects();
+        if (AudioComponent->bWasPlaying)
+            AudioComponent->Play();
+    }
+    Super::PostEditChange(property);
+}
+
+// 82527580: the pages of every resolution follow each other
+INT UMultiFont::GetResolutionPageIndex(FLOAT heightTest)
+{
+    const INT index = GetResolutionTestTableIndex(heightTest);
+    return index < ResolutionTestTable.Num() ? Characters.Num() / ResolutionTestTable.Num() * index : 0;
+}
+
+// 82527600
+FLOAT UMultiFont::GetScalingFactor(FLOAT heightTest)
+{
+    const INT index = GetResolutionTestTableIndex(heightTest);
+    return index < ResolutionTestTable.Num() ? heightTest / ResolutionTestTable(index) : 1.f;
+}
+
+// 82527458: the font and its textures
+INT UFont::GetResourceSize()
+{
+    INT size = static_cast<INT>(FArchiveCountMem(this).GetMax());
+    for (INT i = 0; i < Textures.Num(); i++)
+        if (Textures(i))
+            size += Textures(i)->GetResourceSize();
+    return size;
 }

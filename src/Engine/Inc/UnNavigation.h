@@ -75,6 +75,12 @@ inline FLOAT Size2D(const FVector& v) { return std::sqrt(v.X * v.X + v.Y * v.Y);
 
 // the direction in the plane
 inline FVector SafeNormal2D(const FVector& v) { return SafeNormal(MakeVector(v.X, v.Y, 0.f)); }
+// 823b5b28: a point on a side is not inside
+inline UBOOL IsInside(const FBox& box, const FVector& point)
+{
+    return box.Min.X < point.X && point.X < box.Max.X && box.Min.Y < point.Y && point.Y < box.Max.Y && box.Min.Z < point.Z && point.Z < box.Max.Z;
+}
+
 // 82569808
 inline UBOOL Intersects(const FBox& a, const FBox& b)
 {

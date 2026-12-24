@@ -51,7 +51,7 @@ class UTcpNetDriver : public UNetDriver {
     UBOOL InitListen(FNetworkNotify* notify, FURL& url, FString& error) override;  // 825a2798
     void TickDispatch(FLOAT deltaTime) override;                                   // 825a2838
     void LowLevelDestroy() override;                                               // 825a2b80
-    virtual FString LowLevelGetNetworkNumber();                                    // 0xd4, 825a2b30
+    FString LowLevelGetNetworkNumber() override;                                    // 0xd4, 825a2b30
 
 private:
     UBOOL InitBase(UBOOL bConnect, FNetworkNotify* notify, FURL& url, FString& error); // 825a2be0

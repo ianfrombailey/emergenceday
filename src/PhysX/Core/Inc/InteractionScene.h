@@ -11,7 +11,7 @@ enum PxActorType
     PX_ACTOR_BODY = 0,
     PX_ACTOR_SHAPE = 1,
     PX_ACTOR_VOLUME = 2,
-    PX_ACTOR_CLOTH = 3,
+    PX_ACTOR_MESH_PAGE = 3,
 };
 
 enum InteractionType
@@ -20,7 +20,7 @@ enum InteractionType
     INTERACTION_TRIGGER = 1,
     INTERACTION_JOINT = 2,
     INTERACTION_VOLUME = 3,
-    INTERACTION_CLOTH = 4,
+    INTERACTION_MESH_PAGE = 4,
     INTERACTION_TYPE_COUNT = 5,
 };
 

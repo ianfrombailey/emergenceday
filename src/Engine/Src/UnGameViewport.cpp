@@ -2,32 +2,12 @@
 #include "EngineClasses.h"
 #include "EngineNames.h"
 #include "UnClient.h"
+#include "UnConsoleOutput.h"
 #include "UnOutputDevices.h"
 #include "UnViewport.h"
 #include "UnWorld.h"
 
 static UBOOL NeedsSoundPrecache = 1; // 82bc6008
-
-// 820f4b44: collects what a command prints, and shows it in the console and the log
-class FConsoleOutputDevice : public FOutputDevice {
-public:
-    explicit FConsoleOutputDevice(UConsole* console) : Console(console) {}
-
-    // 82380c38
-    void Serialize(const TCHAR* text, DWORD event) override
-    {
-        Text += text;
-        Text += TEXT("\n");
-        GLog->Serialize(text, event);
-        if (Console) {
-            FString parm(text);
-            Console->ProcessEvent(Console->FindFunctionChecked(ENGINE_OutputText), &parm);
-        }
-    }
-
-    FString Text;      // 0x04
-    UConsole* Console; // 0x10
-};
 
 // 8237a748
 FString UGameViewportClient::ConsoleCommand(const FString& command)

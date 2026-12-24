@@ -60,6 +60,7 @@ void VolumeCollider::Walk(Volume& volume, const Node* node, u32 mask)
 template<class Volume>
 void VolumeCollider::WalkSource(Volume& volume, const AABBTreeNode& node, u32 mask)
 {
+    ++VolumeTests;
     const NodeBox box = {(node.Bounds.max + node.Bounds.min) * 0.5f, (node.Bounds.max - node.Bounds.min) * 0.5f};
     const NodeState state = volume.TestNode(box, mask);
     if (state == NodeState::Outside)

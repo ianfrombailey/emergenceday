@@ -10,6 +10,7 @@ add_library(Core STATIC
     Src/UnDistributions.cpp
     Src/UnDuplicate.cpp
     Src/UnReloadObject.cpp
+    Src/UnReplaceObjectRef.cpp
     Src/SystemFiles.cpp
     Src/UnAsyncIO.cpp
     Src/UnBulkData.cpp
@@ -55,6 +56,7 @@ add_library(Core STATIC
     Src/UnParse.cpp
     Src/UnStringNatives.cpp
     Src/UnTemplate.cpp
+    Src/UnThreadPool.cpp
     Src/UnVM.cpp
     Src/UnVectorNatives.cpp
 )

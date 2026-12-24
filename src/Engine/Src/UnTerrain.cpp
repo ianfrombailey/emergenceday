@@ -191,11 +191,12 @@ void ATerrain::Serialize(FArchive& ar)
         ar << WeightedTextureMaps;
 
     if (ar.ArIsLoading) {
-        if (version < 200)
-            NOT_DECOMPILED(0x824c60c8); // the materials were an array of structs
-        ar << CachedMaterialCount;
-        CachedMaterials = new FTerrainMaterial*[CachedMaterialCount];
-        for (INT i = 0; i < CachedMaterialCount; i++) {
+        // old files have an array that may be shorter than the count
+        INT count = CachedMaterialCount;
+        ar << count;
+        CachedMaterialCount = version < 200 && count < CachedMaterialCount ? CachedMaterialCount : count;
+        CachedMaterials = new FTerrainMaterial*[CachedMaterialCount]();
+        for (INT i = 0; i < count; i++) {
             CachedMaterials[i] = new FTerrainMaterial;
             ar << *CachedMaterials[i];
         }

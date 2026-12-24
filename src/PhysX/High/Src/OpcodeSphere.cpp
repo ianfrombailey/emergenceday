@@ -16,7 +16,12 @@ NxVec3 TransformPoint(const NxVec3& point, const Matrix4x4& matrix)
 NxVec3 TransformPointInverse(const NxVec3& point, const Matrix4x4& matrix)
 {
     const auto& m = matrix.m;
-    const NxVec3 local = {point.x - m[3][0], point.y - m[3][1], point.z - m[3][2]};
+    return RotateInverse({point.x - m[3][0], point.y - m[3][1], point.z - m[3][2]}, matrix);
+}
+
+NxVec3 RotateInverse(const NxVec3& local, const Matrix4x4& matrix)
+{
+    const auto& m = matrix.m;
     return {local.x * m[0][0] + local.y * m[0][1] + local.z * m[0][2], local.x * m[1][0] + local.y * m[1][1] + local.z * m[1][2],
             local.x * m[2][0] + local.y * m[2][1] + local.z * m[2][2]};
 }
@@ -101,18 +106,11 @@ NodeState SphereCollider::TestNode(const NodeBox& box, u32&) const
     return inside ? NodeState::Inside : NodeState::Partial;
 }
 
-// 82a5ded8: the corners first, then the distance of the center to the triangle.
-bool SphereCollider::TouchesTriangle(const NxVec3& a, const NxVec3& b, const NxVec3& c, bool inLeaf) const
+// 82a58ad8
+f32 DistancePointTriangleSquared(const NxVec3& point, const NxVec3& a, const NxVec3& b, const NxVec3& c)
 {
-    if (inLeaf && (Flags & TEST_BOUNDS))
-        return TriangleTouchesBox(Center, {Radius, Radius, Radius}, a, b, c);
-    const NxVec3 toC = c - Center;
-    const NxVec3 toB = b - Center;
-    const NxVec3 delta = a - Center;
+    const NxVec3 delta = a - point;
     const f32 rest = delta.Dot(delta);
-    if (toC.Dot(toC) <= RadiusSq || toB.Dot(toB) <= RadiusSq || rest <= RadiusSq)
-        return true;
-
     const NxVec3 edge0 = b - a;
     const NxVec3 edge1 = c - a;
     const f32 a00 = edge0.Dot(edge0);
@@ -169,7 +167,21 @@ bool SphereCollider::TouchesTriangle(const NxVec3& a, const NxVec3& b, const NxV
         const f32 numerator = b1 + a11 - a01 - b0;
         distanceSq = numerator <= 0.0f ? b1 * 2.0f + a11 : onFarEdge(numerator);
     }
-    return std::fabs(distanceSq == FLT_MAX ? distanceSq : distanceSq + rest) < RadiusSq;
+    return std::fabs(distanceSq == FLT_MAX ? distanceSq : distanceSq + rest);
+}
+
+// 82a5ded8: the corners first, then the distance of the center to the triangle.
+bool SphereCollider::TouchesTriangle(const NxVec3& a, const NxVec3& b, const NxVec3& c, bool inLeaf) const
+{
+    if (inLeaf && (Flags & TEST_BOUNDS))
+        return TriangleTouchesBox(Center, {Radius, Radius, Radius}, a, b, c);
+    for (const NxVec3& corner : {c, b, a})
+    {
+        const NxVec3 delta = corner - Center;
+        if (delta.Dot(delta) <= RadiusSq)
+            return true;
+    }
+    return DistancePointTriangleSquared(Center, a, b, c) < RadiusSq;
 }
 
 // 82a5f740

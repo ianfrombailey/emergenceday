@@ -32,8 +32,12 @@ static UFunction* FindHandler(UObject*& target, FName name)
 void USequenceAction::Activated()
 {
     InitializeLinkedVariableValues();
-    if (!bCallHandler)
-        return;
+    if (bCallHandler)
+        CallHandlers();
+}
+
+void USequenceAction::CallHandlers()
+{
     if (HandlerName == NAME_None)
         HandlerName = GetHandlerName(this);
     if (HandlerName == NAME_None)
@@ -523,3 +527,14 @@ void USequenceOp::UpdateObject()
     old->ObjectFlags |= RF_PendingKill;
     ObjInstanceVersion = ObjClassVersion;
 }
+
+// 823458e8: the number of outputs is the user's, the archetype does not reset it
+void USeqAct_Switch::UpdateObject()
+{
+    const TArray<FSeqOpOutputLink> outputs = OutputLinks;
+    Super::UpdateObject();
+    OutputLinks = outputs;
+}
+
+// 82357ee8: the material is asked for a use, its answer is not looked at
+void USeqAct_SetMaterial::PostEditChange(UProperty* property) { Super::PostEditChange(property); }

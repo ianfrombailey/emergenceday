@@ -1,7 +1,7 @@
 #include "PxsContext.h"
 
-// the members of 82a659f0 that are written so far. the broad phase is missing.
-PxsContext::PxsContext(u32 index) : Index(index), Shapes(this, 0x100, 0x800), Atoms(this, 0x100, 0x800), ContactManagers(this, 0x100, 0x1000), Dynamics(this)
+// 82a659f0
+PxsContext::PxsContext(u32 index) : Index(index), Shapes(this, 0x100, 0x800), Atoms(this, 0x100, 0x800), ContactManagers(this, 0x100, 0x1000), BroadPhase(this), Dynamics(this)
 {
     for (u32 i = 0; i < 3; ++i)
         Tasks[i].Handle = PxdMakeHandle(Index, PXD_HANDLE_TASK, i);

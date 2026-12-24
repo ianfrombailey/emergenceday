@@ -31,6 +31,13 @@ void InitURLDefaults()
     DefaultPort = appAtoi(*read(TEXT("Port")));
 }
 
+void ClearURLDefaults()
+{
+    for (FString* const text : {&DefaultProtocol, &DefaultName, &DefaultMap, &DefaultLocalMap, &DefaultTransitionMap, &DefaultHost, &DefaultPortal,
+             &DefaultMapExt, &DefaultSaveExt})
+        *text = TEXT("");
+}
+
 FURL DefaultURL(const TCHAR* filename)
 {
     FURL url;
