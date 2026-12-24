@@ -198,7 +198,7 @@ DWORD RHICalculateSharedSize(DWORD sizeX, DWORD sizeY, BYTE format);
 FSharedMemoryRHIRef RHICreateSharedMemory(DWORD size); // 8257b198
 FTexture2DRHIRef RHICreateSharedTexture2D(DWORD sizeX, DWORD sizeY, BYTE format, DWORD flags, const FSharedMemoryRHIRef& shared); // 8257b2a0
 void* RHILockTexture2D(FRHITexture2D* texture, DWORD mip, UBOOL write, DWORD& stride);                   // 8257ac98
-void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD mip); // in each caller on the console: writes the cache back
+void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD mip); // 8257ad48, writes the cache of the console back
 FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, DWORD flags);            // 8257adb8
 void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride); // 8257b080
 void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip);

@@ -89,7 +89,10 @@ void FXeReverbEffect::Set(FLOAT volume, BYTE type)
         init.MaxOutputCount = 1;
         init.MaxChannelMapEntries = NumSpeakers;
         init.ProcessingStage = 1;
-        init.Effect = {Xdk::XAudioEffectReverb, nullptr};
+        const Xdk::XAudioEffect reverb{Xdk::XAudioEffectReverb, nullptr};
+        const Xdk::XAudioEffect* const effects[] = {&reverb};
+        init.EffectCount = 1;
+        init.Effects = effects;
         init.OutputCount = 1;
         init.Outputs = &output;
         Xdk::XAudioCreateSubmixVoice(init, Voice);
@@ -122,7 +125,10 @@ FXeAudioEffect* FXeAudioEffects::CreateSoundModeEffect() const
     init.MaxOutputCount = 4;
     init.MaxChannelMapEntries = 7;
     init.ProcessingStage = 0;
-    init.Effect = {EqualizerIds[0], nullptr};
+    const Xdk::XAudioEffect equalizer{EqualizerIds[0], nullptr};
+    const Xdk::XAudioEffect* const effects[] = {&equalizer};
+    init.EffectCount = 1;
+    init.Effects = effects;
     init.OutputCount = 4;
     init.Outputs = outputs;
     FXeAudioEffect* const effect = new FXeAudioEffect;
@@ -141,7 +147,10 @@ FXeAudioEffect* FXeAudioEffects::CreateRadioEffect() const
     init.MaxOutputCount = 1;
     init.MaxChannelMapEntries = 1;
     init.ProcessingStage = 1;
-    init.Effect = {EqualizerIds[1], nullptr};
+    const Xdk::XAudioEffect equalizer{EqualizerIds[1], nullptr};
+    const Xdk::XAudioEffect* const effects[] = {&equalizer};
+    init.EffectCount = 1;
+    init.Effects = effects;
     init.OutputCount = 1;
     init.Outputs = &output;
     FXeAudioEffect* const effect = new FXeAudioEffect;

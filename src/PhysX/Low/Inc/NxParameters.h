@@ -44,6 +44,8 @@ enum NxParameter : u32
 class NxParameterSource
 {
 public:
+    virtual int getVersionNumber() const { return 100; }                            // 82951c70
+    virtual int getInterfaceType() const { return 0; }
     virtual NxReal getParameter(NxParameter parameter) const = 0;   // 0c
 
 protected:

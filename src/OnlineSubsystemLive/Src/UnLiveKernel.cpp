@@ -70,7 +70,6 @@ DWORD XNetQosListen(const FLiveSessionId* session, const BYTE* data, DWORD size,
 DWORD XNetQosLookup(DWORD count, const FLiveAddress** addresses, const FLiveSessionId** sessions, const FLiveSessionKey** keys, DWORD numProbes, DWORD bitsPerSecond, DWORD flags, void* event, FLiveHostReplies** replies) { NOT_PORTED(0x826ba080); }
 DWORD XNetQosRelease(FLiveHostReplies* replies) { NOT_PORTED(0x826ba0e8); }
 DWORD XNetGetTitleXnAddr(FLiveAddress* address) { NOT_PORTED(0x826ba0f8); }
-INT CreateVoiceEngine(const FLiveVoiceSettings* settings, void** workerThread, FLiveVoiceEngine** engine) { NOT_PORTED(0x8293e8a0); }
 INT XSetThreadProcessor(void* thread, DWORD processor) { NOT_PORTED(0x82613900); }
 
 // a package holds blocks of 4 KB, with tables of hashes for each 170 blocks in up to three levels

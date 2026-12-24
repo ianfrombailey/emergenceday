@@ -52,6 +52,7 @@ public:
     u32 getNbClothMeshes() const override { return ClothMeshes.Size(); }
     NxClothMesh** getClothMeshes() override { return ClothMeshes.begin(); }
     u32 getInternalVersion(u32& apiRevision, u32& descRevision, u32& branchId) const override;
+    void forgetConvexMesh(NxConvexMesh& mesh) override;
     NxFoundationSDK& getFoundationSDK() const override { return *GNxFoundation; }                       // 829515b8
 
 private:
@@ -122,6 +123,7 @@ PhysicsSDKImpl::PhysicsSDKImpl()
     GNpPhysicsSDK = this;
     GNxParameters = this;
     NxResetSdkParameters();
+    NxConnectLowLevel();
 }
 
 // 829553c0
@@ -272,6 +274,19 @@ void PhysicsSDKImpl::releaseConvexMesh(NxConvexMesh& mesh)
     ReleaseObject(ConvexMeshes, mesh, mesh.UseCount,
                   {0x1b6, "NpPhysicsSDK::releaseConvexMesh", 0x1bc, "PhysicsSDK::releaseConvexMesh: instances of this mesh still exist!", 0x1cf,
                    "PhysicsSDK::releaseConvexMesh: can't delete mesh: shape instances still exist or already deleted!"});
+}
+
+// in 8293d7f0: the mesh belongs to the caller from now on.
+void PhysicsSDKImpl::forgetConvexMesh(NxConvexMesh& mesh)
+{
+    for (u32 i = 0; i < ConvexMeshes.Size(); ++i)
+    {
+        if (ConvexMeshes[i] == &mesh)
+        {
+            ConvexMeshes.ReplaceWithLast(i);
+            return;
+        }
+    }
 }
 
 // 82953e88

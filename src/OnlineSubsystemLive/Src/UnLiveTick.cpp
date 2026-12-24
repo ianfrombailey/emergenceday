@@ -5,7 +5,6 @@
 #include "UnUI.h"
 #include "UnWorld.h"
 
-const FVoiceMode VoiceChatMode = nullptr; // 8205a810, the talk mode of the voice library
 
 // 824a6f08
 APlayerController* GetPlayerController(DWORD user)
@@ -82,16 +81,17 @@ UBOOL UOnlineSubsystemLive::Init()
 // 824a8290
 UBOOL UOnlineSubsystemLive::CreateVoice()
 {
-    FLiveVoiceSettings settings = {};
+    static constexpr XeVoice::Mode chat = XeVoice::ChatMode; // 8205a810
+    XeVoice::EngineSettings settings = {};
     settings.MaxLocalTalkers = std::min(MaxLocalTalkers, 4);
     settings.MaxRemoteTalkers = std::min(MaxRemoteTalkers, 30);
-    settings.LocalModes = &VoiceChatMode;
+    settings.LocalModes = &chat;
     settings.NumLocalModes = 1;
-    settings.RemoteModes = &VoiceChatMode;
+    settings.RemoteModes = &chat;
     settings.NumRemoteModes = 1;
     void* thread = nullptr;
-    FLiveVoiceEngine* engine = nullptr;
-    const INT result = CreateVoiceEngine(&settings, &thread, &engine);
+    XeVoice::IEngine* engine = nullptr;
+    const INT result = XeVoice::CreateEngine(settings, &thread, engine);
     VoiceEngine = engine;
     if (result < 0)
         return 0;
@@ -317,7 +317,7 @@ static void PlayRemoteVoice(UOnlineSubsystemLive* live)
         FUniqueNetId sender;
         memcpy(&sender, &packet->Sender, sizeof(sender));
         DWORD size = packet->Length;
-        GetVoice(live)->SubmitIncomingChatData(sender, packet->Data, &size);
+        GetVoice(live)->SubmitIncomingChatData(ToVoicePlayer(sender), packet->Data, &size);
         if (live->TalkingDelegates.Num() > 0)
             for (INT t = 0; t < live->RemoteTalkers.Num(); t++)
                 if (memcmp(&live->RemoteTalkers(t).TalkerId, &sender, sizeof(sender)) == 0)

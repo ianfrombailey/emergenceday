@@ -65,25 +65,26 @@ void FRenderResource::InitAllRHI()
 template <void (FRenderResource::*Call)()>
 struct TResourceCommand : FRenderCommand {
     FRenderResource* Resource;
-    explicit TResourceCommand(FRenderResource* resource) : Resource(resource) {}
+    const TCHAR* Name;
+    TResourceCommand(FRenderResource* resource, const TCHAR* name) : Resource(resource), Name(name) {}
     DWORD Execute() override
     {
         (Resource->*Call)();
         return sizeof(*this);
     }
-    const TCHAR* DescribeCommand() const override { return TEXT("ResourceCommand"); }
+    const TCHAR* DescribeCommand() const override { return Name; }
 };
 template <void (FRenderResource::*Call)()>
-static void RunOnRenderThread(FRenderResource* resource)
+static void RunOnRenderThread(FRenderResource* resource, const TCHAR* name)
 {
     if (GIsThreadedRendering)
-        EnqueueRenderCommand<TResourceCommand<Call>>(resource);
+        EnqueueRenderCommand<TResourceCommand<Call>>(resource, name);
     else
         (resource->*Call)();
 }
-void BeginInitResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::Init>(resource); }
-void BeginUpdateResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::UpdateRHI>(resource); }
-void BeginReleaseResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::Release>(resource); }
+void BeginInitResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::Init>(resource, TEXT("InitCommand")); }
+void BeginUpdateResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::UpdateRHI>(resource, TEXT("UpdateCommand")); }
+void BeginReleaseResource(FRenderResource* resource) { RunOnRenderThread<&FRenderResource::Release>(resource, TEXT("ReleaseCommand")); }
 void ReleaseResourceAndFlush(FRenderResource* resource)
 {
     BeginReleaseResource(resource);

@@ -3,6 +3,7 @@
 #include "EngineNames.h"
 
 constexpr INT PRIORITY_Muted = -1;
+static constexpr XeVoice::Mode ChatModes[] = {XeVoice::ChatMode};
 
 // 824b17f0
 static FRemoteTalker* FindRemoteTalker(UOnlineSubsystemLive* live, const FUniqueNetId& playerId)
@@ -18,7 +19,7 @@ static UBOOL ChangePriority(UOnlineSubsystemLive* live, FRemoteTalker* talker, B
     FTalkerPriority& own = talker->LocalPriorities[localUserNum];
     own.LastPriority = own.CurrentPriority;
     own.CurrentPriority = priority;
-    return GetVoice(live)->SetPlaybackPriority(talker->TalkerId, localUserNum, priority) == 0;
+    return GetVoice(live)->SetPlaybackPriority(ToVoicePlayer(talker->TalkerId), localUserNum, priority) == 0;
 }
 
 // 824af398
@@ -37,7 +38,7 @@ UBOOL UOnlineSubsystemLive::RegisterLocalTalker(BYTE localUserNum)
     talker.bHasVoice = 1;
     if (APlayerController* const controller = GetPlayerController(localUserNum))
         UpdateMuteList(localUserNum, controller);
-    return GetVoice(this)->StartLocalProcessingModes(localUserNum, &VoiceChatMode, 1) == 0;
+    return GetVoice(this)->StartLocalProcessingModes(localUserNum, ChatModes, 1) == 0;
 }
 
 // 824af488
@@ -61,10 +62,10 @@ UBOOL UOnlineSubsystemLive::RegisterRemoteTalker(FUniqueNetId playerId)
         FRemoteTalker talker = {};
         talker.TalkerId = playerId;
         RemoteTalkers.AddItem(talker);
-        GetVoice(this)->RegisterRemoteTalker(playerId, nullptr, nullptr, nullptr);
+        GetVoice(this)->RegisterRemoteTalker(ToVoicePlayer(playerId), nullptr, nullptr, nullptr);
         UpdateMuteLists();
     }
-    return GetVoice(this)->StartRemoteProcessingModes(playerId, &VoiceChatMode, 1) == 0;
+    return GetVoice(this)->StartRemoteProcessingModes(ToVoicePlayer(playerId), ChatModes, 1) == 0;
 }
 
 // 824af600: kept from the console: the first talker that is not this player is taken off the list
@@ -77,11 +78,11 @@ UBOOL UOnlineSubsystemLive::UnregisterRemoteTalker(FUniqueNetId playerId)
             RemoteTalkers.Remove(i);
             break;
         }
-    return GetVoice(this)->UnregisterRemoteTalker(playerId) == 0;
+    return GetVoice(this)->UnregisterRemoteTalker(ToVoicePlayer(playerId)) == 0;
 }
 
 UBOOL UOnlineSubsystemLive::IsLocalPlayerTalking(BYTE localUserNum) { return GetVoice(this)->IsLocalTalking(localUserNum); } // 824af6b8
-UBOOL UOnlineSubsystemLive::IsRemotePlayerTalking(FUniqueNetId playerId) { return GameSettings ? GetVoice(this)->IsRemoteTalking(playerId) : 0; } // 824af6d0
+UBOOL UOnlineSubsystemLive::IsRemotePlayerTalking(FUniqueNetId playerId) { return GameSettings ? GetVoice(this)->IsRemoteTalking(ToVoicePlayer(playerId)) : 0; } // 824af6d0
 UBOOL UOnlineSubsystemLive::IsHeadsetPresent(BYTE localUserNum) { return GetVoice(this)->IsHeadsetPresent(localUserNum); } // 824af6f8
 
 // 824af710

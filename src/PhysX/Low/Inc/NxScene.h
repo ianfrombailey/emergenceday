@@ -430,6 +430,8 @@ public:
     virtual NxClothMesh** getClothMeshes() = 0;                             // 50
     virtual u32 getInternalVersion(u32& apiRevision, u32& descRevision, u32& branchId) const = 0;   // 54
     virtual NxFoundationSDK& getFoundationSDK() const = 0;                  // 60
+    // the console's quick loader reaches into the sdk's array for this.
+    virtual void forgetConvexMesh(NxConvexMesh& mesh) = 0;
 
 protected:
     ~NxPhysicsSDK() = default;

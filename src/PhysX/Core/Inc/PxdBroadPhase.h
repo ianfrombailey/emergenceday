@@ -140,4 +140,15 @@ void* PxdBroadPhaseGetOverlaps(PxdHandle context, int list, PxdOverlap* overlaps
 // 82bd315c: gets the finished text of each error.
 using PxdErrorCallback = void (*)(int level, const char* message);
 extern PxdErrorCallback GPxdErrorCallback;
+struct PxdCallbacks
+{
+    void* (*Allocate)(size_t size, const char* file, int line) = nullptr;   // 00
+    void (*Free)(void* memory, const char* file, int line) = nullptr;       // 04
+    PxdErrorCallback Error = nullptr;                                       // 08
+    // stored and never called by the low level.
+    void* (*AllocateDebug)(size_t size, const char* file, int line) = nullptr;  // 0c
+    void (*FreeDebug)(void* memory, const char* file, int line) = nullptr;      // 10
+};
+void PxdSetErrorCallback(PxdErrorCallback callback);            // 829aa1e0
+void PxdSetCallbacks(const PxdCallbacks& callbacks);            // 8298c2a8
 void PxdReportError(int level, const char* format, ...);        // 829aa1f0

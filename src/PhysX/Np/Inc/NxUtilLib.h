@@ -91,3 +91,5 @@ protected:
 
 // 829515e8
 NxUtilLib* NxGetUtilLib();
+// 8293c5f8: the library of the quick loader, looked up once.
+NxUtilLib* NxLoadUtilLib();

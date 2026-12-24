@@ -30,7 +30,7 @@ bool BoxCollider::Init(BoxCache& cache, const OrientedBox& box, const Matrix4x4*
 {
     VolumeTests = 0;
     PrimitiveTests = 0;
-    Flags &= ~u32(CONTACT | TEMPORAL_HIT);
+    ResetContact();
     Box = box;
     if (boxToWorld)
     {
@@ -58,7 +58,7 @@ bool BoxCollider::Init(BoxCache& cache, const OrientedBox& box, const Matrix4x4*
         if (cache.Model == CurrentModel && cache.Previous.Contains(Box))
         {
             if (Touched->GetNbEntries())
-                Flags |= CONTACT | TEMPORAL_HIT;
+                Flags |= CONTACT | TEMPORAL_CONTACT;
             return true;
         }
         cache.Model = CurrentModel;

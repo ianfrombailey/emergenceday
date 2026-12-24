@@ -41,6 +41,7 @@ GameViewportClient,"void ReceivedFocus(FViewport* viewport) override; // 0x104, 
 GameViewportClient,"void CloseRequested(FViewport* viewport) override; // 0x108, 8237d200"
 GameViewportClient,"UBOOL HasSoftwareCursor() override; // 0x114, 8237aab0"
 GameViewportClient,"void UpdateMouseCapture(); // 8237aae0"
+LocalPlayer,"ULocalPlayer(); // 8237e450"
 LocalPlayer,"void FinishDestroy() override; // 0x28, 8237e730"
 LocalPlayer,"UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 0xc8, 8237f838"
 LocalPlayer,"void ExecMacro(const TCHAR* filename, FOutputDevice& ar); // 82380ad8"

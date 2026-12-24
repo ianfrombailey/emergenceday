@@ -103,7 +103,7 @@ bool VolumeCollider::TestFirst(Volume& volume, VolumeCache& cache, bool& handled
         const u32 last = Touched->GetEntries()[0];
         Touched->Reset();
         if (TestTriangle(volume, last))
-            Touch(last, CONTACT | TEMPORAL_HIT);
+            Touch(last, CONTACT | TEMPORAL_CONTACT);
         return HasContact();
     }
     handled = false;
@@ -153,7 +153,7 @@ bool VolumeCollider::CollideModel(Volume& volume, VolumeCache& cache, const Hybr
     if (!HasContact())
         return true;
 
-    Flags = (Flags & ~u32(CONTACT | TEMPORAL_HIT)) | firstContact;
+    Flags = (Flags & ~u32(CONTACT | TEMPORAL_CONTACT)) | firstContact;
     Touched = cache.Touched;
     Touched->Reset();
     for (u32 i = 0; i < TouchedLeaves.GetNbEntries(); ++i)

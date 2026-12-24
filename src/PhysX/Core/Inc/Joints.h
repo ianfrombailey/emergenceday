@@ -52,6 +52,8 @@ public:
     void LoadFromDesc(const JointCoreDesc& desc, const PointOnLineCoreDesc& pointOnLine) override;
     void UpdateConstraints(NxReal timeStep) override;
     void Visualize(NxDebugRenderable& renderable) override;
+    // 829f8f50: calls its own slot, as on the console. nothing uses the slot.
+    void Unknown1D0() override { static_cast<JointSim*>(this)->Unknown1D0(); }
 };
 
 // keeps two points of the common axis on the axes of both bodies, so only sliding and turning along it are free.

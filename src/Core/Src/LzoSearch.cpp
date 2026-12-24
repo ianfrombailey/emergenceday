@@ -67,11 +67,59 @@ FParse GetParse(DWORD parse, DWORD minLength)
     }
 }
 
+// a table a format can bring along to price its codes. the formats here have none.
+struct LzoPriceTable {
+    std::vector<BYTE> Prices;             // 0x00
+    DWORD Size = 0;                       // 0x04
+    BYTE (*PriceOf)(DWORD code) = nullptr; // 0x08
+    bool bWanted = false;                 // 0x0c
+
+    // 8255c678
+    void Allocate()
+    {
+        if (bWanted && Size)
+            Prices.resize(Size);
+    }
+    // 8255c700
+    void Fill()
+    {
+        if (!PriceOf || Prices.empty()) {
+            Size = 0;
+            return;
+        }
+        for (DWORD code = 0; code < Size; code++)
+            Prices[code] = PriceOf(code);
+    }
+};
+
+// the extremes of the matches that were written
+struct LzoMatchRange {
+    // 825582e8
+    void Add(DWORD distance, DWORD length)
+    {
+        if (!FirstDistance) {
+            FirstDistance = Nearest = Farthest = distance;
+            Shortest = Longest = length;
+            return;
+        }
+        Longest = std::max(Longest, length);
+        Shortest = std::min(Shortest, length);
+        Farthest = std::max(Farthest, distance);
+        Nearest = std::min(Nearest, distance);
+    }
+
+    DWORD Nearest = 0;       // 0x20
+    DWORD Farthest = 0;      // 0x24
+    DWORD Shortest = 0;      // 0x28
+    DWORD Longest = 0;       // 0x2c
+    DWORD FirstDistance = 0; // 0x38
+};
+
 class LzoSearch {
 public:
     virtual ~LzoSearch() = default;
 
-    INT Run(const BYTE* data, DWORD size); // 825589b8
+    INT Run(const BYTE* data, DWORD size, const LzoProgress* progress); // 825589b8
 
 protected:
     static constexpr DWORD BlockSize = 10000;
@@ -102,6 +150,8 @@ protected:
     bool RepeatsDistance = false; // the format has a short code for the distance of the match before
     DWORD LastDistance = NoLimit;
     DWORD Waiting = 0;            // literals that are not written
+    LzoMatchRange Written;
+    LzoPriceTable LiteralPrices, MatchPrices;
 
 private:
     struct FWay {
@@ -139,9 +189,13 @@ void LzoSearch::SetLimits()
 }
 
 // 82559f70 is the end of it
-INT LzoSearch::Run(const BYTE* data, DWORD size)
+INT LzoSearch::Run(const BYTE* data, DWORD size, const LzoProgress* progress)
 {
     Data = data;
+    for (LzoPriceTable* table : {&LiteralPrices, &MatchPrices}) {
+        table->Allocate();
+        table->Fill();
+    }
     WriteStart();
     if (size < ShortestData)
         Waiting = size;
@@ -150,6 +204,8 @@ INT LzoSearch::Run(const BYTE* data, DWORD size)
     if (Waiting)
         WriteLiterals(data + size - Waiting, Waiting);
     Writer.End();
+    if (progress && progress->Report)
+        progress->Report(*progress, size, Writer.Size(), LzoProgress::Done);
     return Writer.Size();
 }
 
@@ -288,6 +344,7 @@ void LzoSearch::WritePiece(DWORD at, DWORD distance, DWORD length)
 {
     if (Waiting)
         WriteLiterals(Data + at - Waiting, Waiting);
+    Written.Add(distance, length);
     WriteMatch(distance, length);
     Waiting = 0;
     LastDistance = distance;
@@ -468,11 +525,21 @@ private:
     bool AfterLongRun = false;
 };
 
+// 8255cd60: the start and the end are not told
+void ReportToUser(const LzoProgress& progress, DWORD bytesRead, DWORD bytesWritten, INT state)
+{
+    if (progress.UserReport && state != LzoProgress::Start && state != LzoProgress::End)
+        progress.UserReport(bytesRead, bytesWritten);
+}
+
 } // namespace
 
-INT LzoCompressBest(BYTE* packed, const BYTE* data, INT size)
+INT LzoCompressBest(BYTE* packed, const BYTE* data, INT size, void (*report)(DWORD bytesRead, DWORD bytesWritten))
 {
     if (size >= 0x3fffffff)
         return 0;
-    return Lzo1xSearch(packed).Run(data, size);
+    LzoProgress progress;
+    progress.Report = ReportToUser;
+    progress.UserReport = report;
+    return Lzo1xSearch(packed).Run(data, size, &progress);
 }

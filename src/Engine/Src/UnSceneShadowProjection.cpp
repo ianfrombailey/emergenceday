@@ -8,6 +8,7 @@ static T* FindShader()
     return static_cast<T*>(GetGlobalShaderMap(SP_XBOXD3D)->FindRef(&T::StaticType).Reference);
 }
 
+// 82491600
 FRHIVertexDeclaration* GetPositionVertexDeclaration()
 {
     static FVertexDeclarationRHIRef declaration; // 82bc2954

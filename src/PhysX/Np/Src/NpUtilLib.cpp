@@ -323,3 +323,12 @@ NpUtilLib GUtilLib;     // 82bb5a88
 }
 
 NxUtilLib* NxGetUtilLib() { return &GUtilLib; }
+
+// 8293c5f8
+NxUtilLib* NxLoadUtilLib()
+{
+    static NxUtilLib* loaded = nullptr;                 // 82bd2824
+    if (!loaded)
+        loaded = NxGetUtilLib();
+    return loaded;
+}

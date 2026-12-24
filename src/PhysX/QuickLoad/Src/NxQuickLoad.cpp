@@ -71,7 +71,9 @@ NxConvexMesh* NxCreateConvexMeshQL(const NxStream& stream)
     GQuickLoad.SetAccelerating(true, persistentSize * 2, temporarySize * 2, std::max(alignment, 16u));
     NxConvexMesh* mesh = GQuickLoad.Sdk->createConvexMesh(stream);
     GQuickLoad.SetAccelerating(false, 0, 0, 0);
-    // the sdk still lists the mesh here, the original takes it out of its array.
+    // the mesh is freed with its block, the sdk must not delete it again.
+    if (mesh)
+        GQuickLoad.Sdk->forgetConvexMesh(*mesh);
     return mesh;
 }
 

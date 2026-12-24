@@ -22016,3 +22016,655 @@ address,class,name
 82a62108,,CollideTriangles (convex)
 82a62d88,,CollideConvexWithMesh
 82a6c758,Cloth,SolveConstraints
+821739d8,,adjusting thunk
+82174360,,adjusting thunk
+82177528,,adjusting thunk
+82181964,,last return of the function before it
+8218802c,,last return of the function before it
+8218f594,,last return of the function before it
+821923d0,,last return of the function before it
+82196a60,,last return of the function before it
+821a7220,FPrimitiveViewRelevance,SetDPG
+821a7230,FPrimitiveViewRelevance,SetDPG
+821a7240,FPrimitiveViewRelevance,SetDPG
+821a7250,FPrimitiveViewRelevance,SetDPG
+821a8958,,FName of a config or a package: StaticConfigName / StaticPackageName
+821b349c,,last return of the function before it
+821b3d10,,FName of a config or a package: StaticConfigName / StaticPackageName
+821b4558,,"destructor of the checkpoint names, WarCheckpoint.cpp"
+821c1e30,,FName of a config or a package: StaticConfigName / StaticPackageName
+821c3170,,adjusting thunk
+821c6654,,last return of the function before it
+821cd640,,FName of a config or a package: StaticConfigName / StaticPackageName
+821ceea0,,FName of a config or a package: StaticConfigName / StaticPackageName
+821f24c4,,last return of the function before it
+822083c8,TArray<FString>,AddItem
+8220b38c,,last return of the function before it
+8220be10,,last return of the function before it
+82212638,,last return of the function before it
+82213e90,,FOutputDevice slot that only stops the game
+822154f4,,last return of the function before it
+82218924,,last return of the function before it
+822194a0,,FName of a config or a package: StaticConfigName / StaticPackageName
+82219940,,destructor of FMovieSubtitles
+82219f98,,destructor of FFullScreenMovieBink
+8221c0f8,,destructor of FFullScreenMovieBink
+8221c168,,destructor of FFullScreenMovieBink
+8221c850,,destructor of FMovieSubtitles
+8221cba0,,adjusting thunk
+8221d910,FFullScreenMovieBink,GetSizeX and GetSizeY
+8221d920,FFullScreenMovieBink,GetSizeX and GetSizeY
+8221dac8,FMalloc,PhysicalFree call
+82289200,,FName of a config or a package: StaticConfigName / StaticPackageName
+822ba290,,destructor of FUIStringNode
+822ba3c8,,destructor of FUIStringNode
+822ba418,,destructor of FUIStringNode
+822eee40,,destructor of a UObject class
+822eee90,,destructor of a UObject class
+822ef300,,destructor of a UObject class
+822ef350,,destructor of a UObject class
+822efc10,,FName of a config or a package: StaticConfigName / StaticPackageName
+82333358,,CompressLZO work memory
+823335a8,,appUncompressMemory
+82337218,,destructor of FUIStringNode
+82337458,,destructor of FUIStringNode
+82337928,,destructor of FUIStringNode
+82337978,,destructor of FUIStringNode
+82379a00,,virtual tail call
+8237a4e8,,destructor of a UObject class
+8237a538,,destructor of a UObject class
+82381fb0,,destructor of a UObject class
+82382000,,destructor of a UObject class
+823fd3d0,FPrimitiveViewRelevance,FPrimitiveViewRelevance
+82400cf8,,GetMemoryFootprint of a debug scene proxy
+8241c7f0,,FSetDataCommand size and data
+8241c870,,FSetDataCommand size and data
+8242cd68,,destructor of FAsyncPackage
+8242ce68,,destructor of FAsyncPackage
+8243a660,,last return of the function before it
+8243aec8,,last return of the function before it
+8243b304,,last return of the function before it
+8243b308,,destructor of a UObject class
+8243eb00,,adjusting thunk
+82450550,,FStaticMeshVertexBuffer data template
+824505d8,,FStaticMeshVertexBuffer data template
+82450660,,FStaticMeshVertexBuffer data template
+824506e8,,FStaticMeshVertexBuffer data template
+82453930,,FStaticMeshVertexBuffer data template
+82453948,,FStaticMeshVertexBuffer data template
+82453950,,FStaticMeshVertexBuffer data template
+82453958,,FStaticMeshVertexBuffer data template
+82453968,,FStaticMeshVertexBuffer data template
+82453970,,FStaticMeshVertexBuffer data template
+82453978,,FStaticMeshVertexBuffer data template
+82453988,,FStaticMeshVertexBuffer data template
+82453990,,FStaticMeshVertexBuffer data template
+82453998,,FStaticMeshVertexBuffer data template
+824539a8,,FStaticMeshVertexBuffer data template
+82453b68,,FStaticMeshVertexBuffer data template
+82454ae8,,FStaticMeshVertexBuffer data template
+82454c20,,FStaticMeshVertexBuffer data template
+82454d58,,FStaticMeshVertexBuffer data template
+824558b0,,AllocationContext destructor
+82455988,,AllocationContext destructor
+82456088,,FStaticMeshVertexBuffer data template
+824561a8,,FStaticMeshVertexBuffer data template
+82456230,,FStaticMeshVertexBuffer data template
+82456350,,FStaticMeshVertexBuffer data template
+824563d8,,FStaticMeshVertexBuffer data template
+824564f8,,FStaticMeshVertexBuffer data template
+824565c8,FSetDataCommand,DescribeCommand
+824565d8,,FStaticMeshVertexBuffer data template
+82456868,,FStaticMeshVertexBuffer data template
+82456950,,FStaticMeshVertexBuffer data template
+82456cd0,,destructor of FStaticMeshRenderData
+82457c78,,FLocalVertexFactory type getter
+82457d00,,destructor of FStaticMeshRenderData
+82458000,,destructor of FStaticMeshRenderData
+82458050,,destructor of a UObject class
+82458128,,destructor of FStaticMeshRenderData
+824723d0,TMap,Find
+82477538,,destructor of FRawStaticIndexBuffer
+824775d0,,FStaticMeshVertexBuffer data template
+824775e0,,FStaticMeshVertexBuffer data template
+82478288,,FxList begin
+82478690,,destructor of a UObject class
+824786e0,,destructor of a UObject class
+8247ff70,,destructor of NxStream
+82482298,,destructor of the physics allocator
+82491600,,GetPositionVertexDeclaration
+82494250,FPrimitiveViewRelevance,GetDPG
+8249425c,FPrimitiveViewRelevance,GetDPG
+82494268,FPrimitiveViewRelevance,GetDPG
+82494274,FPrimitiveViewRelevance,GetDPG
+82494280,FPrimitiveViewRelevance,GetDPG
+82494360,,TLinkedList destructor
+824a29c0,,operator new
+824a29c8,,operator delete
+824a4a38,,TArray<TRefCountPtr<HHitProxy>> destructor
+824f47a0,,destructor of a UObject class
+824f48b0,,destructor of a UObject class
+82514890,,shadow policy ModifyCompilationEnvironment
+82514a10,,shadow policy ModifyCompilationEnvironment
+82515b58,,shadow policy ModifyCompilationEnvironment
+8252ea50,,destructor of FRawStaticIndexBuffer
+8252ec40,,destructor of a UObject class
+8252ec90,,destructor of a UObject class
+825383f8,,destructor of a UObject class
+82538448,,destructor of a UObject class
+82539208,,FStaticMeshVertexBuffer data template
+82539278,,destructor of a UObject class
+825392c8,,destructor of a UObject class
+8253af78,,shadow policy ModifyCompilationEnvironment
+82542758,,destructor of a UObject class
+825427a8,,destructor of a UObject class
+82542858,,adjusting thunk
+82544f58,,FViewOcclusionQueries emptied
+82545188,,destructor of FSceneRenderViewState
+825451d8,,destructor of FSceneRenderViewState
+82545378,,destructor of FSceneRenderViewState
+8254c3b8,,test for 0
+825582e8,,LzoSearch.cpp
+8255c650,LzoProgress,Report
+8255c678,,LzoSearch.cpp
+8255c700,,LzoSearch.cpp
+8255cd60,,LzoSearch.cpp
+8257a6a0,TResourceCommand,DescribeCommand
+8257a790,TResourceCommand,DescribeCommand
+8257a8a8,TResourceCommand,DescribeCommand
+8257ad48,,RHIUnlockTexture2D
+8257d6c0,,delete of a render resource through its destructor
+82580c68,,skeletal mesh update command destructor
+82580cd0,,skeletal mesh update command destructor
+82588320,FAsyncUncompress,DoWork
+82590e38,FParticleSystemSceneProxy,GetMemoryStatType
+82591318,,UnShader.h shader frequency and buffer names
+82597d68,FStaticMeshSceneProxy,GetMemoryStatType
+8259cc38,,UnShader.h shader frequency and buffer names
+825a5000,,UnShader.h shader frequency and buffer names
+825a5010,,UnShader.h shader frequency and buffer names
+825c43c0,,global made or cleaned up by the compiler
+828e6d78,,"last return of the function before it, unreachable"
+828fb128,,NxFree through the user's allocator (GNxAllocator->free)
+828fb700,CookingLibrary,NxSetCookingParams
+828fb758,NxCookingInterface,~NxCookingInterface (deleting)
+828fbed0,,DefaultAllocator deleting destructor
+828fc338,,TriangleMesh base destructor
+828fd518,,"delete of a TriangleMesh, null allowed"
+828fd568,,free through the ice allocator
+828fe368,NxStream,~NxStream (deleting)
+82905bc8,DebugString,"~DebugString, last return"
+829065c8,DebugInputStream,HasMore
+82906618,RemoteDebugger,"flush, last return"
+829066e0,DebugString,"~DebugString (name of a message), last return"
+8290efa8,,CookedHull destructor part
+82914c40,CookedHull,SupportMap base destructor
+82914c50,CookedHull,MakeSupportMap (its two buffers)
+8291a4d0,HullSolid,MakeBox funclet (guard of a static)
+8291a4f8,HullSolid,MakeBox funclet (guard of a static)
+8291a520,HullSolid,MakeBox funclet
+8291a548,HullSolid,MakeBox funclet
+82921b20,Opcode::Collider,ResetContact (InitQuery)
+82929d00,,"CookedHull neighbours, jump to their destructor"
+8292e4d0,,"array destructor of three containers, compiler part"
+82935838,Opcode::Collider,Collider
+82935858,Opcode::Collider,~Collider
+82935868,Opcode,Collider deleting destructor
+82935cd8,,"vertex welder constructor, WeldPoints"
+82935cf8,,"vertex welder destructor, WeldPoints"
+82936080,the normals of CookedHull,"ComputeVertexNormals, destructor"
+829368b0,,"vertex welder destructor, jump"
+829386d8,,SimConvexMesh base destructor
+829387d8,NxStream,~NxStream
+82939fd8,InternalTriangleMesh,"~InternalTriangleMesh, handler data"
+82939fe0,InternalTriangleMesh,~InternalTriangleMesh
+8293a024,InternalTriangleMesh,~InternalTriangleMesh funclet
+8293a210,LoadedConvexHull,GetUsedBytes
+8293a5f8,,"PxcContactCache containers destructor, handler data"
+8293a600,,PxcContactCache containers destructor
+8293a648,,PxcContactCache containers destructor funclet
+8293b260,ConvexHullData,GetUsedBytes
+8293bed0,LoadedConvexHull,GetNeighbourBytes
+8293c5f8,,NxLoadUtilLib
+8293d5ac,,"last return of the function before it, unreachable"
+8293d7f0,,NxCreateConvexMeshQL
+8293d9b8,,VoiceChatStream.cpp
+8293d9e8,,VoiceChatStream.cpp
+8293da00,,VoiceChatStream.cpp
+8293daa0,,VoiceChatStream.cpp
+8293dc58,,VoiceChatStream.cpp
+8293de48,,VoiceChatStream.cpp
+8293de60,,VoiceChatStream.cpp
+8293def8,,VoiceChatStream.cpp
+8293dfc8,,VoiceChatStream.cpp
+8293e060,,VoiceChatStream.cpp
+8293e190,,VoiceChatStream.cpp
+8293e2d8,,VoiceChatStream.cpp
+8293e378,,VoiceChatStream.cpp
+8293e3e8,,VoiceChatStream.cpp
+8293e4c0,,XeVoiceEngine.h
+8293e4d8,,VoiceChatStream.h
+8293e4e8,,VoiceEffects.cpp
+8293e718,,XeVoiceEngine.h
+8293e820,,VoiceEngine.cpp
+8293e8a0,,XeVoiceEngine.h
+8293e8b0,,VoiceChatStream.cpp
+8293e8d8,,VoiceChatStream.cpp
+8293e900,,VoiceChatStream.cpp
+8293e990,,VoiceCodecStages.cpp
+8293e9a8,,VoiceCodecStages.cpp
+8293e9d8,,VoiceCodecStages.cpp
+8293ea08,,VoiceCodecStages.cpp
+8293ea30,,VoiceCodecStages.cpp
+8293ea58,,VoiceCodecStages.cpp
+8293ea68,,VoiceCodecStages.cpp
+8293ead0,,VoiceCodecStages.cpp
+8293eb50,,VoiceCodecStages.cpp
+8293ed50,,VoiceCodecStages.cpp
+8293edc8,,VoiceCodecStages.cpp
+8293f068,,VoicePackets.cpp
+8293f090,,VoicePackets.cpp
+8293f1b8,,VoicePackets.cpp
+8293f2e8,,VoicePackets.cpp
+8293f390,,VoicePackets.cpp
+8293f478,,VoicePackets.cpp
+8293f498,,VoicePackets.cpp
+8293f518,,VoicePackets.cpp
+8293f5b8,,VoicePackets.cpp
+8293f618,,VoicePackets.cpp
+8293f6a0,,VoicePackets.cpp
+8293f760,,VoicePackets.cpp
+8293f850,,VoiceJitterBuffer.cpp
+8293f8a8,,VoiceJitterBuffer.cpp
+8293f918,,VoiceJitterBuffer.cpp
+8293fa40,,VoiceJitterBuffer.cpp
+8293fb10,,VoiceJitterBuffer.cpp
+8293fbe0,,VoiceJitterBuffer.cpp
+8293fe18,,VoiceJitterBuffer.cpp
+8293feb0,,VoiceJitterBuffer.cpp
+8293ff28,,VoiceJitterBuffer.cpp
+829401a0,,VoiceJitterBuffer.cpp
+82940370,,VoiceJitterBuffer.cpp
+82940428,,VoiceJitterBuffer.cpp
+829405e0,,VoiceEffects.cpp
+829405f8,,VoiceEffects.h
+82940620,,VoiceEffects.cpp
+82940640,,VoiceEffects.cpp
+82940668,,VoiceEffects.cpp
+82940680,,VoiceEffects.cpp
+829406f8,,VoiceEffects.cpp
+82940858,,VoiceEngine.cpp
+82940868,,VoiceEngine.cpp
+82940b20,,VoiceEngine.cpp
+82940cb0,,VoiceEngine.cpp
+82940cd8,,VoiceEngine.cpp
+82940d60,,VoiceEngine.cpp
+82940dd0,,VoiceEngine.cpp
+82940e40,,VoiceEngine.cpp
+82940e68,,VoiceEngine.cpp
+82940f20,,VoiceEngine.cpp
+82940fa8,,VoiceEngine.cpp
+82941000,,VoiceEngine.cpp
+82941030,,VoiceEngine.h
+82941038,,VoiceEngine.cpp
+829410b8,,VoiceEngine.cpp
+82941110,,VoiceEngine.cpp
+82941420,,VoiceEngine.cpp
+82941518,,VoiceEngine.cpp
+82941580,,VoiceEngine.cpp
+829416f0,,VoiceEngine.cpp
+82941748,,VoiceEngine.cpp
+829418c0,,VoiceEngine.cpp
+82941930,,VoiceEngine.cpp
+829419a0,,VoiceEngine.cpp
+82941aa8,,VoiceEngine.cpp
+82941b08,,VoiceEngine.cpp
+82941bc8,,VoiceEngine.cpp
+82941c20,,VoiceEngine.cpp
+82941c88,,VoiceEngine.cpp
+82941d10,,VoiceEngine.cpp
+82941d80,,VoiceEngine.cpp
+82941df0,,VoiceEngine.cpp
+82941ea0,,voice class set-up
+82941fc0,,VoiceEngine.cpp
+829421c0,VoiceCodec,EncodeFrame
+829422e0,VoiceCodec,Encode
+82942388,VoiceCodec,DestroyEncoder
+82942448,VoiceCodec,CloseEncoder
+82942450,VoiceCodec,CreateEncoder
+82942568,VoiceCodec,OpenEncoder
+82942598,VoiceCodec,DecodeFrame
+82942708,VoiceCodec,Decode
+829427a0,VoiceCodec,GetFrameDone
+829427b8,VoiceCodec,DestroyDecoder
+82942870,VoiceCodec,CloseDecoder
+82942878,VoiceCodec,CreateDecoder
+829429c0,VoiceCodec,OpenDecoder
+829429c8,VoiceCodec,SetAllocate
+829429d8,VoiceCodec,SetFree
+829429e8,VoiceCodec,SetMemorySet
+829429f8,VoiceCodec,SetMemoryCopy
+82942a08,VoiceCodec,SetCosine
+82942a18,VoiceCodec,SetSine
+82942a28,,VoiceResampler.cpp
+82942bb0,,VoiceEngine.cpp
+82942bb8,,VoiceTalkers.cpp
+82942c30,,VoiceTalkers.cpp
+82942f78,,VoiceTalkers.cpp
+82943210,,VoiceTalkers.cpp
+82943328,,VoiceTalkers.cpp
+829433a0,,VoiceTalkers.cpp
+82943418,,VoiceTalkers.cpp
+82943720,,VoiceEngine.cpp
+82943778,,VoiceTalkers.cpp
+82943828,,VoiceTalkers.cpp
+82943920,,VoiceTalkers.cpp
+829439d8,,VoiceTalkers.cpp
+82943d58,,VoicePackets.cpp
+82943f58,,VoiceTalkers.cpp
+82944060,,VoiceTalkers.cpp
+82944090,,VoiceTalkers.cpp
+82944108,,VoiceTalkers.cpp
+82944388,,VoiceTalkers.cpp
+829444e0,,VoiceTalkers.cpp
+829445c8,,VoiceTalkers.cpp
+82944678,,VoiceTalkers.cpp
+829446f0,,VoiceTalkers.cpp
+82944768,,VoiceTalkers.cpp
+82944808,,VoiceTalkers.cpp
+82944890,,VoiceTalkers.cpp
+82944908,,VoiceTalkers.cpp
+82944930,,VoiceTalkers.cpp
+829449f8,,VoiceTalkers.cpp
+82944aa8,,VoiceTalkers.cpp
+82944d10,VoiceCodec,PackParameters
+82944d80,VoiceCodec,QuantizeFrame
+82944e18,VoiceCodec,CreateEncoderState
+82944f48,VoiceCodec,FreeEncoderState
+82944fd8,VoiceCodec,AnalyzePitch
+829450c0,VoiceCodec,InterpolateLog
+82945280,VoiceCodec,AnalyzeSpectrum
+829454f8,VoiceCodec,AnalyzeFrame
+82945700,VoiceCodec,DequantizeFrame
+829458f0,VoiceCodec,DecodeHalfFrame
+82945ae8,VoiceCodec,CreateDecoderState
+82945cb8,VoiceCodec,FreeDecoderState
+82945da8,VoiceCodec,SynthesizeHarmonics
+82946120,,VoiceAdpcm.cpp
+82947298,,VoiceMicrophone.cpp
+82947488,,VoiceMicrophone.cpp
+82947620,,VoiceMicrophone.cpp
+829476f0,,VoiceMicrophone.cpp
+82947770,,VoiceMicrophone.cpp
+82947830,,VoiceMicrophone.cpp
+82947d70,,VoiceMicrophone.cpp
+82947e70,,VoiceMicrophone.cpp
+82947f08,,VoiceMicrophone.cpp
+82948030,VoiceCodec,PutBits
+82948130,VoiceCodec,GetLevel
+82948148,VoiceCodec,FindNearestPair
+829481c0,VoiceCodec,SearchTwoStages
+82948448,VoiceCodec,QuantizeShape
+829486e0,VoiceCodec,QuantizeGain
+82948738,VoiceCodec,QuantizePitch
+829487d0,VoiceCodec,DequantizePitch
+82948820,VoiceCodec,QuantizeVoicing
+829488a0,VoiceCodec,DequantizeVoicing
+82948900,VoiceCodec,FindOnset
+82948b08,VoiceCodec,CreateOnsetFinder
+82948bb8,VoiceCodec,FreeBlock
+82948c08,VoiceCodec,CreateHistory
+82948cb0,VoiceCodec,FreeHistory
+82948d20,VoiceCodec,FindSpectrumEnd
+82948da8,VoiceCodec,EvaluateFilter
+82948f80,VoiceCodec,CorrelateFromPower
+829490e0,VoiceCodec,SelectPeaks
+82949290,VoiceCodec,SearchPitch
+829494a8,VoiceCodec,GetLags
+829494c0,VoiceCodec,CreatePitchTracker
+82949538,VoiceCodec,CreateRing
+829495a8,VoiceCodec,WriteRing
+829496c8,VoiceCodec,ReadRing
+829497a8,VoiceCodec,ForwardRealFft
+829497e8,VoiceCodec,InverseRealFft
+82949828,VoiceCodec,TransformCentered
+82949980,VoiceCodec,DotProduct
+829499b0,VoiceCodec,PowerSpectrum
+829499e8,VoiceCodec,Scale
+82949a10,VoiceCodec,FindMaximum
+82949c18,VoiceCodec,ApplyHammingWindow
+82949e28,VoiceCodec,GetWindowLength
+82949ed0,VoiceCodec,ApproximateLog2
+82949f30,VoiceCodec,FourthRoot
+8294a018,VoiceCodec,SmoothVoicing
+8294a0e8,VoiceCodec,MeasureVoicing
+8294a3d8,VoiceCodec,FindMiddlePitch
+8294a480,VoiceCodec,RefinePitch
+8294a660,VoiceCodec,ComputeGainAndFilter
+8294a868,VoiceCodec,ReflectionToAngles
+8294a8b0,VoiceCodec,SolveLevinson
+8294a9f0,VoiceCodec,PickHarmonics
+8294ab80,VoiceCodec,BuildStepEnvelope
+8294ad50,VoiceCodec,FindPeaks
+8294adc0,VoiceCodec,FitParabola
+8294ae10,VoiceCodec,FindSpectrumPeaks
+8294af60,VoiceCodec,ExpandBandwidth
+8294af98,VoiceCodec,CombinePeaks
+8294b120,VoiceCodec,UpdateLevelControl
+8294b290,VoiceCodec,AnalyzeMiddle
+8294b420,VoiceCodec,DequantizeShape
+8294b6a0,VoiceCodec,SynthesizeHalf
+8294b748,VoiceCodec,BuildEnvelope
+8294bbc0,VoiceCodec,GetBits
+8294bcc0,VoiceCodec,AdvancePhases
+8294bd70,VoiceCodec,Synthesize
+8294c190,VoiceCodec,CreateHarmonicPhase
+8294c210,VoiceCodec,FreeBlock
+8294c260,VoiceCodec,MatchHarmonics
+8294c450,VoiceCodec,GetMatchedBins
+8294c498,VoiceCodec,PickLags
+8294c5c0,VoiceCodec,CheckShortestLag
+8294c700,VoiceCodec,FindCandidates
+8294cad0,VoiceCodec,SplitSpectrum
+8294cbf0,VoiceCodec,JoinSpectrum
+8294cd18,VoiceCodec,Fft
+8294d030,VoiceCodec,FindPeriod
+8294d288,VoiceCodec,WarpSpectrum
+8294d2f8,VoiceCodec,ComputeGain
+8294d440,VoiceCodec,AddLevel
+8294d550,VoiceCodec,GetLevel
+8294d558,VoiceCodec,FadeHistogram
+8294d5b0,VoiceCodec,UpdateThreshold
+8294d620,VoiceCodec,UpdateLoudness
+8294d6a8,VoiceCodec,UpdateNoiseFloor
+8294d860,VoiceCodec,UpdateActivity
+8294d930,VoiceCodec,IsSpeech
+8294d970,VoiceCodec,SharpenEnvelope
+8294db30,VoiceCodec,SampleEnvelope
+8294dc98,VoiceCodec,ScoreLag
+8294ddf8,VoiceCodec,ScanPeriods
+8294dea0,,XeSystem EndianSwap.cpp
+8294dff8,,XeSystem EndianSwap.cpp
+8294e358,,XeSystem EndianSwap.cpp
+8294e648,,XeSystem EndianSwap.cpp
+8294e7d8,,XeSystem EndianSwap.cpp
+8294ea58,,XeSystem EndianSwap.cpp
+8294ea98,,XeSystem EndianSwap.cpp
+8294eae8,,XeSystem EndianSwap.cpp
+8294eb38,,XeSystem KernelCalls.cpp
+8294eb58,,XeSystem KernelCalls.cpp
+8294ed70,,XeSystem KernelCalls.cpp
+8294ee18,,XeSystem KernelCalls.cpp
+8294eec8,,XeSystem KernelCalls.cpp
+8294ef08,,XeSystem KernelCalls.cpp
+8294ef78,,XeSystem KernelCalls.cpp
+8294f068,,XeSystem KernelCalls.cpp
+8294f0a8,,XeSystem KernelCalls.cpp
+8294f110,,XeSystem KernelCalls.cpp
+8294f198,,XeSystem KernelCalls.cpp
+8294f610,,"exception runtime, machine part"
+8294f618,,"exception runtime, machine part"
+829510a0,,"exception runtime, machine part"
+82951180,,"exception runtime, machine part"
+829511dc,,"exception runtime, machine part"
+82951364,,handler data of 8295136c
+82951b5c,,"array adaptor destructor, handler data"
+82951c70,NxParameterSource,getVersionNumber
+82956838,,"NxMat33, center and mass put together for AddInertia"
+82957df0,NxScene,~NxScene
+82957e00,NxScene,~NxScene (deleting)
+82957e58,,"last return of the function before it, unreachable"
+82957e60,NpCallbackGuard,~NpCallbackGuard
+82957ed8,NxShapeDesc,~NxShapeDesc
+829581b0,"NpSceneImpl counters leave the debugger, NpSceneImpl",~NpSceneImpl
+82959bd0,NpSceneImpl,getUserNotify
+82959e30,NpSceneImpl,getUserContactReport
+8295a168,NpSceneImpl,CollectMeshTriangles
+8295b264,,"last return of the function before it, unreachable"
+8295c0f8,NxArray,~NxArray
+82965048,,PhysicsSDKImpl base destructor
+829650e0,,"FreeForLowLevel, last return"
+82965344,,"releaseConvexMesh part, last return"
+829658d8,NxTriangleMesh,~NxTriangleMesh (deleting)
+82965e98,,NxWriteBuffer deleting destructor
+82966788,NxConvexMesh,~NxConvexMesh (deleting)
+82967118,NxHeightField,~NxHeightField (deleting)
+8296a00c,Actor,"SetFlags, last return"
+8296a2c4,,"last return of the function before it, unreachable"
+82970c20,,"NpThread, end of the thread"
+82970ea8,NxMaterial,~NxMaterial
+82970eb8,NxMaterial,~NxMaterial (deleting)
+829720e8,,"cast of a NxSpringAndDamperEffector, null stays null"
+82972178,NxSpringAndDamperEffector,~NxSpringAndDamperEffector (deleting)
+82972338,,release of the NpDefaultScheduler lock
+82974ef0,NxActor,~NxActor (deleting)
+8297aed8,,"NpActorImpl, delete through its Core"
+8297f648,NxJoint,~NxJoint (deleting)
+8297f690,NxJoint,~NxJoint
+8298c2a8,,PxdSetCallbacks
+8298c2d8,,PXC_ALLOC (PxcAllocHook)
+8298c2e8,,PXC_FREE (PxcFreeHook)
+8298c3d4,,"last return of the function before it, unreachable"
+8298c440,,Scene base destructor
+8298c550,,"CoreArray part, jump"
+8298ccf8,,"Scene, delete of itself"
+8298cd14,,"Scene, delete of itself, last return"
+8298d098,Scene,"ContactModify, set"
+82993a58,HeightField,~HeightField
+82998910,NpWheelShape,"~NpWheelShape, handler data"
+82998918,NpWheelShape,~NpWheelShape
+8299897c,NpWheelShape,~NpWheelShape funclet
+82999d28,,"NpWheelShape deleting destructor, adjusting thunk"
+8299a3e0,,NpWheelShape deleting destructor
+8299e340,NxShape,~NxShape
+8299f420,NxShape,~NxShape (deleting)
+8299f468,NpCapsuleShape,"~NpCapsuleShape, handler data"
+8299f470,NpCapsuleShape,~NpCapsuleShape
+8299f4d4,NpCapsuleShape,~NpCapsuleShape funclet
+8299fb68,,"NpCapsuleShape deleting destructor, adjusting thunk"
+8299fd08,,NpCapsuleShape deleting destructor
+829a0950,NpBoxShape,"~NpBoxShape, handler data"
+829a0958,NpBoxShape,~NpBoxShape
+829a09bc,NpBoxShape,~NpBoxShape funclet
+829a0d68,,"NpBoxShape deleting destructor, adjusting thunk"
+829a0eb0,,NpBoxShape deleting destructor
+829a1bf8,NpSphereShape,"~NpSphereShape, handler data"
+829a1c00,NpSphereShape,~NpSphereShape
+829a1c64,NpSphereShape,~NpSphereShape funclet
+829a1fd8,,"NpSphereShape deleting destructor, adjusting thunk"
+829a2128,,NpSphereShape deleting destructor
+829a2ea8,NpPlaneShape,"~NpPlaneShape, handler data"
+829a2eb0,NpPlaneShape,~NpPlaneShape
+829a2f14,NpPlaneShape,~NpPlaneShape funclet
+829a3278,,"NpPlaneShape deleting destructor, adjusting thunk"
+829a33c0,,NpPlaneShape deleting destructor
+829a3474,NpShape,"NpShape, the rest of 829a3430"
+829a37c4,NpShape,NpShape funclet
+829a6c10,NxSweepCache,~NxSweepCache
+829a6c20,NxSweepCache,~NxSweepCache (deleting)
+829aa1e0,,PxdSetErrorCallback
+829aaae0,,"ShapePrunable sphere callback, last return"
+829ace78,,Body base destructor (BodyCore)
+829ae578,Body,"OnInteractionsChanged, last return"
+829b6100,JointInteraction,OnDeactivate
+829b935c,,"last return of the function before it, unreachable"
+829b9be8,BroadPhase,"~BroadPhase, handler data"
+829b9bf0,BroadPhase,~BroadPhase
+829b9c5c,BroadPhase,~BroadPhase funclet
+829b9d54,,"last return of the function before it, unreachable"
+829bc850,,ShapeSim base destructor (Shape)
+829bd518,ShapeSim,ApiActor
+829c7d10,HeightFieldShapeSim,"GetMeshFlags, second slot"
+829c8144,,"last return of the function before it, unreachable"
+829f34d8,,"ReleaseSweepCache, last return"
+829f8f50,PointOnLineJoint,Unknown1D0
+829f9c5c,,"last return of the function before it, unreachable"
+82a03424,,"last return of the function before it, unreachable"
+82a0781c,,"last return of the function before it, unreachable"
+82a1d7cc,,"last return of the function before it, unreachable"
+82a1fe88,,"array destructor in the sweep 82a23a10, compiler part"
+82a2e100,ContactContext,Reserve
+82a2edd0,,ContactContext deleting destructor
+82a2f550,,"NxGetBoxEdges, second copy"
+82a2f968,,ShapePrunable base constructor
+82a40c68,,Effector base destructor
+82a40c80,,"Effector bases destructor, handler data"
+82a40c88,,Effector bases destructor
+82a40d08,,Effector bases destructor funclet
+82a40d30,Effector,Effector (bases and members)
+82a40d78,,Effector deleting destructor
+82a420f8,Opcode::Collider,"ResetContact with the counters, VolumeCollider"
+82a43938,Opcode,BoundsCollider deleting destructor
+82a537c0,Opcode,BoxCollider deleting destructor
+82a635a0,Opcode::AABBTreeCollider,"AABBTreeCollider, handler data"
+82a635a8,Opcode::AABBTreeCollider,AABBTreeCollider
+82a63640,Opcode::AABBTreeCollider,AABBTreeCollider funclet
+82a63668,Opcode::AABBTreeCollider,AABBTreeCollider funclet
+82a63698,Opcode::AABBTreeCollider,"~AABBTreeCollider, handler data"
+82a636a0,Opcode::AABBTreeCollider,~AABBTreeCollider
+82a6370c,Opcode::AABBTreeCollider,~AABBTreeCollider funclet
+82a63734,Opcode::AABBTreeCollider,~AABBTreeCollider funclet
+82a63760,Opcode::AABBTreeCollider,ValidateSettings
+82a63790,Opcode,AABBTreeCollider deleting destructor
+82a637e0,,ToRowVectorMatrix (from a rotation)
+82a63898,ProjectionNode,Advance
+82a63b10,,PxsContext base destructor (deleting)
+82a63bc0,PxcProfiler,PxcProfiler
+82a63ce0,,"PxsContext, delete of itself (PxdContextDestroy)"
+82a63fc4,,"last return of the function before it, unreachable"
+82a65040,PxcPool<PxsContactManager>,~PxcPool
+82a65e28,,PxsContext deleting destructor
+82a6ff30,,"PxsDynamicsContext, made by PxsContext"
+82a6ff90,,"PxsDynamicsContext, deleted by PxsContext"
+82a707d0,,PxsVolume base destructor (deleting)
+82a72fa0,,"PxsBroadPhaseContext, made by PxsContext"
+82a73410,,"PxsBroadPhaseContext, deleted by PxsContext"
+82a744d0,,PxsAtom base destructor
+82a74708,PxsContactManager,~PxsContactManager
+82a75ef8,PxsSolverBodies,"~PxsSolverBodies, last return"
+82a76598,PxsSolverRows,"~PxsSolverRows, last return"
+82a76c28,,PxsShape base destructor (deleting)
+82a77f40,,PxsBody base destructor (deleting)
+82a875e8,PxcHeightField,"SetFlags, last return"
+82a877ac,,"last return of the function before it, unreachable"
+82a89a40,,ShapePrunable base destructor (deleting)
+82a8d928,,ToMatrix (from a pose)
+82aa37c0,PxcSList,Push
+82aa7b28,,registers the end of a global (GSystemMemoryCache)
+82abb708,,static object at 82c0cec8 (XAudio device set-up)
+82abdc78,,"static copy of MatrixIdentity, DrawTileMesh"
+82abddf8,,global made or cleaned up by the compiler
+82abde30,,global made or cleaned up by the compiler
+82abdf20,,registers the end of a global (GPendingKillClothMeshes)
+82abdf80,,registers the end of a global (GPendingSharedMemory)
+82abfde0,,global made or cleaned up by the compiler
+82ac13d0,,global made or cleaned up by the compiler
+82ac1550,,global made or cleaned up by the compiler
+82ac1590,,global made or cleaned up by the compiler
+82ac1790,,global made or cleaned up by the compiler
+82ac3270,,global made or cleaned up by the compiler
+82ac3cf0,,global made or cleaned up by the compiler
+82ac3d58,,global made or cleaned up by the compiler
+82ac3e38,,global made or cleaned up by the compiler
+82ac5278,,global made or cleaned up by the compiler
+82ac6108,,global made or cleaned up by the compiler

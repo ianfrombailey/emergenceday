@@ -68,6 +68,19 @@ ContactCore::~ContactCore()
 ContactContext::ContactContext(Scene* scene) : OwnerScene(scene), RayCollider(std::make_unique<Opcode::HybridRayCollider>()) {}
 ContactContext::~ContactContext() = default;
 
+// 82a2e100: the console's buffers never grow during a query, here a query makes them larger itself.
+void ContactContext::Reserve(u32 count)
+{
+    if (Reserved >= count)
+        return;
+    Reserved = (count + 0x100) & ~0xffu;
+    Visited.Reserve(Reserved);
+    Touched.SetSize(Reserved);
+    Found.Reserve(Reserved);
+    Culled.Reserve(Reserved);
+    Pruning.Touched.SetSize(Reserved);
+}
+
 // 829b22a0
 ContactContext* ContactCore::AcquireContext()
 {
@@ -89,6 +102,7 @@ ContactContext* ContactCore::AcquireContext()
         found = new ContactContext(OwnerScene);
         Contexts.PushBack(found);
     }
+    found->Reserve(MaxPairs);
     found->Thread = thread;
     found->UseCount = 1;
     return found;

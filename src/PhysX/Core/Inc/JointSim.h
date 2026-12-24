@@ -128,6 +128,7 @@ public:
     virtual void ProjectBody(Body* body) {}                     // 1c4
     virtual void OnFramesChanged() { InvalidateConstraints(); } // 1c8
     virtual void InvalidateConstraints();                       // 1cc
+    virtual void Unknown1D0() {}                                // 1d0
 
     void SetScene(Scene* scene);
     void SetBodies(Body* body0, Body* body1);

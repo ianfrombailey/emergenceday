@@ -17,7 +17,7 @@ bool BoundsCollider::Init(BoundsCache& cache, const NodeBox& box)
 {
     VolumeTests = 0;
     PrimitiveTests = 0;
-    Flags &= ~u32(CONTACT | TEMPORAL_HIT);
+    ResetContact();
     Box = box;
     Touched = cache.Touched;
 
@@ -33,7 +33,7 @@ bool BoundsCollider::Init(BoundsCache& cache, const NodeBox& box)
             if (cache.Model == CurrentModel && ContainsBox(cache.Previous, Box))
             {
                 if (Touched->GetNbEntries())
-                    Flags |= CONTACT | TEMPORAL_HIT;
+                    Flags |= CONTACT | TEMPORAL_CONTACT;
                 return true;
             }
             cache.Model = CurrentModel;

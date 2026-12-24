@@ -13,6 +13,7 @@
 #include "UnParse.h"
 #include "UnParticleRender.h"
 #include "UnSceneCapture.h"
+#include "UnScenePrivate.h"
 #include "UnSystem.h"
 #include "UnViewport.h"
 #include "UnWorld.h"
@@ -29,6 +30,16 @@ static UBOOL IsViewPushed;       // 82bfa0c4
 static FVector PushedLocation;   // 82c0c958
 static FRotator PushedRotation;  // 82c0c964
 
+// 8237e450: the defaults of the class see nothing
+ULocalPlayer::ULocalPlayer()
+{
+    if (IsTemplate(this, RF_ArchetypeObject | RF_ClassDefaultObject))
+        return;
+    ViewState = static_cast<FSceneViewStateInterface*>(new FSceneRenderViewState);
+    if (!PlayerPostProcess)
+        PlayerPostProcess = GEngine->DefaultPostProcess;
+}
+
 // 8237e730
 void ULocalPlayer::FinishDestroy()
 {
@@ -36,6 +47,9 @@ void ULocalPlayer::FinishDestroy()
         delete static_cast<FSceneViewStateInterface*>(ViewState);
         ViewState = nullptr;
     }
+    // 82545378, on the console in the destructor
+    delete static_cast<FActorVisibilityHistory*>(ActorVisibilityHistory.State);
+    ActorVisibilityHistory.State = nullptr;
     Super::FinishDestroy();
 }
 

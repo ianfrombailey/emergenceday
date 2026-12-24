@@ -38,6 +38,14 @@ void CollisionFaces::Add(const CollisionFace& face)
         Storage.Add(word);
 }
 
+// 82a63760
+const char* AABBTreeCollider::ValidateSettings() const
+{
+    if ((Flags & TEMPORAL_COHERENCE) && !(Flags & FIRST_CONTACT))
+        return "Temporal coherence only works with First contact mode!";
+    return nullptr;
+}
+
 // 82921bb8
 const char* RayCollider::ValidateSettings() const
 {
@@ -129,7 +137,7 @@ bool RayCollider::InitQuery(const Ray& ray, const Matrix4x4* toModel, const u32*
     NbNodeTests = 0;
     NbTriangleTests = 0;
     NbHits = 0;
-    Flags &= ~(CONTACT | TEMPORAL_CONTACT);
+    ResetContact();
     if (Faces)
         Faces->Reset();
     Origin = ray.Origin;
@@ -264,7 +272,7 @@ bool HybridRayCollider::Collide(const Ray& ray, const HybridModel& model, const 
         return true;
     if (model.HasSingleNode())
     {
-        for (u32 i = 0; i < Mesh->NbTriangles && !IsDone(); ++i)
+        for (u32 i = 0; i < Mesh->NbTriangles && !ContactFound(); ++i)
             TestTriangle(i);
         return true;
     }
@@ -280,7 +288,7 @@ bool HybridRayCollider::Collide(const Ray& ray, const HybridModel& model, const 
         else
             Visit(static_cast<const AABBNoLeafTree*>(model.Tree)->Nodes);
     }
-    Flags &= ~(CONTACT | TEMPORAL_CONTACT);
+    ResetContact();
     for (u32 i = 0; i < TouchedLeaves.GetNbEntries(); ++i)
     {
         const LeafTriangles leaf = model.Leaves[TouchedLeaves.GetEntries()[i]];
@@ -288,7 +296,7 @@ bool HybridRayCollider::Collide(const Ray& ray, const HybridModel& model, const 
         {
             const u32 number = leaf.GetFirst() + k;
             TestTriangle(model.Indices ? model.Indices[number] : number);
-            if (IsDone())
+            if (ContactFound())
                 return true;
         }
     }

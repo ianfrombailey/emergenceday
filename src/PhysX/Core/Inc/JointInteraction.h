@@ -13,6 +13,8 @@ public:
 
     bool IsActive() const override;
     bool ConnectsIslands() const override;
+    // the low level joint goes away while both bodies sleep.
+    void OnDeactivate() override;                       // 829b6100
 
     JointSim* Joint;                                    // 1c
 };

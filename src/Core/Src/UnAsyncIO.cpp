@@ -5,6 +5,7 @@
 #include "UnCompression.h"
 #include "UnFileManager.h"
 #include "UnMisc.h"
+#include "UnSecureHash.h"
 
 FIOManager* GIOManager;
 
@@ -182,7 +183,27 @@ void FAsyncIOSystem::Read(void* file, INT offset, INT size, void* data)
 
 static DWORD Swapped(DWORD value) { return value << 24 | (value & 0xff00) << 8 | (value >> 8 & 0xff00) | value >> 24; }
 
-// blocks like FArchive::SerializeCompressed writes them. the original unpacks one on the thread pool while it reads the next.
+// unpacks one block on the thread pool. the reader waits for it and deletes it (0x20 bytes, 8212ff14)
+class FAsyncUncompress final : public FQueuedWork {
+public:
+    FAsyncUncompress(DWORD flags, void* data, INT size, const void* packed, INT packedSize)
+        : Data(data), Size(size), Packed(packed), PackedSize(packedSize), Flags(flags)
+    {
+    }
+    void DoWork() override { appUncompressMemory(Flags, Data, Size, Packed, PackedSize); } // 82588320
+    void Dispose() override { bIsDone = true; }
+    bool IsDone() const { return bIsDone; }
+
+private:
+    std::atomic<bool> bIsDone{false}; // 0x04
+    void* Data;                       // 0x0c
+    INT Size;                         // 0x10
+    const void* Packed;               // 0x14
+    INT PackedSize;                   // 0x18
+    DWORD Flags;                      // 0x1c
+};
+
+// 8242b258: blocks like FArchive::SerializeCompressed writes them. one is unpacked while the next is read.
 void FAsyncIOSystem::ReadCompressed(void* file, const FRequest& request)
 {
     const INT count = (request.UncompressedSize + COMPRESS_BlockSize - 1) / COMPRESS_BlockSize;
@@ -200,17 +221,34 @@ void FAsyncIOSystem::ReadCompressed(void* file, const FRequest& request)
     INT largest = 0;
     for (INT i = 0; i < count; i++)
         largest = std::max(largest, static_cast<INT>(header(4 + 2 * i)));
-    void* packed = appMalloc(largest);
+    void* const packed[2] = {appMalloc(largest), appMalloc(largest)};
     INT offset = request.Offset + headerSize;
     BYTE* to = static_cast<BYTE*>(request.Dest);
-    for (INT i = 0; i < count; i++) {
-        const INT packedSize = header(4 + 2 * i), size = header(5 + 2 * i);
-        Read(file, offset, packedSize, packed);
-        appUncompressMemory(request.CompressionFlags, to, size, packed, packedSize);
+    const auto readBlock = [&](INT block) {
+        const INT packedSize = header(4 + 2 * block);
+        Read(file, offset, packedSize, packed[block % 2]);
         offset += packedSize;
+    };
+    if (count > 0)
+        readBlock(0);
+    for (INT i = 0; i < count; i++) {
+        const INT size = header(5 + 2 * i);
+        FAsyncUncompress work(request.CompressionFlags, to, size, packed[i % 2], header(4 + 2 * i));
+        // the tools have no pool
+        if (GThreadPool)
+            GThreadPool->AddQueuedWork(&work);
+        else {
+            work.DoWork();
+            work.Dispose();
+        }
+        if (i + 1 < count)
+            readBlock(i + 1);
+        while (!work.IsDone())
+            appSleep(DWORD(0));
         to += size;
     }
-    appFree(packed);
+    appFree(packed[0]);
+    appFree(packed[1]);
 }
 
 void FAsyncIOSystem::CloseFiles()

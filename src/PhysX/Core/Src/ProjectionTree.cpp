@@ -120,6 +120,13 @@ ProjectionNode::~ProjectionNode()
     }
 }
 
+// 82a63898
+void ProjectionNode::Advance(NxReal timeStep)
+{
+    for (ProjectionNode* child = FirstChild; child; child = child->NextSibling)
+        child->Advance(timeStep);
+}
+
 // 82a638f8
 void ProjectionNode::Project()
 {

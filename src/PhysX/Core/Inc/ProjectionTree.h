@@ -16,6 +16,8 @@ public:
 
     void Project();
     void Visualize(NxDebugRenderable& renderable) const;
+    // passes the step on to the children, no node does anything with it.
+    void Advance(NxReal timeStep);
 
 private:
     Body* NodeBody;                     // 14

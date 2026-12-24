@@ -193,7 +193,7 @@ UBOOL UOnlineSubsystemLive::DestroyOnlineGame()
     for (DWORD user = 0; user < MAX_LocalUsers; user++)
         UnregisterLocalTalker(static_cast<BYTE>(user));
     for (INT i = RemoteTalkers.Num() - 1; i >= 0; i--)
-        GetVoice(this)->UnregisterRemoteTalker(RemoteTalkers(i).TalkerId);
+        GetVoice(this)->UnregisterRemoteTalker(ToVoicePlayer(RemoteTalkers(i).TalkerId));
     RemoteTalkers.Empty();
     FLiveSession* const session = GetSession(this);
     if (!GameSettings->bIsLanMatch) {

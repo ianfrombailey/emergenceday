@@ -34,8 +34,8 @@ public:
     DebugInputStream(const DebugInputStream&) = delete;
     DebugInputStream& operator=(const DebugInputStream&) = delete;
     virtual ~DebugInputStream();
-    virtual bool HasMore() = 0;
-    virtual int Receive(void* data, int size) = 0;
+    virtual bool HasMore() { return Position < Size; } // 829065c8
+    virtual int Receive(void* data, int size) { return 0; }
 
     // makes size bytes available, false when they did not arrive.
     bool Require(int size);

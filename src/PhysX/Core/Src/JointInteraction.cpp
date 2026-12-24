@@ -35,6 +35,9 @@ bool JointInteraction::IsActive() const
     return !Joint->GetBody(1) || Actors[1]->Active;
 }
 
+// 829b6100
+void JointInteraction::OnDeactivate() { Joint->InvalidateConstraints(); }
+
 // 829b60d8
 bool JointInteraction::ConnectsIslands() const
 {

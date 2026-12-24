@@ -111,6 +111,7 @@ u64 PxcReadClock();
 class PxcProfiler
 {
 public:
+    // 82a63bc0. the console also works out how many ticks of its clock are a microsecond, which nothing reads.
     PxcProfiler() = default;
     ~PxcProfiler() { PXC_FREE(Zones); }
     PxcProfiler(const PxcProfiler&) = delete;

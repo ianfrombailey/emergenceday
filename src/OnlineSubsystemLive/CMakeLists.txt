@@ -17,4 +17,4 @@ add_library(OnlineSubsystemLive STATIC
     Src/UnVinceOnlineSubsystem.cpp
 )
 target_include_directories(OnlineSubsystemLive PUBLIC Inc)
-target_link_libraries(OnlineSubsystemLive PUBLIC UnrealScriptTest)
+target_link_libraries(OnlineSubsystemLive PUBLIC UnrealScriptTest XeVoice)

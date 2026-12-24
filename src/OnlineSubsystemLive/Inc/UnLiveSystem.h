@@ -4,6 +4,7 @@
 #include "OnlineSubsystemLiveClasses.h"
 #include "OnlineSubsystemLiveEnums.h"
 #include "OnlineSubsystemLiveNames.h"
+#include "XeVoiceEngine.h"
 
 #include <algorithm>
 
@@ -282,40 +283,11 @@ DWORD XNetQosLookup(DWORD count, const FLiveAddress** addresses, const FLiveSess
 DWORD XNetQosRelease(FLiveHostReplies* replies);                                                              // 826ba0e8
 DWORD XNetGetTitleXnAddr(FLiveAddress* address);                                                              // 826ba0f8, 0 while there is none
 
-// a kind of voice data, the talkers here use the one for chat
-using FVoiceMode = const void*;
-extern const FVoiceMode VoiceChatMode; // 8205a810
-
-class FLiveVoiceEngine {
-public:
-    virtual ~FLiveVoiceEngine() = default;
-    virtual void Release() = 0;                                                           // 0x04
-    virtual DWORD StartLocalProcessingModes(DWORD user, const FVoiceMode* modes, DWORD count) = 0;           // 0x0c
-    virtual DWORD StartRemoteProcessingModes(FUniqueNetId player, const FVoiceMode* modes, DWORD count) = 0; // 0x14
-    virtual DWORD RegisterLocalTalker(DWORD user) = 0;                                    // 0x20
-    virtual DWORD UnregisterLocalTalker(DWORD user) = 0;                                  // 0x24
-    virtual DWORD RegisterRemoteTalker(FUniqueNetId player, void* a, void* b, void* c) = 0; // 0x28
-    virtual DWORD UnregisterRemoteTalker(FUniqueNetId player) = 0;                        // 0x2c
-    virtual UBOOL IsHeadsetPresent(DWORD user) = 0;                                       // 0x34
-    virtual UBOOL IsLocalTalking(DWORD user) = 0;                                         // 0x38
-    virtual UBOOL IsRemoteTalking(FUniqueNetId player) = 0;                               // 0x3c
-    // a bit for each player here who said something
-    virtual DWORD GetDataReadyFlags() = 0;                                                // 0x48
-    virtual INT GetLocalChatData(DWORD user, BYTE* data, DWORD* size, DWORD* packets) = 0; // 0x4c
-    virtual DWORD SetPlaybackPriority(FUniqueNetId player, DWORD user, INT priority) = 0; // 0x50
-    virtual INT SubmitIncomingChatData(FUniqueNetId player, const BYTE* data, DWORD* size) = 0; // 0x54
-};
-
-struct FLiveVoiceSettings { // 0x30 bytes
-    DWORD MaxRemoteTalkers;
-    DWORD MaxLocalTalkers;
-    const FVoiceMode* LocalModes;
-    DWORD NumLocalModes;
-    const FVoiceMode* RemoteModes;
-    DWORD NumRemoteModes;
-    DWORD Unused[6];
-};
-INT CreateVoiceEngine(const FLiveVoiceSettings* settings, void** workerThread, FLiveVoiceEngine** engine); // 8293e8a0, below 0 when it failed
+// the voice library knows a player by a number
+inline XeVoice::PlayerId ToVoicePlayer(const FUniqueNetId& player)
+{
+    return static_cast<XeVoice::PlayerId>(LoadBigU32(player.Uid)) << 32 | LoadBigU32(player.Uid + 4);
+}
 INT XSetThreadProcessor(void* thread, DWORD processor); // 82613900
 
 class APlayerController* GetPlayerController(DWORD user); // 824a6f08

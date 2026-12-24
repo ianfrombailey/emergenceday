@@ -5,6 +5,7 @@
 #include "HullLibrary.h"
 #include "IceCore.h"
 #include "NxStream.h"
+#include "TriangleMesh.h"
 #include "TriangleMeshBuilder.h"
 
 namespace
@@ -174,3 +175,31 @@ bool NxCookTriangleMesh(const NxTriangleMeshDesc& desc, NxStream& stream)
     builder.Save(stream);
     return true;
 }
+
+namespace
+{
+class CookingLibrary final : public NxCookingInterface
+{
+public:
+    bool NxSetCookingParams(const NxCookingParams& params) override { return ::NxSetCookingParams(params); }    // 828fb700
+    const NxCookingParams& NxGetCookingParams() override { return ::NxGetCookingParams(); }
+    bool NxPlatformMismatch() override { return ::NxPlatformMismatch(); }
+    // 828fb728
+    bool NxInitCooking(NxUserAllocator* allocator, NxUserOutputStream* output) override { return ::NxInitCooking(allocator, output); }
+    void NxCloseCooking() override { ::NxCloseCooking(); }
+    // 828fb978
+    bool NxCookTriangleMesh(const NxTriangleMeshDesc& desc, NxStream& stream) override { return ::NxCookTriangleMesh(desc, stream); }
+    bool NxCookConvexMesh(const NxConvexMeshDesc& desc, NxStream& stream) override { return ::NxCookConvexMesh(desc, stream); }  // 828fb7a0
+    bool NxCookClothMesh(const NxClothMeshDesc& desc, NxStream& stream) override { return ::NxCookClothMesh(desc, stream); }     // 828fbbc0
+    // 828fb738
+    bool NxCreatePMap(NxPMap& pmap, const TriangleMesh& mesh, u32 density, NxUserOutputStream* output) override
+    {
+        return CreatePMap(pmap, mesh, density, output);
+    }
+    bool NxReleasePMap(NxPMap& pmap) override { return ReleasePMap(pmap); }     // 828fb750
+};
+
+CookingLibrary GCookingLibrary;
+}
+
+NxCookingInterface& NxGetCookingInterface() { return GCookingLibrary; }

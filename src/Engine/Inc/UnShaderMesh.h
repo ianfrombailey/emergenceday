@@ -88,13 +88,23 @@ public:                                                                         
     void Serialize(FArchive& ar) override;
 
 // a light either has no baked shadow, or one in a texture or in the vertices
-struct FNoStaticShadowingPolicy { static constexpr bool bBaked = false, bTexture = false; };
-struct FShadowTexturePolicy { static constexpr bool bBaked = true, bTexture = true; };
-struct FShadowVertexBufferPolicy { static constexpr bool bBaked = true, bTexture = false; };
+struct FNoStaticShadowingPolicy {
+    static constexpr bool bBaked = false, bTexture = false;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment&) {}
+};
+struct FShadowTexturePolicy {
+    static constexpr bool bBaked = true, bTexture = true;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment) { environment.SetDefine(TEXT("STATICLIGHTING_TEXTUREMASK"), TEXT("1")); } // 82514890
+};
+struct FShadowVertexBufferPolicy {
+    static constexpr bool bBaked = true, bTexture = false;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment) { environment.SetDefine(TEXT("STATICLIGHTING_VERTEXMASK"), TEXT("1")); } // 82514a10
+};
 
 template <class LightPolicy, class ShadowPolicy>
 class TLightVertexShader final : public FMeshVertexShader {
     DECLARE_MESH_SHADER(TLightVertexShader)
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment) { ShadowPolicy::ModifyCompilationEnvironment(environment); }
     FShaderParameter Light; // 0x50, the direction, or the position with the inverse radius
     FShaderParameter ShadowCoordinateScaleBias; // only with a shadow texture
     FShaderParameter ViewProjectionMatrix;
@@ -109,6 +119,8 @@ class TLightVertexShader final : public FMeshVertexShader {
 template <class LightPolicy, class ShadowPolicy>
 class TLightPixelShader final : public FMeshPixelShader {
     DECLARE_MESH_SHADER(TLightPixelShader)
+    // 8253af78, 82515b58, shared by the vertex and the pixel shader
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment) { ShadowPolicy::ModifyCompilationEnvironment(environment); }
     FShaderParameter SpotAngles; // the first two only for a spot light
     FShaderParameter SpotDirection;
     FShaderParameter LightColor; // with the exponent of the falloff in w

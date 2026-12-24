@@ -2,6 +2,7 @@
 #pragma once
 
 #include "IceCore.h"
+#include "OpcodeCollider.h"
 #include "ContactPair.h"
 #include "PruningEngine.h"
 #include "PxcContactCache.h"
@@ -30,6 +31,7 @@ public:
             Stamp = 1;
         }
     }
+    void Reserve(u32 count) { Stamps.reserve(count); }
     bool Contains(u32 index) const { return Stamps[index] == Stamp; }
     // false when it was there already.
     bool Add(u32 index)
@@ -51,17 +53,20 @@ class ContactContext : public CoreObject
 public:
     explicit ContactContext(Scene* scene);
     virtual ~ContactContext();
+    void Reserve(u32 count);
 
     Scene* OwnerScene;                                  // 14
     int UseCount = 0;                                   // 18
     VisitedSet Visited;                                 // 1c
     IceContainer Touched;                               // 28: triangles of the last question about a height field
+    Opcode::AABBTreeCollider Trees;                     // 214
     PxcContactCache Solids;                             // 704: edge directions of two solids
     CoreArray<TriggerPair> Triggers;                    // 40
     PrunedObjects Found;                                // 6e4: of the last overlap query
     PrunedObjects Culled;                               // 6f4
     PruningTemps Pruning;                               // 758
     std::unique_ptr<Opcode::HybridRayCollider> RayCollider;     // 644: inside the context on the console
+    u32 Reserved = 0;                                   // 1c: the size of the buffers
     std::thread::id Thread;                             // the console has a thread local slot in the core, at 10
 };
 

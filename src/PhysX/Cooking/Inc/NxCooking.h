@@ -33,3 +33,25 @@ bool NxCookClothMesh(const NxClothMeshDesc& desc, NxStream& stream);        // 8
 // a cloth for the software without masses and vertex flags.
 bool NxCookClothMesh(const NxSimpleTriangleMesh& desc, NxStream& stream);
 bool NxCookingReady();
+
+struct NxPMap;
+class TriangleMesh;
+
+// 820560c4: the functions above as an object, for a cooking library that is loaded on its own.
+class NxCookingInterface
+{
+public:
+    virtual bool NxSetCookingParams(const NxCookingParams& params) = 0;                                         // 00
+    virtual const NxCookingParams& NxGetCookingParams() = 0;                                                    // 04
+    virtual bool NxPlatformMismatch() = 0;                                                                      // 08
+    virtual bool NxInitCooking(NxUserAllocator* allocator, NxUserOutputStream* output) = 0;                     // 0c
+    virtual void NxCloseCooking() = 0;                                                                          // 10
+    virtual bool NxCookTriangleMesh(const NxTriangleMeshDesc& desc, NxStream& stream) = 0;                      // 14
+    virtual bool NxCookConvexMesh(const NxConvexMeshDesc& desc, NxStream& stream) = 0;                          // 18
+    virtual bool NxCookClothMesh(const NxClothMeshDesc& desc, NxStream& stream) = 0;                            // 1c
+    virtual bool NxCreatePMap(NxPMap& pmap, const TriangleMesh& mesh, u32 density, NxUserOutputStream* output) = 0; // 20
+    virtual bool NxReleasePMap(NxPMap& pmap) = 0;                                                               // 24
+    virtual ~NxCookingInterface() = default;                                                                    // 28: 828fb758
+};
+// 82bb4cfc
+NxCookingInterface& NxGetCookingInterface();

@@ -55,7 +55,7 @@ bool SphereCollider::Init(SphereCache& cache, const Sphere& sphere, const Matrix
 {
     VolumeTests = 0;
     PrimitiveTests = 0;
-    Flags &= ~u32(CONTACT | TEMPORAL_HIT);
+    ResetContact();
     RadiusSq = sphere.Radius * sphere.Radius;
     Radius = sphere.Radius;
     Center = sphere.Center;
@@ -77,7 +77,7 @@ bool SphereCollider::Init(SphereCache& cache, const Sphere& sphere, const Matrix
         if (cache.Model == CurrentModel && moved.Dot(moved) < slack * slack)
         {
             if (Touched->GetNbEntries())
-                Flags |= CONTACT | TEMPORAL_HIT;
+                Flags |= CONTACT | TEMPORAL_CONTACT;
             return true;
         }
         cache.Model = CurrentModel;

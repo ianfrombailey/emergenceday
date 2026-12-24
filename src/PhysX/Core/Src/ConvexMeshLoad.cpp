@@ -189,6 +189,8 @@ bool LoadedConvexHull::LoadNeighbours(const NxStream& stream)
     stream.readBuffer(neighbours, neighbourCount);
     for (u32 i = 1; i < count; ++i)
         ranges[i].Offset = ranges[i - 1].Offset + ranges[i - 1].Count;
+    NeighbourVertexCount = count;
+    NeighbourCount = neighbourCount;
     Neighbours.Ranges = ranges;
     Neighbours.Vertices = neighbours;
     return true;

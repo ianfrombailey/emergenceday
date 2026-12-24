@@ -16,6 +16,9 @@ bool HasLength(NxReal maxDistance, int line, const char* message)
 }
 }
 
+// 8295a168
+void NpSceneImpl::CollectMeshTriangles(const NxBounds3& bounds, CoreArray<NxVec3>& corners) { ::CollectMeshTriangles(*Core, bounds, corners); }
+
 // 82959e48
 bool NpSceneImpl::raycastAnyBounds(const NxRay& ray, NxShapesType type, u32 groups, NxReal maxDist, const NxGroupsMask* mask) const
 {

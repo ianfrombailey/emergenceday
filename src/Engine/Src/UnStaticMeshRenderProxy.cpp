@@ -44,6 +44,7 @@ struct FStaticMeshSceneProxy final : FPrimitiveSceneProxy {
     FPrimitiveViewRelevance GetViewRelevance(const FSceneView* view) override; // 82597b60
     void GetLightRelevance(const FLightSceneInfo* light, UBOOL& bDynamic, UBOOL& bRelevant, UBOOL& bLightMapped) override; // 82597c98
     void OnDetachLight(const FLightSceneInfo* light) override { ShadowVolumeCache.Remove(light); }                         // 82597540
+    DWORD GetMemoryStatType() const override { return 0x3f0; } // 82597d68
     DWORD GetMemoryFootprint() const override // 82597d70
     {
         return sizeof(*this) + LODs.ArrayMax * sizeof(FLODInfo) + Owners.ArrayMax * sizeof(const AActor*);

@@ -262,21 +262,34 @@ struct FShadowQueryKey {
 };
 // the original mixes the bits more (82491410)
 inline DWORD GetTypeHash(const FShadowQueryKey& key) { return HashCombine(key.bPreShadow, HashCombine(GetTypeHash(key.Primitive), GetTypeHash(key.Light))); } // 82491410
-struct FViewOcclusionQueries {
+class FViewOcclusionQueries final : public FRenderResource {
+public:
     TMap<FShadowQueryKey, FOcclusionQueryRHIRef> Shadows;                // 0x14
     TMap<const UPrimitiveComponent*, FOcclusionQueryRHIRef> Primitives;  // 0x28
+
+    FViewOcclusionQueries() { Init(); } // 82544ed8
+    ~FViewOcclusionQueries() override { Release(); }
+    // 82544f58: a lost device takes the queries with it
+    void ReleaseDynamicRHI() override
+    {
+        Shadows.Empty();
+        Primitives.Empty();
+    }
 };
 // what the renderer keeps of a view from one frame to the next
 struct FSceneRenderViewState final : FSceneViewState {
-    FViewOcclusionQueries* OcclusionQueries = nullptr;        // 0x7c, those of the last frame
+    FViewOcclusionQueries QuerySets[2];                       // 0x04, only the first is used
+    FViewOcclusionQueries* OcclusionQueries = &QuerySets[0];  // 0x7c, those of the last frame
     TMap<const UPrimitiveComponent*, INT> OccludedPrimitives; // 0x84, only the keys count
 
     // for the motion blur. those of the last frame move on only when the time does.
-    FMatrix PendingPrevProjectionMatrix; // 0xa0
-    FMatrix PrevProjectionMatrix;        // 0xe0
-    FMatrix PendingPrevViewMatrix;       // 0x120
-    FMatrix PrevViewMatrix;              // 0x160
-    FLOAT LastRenderTime = 0.f;          // 0x1a0
+    FMatrix PendingPrevProjectionMatrix = MatrixIdentity; // 0xa0
+    FMatrix PrevProjectionMatrix = MatrixIdentity;        // 0xe0
+    FMatrix PendingPrevViewMatrix = MatrixIdentity;       // 0x120
+    FMatrix PrevViewMatrix = MatrixIdentity;              // 0x160
+    FLOAT LastRenderTime = 0.f;                           // 0x1a0
+
+    FSceneRenderViewState() { MotionBlurTimeScale = 1.f; } // 82544fe8
 
     // the last frame was the same as this one
     void ResetPreviousMatrices(const FSceneView& view);

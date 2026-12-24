@@ -13,6 +13,11 @@ struct ConvexHullData
 {
     // false when the point is outside of a face.
     bool Contains(const NxVec3& point) const;
+    // 8293b260: of the triangles and the vertices, the console does not count the rest.
+    u32 GetUsedBytes() const
+    {
+        return (Triangles ? TriangleCount * 3 * sizeof(u32) : 0) + (Vertices ? VertexCount * sizeof(NxVec3) : 0);
+    }
 
     u32 TriangleCount = 0;                              // 04
     const u32* Triangles = nullptr;                     // 08
@@ -71,6 +76,7 @@ public:
     };
 
     bool Load(const NxStream& stream);
+    u32 GetUsedBytes() const { return ConvexHullData::GetUsedBytes() + GetNeighbourBytes(); }  // 8293a210
 
     static void* operator new(size_t size) { return GNxAllocator->malloc(size, 0); }
     static void operator delete(void* memory) { GNxAllocator->free(memory); }
@@ -82,7 +88,13 @@ public:
 private:
     bool LoadHull(const NxStream& stream);
     bool LoadNeighbours(const NxStream& stream);
+    // 8293bed0
+    u32 GetNeighbourBytes() const
+    {
+        return (Neighbours.Ranges ? NeighbourVertexCount * sizeof(PxcHullNeighbours::Range) : 0) + (Neighbours.Vertices ? NeighbourCount : 0);
+    }
 
+    u32 NeighbourVertexCount = 0, NeighbourCount = 0;   // 00 and 04 of the neighbours
     HullBuffer<NxVec3> VertexData, NormalData, EdgeNormalData;
     HullBuffer<u32> TriangleData;
     HullBuffer<PxcPolygon> PolygonData;

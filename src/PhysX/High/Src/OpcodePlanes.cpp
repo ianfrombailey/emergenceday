@@ -9,7 +9,7 @@ bool PlanesCollider::Init(VolumeCache& cache, const Plane* planes, u32 count, co
 {
     VolumeTests = 0;
     PrimitiveTests = 0;
-    Flags &= ~u32(CONTACT | TEMPORAL_HIT);
+    ResetContact();
     if (count > NbPlanes)
     {
         delete[] Planes;

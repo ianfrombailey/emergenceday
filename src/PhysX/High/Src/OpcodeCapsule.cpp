@@ -123,7 +123,7 @@ bool CapsuleCollider::Init(CapsuleCache& cache, const Capsule& capsule, const Ma
 {
     VolumeTests = 0;
     PrimitiveTests = 0;
-    Flags &= ~u32(CONTACT | TEMPORAL_HIT);
+    ResetContact();
     Radius = capsule.Radius;
     RadiusSq = capsule.Radius * capsule.Radius;
     Line = capsule;
@@ -147,7 +147,7 @@ bool CapsuleCollider::Init(CapsuleCache& cache, const Capsule& capsule, const Ma
         if (cache.Model == CurrentModel && inside(Line.P0) && inside(Line.P1))
         {
             if (Touched->GetNbEntries())
-                Flags |= CONTACT | TEMPORAL_HIT;
+                Flags |= CONTACT | TEMPORAL_CONTACT;
             return true;
         }
         cache.Model = CurrentModel;

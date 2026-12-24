@@ -1,6 +1,7 @@
 // opcode: finds the triangles of a mesh model that touch a volume.
 #pragma once
 
+#include "OpcodeCollider.h"
 #include "OpcodeModel.h"
 
 namespace Opcode
@@ -83,31 +84,22 @@ enum class NodeState
     Inside,
 };
 
-class VolumeCollider
+class VolumeCollider : public Collider
 {
 public:
-    enum Flag : u32
+    enum VolumeFlag : u32
     {
-        FIRST_CONTACT = 1,
-        TEMPORAL_COHERENCE = 2,
-        CONTACT = 4,
-        TEMPORAL_HIT = 8,
-        NO_PRIMITIVE_TESTS = 0x10,
         TEST_BOUNDS = 0x20, // the sphere's triangles are tested against its bounds, not in a model with a single node
     };
 
     VolumeCollider() = default;                                // 82a6d538
-    VolumeCollider(const VolumeCollider&) = delete;
-    VolumeCollider& operator=(const VolumeCollider&) = delete;
-    virtual ~VolumeCollider() = default;                       // 82a6d588
+    ~VolumeCollider() override = default;                      // 82a6d588
 
     // a query leaves NO_PRIMITIVE_TESTS set, so the flags are given before each one.
     void SetFlags(u32 flags) { Flags = flags; }
-    bool HasContact() const { return Flags & CONTACT; }
     const IceContainer* GetTouched() const { return Touched; }
 
 protected:
-    bool ContactFound() const { return (Flags & (FIRST_CONTACT | CONTACT)) == (FIRST_CONTACT | CONTACT); }
     void Touch(u32 primitive, u32 flags = CONTACT)
     {
         Flags |= flags;
@@ -129,9 +121,6 @@ protected:
     template<class Volume, class Init>
     bool CollideModel(Volume& volume, VolumeCache& cache, const HybridModel* model, u32 (*mask)(const Volume&), Init init);
 
-    u32 Flags = 0;                         // 4
-    const BaseModel* CurrentModel = nullptr;  // 8
-    const MeshInterface* Mesh = nullptr;   // c
     IceContainer* Touched = nullptr;       // 10
     NxVec3 CenterCoefficient;              // 14
     NxVec3 ExtentsCoefficient;             // 20

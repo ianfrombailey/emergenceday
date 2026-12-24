@@ -144,6 +144,8 @@ public:
     void shutdownWorkerThreads() override;
     void lockQueries() override;
     void unlockQueries() override;
+    // 8295a168: the corners of the mesh triangles in the box.
+    void CollectMeshTriangles(const NxBounds3& bounds, CoreArray<NxVec3>& corners);
 
 private:
     // the simulation scene as the api actors see it.

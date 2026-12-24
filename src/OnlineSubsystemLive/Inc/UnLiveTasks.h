@@ -43,7 +43,7 @@ struct FLiveSession { // 0x48 bytes
     FLiveHostInfo Info = {}; // 0x0c
 };
 inline FLiveSession* GetSession(const UOnlineSubsystemLive* live) { return static_cast<FLiveSession*>(live->SessionInfo); }
-inline FLiveVoiceEngine* GetVoice(const UOnlineSubsystemLive* live) { return static_cast<FLiveVoiceEngine*>(live->VoiceEngine); }
+inline XeVoice::IEngine* GetVoice(const UOnlineSubsystemLive* live) { return static_cast<XeVoice::IEngine*>(live->VoiceEngine); }
 
 class FLiveSearchData final : public FLiveTaskData {
 public:

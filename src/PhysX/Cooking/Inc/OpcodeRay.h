@@ -1,6 +1,7 @@
 // ray and segment queries against a tree or a hybrid model.
 #pragma once
 
+#include "OpcodeCollider.h"
 #include "OpcodeModel.h"
 
 namespace Opcode
@@ -34,28 +35,18 @@ private:
 };
 
 // 82921b30
-class RayCollider
+class RayCollider : public Collider
 {
 public:
-    virtual ~RayCollider() = default; // 82921ba8
-    // null, or what is wrong with the settings.
-    virtual const char* ValidateSettings() const;
+    ~RayCollider() override = default; // 82921ba8
+    const char* ValidateSettings() const override;
 
     // the primitives of all leaves the ray touches, in the order of the tree.
     bool Collide(const Ray& ray, const AABBTree* tree, IceContainer& touched);
 
-    bool GetContactStatus() const { return Flags & CONTACT; }
+    bool GetContactStatus() const { return HasContact(); }
 
-    enum Flag
-    {
-        FIRST_CONTACT = 1,
-        TEMPORAL_COHERENCE = 2,
-        CONTACT = 4,
-        TEMPORAL_CONTACT = 8,
-        NO_PRIMITIVE_TESTS = 0x10,
-    };
-
-    u32 Flags = 0;
+    using Collider::Flags;
     CollisionFaces* Faces = nullptr; // receives the hits
     NxReal MaxDist = 3.4028234663852886e+38f; // FLT_MAX casts a ray, less a segment
     NxReal GeomEpsilon = 0.0f; // widens front faces when culling
@@ -72,10 +63,7 @@ protected:
     bool HitTriangle(const NxVec3& v0, const NxVec3& v1, const NxVec3& v2);
     // the separating axes of a box and the ray or segment.
     bool OverlapsBox(const NxVec3& center, const NxVec3& extents);
-    bool IsDone() const { return (Flags & (FIRST_CONTACT | CONTACT)) == (FIRST_CONTACT | CONTACT); }
 
-    const BaseModel* CurrentModel = nullptr;
-    const MeshInterface* Mesh = nullptr;
     NxVec3 Origin;
     NxVec3 Direction;
     NxVec3 AbsDirection; // of the half segment

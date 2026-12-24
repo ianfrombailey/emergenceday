@@ -9636,6 +9636,7 @@ class ULocalPlayer : public UPlayer
 
     void SendSplitJoin(); // 8237e658
     UBOOL SpawnPlayActor(const FString& URL, FString& outError); // 8237e538
+    ULocalPlayer(); // 8237e450
     void FinishDestroy() override; // 0x28, 8237e730
     UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 0xc8, 8237f838
     void ExecMacro(const TCHAR* filename, FOutputDevice& ar); // 82380ad8

@@ -1,6 +1,7 @@
 #include "SdkParameters.h"
 
 #include "NxFoundation.h"
+#include "PxdBroadPhase.h"
 #include "PxdConstraint.h"
 
 #define SDK_FILE NX_SOURCE_FILE("Core\\Software\\src\\PhysicsSDK.cpp")
@@ -22,6 +23,39 @@ Range GetRange(u32 parameter)
         return {-NX_MAX_REAL, 0.0f};
     return {0.0f, parameter >= 66 && parameter <= 69 ? 1.0f : NX_MAX_REAL};
 }
+}
+
+namespace
+{
+// 82965058
+void* AllocateForLowLevel(size_t size, const char*, int) { return GNxAllocator->malloc(size, 0x68); }
+
+// 82965080
+void* AllocateForLowLevelDebug(size_t size, const char* file, int line)
+{
+    return GNxAllocator->mallocDEBUG(size, file, line, "LowLevel", 0x69);
+}
+
+// 829650b8
+void FreeForLowLevel(void* memory, const char*, int)
+{
+    if (memory)
+        GNxAllocator->free(memory);
+}
+
+// 829650e8: every level becomes an internal error.
+void ReportLowLevelError(int, const char* message) { NxReportError(NXE_INTERNAL_ERROR, SDK_FILE, 0x150, nullptr, "%s", message); }
+}
+
+void NxConnectLowLevel()
+{
+    PxdCallbacks callbacks;
+    callbacks.Allocate = AllocateForLowLevel;
+    callbacks.Free = FreeForLowLevel;
+    callbacks.AllocateDebug = AllocateForLowLevelDebug;
+    callbacks.FreeDebug = FreeForLowLevel;
+    callbacks.Error = ReportLowLevelError;
+    PxdSetCallbacks(callbacks);
 }
 
 void NxResetSdkParameters()

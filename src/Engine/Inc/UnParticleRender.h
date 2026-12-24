@@ -467,6 +467,7 @@ struct FParticleSystemSceneProxy : FPrimitiveSceneProxy {
     // the vertex factories of the emitters
     UBOOL CreateRenderThreadResources() override;  // 8258a418
     UBOOL ReleaseRenderThreadResources() override; // 8258a658
+    DWORD GetMemoryStatType() const override { return 0x3ee; } // 82590e38
     DWORD GetMemoryFootprint() const override;     // 82590e08
     // 0x3c to 0x4c, one for each type of emitter
     virtual void RenderSprite(FDynamicSpriteEmitterData* data, FPrimitiveDrawInterface* pdi, const FSceneView* view, BYTE dpg); // 8258a8c0
