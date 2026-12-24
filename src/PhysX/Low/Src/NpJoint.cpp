@@ -1,5 +1,7 @@
 #include "NpJoint.h"
 
+#include <algorithm>
+
 #define NP_JOINT_FILE NX_SOURCE_FILE("Physics\\src\\NpJoint.cpp")
 
 NxParameterSource* GNxParameters;

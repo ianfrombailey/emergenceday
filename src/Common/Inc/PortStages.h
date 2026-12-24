@@ -1,0 +1,41 @@
+// port: a few always-on stage timers for the hardware logs: the main per-frame stages of each thread, two clock reads a
+// call, printed every 10 s as one line of ms a frame. kept to ~20 places (the census is the tool for detail)
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+
+namespace port::stages {
+
+struct Stage {
+    const char* Name;
+    std::atomic<uint64_t> Micros{0};
+    std::atomic<uint32_t> Calls{0};
+    Stage* Next = nullptr;
+    explicit Stage(const char* name);
+};
+
+uint64_t Now();
+
+struct Scope {
+    Stage& To;
+    uint64_t Start = Now();
+    explicit Scope(Stage& to) : To(to) {}
+    ~Scope()
+    {
+        To.Micros.fetch_add(Now() - Start, std::memory_order_relaxed);
+        To.Calls.fetch_add(1, std::memory_order_relaxed);
+    }
+};
+
+// once a frame (the game's present): every 10 s one log line of each stage's ms and calls a frame
+void Frame();
+
+}
+
+#define STAGE_JOIN2(a, b) a##b
+#define STAGE_JOIN(a, b) STAGE_JOIN2(a, b)
+// the time from here to the end of the block, for the hardware log's stage line
+#define STAGE_SCOPE(name) \
+    static port::stages::Stage STAGE_JOIN(stageNode, __LINE__)(name); \
+    port::stages::Scope STAGE_JOIN(stageScope, __LINE__)(STAGE_JOIN(stageNode, __LINE__))

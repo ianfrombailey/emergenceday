@@ -11,6 +11,8 @@
 #include "WarUIScene.h"
 #include "WarfareGameClasses.h"
 
+#include <iterator>
+
 namespace {
 
 constexpr INT MaxLocalPlayers = 4;

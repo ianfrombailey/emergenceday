@@ -3,9 +3,9 @@
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -277,8 +277,8 @@ bool DebugSocketStream::Connect(const char* host, u32 port)
         close(Socket);
         return false;
     }
-    int nonBlocking = !Blocking;
-    ioctl(Socket, FIONBIO, &nonBlocking);
+    const int flags = fcntl(Socket, F_GETFL, 0);
+    fcntl(Socket, F_SETFL, Blocking ? flags & ~O_NONBLOCK : flags | O_NONBLOCK);
     Connected = true;
     return true;
 }

@@ -1,16 +1,13 @@
 // the objects behind the console's handles.
 #pragma once
 
-#include <condition_variable>
-#include <mutex>
-
 #include "Decomp.h"
+#include "PortLock.h"
 
 namespace host {
 
 // one lock for the state of every object: a wait on several takes them all or none
-std::mutex& WaitLock();
-void WakeWaiters();
+port::Lock& WaitLock();
 
 struct HandleObject {
     virtual ~HandleObject() = default;
@@ -20,6 +17,8 @@ struct HandleObject {
     s32 References = 1;
 };
 
+// gives a signaled object to the threads that wait for it, with WaitLock() held
+void WakeWaiters(HandleObject* object);
 void Release(HandleObject* object);
 template <class T>
 T* As(void* handle)

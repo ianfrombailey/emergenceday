@@ -10,6 +10,22 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 endif()
 
+if(VITA)
+    # gcc drops stores made before an object's lifetime starts, and inlines the maths without errno
+    add_compile_options(-fno-delete-null-pointer-checks -fno-strict-aliasing -fwrapv -fno-lifetime-dse -fno-math-errno)
+    # gcc's slp vectorizer merges stores to 64 bit members into neon stores that assume 8 byte alignment; the console's
+    # allocators give 4, and the vita faults on those (vita3k does not)
+    add_compile_options(-fno-tree-slp-vectorize)
+    # char is signed and enums are ints on the console
+    add_compile_options(-fsigned-char -fno-short-enums)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-changes-meaning>)
+    add_link_options(-Wl,--no-enum-size-warning)
+    # newlib declares its bsd and posix functions only with this
+    add_compile_definitions(_GNU_SOURCE)
+    # line numbers for crash dumps (they stay in the elf), and source paths from the repo's root
+    add_compile_options(-g1 -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
+endif()
+
 add_subdirectory(src/Common)
 add_subdirectory(src/CRuntime)
 add_subdirectory(src/FaceFX)

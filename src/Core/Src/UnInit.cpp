@@ -1,6 +1,7 @@
 #include "UnInit.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include "UnClass.h"
 #include "UnConfig.h"

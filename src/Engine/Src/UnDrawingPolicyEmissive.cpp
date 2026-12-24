@@ -1,5 +1,6 @@
 #include "UnScenePrivate.h"
 
+#include <iterator>
 template <class ShaderType>
 static ShaderType* FindShader(const FShaderMap& shaders)
 {

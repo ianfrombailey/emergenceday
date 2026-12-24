@@ -2,13 +2,15 @@
 #include "HostFile.h"
 
 #include <dirent.h>
+#if !defined(__vita__)
 #include <execinfo.h>
+#endif
 #include <fcntl.h>
-#include <fnmatch.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -103,7 +105,7 @@ struct File final : HandleObject {
 
 void* OpenFile(const std::string& path, int flags)
 {
-    const int descriptor = open(path.c_str(), flags | O_CLOEXEC, 0644);
+    const int descriptor = open(path.c_str(), flags, 0644);
     if (descriptor < 0) {
         SetLastError(ErrorFileNotFound);
         return nullptr;
@@ -132,13 +134,34 @@ off_t SeekTo(void* handle, off_t position, int from)
 [[noreturn]] void EndOnBadDisc(const char* what)
 {
     std::fprintf(stderr, "the disc could not be read: %s\n", what);
+#if defined(__vita__)
+    std::fprintf(stderr, "asked for by %p\n", __builtin_return_address(0));
+#else
     // who wanted it
     void* frames[24];
     backtrace_symbols_fd(frames, backtrace(frames, 24), 2);
+#endif
     port::FlushLogNow();
     port::ExitApp(1);
 }
 std::string GLastMissing;
+
+// * for any text, ? for any letter, capitals or not
+bool Matches(const char* pattern, const char* name)
+{
+    for (; *pattern != '*'; pattern++, name++) {
+        if (!*pattern || !*name)
+            return *pattern == *name;
+        if (*pattern != '?' && std::tolower(static_cast<unsigned char>(*pattern)) != std::tolower(static_cast<unsigned char>(*name)))
+            return false;
+    }
+    for (;; name++) {
+        if (Matches(pattern + 1, name))
+            return true;
+        if (!*name)
+            return false;
+    }
+}
 
 }
 
@@ -237,7 +260,7 @@ void SystemFiles::Find(const TCHAR* wildcard, TArray<FFound>& found)
             continue;
         while (const dirent* const entry = readdir(directory)) {
             struct stat info;
-            if (entry->d_name[0] == '.' || fnmatch(pattern.c_str(), entry->d_name, FNM_CASEFOLD)
+            if (entry->d_name[0] == '.' || !Matches(pattern.c_str(), entry->d_name)
                 || stat((where + "/" + entry->d_name).c_str(), &info) || names.count(entry->d_name))
                 continue;
             std::u16string wide(entry->d_name, entry->d_name + std::strlen(entry->d_name));

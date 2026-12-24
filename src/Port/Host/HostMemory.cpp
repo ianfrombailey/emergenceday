@@ -1,12 +1,14 @@
-// memory from the system.
+// memory from the system. the vita's page range is in HostVitaMemory.cpp.
+#include <cstdlib>
+#if !defined(__vita__)
 #include <execinfo.h>
 #include <sys/mman.h>
 
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <mutex>
 #include <vector>
+#endif
 
 #include "BinkXdk.h"
 #include "SystemSettings.h"
@@ -15,6 +17,7 @@
 
 BYTE* SystemPages::Base;
 
+#if !defined(__vita__)
 namespace {
 
 // the range the game's allocator works in. the system backs a page when it is first touched.
@@ -126,6 +129,7 @@ void* SystemPages::Allocate(DWORD bytes) { return PageRange().Allocate(bytes); }
 void SystemPages::Free(void* memory) { PageRange().Free(memory); }
 void* SystemPages::AllocatePhysical(DWORD bytes, ECache) { return PageRange().Allocate(bytes); }
 void SystemPages::FreePhysical(void* memory) { PageRange().Free(memory); }
+#endif
 
 // the parts of the program file hold checksums of the disc's files, the host does without
 UBOOL SystemSettings::GetProgramSection(const char*, const BYTE*&, DWORD&) { return 0; }

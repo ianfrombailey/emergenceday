@@ -1,6 +1,8 @@
 // c runtime functions the host has no 16 bit character version of.
 #include "Crt.h"
 
+#include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>

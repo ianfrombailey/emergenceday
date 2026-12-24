@@ -1,0 +1,34 @@
+// what the vita's port files ask of the host layer: thread names for the log, and the game's memory block.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace host {
+
+// ties a name to the calling thread for the log. it is copied
+void NoteThread(const char* name);
+// each noted thread's share of a core since the last call, as one line
+void LogThreadTimes();
+// dev aid: EDAY_WATCH=seconds logs what every noted thread waits for that often
+void StartWatch();
+
+// the block all of the game's memory comes from. it is mapped for the gpu whole
+void GameBlock(void** base, size_t* size);
+void ReportMemory(const char* when);
+// free memory of it for the graphics, null when the game may need it
+void* LendBlock(size_t size);
+void FreeLentBlock(void* block);
+void* OverflowBlock(size_t size, size_t alignment);
+// set by the graphics: gives back what they borrowed
+extern void (*GTakeBackVideo)();
+
+// memory of it in place of newlib's, when that is full
+void* LastResortBlock(size_t size);
+size_t LastResortSize(void* block); // 0 when it is not one
+bool FreeLastResort(void* block);   // true when newlib must leave it alone
+unsigned LastResortBlocks();
+// whether newlib's heap lacks the bytes (the shader compiler takes its memory there)
+bool NewlibWanted(size_t bytes);
+
+}

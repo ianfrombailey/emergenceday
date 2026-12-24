@@ -1,6 +1,8 @@
 #include "PxcContact.h"
 #include "PxcMath.h"
 
+#include <algorithm>
+
 // 82aa0b38
 float PxcDistancePointSegmentSquared(const PxcVec3& origin, const PxcVec3& direction, const PxcVec3& point, float* t)
 {

@@ -1,5 +1,6 @@
 // the loader: reads the tables of a package file step by step, then makes objects from it.
 #include <algorithm>
+#include <iterator>
 
 #include "UnAsyncIO.h"
 #include "UnCompression.h"

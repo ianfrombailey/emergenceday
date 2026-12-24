@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 // the formats of the console's vertex fetch, by EVertexElementType
 static constexpr DWORD DeviceTypes[] = {0, 0x2c83a4, 0x2c23a5, 0x2a23b9, 0x1a23a6, 0x1a2286, 0x1a2286, 0x1a2086, 0x182886, 0x2c2359};

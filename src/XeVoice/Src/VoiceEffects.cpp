@@ -1,6 +1,7 @@
 #include "VoiceEffects.h"
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <new>
 

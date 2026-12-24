@@ -7,6 +7,8 @@
 #include "UnPathList.h"
 #include "UnScript.h"
 
+#include <iterator>
+
 void SetOctreeBox(FNavigationOctreeObject& object, const FBox& box);
 
 // 823a3ef8
