@@ -308,10 +308,11 @@ UBOOL UUIOptionButton::LoseFocus(UUIObject* focusedChild, INT playerIndex)
 // 82181c68
 void UUIOptionButton::SetDataStoreBinding(const FString& markupText, INT bindingIndex)
 {
-    if (CaptionDataSource.MarkupString == markupText)
-        return;
-    Modify(0);
-    CaptionDataSource.MarkupString = markupText;
+    if (CaptionDataSource.MarkupString != markupText) {
+        Modify(0);
+        CaptionDataSource.MarkupString = markupText;
+    }
+    // also when it is the same: the text saved with the menu has not reached the string yet
     UUILabelButton::RefreshSubscriberValue(bindingIndex);
 }
 

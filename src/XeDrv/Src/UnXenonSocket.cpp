@@ -80,11 +80,11 @@ void FSocketSubsystemXenon::Shutdown()
     Xdk::XNetCleanup();
     GIpInitialized = 0;
 }
-// 824a2e88: the protocol of the console carries voice beside the encrypted data
-FSocket* FSocketSubsystemXenon::CreateDGramSocket(UBOOL isPlain)
+// 824a2e88: the console opens protocol 254 here, which carries voice beside the encrypted data. no other system knows it, so both
+// kinds are plain udp and the voice travels behind the size word of the packet.
+FSocket* FSocketSubsystemXenon::CreateDGramSocket(UBOOL)
 {
-    constexpr INT ProtocolVDP = 254;
-    const INT handle = socket(AF_INET, SOCK_DGRAM, UsesVDP == 1 && !isPlain ? ProtocolVDP : IPPROTO_UDP);
+    const INT handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     return handle != -1 ? new FSocket(handle) : nullptr;
 }
 // 824a2f20: waits for the answer

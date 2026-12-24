@@ -25,7 +25,21 @@ s32 XNetStartup(const XNetStartupParams&) { return 0; }
 s32 XNetCleanup() { return 0; }
 s32 WsaStartup(u16) { return 0; }
 s32 WsaCleanup() { return 0; }
-s32 WsaGetLastError() { return errno; }
+// the game compares with the numbers of winsock
+s32 WsaGetLastError()
+{
+    constexpr s32 winsockBase = 10000;
+    switch (errno) {
+    case EWOULDBLOCK: return winsockBase + 35;
+    case EADDRINUSE: return winsockBase + 48;
+    case ENETUNREACH: return winsockBase + 51;
+    case ECONNABORTED: return winsockBase + 53;
+    case ECONNRESET: case ECONNREFUSED: return winsockBase + 54;
+    case ETIMEDOUT: return winsockBase + 60;
+    case EHOSTUNREACH: return winsockBase + 65;
+    default: return errno;
+    }
+}
 s32 XNetDnsLookup(const char*, XNetDns*& dns)
 {
     constexpr s32 hostNotFound = 11001;

@@ -21,14 +21,14 @@ UBOOL FSocket::Bind(const sockaddr_in& address) { return bind(Handle, reinterpre
 UBOOL FSocket::SendTo(const void* data, INT count, INT& bytesSent, const sockaddr_in& to)
 {
     bytesSent = static_cast<INT>(sendto(Handle, data, count, 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to)));
-    return bytesSent != 0;
+    return bytesSent >= 0;
 }
 // 825a83d0
 UBOOL FSocket::RecvFrom(void* data, INT size, INT& bytesRead, sockaddr_in& from)
 {
     socklen_t length = sizeof(from);
     bytesRead = static_cast<INT>(recvfrom(Handle, data, size, 0, reinterpret_cast<sockaddr*>(&from), &length));
-    return bytesRead != 0;
+    return bytesRead >= 0;
 }
 // 825a8428
 sockaddr_in FSocket::GetAddress() const

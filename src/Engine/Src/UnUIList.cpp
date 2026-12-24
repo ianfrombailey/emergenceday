@@ -370,7 +370,12 @@ UBOOL UUIList::PopulateList()
 }
 
 // 8233f960
-void UUIList::SetDataStoreBinding(const FString& markupText, INT bindingIndex) { SetBindingMarkup(this, DataSource, markupText, bindingIndex); }
+void UUIList::SetDataStoreBinding(const FString& markupText, INT bindingIndex)
+{
+    // unlike the other widgets, a list only reads its store again when the markup is new
+    if (DataSource.MarkupString != markupText)
+        SetBindingMarkup(this, DataSource, markupText, bindingIndex);
+}
 
 // 8233f9d0
 FString UUIList::GetDataStoreBinding(INT bindingIndex) const { return DataSource.MarkupString; }

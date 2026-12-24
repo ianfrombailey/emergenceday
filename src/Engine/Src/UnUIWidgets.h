@@ -56,10 +56,10 @@ FScriptInterface GetSubscriber(T* widget)
 template <class T>
 void SetBindingMarkup(T* widget, FUIDataStoreBinding& binding, const FString& markupText, INT bindingIndex)
 {
-    if (binding.MarkupString == markupText)
-        return;
-    widget->Modify(0);
-    binding.MarkupString = markupText;
+    if (binding.MarkupString != markupText) {
+        widget->Modify(0);
+        binding.MarkupString = markupText;
+    }
     widget->RefreshSubscriberValue(bindingIndex);
 }
 

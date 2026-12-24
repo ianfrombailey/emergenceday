@@ -244,10 +244,12 @@ UBOOL UUIDataStore_WarfareGameResource::GetListElements(FName fieldName, TArray<
     if (providers.Num() < 1 && FindProviderTypeIndex(fieldName) == -1)
         return 0;
     elements.Empty();
+    // an element is its place among the shown ones, the lookups count the same way
+    INT shown = 0;
     for (INT i = 0; i < providers.Num(); i++) {
         const auto* const provider = Cast<UUIDataProvider_WarfareResource>(providers(i));
         if ((provider && (provider->Filter == CurrentFilter || provider->Filter == FILTER_None)) || CurrentFilter == FILTER_None)
-            elements.AddUniqueItem(i);
+            elements.AddUniqueItem(shown++);
     }
     return 1;
 }
