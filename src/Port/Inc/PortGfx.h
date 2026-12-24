@@ -5,6 +5,33 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "PortCensus.h"
+
+// a CENSUS_SCOPE for places passed hundreds of times a frame: one time in 16 is timed and counts for 16 (two looks at the clock
+// cost more than much of what they time)
+#ifdef EDAY_CENSUS
+namespace port::census {
+struct ScopeOfFew {
+    Node* To;
+    uint64_t Start;
+    ScopeOfFew(Node& node, uint32_t& passed) : To(passed++ & 15 ? nullptr : &node), Start(To ? Now() : 0) {}
+    ~ScopeOfFew()
+    {
+        if (!To)
+            return;
+        Time(*To, (Now() - Start) * 16);
+        To->Calls = To->Calls + 15;
+    }
+};
+}
+#define CENSUS_SCOPE_FEW(area, name) \
+    static port::census::Node CENSUS_JOIN(censusNode, __LINE__)(area, name " (one in 16 timed)"); \
+    static uint32_t CENSUS_JOIN(censusPassed, __LINE__); \
+    port::census::ScopeOfFew CENSUS_JOIN(censusScope, __LINE__)(CENSUS_JOIN(censusNode, __LINE__), CENSUS_JOIN(censusPassed, __LINE__))
+#else
+#define CENSUS_SCOPE_FEW(area, name) static_assert(true, "")
+#endif
+
 namespace port::gfx {
 
 using Texture = void*;
@@ -43,6 +70,24 @@ void ForgetBuffer(uint64_t id);
 // rows of blocks, already untiled and in host byte order
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes,
                    uint32_t width, uint32_t height);
+#if defined(__vita__)
+// a level uploaded from memory the caller leaves unchanged until UploadTaken says so (no copy on the way: the movies' planes,
+// written each frame); the place UploadTaken waits for
+uint64_t UploadTextureBorrowed(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width,
+                               uint32_t height);
+// waits until the borrowed upload at place is taken in (its memory may then change)
+void UploadTaken(uint64_t place);
+// the same without waiting
+bool UploadIsTaken(uint64_t place);
+// whether the gpu can read such a texture from the caller's memory (mips one after the other, blocks in morton order)
+bool ReadsPlaced(const TextureDesc& desc);
+// all levels of a new texture, read where they lie. the memory stays until the gpu is past the texture's end.
+void PlaceTexture(Texture texture, const void* data);
+// how far the commands go, whether the gpu itself is done with those before a place, and a wait for all of them
+uint64_t GetPlace();
+bool IsGpuPast(uint64_t place);
+void FinishGpu();
+#endif
 // the first level and slice in host byte order, once the gpu is done with it
 void ReadTexture(Texture texture, void* data, uint32_t rowBytes);
 
@@ -139,6 +184,14 @@ struct DrawState {
     const float* VertexConstants;
     const float* PixelConstants;
     const uint32_t* BoolConstants;
+#if defined(__vita__)
+    // a bit for each register written since the backend last took the constants; the backend clears them
+    uint64_t *VertexChanged, *PixelChanged;
+    // a bit for each sampler and texture slot that may differ from the last draw's
+    uint32_t SamplersSet, TexturesSet;
+    // another number whenever something of State was written; 0 for not counted (State is compared whole then)
+    uint32_t StateAt;
+#endif
     RenderState State;
     Texture Targets[MaxTargets];
     Texture DepthTarget;
@@ -179,5 +232,22 @@ void EndQuery(Query query);
 bool QueryResult(Query query, uint32_t* pixels, bool wait);
 // shows the texture
 void Present(Texture frontBuffer, uint32_t width, uint32_t height);
+#if defined(__vita__)
+// dynamic resolution: the size a 3d view of width by height is drawn at this frame, from the load the presents measured (the
+// same size when it is off). the view's targets keep their size; it is drawn in their top left.
+void ViewScaleSize(int32_t width, int32_t height, int32_t* drawnWidth, int32_t* drawnHeight);
+// around a level's load: the programs its draws need are made ready, a few a frame once it is on screen
+void WarmLevel(const char* map);
+void LevelShown();
+// a movie frame was decoded: presents in the next 100 ms wait for the next refresh only
+void MovieFrame();
+// what the gpu thread sets, null until it runs: waits until it has read the buffer an id names, before the cpu writes or frees
+// it, and until it has done all it was given
+struct Waits {
+    void (*ForBuffer)(uint64_t id);
+    void (*ForAll)();
+};
+inline Waits GWaits = {};
+#endif
 
 }

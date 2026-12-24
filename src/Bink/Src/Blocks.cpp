@@ -1,6 +1,10 @@
 #include "BinkBlocks.h"
 
+#include <cstdlib>
 #include <cstring>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #include "BinkQuant.h"
 
@@ -74,8 +78,10 @@ bool ReadLevel(BINKBITS& bits, u8*& first, u8*& last, Emit emit)
 }
 
 // 82af6f88: bit planes from the top one down, until more than count bits are set
-void ReadResidue(s8* block, BINKBITS* bits, s32 count)
+void ReadResidue(s8* block, BINKBITS* from, s32 count)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     u8 list[236];
     u8* first = list + 76;
     u8* last = first + 4;
@@ -109,10 +115,12 @@ void ReadResidue(s8* block, BINKBITS* bits, s32 count)
     }
 }
 
-// the product wraps: a damaged stream can make it too large
+// dev aid: EDAY_BINK_SCALAR=1 transforms without neon
+bool gScalarTransform = std::getenv("EDAY_BINK_SCALAR") != nullptr;
+
 constexpr s32 Scale(s32 value, s32 factor)
 {
-    return static_cast<s32>(static_cast<u32>(value) * static_cast<u32>(factor)) >> 11;
+    return value * factor >> 11;
 }
 
 // the eight point inverse transform; store gets the output number and the value
@@ -148,10 +156,95 @@ void Transform(const s32 (&in)[8], Store store)
     store(7, e0 - o0);
 }
 
+#if defined(__ARM_NEON)
+// the same transform four lanes at a time, with the same
+// wrapping products, arithmetic shifts and low byte as the scalar code, so the pixels are the same
+inline int32x4_t ScaleV(int32x4_t value, s32 factor)
+{
+    return vshrq_n_s32(vmulq_n_s32(value, factor), 11);
+}
+
+template <class Store>
+void TransformV(const int32x4_t (&in)[8], Store store)
+{
+    const int32x4_t x0 = vaddq_s32(in[0], in[4]);
+    const int32x4_t x1 = vsubq_s32(in[0], in[4]);
+    const int32x4_t x2 = vaddq_s32(in[2], in[6]);
+    const int32x4_t x3 = vsubq_s32(ScaleV(vsubq_s32(in[2], in[6]), 2896), x2);
+    const int32x4_t e0 = vaddq_s32(x0, x2);
+    const int32x4_t e1 = vaddq_s32(x1, x3);
+    const int32x4_t e2 = vsubq_s32(x1, x3);
+    const int32x4_t e3 = vsubq_s32(x0, x2);
+
+    const int32x4_t y0 = vaddq_s32(in[5], in[3]);
+    const int32x4_t y1 = vsubq_s32(in[5], in[3]);
+    const int32x4_t y2 = vaddq_s32(in[1], in[7]);
+    const int32x4_t y3 = vsubq_s32(in[1], in[7]);
+    const int32x4_t turn = ScaleV(vaddq_s32(y3, y1), 3784);
+    const int32x4_t o0 = vaddq_s32(y2, y0);
+    const int32x4_t o1 = vaddq_s32(vsubq_s32(ScaleV(y1, -5352), o0), turn);
+    const int32x4_t o2 = vsubq_s32(ScaleV(vsubq_s32(y2, y0), 2896), o1);
+    const int32x4_t o3 = vaddq_s32(vsubq_s32(ScaleV(y3, 2217), turn), o2);
+
+    store(0, vaddq_s32(e0, o0));
+    store(1, vaddq_s32(e1, o1));
+    store(2, vaddq_s32(e2, o2));
+    store(3, vsubq_s32(e3, o3));
+    store(4, vaddq_s32(e3, o3));
+    store(5, vsubq_s32(e2, o2));
+    store(6, vsubq_s32(e1, o1));
+    store(7, vsubq_s32(e0, o0));
+}
+
+// the block's 64 output bytes, row by row
+void InverseTransformV(const s16* block, const s32* quant, u8 (&out)[64])
+{
+    // the columns pass (lanes: four columns), kept turned (column major) for the rows pass
+    alignas(16) s32 turned[64];
+    for (int half = 0; half < 2; ++half)
+    {
+        int32x4_t in[8];
+        for (int y = 0; y < 8; ++y)
+            in[y] = vshrq_n_s32(vmulq_s32(vld1q_s32(quant + y * 8 + half * 4), vmovl_s16(vld1_s16(block + y * 8 + half * 4))), 11);
+        TransformV(in, [&](int y, int32x4_t result) {
+            s32* to = turned + half * 4 * 8 + y;
+            vst1q_lane_s32(to, result, 0);
+            vst1q_lane_s32(to + 8, result, 1);
+            vst1q_lane_s32(to + 16, result, 2);
+            vst1q_lane_s32(to + 24, result, 3);
+        });
+    }
+    // the rows pass (lanes: four rows)
+    alignas(16) s32 result[64];
+    for (int group = 0; group < 2; ++group)
+    {
+        int32x4_t in[8];
+        for (int x = 0; x < 8; ++x)
+            in[x] = vld1q_s32(turned + x * 8 + group * 4);
+        TransformV(in, [&](int x, int32x4_t value) { vst1q_s32(result + x * 8 + group * 4, vshrq_n_s32(vaddq_s32(value, vdupq_n_s32(0x7f)), 8)); });
+    }
+    // result is column major: turn it back, keeping the low byte
+    for (int x = 0; x < 8; ++x)
+        for (int y = 0; y < 8; ++y)
+            out[y * 8 + x] = static_cast<u8>(result[x * 8 + y]);
+}
+#endif
+
 // the transform of the block; store gets the row, the column and the value
 template <class Store>
 void InverseTransform(const s16* block, const s32* quant, Store store)
 {
+#if defined(__ARM_NEON)
+    if (!gScalarTransform)
+    {
+        u8 out[64];
+        InverseTransformV(block, quant, out);
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                store(y, x, out[y * 8 + x]);
+        return;
+    }
+#endif
     s32 columns[64];
     for (int x = 0; x < 8; ++x)
     {
@@ -203,8 +296,12 @@ void BinkFillWords(u16* dest, u16 value, u32 count)
         *dest++ = value;
 }
 
-void BinkReadCoefficients(s16* block, BINKBITS* bits)
+void BinkReadCoefficients(s16* block, BINKBITS* from)
 {
+    // the reader is worked on in a local copy (the list's byte writes may alias it, so the compiler stored and reloaded
+    // it at every bit: the vita's movie decode was over its frame time)
+    BINKBITS local = *from;
+    BINKBITS* const bits = &local;
     s16 coefficients[64] = {};
     u8 list[264];
     u8* first = list + 76;
@@ -226,6 +323,7 @@ void BinkReadCoefficients(s16* block, BINKBITS* bits)
         };
         ReadLevel(*bits, first, last, emit);
     }
+    *from = local;
     block[1] = coefficients[1];
     for (u32 pair = 1; pair < 32; ++pair)
         std::memcpy(block + pair * 2, coefficients + kPairOrder[pair], 2 * sizeof(s16));
@@ -247,10 +345,14 @@ void BinkInterBlock(u8* dest, u32 pitch, const s16* block, u32 quantizer, const 
         [=](int y, int x, u8 value) { dest[y * static_cast<size_t>(pitch) + x] = static_cast<u8>(value + source[y * static_cast<size_t>(sourcePitch) + x]); });
 }
 
-void BinkResidueBlock(u8* dest, u32 pitch, BINKBITS* bits, s32 count, const u8* source, u32 sourcePitch)
+void BinkReadResidue(s8* residue, BINKBITS* bits, s32 count)
 {
-    s8 residue[64] = {};
+    std::memset(residue, 0, 64);
     ReadResidue(residue, bits, count);
+}
+
+void BinkAddResidue(u8* dest, u32 pitch, const s8* residue, const u8* source, u32 sourcePitch)
+{
     for (u32 pair = 0; pair < 32; ++pair)
     {
         const size_t y = pair / 4;

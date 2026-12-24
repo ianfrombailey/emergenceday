@@ -27,12 +27,17 @@ struct PadState {
 
 // pads 0 to 3. pad 0 is the keyboard together with the first controller.
 void ReadPad(uint32_t index, PadState* state);
+#if defined(__vita__)
+// once a frame of the game, before it reads the pad: a tap shorter than the frame is not lost, and the rear touch pad rests
+// while a menu is open
+void BeginTick(bool menuOpen);
+#endif
 void SetPadVibration(uint32_t index, uint16_t left, uint16_t right);
 
 // asks the player for a line of text. the call returns at once; done runs on any thread, with nullptr when cancelled.
 void AskText(const char16_t* prompt, const char16_t* suggested, uint32_t maxLength, std::function<void(const char16_t*)> done);
 
-// the folder holding the disc's files (default.xex, Default/). the host decides where it is.
+// the folder holding the disc's files (default.xex, WarGame/). the host decides where it is.
 const char* GameRoot();
 // what the log holds goes to its file now
 void FlushLogNow();

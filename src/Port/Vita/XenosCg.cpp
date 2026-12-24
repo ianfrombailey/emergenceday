@@ -98,7 +98,6 @@ public:
     CgResult Run()
     {
         Scan();
-        Following = S.Corners && V.SpriteKind >= 0 && V.BoolValues;
         Writer code;
         EmitBody(code);
         FindUses(code.Text);
@@ -771,12 +770,7 @@ private:
         if (predicated && Met && !predicateCondition)
             return;
         Set = false;
-        // whether the predicate it runs under is known
-        const int runs = !predicated || Met ? 1 : !Following ? 0 : Predicate * (predicateCondition ? 1 : -1);
-        if (runs < 0)
-            return;
-        if (Following)
-            Follow(a0, a1, a2, isExport, vectorDest, scalarDest, vectorMask, scalarMask, runs > 0 && !Perhaps);
+        const bool runs = !predicated || Met;
         if (!runs)
             out.Line("    if (%s) {", predicateCondition ? "p0" : "!p0");
         else
@@ -944,15 +938,7 @@ private:
         }
         if (predicated && Met && !condition)
             return;
-        const int runs = !predicated || Met ? 1 : !Following ? 0 : Predicate * (condition ? 1 : -1);
-        if (runs < 0)
-            return;
-        if (Following)
-            for (uint32_t i = 0; i < 4; i++) {
-                const uint32_t pick = destSwizzle >> (i * 3) & 7;
-                if (pick != 7 && pick != 6)
-                    Regs[dest & 0x3f][i] = Value();
-            }
+        const bool runs = !predicated || Met;
         if (!runs)
             out.Line("    if (%s) {", condition ? "p0" : "!p0");
         else
@@ -972,193 +958,8 @@ private:
         out.Line("    }");
     }
 
-    // --- values known before the shader runs (a sprite's kind and turn, literals, and what follows from them). the sprites'
-    // shaders find out what to do with tests on them, and the compiler dies on the lit ones with every kind left in. only while
-    // the clauses are written in the order they run (EmitBlocks).
-    struct Value {
-        bool Known = false;
-        float Is = 0.f;
-        Value() = default;
-        Value(float is) : Known(true), Is(is) {}
-    };
-    bool Following = false;
-    Value Regs[64][4], Previous; // Previous: the last scalar result (ps)
-    int Predicate = 0;           // 1 set, -1 not, 0 not known
-    bool Perhaps = false;        // within a clause that may not run
-
-    Value SourceValue(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t which, uint32_t component, bool constant = false) const
-    {
-        const uint32_t reg = which == 1 ? a2 >> 16 & 0xff : which == 2 ? a2 >> 8 & 0xff : a2 & 0xff;
-        const bool temp = !constant && (a2 >> (which == 1 ? 31 : which == 2 ? 30 : 29) & 1);
-        const bool negate = a1 >> (which == 1 ? 26 : which == 2 ? 25 : 24) & 1;
-        Value v;
-        bool absolute;
-        if (temp) {
-            if (reg & 0x40)
-                return v;
-            v = Regs[reg & 0x3f][component];
-            absolute = reg & 0x80;
-        } else {
-            uint32_t slot = 0;
-            if (which == 2)
-                slot = (a2 >> 31 & 1) ? 0 : 1;
-            else if (which == 3)
-                slot = ((a2 >> 31 & 1) && (a2 >> 30 & 1)) ? 0 : 1;
-            if (a1 >> (slot == 0 ? 31 : 30) & 1)
-                return v;
-            const LiteralRange* literal = S.Literals.empty() ? nullptr : &S.Literals[0];
-            if (literal && reg >= literal->Start && (reg - literal->Start) * 4 < literal->Values.size())
-                v = literal->Values[(reg - literal->Start) * 4 + component];
-            else if (reg == 51)
-                v = component == 0 ? float(V.SpriteKind) : component == 1 && (V.SpriteKind == 4 || V.SpriteKind == 6) ? 1.f : 0.f;
-            else if (reg == 100 && component == 3)
-                v = float(V.SpriteTurn);
-            absolute = a0 >> 7 & 1;
-        }
-        if (absolute)
-            v.Is = std::fabs(v.Is);
-        if (negate)
-            v.Is = -v.Is;
-        return v;
-    }
-
-    static Value Both(const Value& a, const Value& b, float is) { return a.Known && b.Known ? Value(is) : Value(); }
-    static Value Times(const Value& a, const Value& b)
-    {
-        if ((a.Known && a.Is == 0.f) || (b.Known && b.Is == 0.f))
-            return 0.f;
-        return Both(a, b, a.Is * b.Is);
-    }
-    static bool Compare(uint32_t kind, float value) { return kind == 0 ? value == 0.f : kind == 1 ? value != 0.f : kind == 2 ? value > 0.f : value >= 0.f; }
-
-    // an instruction's results put in Regs, Previous and Predicate. sure: it runs, else it may.
-    void Follow(uint32_t a0, uint32_t a1, uint32_t a2, bool isExport, uint32_t vectorDest, uint32_t scalarDest, uint32_t vectorMask, uint32_t scalarMask, bool sure)
-    {
-        const uint32_t vectorOp = a2 >> 24 & 0x1f, scalarOp = a0 >> 26 & 0x3f;
-        const auto source = [&](uint32_t which, uint32_t i) {
-            const uint32_t swizzle = which == 1 ? a1 >> 16 & 0xff : which == 2 ? a1 >> 8 & 0xff : a1 & 0xff;
-            return SourceValue(a0, a1, a2, which, ((swizzle >> (i * 2)) + i) & 3);
-        };
-        Value v[4], result;
-        bool sets = false;
-        int predicate = 0;
-        for (uint32_t i = 0; i < 4; i++) {
-            const Value x = source(1, i), y = source(2, i), z = source(3, i);
-            switch (vectorOp) {
-            case 0: v[i] = Both(x, y, x.Is + y.Is); break;
-            case 1: v[i] = Times(x, y); break;
-            case 2: v[i] = Both(x, y, std::max(x.Is, y.Is)); break;
-            case 3: v[i] = Both(x, y, std::min(x.Is, y.Is)); break;
-            case 4: v[i] = Both(x, y, x.Is == y.Is); break;
-            case 5: v[i] = Both(x, y, x.Is > y.Is); break;
-            case 6: v[i] = Both(x, y, x.Is >= y.Is); break;
-            case 7: v[i] = Both(x, y, x.Is != y.Is); break;
-            case 9: if (x.Known) v[i] = std::trunc(x.Is); break;
-            case 10: if (x.Known) v[i] = std::floor(x.Is); break;
-            case 11: {
-                const Value product = Times(x, y);
-                v[i] = Both(product, z, product.Is + z.Is);
-                break;
-            }
-            case 12: if (x.Known) v[i] = x.Is == 0.f ? y : z; break;
-            case 13: if (x.Known) v[i] = x.Is >= 0.f ? y : z; break;
-            case 14: if (x.Known) v[i] = x.Is > 0.f ? y : z; break;
-            default: break;
-            }
-        }
-        if (vectorOp >= 20 && vectorOp <= 23) {
-            // the count is 0 and the value passes: in w for the predicate, in x for the count
-            const uint32_t kind = vectorOp - 20;
-            const bool first = !AnySet;
-            const auto test = [&](uint32_t i) {
-                const Value x = source(1, i), y = source(2, i);
-                // a sprites' shader's first test is whether the sprite is faded out near the eye. one that is has all its
-                // outputs cleared at the end, and is as invisible drawn with its fade: taken as not
-                const int a = !x.Known ? 0 : x.Is == 0.f ? 1 : -1, b = !y.Known ? (first && a > 0 ? 1 : 0) : Compare(kind, y.Is) ? 1 : -1;
-                return a < 0 || b < 0 ? -1 : a > 0 && b > 0 ? 1 : 0;
-            };
-            sets = true;
-            predicate = test(3);
-            const int count = test(0);
-            const Value x = source(1, 0);
-            if (count > 0)
-                result = 0.f;
-            else if (count < 0 && x.Known)
-                result = x.Is + 1.f;
-            for (Value& each : v)
-                each = result;
-        }
-        if (a0 >> 24 & 1)
-            for (Value& each : v)
-                each.Is = std::clamp(each.Is, 0.f, 1.f);
-        const uint32_t swizzle = a1 & 0xff;
-        const Value a = SourceValue(a0, a1, a2, 3, ((swizzle >> 6) + 3) & 3), b = SourceValue(a0, a1, a2, 3, swizzle & 3);
-        Value scalar;
-        switch (scalarOp) {
-        case 0: scalar = Both(a, b, a.Is + b.Is); break;
-        case 1: scalar = Both(a, Previous, a.Is + Previous.Is); break;
-        case 2: scalar = Times(a, b); break;
-        case 3: scalar = Times(a, Previous); break;
-        case 5: scalar = Both(a, b, std::max(a.Is, b.Is)); break;
-        case 6: scalar = Both(a, b, std::min(a.Is, b.Is)); break;
-        case 7: if (a.Known) scalar = a.Is == 0.f; break;
-        case 8: if (a.Known) scalar = a.Is > 0.f; break;
-        case 9: if (a.Known) scalar = a.Is >= 0.f; break;
-        case 10: if (a.Known) scalar = a.Is != 0.f; break;
-        case 12: if (a.Known) scalar = std::trunc(a.Is); break;
-        case 13: if (a.Known) scalar = std::floor(a.Is); break;
-        case 25: scalar = Both(a, b, a.Is - b.Is); break;
-        case 26: scalar = Both(a, Previous, a.Is - Previous.Is); break;
-        case 27: case 28: case 29: case 30:
-            sets = true;
-            predicate = !a.Known ? 0 : Compare(scalarOp - 27, a.Is) ? 1 : -1;
-            if (a.Known)
-                scalar = predicate > 0 ? 0.f : 1.f;
-            break;
-        case 31:
-            sets = true;
-            predicate = !a.Known ? 0 : a.Is == 1.f ? 1 : -1;
-            if (a.Known)
-                scalar = a.Is == 1.f ? 0.f : a.Is == 0.f ? 1.f : a.Is;
-            break;
-        case 32:
-            sets = true;
-            predicate = !a.Known ? 0 : a.Is - 1.f <= 0.f ? 1 : -1;
-            if (a.Known)
-                scalar = predicate > 0 ? 0.f : a.Is - 1.f;
-            break;
-        case 33: sets = true; predicate = -1; break;
-        case 34:
-            sets = true;
-            predicate = !a.Known ? 0 : a.Is == 0.f ? 1 : -1;
-            scalar = a;
-            break;
-        case 50: scalar = Previous; break;
-        default: break;
-        }
-        if (a0 >> 25 & 1)
-            scalar.Is = std::clamp(scalar.Is, 0.f, 1.f);
-        const auto put = [sure](Value* to, const Value& from) {
-            if (sure)
-                *to = from;
-            else if (!to->Known || !from.Known || to->Is != from.Is)
-                *to = Value();
-        };
-        if (!isExport)
-            for (uint32_t i = 0; i < 4; i++) {
-                if (vectorMask >> i & 1)
-                    put(&Regs[vectorDest & 0x3f][i], v[i]);
-                if (scalarMask >> i & 1)
-                    put(&Regs[scalarDest & 0x3f][i], scalar);
-            }
-        put(&Previous, scalar);
-        if (sets)
-            Predicate = sure || Predicate == predicate ? predicate : 0;
-    }
-
     // a clause run for a bool constant ("predicate clean", opcodes 13 and 14) leaves the predicate alone: its predicated
-    // instructions run under the test around it, or always where the shader has made no test yet. (the constant taken as the
-    // predicate from there on lost what a shader does later under its own test: the sprites' texture coordinates.)
+    // instructions run under the test around it, or always where the shader has made no test yet.
     bool Met = false;
     bool UsesPredicate = false;
     bool AnySet = false; // an instruction before has set the predicate
@@ -1241,8 +1042,6 @@ private:
     {
         const uint32_t condition = cf.W1 >> 10 & 1;
         const bool predicate = jump ? cf.W0 >> 14 & 1 : cf.Opcode == 5 || cf.Opcode == 6;
-        if (predicate && Following && Predicate)
-            return (Predicate > 0) == (condition != 0) ? "true" : "false";
         if (predicate)
             return condition ? "p0" : "!p0";
         return BoolTest(cf.W1 >> 2 & 0xff, condition);
@@ -1251,30 +1050,6 @@ private:
     static bool IsExec(uint32_t op) { return op == 1 || op == 2 || (op >= 3 && op <= 6) || op == 13 || op == 14; }
 
     // clauses [begin, end) as nested blocks. false where the jumps do not nest, or the shader ends inside a block.
-    // a block that may not run: what it changes is not known after it. condition: the predicate it runs under, 0 for another test
-    bool EmitPerhaps(uint32_t begin, uint32_t end, int condition, Writer& out)
-    {
-        const bool outer = Perhaps;
-        const int before = Predicate;
-        Perhaps = true;
-        if (condition)
-            Predicate = condition;
-        const bool good = EmitBlocks(begin, end, false, out);
-        Perhaps = outer;
-        if (Predicate != before)
-            Predicate = 0;
-        return good;
-    }
-
-    void ForgetValues()
-    {
-        for (auto& reg : Regs)
-            for (Value& each : reg)
-                each = Value();
-        Previous = Value();
-        Predicate = 0;
-    }
-
     bool EmitBlocks(uint32_t begin, uint32_t end, bool top, Writer& out)
     {
         for (uint32_t i = begin; i < end;) {
@@ -1288,43 +1063,22 @@ private:
                     continue;
                 }
                 const std::string test = FlowTest(cf, true);
-                if (Following && (test == "true" || test == "false")) {
-                    // a jump known to be taken or not
-                    const Cf& final = Clauses[target - 1];
-                    const uint32_t beyond = final.W0 & 0x1fff;
-                    if (test == "true") {
-                        i = target;
-                        continue;
-                    }
-                    if (target - 1 > i && final.Opcode == 11 && (final.W0 >> 13 & 1) && beyond > target && beyond <= end) {
-                        if (!EmitBlocks(i + 1, target - 1, false, out))
-                            return false;
-                        i = beyond;
-                        continue;
-                    }
-                    if (!EmitBlocks(i + 1, target, false, out))
-                        return false;
-                    i = target;
-                    continue;
-                }
-                // what the predicate is in the block the jump skips, for a jump on it
-                const int under = cf.W0 >> 14 & 1 ? (cf.W1 >> 10 & 1 ? -1 : 1) : 0;
                 // a block that ends by jumping on is the first half of an if and else
                 const Cf& last = Clauses[target - 1];
                 const uint32_t after = last.W0 & 0x1fff;
                 if (target - 1 > i && last.Opcode == 11 && (last.W0 >> 13 & 1) && after > target && after <= end) {
                     out.Line("    if (!(%s)) {", test.c_str());
-                    if (!EmitPerhaps(i + 1, target - 1, under, out))
+                    if (!EmitBlocks(i + 1, target - 1, false, out))
                         return false;
                     out.Line("    } else {");
-                    if (!EmitPerhaps(target, after, -under, out))
+                    if (!EmitBlocks(target, after, false, out))
                         return false;
                     out.Line("    }");
                     i = after;
                     continue;
                 }
                 out.Line("    if (!(%s)) {", test.c_str());
-                if (!EmitPerhaps(i + 1, target, under, out))
+                if (!EmitBlocks(i + 1, target, false, out))
                     return false;
                 out.Line("    }");
                 i = target;
@@ -1347,10 +1101,8 @@ private:
                 else
                     out.Line("    for (int pass%u = 0; pass%u < %u; pass%u++) { aL = %u + pass%u * %u;", unsigned(i), unsigned(i), unsigned(loop & 0xff),
                              unsigned(i), unsigned(loop >> 8 & 0xff), unsigned(i), unsigned(loop >> 16 & 0xff));
-                ForgetValues();
                 if (!EmitBlocks(i + 1, close, false, out))
                     return false;
-                ForgetValues();
                 out.Line("    }");
                 i = close + 1;
                 continue;
@@ -1367,18 +1119,11 @@ private:
                         return true;
                 } else {
                     const std::string test = FlowTest(cf, false);
-                    if (Following && test == "false" && !ends) {
-                        i++;
-                        continue;
-                    }
                     out.Line("    if (%s) {", test.c_str());
-                    const bool outer = Perhaps;
-                    Perhaps = outer || test != "true";
                     if (cf.Opcode >= 13)
                         EmitCleanClause(cf, out);
                     else
                         EmitClause(cf, out);
-                    Perhaps = outer;
                     if (ends && i + 1 < end) {
                         out.Line("    } else {");
                         if (!EmitBlocks(i + 1, end, true, out))
@@ -1403,10 +1148,9 @@ private:
             R.Structured = true;
             return;
         }
-        Following = false;
         std::vector<uint32_t> loops;
-        // a jump back outside a loop (fallout's lights): the blocks again from the top until pc leaves them (as the mac's
-        // while and switch). each block still runs only at its own pc, so one pass takes the flow forward as before
+        // a jump back outside a loop: the blocks again from the top until pc leaves them (as the mac's
+        // while and switch). each block still runs only at its own pc, so one pass takes the flow forward
         bool jumpsBack = false;
         for (uint32_t i = 0; i < Clauses.size(); i++)
             jumpsBack |= HasFlow && Clauses[i].Opcode == 11 && (Clauses[i].W0 & 0x1fff) <= i;
@@ -1494,7 +1238,7 @@ private:
                 LiteralsUsed.insert(value);
             else if (code[i] == 'c' && code[i + 1] == '[')
             {
-                // a relative read ("c[address + 22]"): a pixel shader's reach a few lights past its base (fallout's light loop;
+                // a relative read ("c[address + 22]"): a pixel shader's reach a few lights past its base (
                 // the whole 256 made each draw copy 4 kb and overran vitaGL's frame pool), a vertex shader's all of them
                 uint32_t reach = uint32_t(std::atoi(code.c_str() + i + 2)) + 1;
                 if (code[i + 2] == 'a') {
@@ -1528,15 +1272,6 @@ private:
     // its per-frame pool on each change, so c[158] for a dozen registers cost 2.5 KB a draw)
     void PackConstants(std::string* text)
     {
-        if (S.Corners && V.SpriteKind >= 0) {
-            const auto replace = [text](const std::string& from, const std::string& to) {
-                for (size_t i = text->find(from); i != std::string::npos; i = text->find(from, i + to.size()))
-                    text->replace(i, from.size(), to);
-            };
-            // (kinds 4 and 6 have the flag in y: SetParticleConstants)
-            replace("c[51]", "float4(" + std::to_string(V.SpriteKind) + ".0, " + (V.SpriteKind == 4 || V.SpriteKind == 6 ? "1.0" : "0.0") + ", 0.0, 0.0)");
-            replace("trunc(c[100].w)", std::to_string(V.SpriteTurn) + ".0");
-        }
         auto isConstant = [&](size_t i) {
             return text->compare(i, 2, "c[") == 0 && (i == 0 || !(std::isalnum(static_cast<unsigned char>((*text)[i - 1])) || (*text)[i - 1] == '_' || (*text)[i - 1] == '.'));
         };
@@ -1611,6 +1346,8 @@ private:
         // x: 1 for d3d's pixel centres, 0 with the half pixel offset; y: 1 or -1, for targets drawn upside down; zw: 2 over the viewport's size
         if (!S.Pixel)
             out.Line("uniform float4 u_place;");
+        if (!S.Pixel && V.DepthBias)
+            out.Line("uniform float u_bias;");
         if (!S.Pixel && V.ClipPlanes && !V.ScreenSpace)
             out.Line("uniform float4 u_clip[6];");
     }
@@ -1623,10 +1360,7 @@ private:
                      FloatLiteral(v[2]).c_str(), FloatLiteral(v[3]).c_str());
         }
         for (uint32_t index : Temps) {
-            if (index == 0 && S.Corners && !S.Pixel)
-                out.Line("    float4 r0 = float4(a%u.x, 0.0, 0.0, 0.0);", unsigned(CornerSlot));
-            else
-                out.Line("    float4 r%u = float4(0.0, 0.0, 0.0, 0.0);", unsigned(index));
+            out.Line("    float4 r%u = float4(0.0, 0.0, 0.0, 0.0);", unsigned(index));
         }
         // (a shader that does not use it keeps its old text, and what was compiled of it)
         out.Line("    %s int address = 0; int aL = 0; float ps = 0.0; float lod = 0.0; float3 cubeDirection = float3(0.0, 0.0, 1.0);",
@@ -1687,9 +1421,6 @@ private:
         // after the clamp: the console blends the value its target holds
         if (V.BlendConstant)
             out.Line("    outColor = outColor * u_blendScale + u_blendAdd;");
-        // (opaque into the lit picture with a mask of rgb: alpha written as the 0 under it, so the gpu keeps hiding what is covered)
-        if (V.OpaqueAlpha)
-            out.Line("    outColor.w = 0.0;");
         if (WritesDepth)
             out.Line("    outDepth = pixelDepth.x;");
         out.Line("}");
@@ -1698,8 +1429,6 @@ private:
     void EmitVertex(Writer& out, const std::string& code)
     {
         std::string inputs, outputs, copies;
-        if (S.Corners)
-            R.Attributes |= 1u << CornerSlot;
         for (uint32_t slot = 0; slot < SemanticSlots; slot++)
             if (R.Attributes >> slot & 1)
                 inputs += "    float4 a" + std::to_string(slot) + ",\n";
@@ -1747,6 +1476,8 @@ private:
                 if (V.ClipPlanes >> plane & 1)
                     out.Line("    outClip[%u] = dot(position, u_clip[%u]);", at++, plane);
         }
+        if (V.DepthBias)
+            out.Line("    position.z += u_bias * position.w;");
         // the console's depth runs from 0, gl's from -w
         out.Line("    outPosition = float4(position.x, position.y * u_place.y, position.z * 2.0 - position.w, position.w);");
         out.Text += copies;
@@ -1795,10 +1526,10 @@ uint32_t SemanticSlot(uint32_t usage, uint32_t index)
     }
 }
 
-// whether every vertex fetch of a shader takes its vertex from a register it computed (the vertex number comes in r0.x)
-static bool FetchesByCorner(const std::vector<uint32_t>& code)
+uint32_t TexturesRead(const ParsedShader& shader)
 {
-    uint32_t plain = 0, computed = 0, first = ~0u;
+    const std::vector<uint32_t>& code = shader.Code;
+    uint32_t read = 0, first = ~0u;
     for (uint32_t index = 0; index / 2 < first && index / 2 * 3 + 2 < code.size(); index++) {
         const uint32_t a = code[index / 2 * 3], b = code[index / 2 * 3 + 1], c = code[index / 2 * 3 + 2];
         const uint32_t w0 = index & 1 ? b >> 16 | c << 16 : a, w1 = index & 1 ? c >> 16 : b & 0xffff;
@@ -1811,12 +1542,15 @@ static bool FetchesByCorner(const std::vector<uint32_t>& code)
         first = std::min(first, address);
         for (uint32_t k = 0; k < count; k++) {
             const size_t at = size_t(address + k) * 3;
-            if (!(sequence >> (k * 2) & 1) || at >= code.size() || (code[at] & 0x1f) != 0)
+            if (!(sequence >> (k * 2) & 1) || at >= code.size())
                 continue;
-            ((code[at] >> 5 & 0x3f) == 0 && code[at] >> 30 == 0 ? plain : computed)++;
+            // the fetches that name a texture: tfetch, the border colour, the level, and the weights
+            const uint32_t fetch = code[at] & 0x1f;
+            if (fetch == 1 || fetch == 16 || fetch == 17 || fetch == 19)
+                read |= 1u << (code[at] >> 20 & 0x1f);
         }
     }
-    return computed && !plain;
+    return read;
 }
 
 bool ParseShader(const void* container, ParsedShader* out)
@@ -1884,7 +1618,8 @@ bool ParseShader(const void* container, ParsedShader* out)
             out->Semantics.push_back(ReadSemantic(Be32(meta + 12 + i * 4)));
     } else {
         const uint32_t fetches = Be32(meta + 8);
-        const uint32_t outputs = Be32(meta + 12);
+        // (the table can name more than the shader writes: the count of its parameters says how many)
+        const uint32_t outputs = std::min(Be32(meta + 12), (Be32(section + 8) >> 20 & 0xf) + 1);
         const uint8_t* list = meta + 20;
         for (uint32_t i = 0; i < fetches; i++, list += 4) {
             const uint32_t word = Be32(list);
@@ -1892,7 +1627,6 @@ bool ParseShader(const void* container, ParsedShader* out)
         }
         for (uint32_t i = 0; i < outputs; i++, list += 4)
             out->Semantics.push_back(ReadSemantic(Be32(list)));
-        out->Corners = FetchesByCorner(out->Code);
     }
     return !out->Code.empty();
 }

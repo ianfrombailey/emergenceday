@@ -1,4 +1,4 @@
-// vitaGL gives the gxm every program, texture and vertex stream again for each draw (about 50000 gxm calls a Market frame,
+// vitaGL gives the gxm every program, texture and vertex stream again for each draw (tens of thousands of gxm calls a frame,
 // each an import in vita3k). these wraps (-Wl,--wrap) pass on only what differs from what the context was last given in the
 // same scene; a scene's begin and end forget it all.
 #include "PortCensus.h"
@@ -155,7 +155,7 @@ int __wrap_sceGxmSetFragmentTexture(SceGxmContext* context, unsigned int index, 
 
 // the scenes of a small render target spread over more of them. a render target holds a few scenes at once (vitaGL makes those up
 // to 128x128 with 2) and the next one waits in BeginScene until the gpu has finished one: the light pictures are 8 to 12 scenes a
-// frame on one 16x16 target, so the gpu ran dry there each frame. EDAY_NO_SCENE_SPREAD: as before
+// frame on one 16x16 target, so the gpu ran dry there each frame. EDAY_NO_SCENE_SPREAD: off
 namespace {
 struct Spread {
     const SceGxmRenderTarget* Of = nullptr; // vitaGL's, which the others stand in for

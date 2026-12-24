@@ -49,6 +49,10 @@ struct FRHITexture : FRHIResource {
     mutable DWORD DeviceGeneration = 0;
     DWORD Generation = 1;
     UBOOL bIsLockedToRead = 0;
+    // set when the memory holds the device's own layout. a mip that is written waits in its tiles until the unlock converts it.
+    UBOOL bHasDeviceLayout = 0;
+    static constexpr DWORD MaxMips = 14;
+    BYTE* WrittenMips[MaxMips] = {};
 
     ~FRHITexture() override; // 8257b560
 

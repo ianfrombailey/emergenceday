@@ -1,5 +1,6 @@
 #include "UnTextureMemory.h"
 
+#include "EngineXdk.h"
 #include "UnConfig.h"
 #include "UnMemory.h"
 #include "UnRHI.h"
@@ -131,10 +132,11 @@ FBestFitAllocator::FMemoryChunk* FBestFitAllocator::DeleteChunk(FMemoryChunk* ch
 }
 
 static FBestFitAllocator GTexturePool; // 82bfac20
+static UBOOL GIsPoolInDeviceMemory;
 
 INT GetAvailableTextureMemory() { return GTexturePool.GetAvailableSize(); }
 
-BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source)
+BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout)
 {
     constexpr INT PageSize = 0x1000;
     if (!GTexturePool.IsInitialized()) {
@@ -142,14 +144,21 @@ BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source)
         if (GConfig)
             GConfig->GetInt(TEXT("TextureStreaming"), TEXT("PoolSize"), poolSize, GEngineIni);
         poolSize *= 0x100000;
-        // on the console the page before the pool stands in for textures that do not fit
-        BYTE* const memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(poolSize + PageSize, 1));
-        GTexturePool.Initialize(memory + PageSize, poolSize, PageSize);
+        if (BYTE* const memory = Xdk::GetTexturePool(poolSize)) {
+            GIsPoolInDeviceMemory = 1;
+            GTexturePool.Initialize(memory, poolSize, PageSize);
+        } else {
+            // on the console the page before the pool stands in for textures that do not fit
+            BYTE* const own = static_cast<BYTE*>(GMalloc->PhysicalAlloc(poolSize + PageSize, 1));
+            GTexturePool.Initialize(own + PageSize, poolSize, PageSize);
+        }
     }
-    source = TM_Pool;
-    if (void* const memory = GTexturePool.Allocate(size))
-        return static_cast<BYTE*>(memory);
-    GIsTexturePoolFull = 1;
+    if (bHasDeviceLayout || !GIsPoolInDeviceMemory) {
+        source = TM_Pool;
+        if (void* const memory = GTexturePool.Allocate(size))
+            return static_cast<BYTE*>(memory);
+        GIsTexturePoolFull = 1;
+    }
     source = TM_Own;
     return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
 }
@@ -157,6 +166,7 @@ BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source)
 struct FPendingTextureMemory {
     BYTE* Memory;          // 0x04
     ETextureMemory Source; // 0x08, two bits
+    QWORD DevicePlace;     // the device reads it until it is past this place
 };
 static TArray<FPendingTextureMemory> GPendingTextureMemory[2]; // 82c0daac
 static INT GPendingTextureMemoryIndex;                         // 82bfaa54, the list of this frame
@@ -164,7 +174,7 @@ static INT GPendingTextureMemoryIndex;                         // 82bfaa54, the 
 void ReleaseTextureMemory(BYTE* memory, ETextureMemory source)
 {
     if (memory)
-        GPendingTextureMemory[GPendingTextureMemoryIndex].AddItem({memory, source});
+        GPendingTextureMemory[GPendingTextureMemoryIndex].AddItem({memory, source, Xdk::GetDevicePlace()});
 }
 
 // the textures of a block that was given back, and the block (0x10 bytes)
@@ -222,11 +232,15 @@ static void ReleasePendingSharedMemory()
         GPendingSharedMemory.Empty();
 }
 
-// 825888d0: what was given back in the frame before this one. a port whose device runs on its own waits for it here.
+// 825888d0: what was given back in the frame before this one. what the device has not passed yet waits another frame.
 void ReleasePendingResources()
 {
     TArray<FPendingTextureMemory>& pending = GPendingTextureMemory[1 - GPendingTextureMemoryIndex];
     for (INT i = 0; i < pending.Num(); i++) {
+        if (!Xdk::IsDevicePast(pending(i).DevicePlace)) {
+            GPendingTextureMemory[GPendingTextureMemoryIndex].AddItem(pending(i));
+            continue;
+        }
         if (pending(i).Source == TM_Pool)
             GTexturePool.Free(pending(i).Memory);
         else if (pending(i).Source == TM_Own)

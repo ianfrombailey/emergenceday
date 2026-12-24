@@ -176,12 +176,14 @@ FBufferRHIRef RHICreateIndexBuffer(DWORD stride, DWORD size, void* externalData)
 // 825912b8: always from the start, the offset is not used
 void* RHILockVertexBuffer(FRHIBuffer* buffer, DWORD, DWORD)
 {
+    Xdk::PrepareBufferWrite(*buffer);
     buffer->Generation++;
     return buffer->Data;
 }
 // 8259cbd8: no size means all of it, from the start
 void* RHILockIndexBuffer(FRHIBuffer* buffer, DWORD offset, DWORD size)
 {
+    Xdk::PrepareBufferWrite(*buffer);
     buffer->Generation++;
     return buffer->Data + (size ? offset : 0);
 }

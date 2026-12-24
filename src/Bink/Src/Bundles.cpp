@@ -112,8 +112,10 @@ void BinkReadTree(BINKBITS* bits, BINKTREE* tree)
     }
 }
 
-void BinkReadBlockTypes(BINKBUNDLE* bundle, BINKBITS* bits)
+void BinkReadBlockTypes(BINKBUNDLE* bundle, BINKBITS* from)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     static constexpr u8 kRunLengths[4] = {4, 8, 12, 32};
     u32 count = ReadCount(*bundle, *bits);
     if (count == 0)
@@ -141,8 +143,10 @@ void BinkReadBlockTypes(BINKBUNDLE* bundle, BINKBITS* bits)
     }
 }
 
-void BinkReadSignedColors(BINKBUNDLE* bundle, BINKBITS* bits, BINKCOLORTREES* trees)
+void BinkReadSignedColors(BINKBUNDLE* bundle, BINKBITS* from, BINKCOLORTREES* trees)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     const auto convert = [](u8 value)
     {
         const int magnitude = value & 0x7f;
@@ -151,13 +155,17 @@ void BinkReadSignedColors(BINKBUNDLE* bundle, BINKBITS* bits, BINKCOLORTREES* tr
     ReadColorRow(*bundle, *bits, *trees, convert);
 }
 
-void BinkReadColors(BINKBUNDLE* bundle, BINKBITS* bits, BINKCOLORTREES* trees)
+void BinkReadColors(BINKBUNDLE* bundle, BINKBITS* from, BINKCOLORTREES* trees)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     ReadColorRow(*bundle, *bits, *trees, [](u8 value) { return value; });
 }
 
-void BinkReadRuns(BINKBUNDLE* bundle, BINKBITS* bits)
+void BinkReadRuns(BINKBUNDLE* bundle, BINKBITS* from)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     const u32 count = ReadCount(*bundle, *bits);
     if (count == 0)
         return;
@@ -171,8 +179,10 @@ void BinkReadRuns(BINKBUNDLE* bundle, BINKBITS* bits)
         dest[i] = ReadSymbol(*bits, bundle->Tree);
 }
 
-void BinkReadPatterns(BINKBUNDLE* bundle, BINKBITS* bits)
+void BinkReadPatterns(BINKBUNDLE* bundle, BINKBITS* from)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     const u32 count = ReadCount(*bundle, *bits);
     for (u32 i = 0; i < count; ++i)
     {
@@ -181,8 +191,10 @@ void BinkReadPatterns(BINKBUNDLE* bundle, BINKBITS* bits)
     }
 }
 
-void BinkReadMotion(BINKBUNDLE* bundle, BINKBITS* bits)
+void BinkReadMotion(BINKBUNDLE* bundle, BINKBITS* from)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     const u32 count = ReadCount(*bundle, *bits);
     if (count == 0)
         return;
@@ -197,8 +209,10 @@ void BinkReadMotion(BINKBUNDLE* bundle, BINKBITS* bits)
         dest[i] = static_cast<u8>(sign(ReadSymbol(*bits, bundle->Tree)));
 }
 
-void BinkReadDcs(BINKBUNDLE* bundle, BINKBITS* bits)
+void BinkReadDcs(BINKBUNDLE* bundle, BINKBITS* from)
 {
+    BINKLOCALBITS held(from);
+    BINKBITS* const bits = &held.Local;
     const u32 count = ReadCount(*bundle, *bits, sizeof(s16));
     if (count == 0)
         return;

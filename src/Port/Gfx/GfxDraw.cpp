@@ -229,6 +229,12 @@ bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
     state.PixelConstants = context.PixelShaderConstants[0];
     state.BoolConstants = noBools;
     SetRenderState(context, state.State);
+#if defined(__vita__)
+    static_assert(sizeof(uint64_t) == sizeof(QWORD));
+    state.VertexChanged = reinterpret_cast<uint64_t*>(context.ChangedVertexConstants);
+    state.PixelChanged = reinterpret_cast<uint64_t*>(context.ChangedPixelConstants);
+    state.TexturesSet = state.SamplersSet = ~0u;
+#endif
     return true;
 }
 
@@ -399,6 +405,29 @@ void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel)
         gfx::CompileAhead(shared->Shader, std::binary_search(std::begin(FirstShaderKeys), std::end(FirstShaderKeys), key));
 }
 void ReleaseBuffer(FRHIBuffer& buffer) { gfx::ForgetBuffer(buffer.Id); }
+void PrepareBufferWrite([[maybe_unused]] FRHIBuffer& buffer)
+{
+#if defined(__vita__)
+    // the gpu reads the buffers where they are
+    if (gfx::GWaits.ForBuffer)
+        gfx::GWaits.ForBuffer(buffer.Id);
+#endif
+}
+void BeginLevelLoad([[maybe_unused]] const TCHAR* map)
+{
+#if defined(__vita__)
+    std::string name;
+    for (; *map; map++)
+        name += static_cast<char>(*map);
+    gfx::WarmLevel(name.c_str());
+#endif
+}
+void EndLevelLoad()
+{
+#if defined(__vita__)
+    gfx::LevelShown();
+#endif
+}
 
 // 8222da48
 void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count)

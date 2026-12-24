@@ -243,6 +243,9 @@ void FEngineLoop::Tick()
         GCurrentTime += BenchmarkDeltaTime;
         deltaTime = BenchmarkDeltaTime;
     }
+#if defined(__vita__)
+    port::BeginTick(!GWorld || GWorld->IsPaused());
+#endif
     GEngine->Tick(deltaTime);
     FrameCounter++;
 

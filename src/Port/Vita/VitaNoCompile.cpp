@@ -1,4 +1,4 @@
-// the shader compiler is shut on the console: it crashes there (hardware tests 9 and 10), and every shader is made beforehand and shipped.
+// the shader compiler is shut on the console: it crashes there, and every shader is made beforehand and shipped.
 // the emulator's setup opens it (EDAY_COMPILE in dev.txt) to make what the package ships.
 #include <vitashark.h>
 

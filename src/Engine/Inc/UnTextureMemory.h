@@ -53,6 +53,7 @@ extern UBOOL GIsTexturePoolFull; // 82bfa0d8, a texture did not fit once
 enum ETextureMemory { TM_Pool, TM_Own, TM_Shared };
 
 // the pool has the size the settings ask for. a texture that does not fit gets memory of its own.
-BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source); // 82587f30
+// a pool in the device's own memory only takes textures in the device's layout, the processor reads there slowly.
+BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout); // 82587f30
 // the device may still read it: the memory is free after the next frame
 void ReleaseTextureMemory(BYTE* memory, ETextureMemory source);  // 8257b560

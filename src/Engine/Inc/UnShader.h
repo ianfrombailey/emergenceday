@@ -188,6 +188,15 @@ struct FCommandContextRHI {
     QWORD DirtyVertexConstants = 0; // 0x00, one bit for four registers, the first at the top
     QWORD DirtyPixelConstants = 0;  // 0x08
     DWORD DirtyStreams = 0;         // 0x10, one bit for each stream
+    // a bit for each register written since the device layer took them, for a port that sends only those
+    using FChangedRegisters = QWORD[4];
+    mutable FChangedRegisters ChangedVertexConstants = {~0ull, ~0ull, ~0ull, ~0ull};
+    mutable FChangedRegisters ChangedPixelConstants = {~0ull, ~0ull, ~0ull, ~0ull};
+    static void MarkChanged(FChangedRegisters& changed, INT first, INT count)
+    {
+        for (INT i = first; i < first + count; i++)
+            changed[i / 64] |= 1ull << i % 64;
+    }
     FLOAT VertexShaderConstants[NumShaderConstants][4]{}; // 0x700
     FLOAT PixelShaderConstants[NumShaderConstants][4]{};  // 0x1700
     FStream Streams[NumStreams];

@@ -88,7 +88,7 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
     constexpr DWORD formatTiled = 0x100, formatEndian = 0xc0;
     if (flags & TexCreate_Linear)
         DeviceFormat &= ~(formatTiled | formatEndian);
-    const DWORD size = GetFaceSize(*this) * numFaces;
+    DWORD size = GetFaceSize(*this) * numFaces;
     if (shared) {
         SharedMemory = shared;
         shared->Textures.AddItem(this);
@@ -101,7 +101,11 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
         MemorySource = TM_Own;
         return;
     }
-    Memory = AllocateTextureMemory(size, MemorySource);
+    if (const DWORD deviceSize = Xdk::GetDeviceTextureSize(*this, numFaces)) {
+        bHasDeviceLayout = 1;
+        size = deviceSize;
+    }
+    Memory = AllocateTextureMemory(size, MemorySource, bHasDeviceLayout);
     std::memset(Memory, 0, size);
 }
 
@@ -109,6 +113,8 @@ FRHITexture::~FRHITexture()
 {
     Xdk::ReleaseTexture(*this);
     ReleaseTextureMemory(Memory, MemorySource);
+    for (BYTE* written : WrittenMips)
+        GMalloc->Free(written);
 }
 FRHISurface::~FRHISurface() { Xdk::ReleaseSurface(*this); }
 
@@ -176,10 +182,25 @@ FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, 
     texture->Create(size, size, format, numMips, flags, 6);
     return texture;
 }
+// a mip of a texture in the device's layout is written into memory of its own, in the console's tiles
+static BYTE* BeginWrittenMip(FRHITexture& texture, DWORD mip, DWORD& stride)
+{
+    const FMipLayout layout = GetMipLayout(texture, std::min(mip, GetTailMip(texture)));
+    BYTE*& written = texture.WrittenMips[mip];
+    if (!written) {
+        written = static_cast<BYTE*>(GMalloc->Malloc(layout.Size, 16));
+        std::memset(written, 0, layout.Size);
+    }
+    stride = layout.Stride;
+    const FRHITexture::FMip place = texture.GetMipTiles(0, mip);
+    return mip <= GetTailMip(texture) ? written : written + place.BlockY * stride + place.BlockX * GPixelFormats[texture.Format].BlockBytes;
+}
 // the tail is locked as one, from the start of its tile
 static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride)
 {
     texture.bIsLockedToRead = !write;
+    if (texture.bHasDeviceLayout)
+        return BeginWrittenMip(texture, mip, stride);
     if (texture.Flags & TexCreate_ResolveTargetable) {
         if (!texture.Memory)
             texture.Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(GetFaceSize(texture), 1));
@@ -202,18 +223,23 @@ void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UB
     return LockMip(*texture, face, mip, write, stride);
 }
 // the streaming writes without a lock and calls this at its end
-static void UnlockMip(FRHITexture& texture)
+static void UnlockMip(FRHITexture& texture, DWORD mip)
 {
+    if (BYTE*& written = texture.WrittenMips[mip]) {
+        Xdk::WriteDeviceMip(texture, mip, written, mip == GetTailMip(texture));
+        GMalloc->Free(written);
+        written = nullptr;
+    }
     if (!texture.bIsLockedToRead)
         texture.Generation++;
     texture.bIsLockedToRead = 0;
 }
-void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD) { UnlockMip(*texture); }
-void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD, DWORD) { UnlockMip(*texture); }
+void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD mip) { UnlockMip(*texture, mip); }
+void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD, DWORD mip) { UnlockMip(*texture, mip); }
 void* RHIGetTexture2DMipAddress(FRHITexture2D* texture, DWORD mip)
 {
     DWORD stride;
-    return texture->GetMip(0, mip, stride);
+    return texture->bHasDeviceLayout ? BeginWrittenMip(*texture, mip, stride) : texture->GetMip(0, mip, stride);
 }
 
 static DWORD GetDeviceAddress(ESamplerAddressMode mode) { return mode == AM_Clamp ? 2 : mode == AM_Mirror; }

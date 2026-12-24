@@ -224,6 +224,19 @@ public:
 // 0x18 bytes on the console, with the memory of the planes in the table of bink
 struct FMovieFrameTextures {
     FTexture2DRHIRef Y, CR, CB;
+    QWORD Uses[3] = {}; // the last time each was shown
+
+    void Show()
+    {
+        INT i = 0;
+        for (FRHITexture2D* const plane : {Y.Reference, CR.Reference, CB.Reference})
+            Uses[i++] = plane ? Xdk::ShowMoviePlane(*plane) : 0;
+    }
+    void Wait() const
+    {
+        for (const QWORD use : Uses)
+            Xdk::WaitForMoviePlane(use);
+    }
 };
 
 struct FMovieVertex {
@@ -358,6 +371,7 @@ void FFullScreenMovieBink::ReleaseTextures()
 {
     bHasTextures = 0;
     for (INT i = 0; i < FrameBuffers.TotalFrames; i++) {
+        Textures[i].Wait();
         Textures[i] = FMovieFrameTextures();
         FrameBuffers.Frames[i] = BINKFRAMEPLANESET{};
     }
@@ -580,7 +594,11 @@ UBOOL FFullScreenMovieBink::DrawNextFrame()
         return 0;
     if (!BinkWait(Bink)) {
         const auto decode = [this] {
+            // the frame goes into the planes that were not shown last
+            const s32 started = BinkStartFrame(Bink);
+            Textures[started >= 0 ? started : (FrameBuffers.FrameNum + 1) % FrameBuffers.TotalFrames].Wait();
             BinkDoFrame(Bink);
+            Textures[FrameBuffers.FrameNum].Show();
             if (Bink->ReadError)
                 ShowDirtyDisc();
         };
@@ -685,6 +703,7 @@ void RHISetMovieShaders(FCommandContextRHI* context, const FRHITexture2D* y, con
     RHISetVertexShaderConstants(context, 0, halfPixel, 1);
     std::memcpy(context->PixelShaderConstants, colorConversion, sizeof(colorConversion));
     context->DirtyPixelConstants |= 0x8000000000000000ull; // the first four registers
+    FCommandContextRHI::MarkChanged(context->ChangedPixelConstants, 0, 4);
     RHISetRasterizerState(context, TStaticRasterizerState<>::GetRHI());
     RHISetDepthState(context, TStaticDepthState<0, CF_Always>::GetRHI());
     RHISetBlendState(context, TStaticBlendState<>::GetRHI());

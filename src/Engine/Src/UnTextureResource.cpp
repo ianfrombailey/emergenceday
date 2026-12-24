@@ -1,6 +1,7 @@
 // what the render thread does with textures.
 #include "UnTextureResource.h"
 #include "EngineEnums.h"
+#include "EngineXdk.h"
 
 #include <algorithm>
 #include <cstring>
@@ -169,7 +170,8 @@ void FTexture2DResource::UpdateMipCount()
     const INT source = std::max(0, resident - requested);
     const INT dest = std::max(0, requested - resident);
     const INT lastSource = Owner->MipTailBaseIdx - Owner->Mips.Num() + resident; // the tail is copied as one
-    for (INT i = 0; i < shared && source + i <= lastSource; i++) {
+    const bool copied = Xdk::CopyDeviceMips(*Texture2DRHI, *IntermediateTextureRHI, source, dest, shared);
+    for (INT i = 0; !copied && i < shared && source + i <= lastSource; i++) {
         DWORD stride;
         const void* from = RHILockTexture2D(Texture2DRHI, source + i, 0, stride);
         void* to = RHILockTexture2D(IntermediateTextureRHI, dest + i, 1, stride);

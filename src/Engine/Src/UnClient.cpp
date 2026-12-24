@@ -38,8 +38,13 @@ void UClient::InitializeIntrinsicPropertyValues()
     InitialButtonRepeatDelay = 0.2f;
     ButtonRepeatDelay = 0.1f;
     StartupFullscreen = 1;
+#if defined(__vita__)
+    StartupResolutionX = 960;
+    StartupResolutionY = 544;
+#else
     StartupResolutionX = 1280; // 82bb6fec
     StartupResolutionY = 720;  // 82bb6ff0
+#endif
 }
 
 static void SetServerAndClient(UCommandlet* commandlet) // 82288698

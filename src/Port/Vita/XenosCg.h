@@ -37,17 +37,12 @@ struct ParsedShader {
     bool ParamGen = false;
     // a pixel shader that exports to memory, which the vita cannot do
     bool MemExport = false;
-    // a vertex shader that takes all its vertex data by a quarter of the vertex number (a sprite's four corners read one
-    // particle) and tells the corners apart by the number. the d3d layer gives each corner its copy of the particle and its
-    // number within the sprite, in the attribute slot CornerSlot.
-    bool Corners = false;
 };
 
 bool ParseShader(const void* container, ParsedShader* out);
 // the slot a semantic takes between a vertex and a pixel shader, and among a vertex shader's attributes
 uint32_t SemanticSlot(uint32_t usage, uint32_t index);
 constexpr uint32_t SemanticSlots = 24;
-constexpr uint32_t CornerSlot = 18; // usage 4 (point size), which no shader of the game's reads
 
 // a value a short pixel shader takes ready made from the vertices: its type and its sum, of the console's interpolators (s<slot>) and of
 // pixel constants lent to the vertex shader (pk[n])
@@ -84,18 +79,14 @@ struct CgVariant {
     // a pixel shader: its colour is then multiplied by u_blendScale and u_blendAdd added (constant blend factors, see
     // ResolveConstantBlend)
     bool BlendConstant = false;
-    // a pixel shader drawn without blending into a target whose alpha is still its clear colour's, 0: it writes that 0, so that the
-    // colour mask can be whole (a partial one makes the gpu shade hidden surfaces too)
-    bool OpaqueAlpha = false;
+    // a vertex shader: u_bias is added to its depth
+    bool DepthBias = false;
     // the bool constants (eight words), which what they turn off is left out for. without them they are uniforms.
     const uint32_t* BoolValues = nullptr;
     // instancing: console constant registers each instance gives instead. a vertex shader reads its own (VertexRegisters) as
     // attributes instV<reg> and passes the pixel shader's (PixelRegisters, attributes instJ<reg>) on in the interpolator slots
     // PixelSlots; a pixel shader reads its own from those slots
     uint32_t VertexInstanced = 0, PixelInstanced = 0;
-    // a sprite's vertex shader (ParsedShader::Corners): the kind of sprite drawn and the turn of its picture, which the game
-    // gives in constants 51 and 100. -1 leaves the shader to handle them all, which the compiler dies on for the lit ones.
-    int SpriteKind = -1, SpriteTurn = 0;
     uint16_t VertexRegisters[12] = {};
     uint16_t PixelRegisters[12] = {};
     uint8_t PixelSlots[12] = {};
@@ -128,6 +119,8 @@ struct CgResult {
 };
 
 CgResult TranslateToCg(const ParsedShader& shader, const CgVariant& variant);
+// a bit for each sampler the shader fetches from
+uint32_t TexturesRead(const ParsedShader& shader);
 // differs for every version of the translator's source: what was kept of another one's results must not be used
 uint64_t TranslatorStamp();
 

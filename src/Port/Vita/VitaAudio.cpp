@@ -1,6 +1,7 @@
 // the vita's sound output: a bgm port, which takes the mixer's rate, fed by its own thread.
 #include "AudioKernels.h"
 #include "PortAudio.h"
+#include "HostVita.h"
 #include "PortCensus.h"
 #include "VitaPort.h"
 
@@ -10,11 +11,6 @@
 #include <psp2/audioout.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/threadmgr.h>
-
-namespace host {
-void NoteThread(const char* name);
-void LogThreadTimes();
-}
 
 namespace {
 

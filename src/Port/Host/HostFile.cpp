@@ -19,6 +19,9 @@
 #include "BinkXdk.h"
 #include "HostObjects.h"
 #include "PortApp.h"
+#if defined(__vita__)
+#include "PortDisc.h"
+#endif
 #include "UnFileManager.h"
 
 namespace host {
@@ -53,8 +56,16 @@ Place Find(std::string path)
     const auto mounted = Drives().find(drive);
     return {"", (mounted != Drives().end() ? mounted->second : std::string(port::StoragePath()) + "/" + drive) + "/" + path};
 }
+#if defined(__vita__)
+bool InImage(const std::string& path) { return path.compare(0, sizeof(port::disc::Root) - 1, port::disc::Root) == 0; }
+std::string WithinImage(const std::string& path) { return path.substr(std::min(path.size(), sizeof(port::disc::Root))); }
+#endif
 bool Exists(const std::string& path)
 {
+#if defined(__vita__)
+    if (port::disc::Place place; InImage(path))
+        return port::disc::Find(WithinImage(path), place);
+#endif
     struct stat info;
     return stat(path.c_str(), &info) == 0;
 }
@@ -96,6 +107,10 @@ namespace {
 
 struct File final : HandleObject {
     int Descriptor = -1;
+#if defined(__vita__)
+    port::disc::Place Image{}; // used while there is no descriptor
+    off_t Position = 0;
+#endif
     ~File() override
     {
         if (Descriptor >= 0)
@@ -105,6 +120,18 @@ struct File final : HandleObject {
 
 void* OpenFile(const std::string& path, int flags)
 {
+#if defined(__vita__)
+    if (InImage(path)) {
+        port::disc::Place place;
+        if (!port::disc::Find(WithinImage(path), place) || place.Folder) {
+            SetLastError(ErrorFileNotFound);
+            return nullptr;
+        }
+        File* const file = new File;
+        file->Image = place;
+        return static_cast<HandleObject*>(file);
+    }
+#endif
     const int descriptor = open(path.c_str(), flags, 0644);
     if (descriptor < 0) {
         SetLastError(ErrorFileNotFound);
@@ -116,8 +143,18 @@ void* OpenFile(const std::string& path, int flags)
 }
 DWORD ReadFrom(void* handle, void* data, DWORD bytes)
 {
-    const File* const file = As<File>(handle);
+    File* const file = As<File>(handle);
     DWORD done = 0;
+#if defined(__vita__)
+    if (file && file->Descriptor < 0) {
+        const off_t left = static_cast<off_t>(file->Image.Size) - file->Position;
+        done = left > 0 ? static_cast<DWORD>(std::min<off_t>(left, bytes)) : 0;
+        if (done && !port::disc::Read(file->Image.Offset + static_cast<uint64_t>(file->Position), data, done))
+            done = 0;
+        file->Position += done;
+        return done;
+    }
+#endif
     while (file && done < bytes) {
         const ssize_t part = read(file->Descriptor, static_cast<char*>(data) + done, bytes - done);
         if (part <= 0)
@@ -128,7 +165,13 @@ DWORD ReadFrom(void* handle, void* data, DWORD bytes)
 }
 off_t SeekTo(void* handle, off_t position, int from)
 {
-    const File* const file = As<File>(handle);
+    File* const file = As<File>(handle);
+#if defined(__vita__)
+    if (file && file->Descriptor < 0) {
+        const off_t start = from == SEEK_SET ? 0 : from == SEEK_CUR ? file->Position : static_cast<off_t>(file->Image.Size);
+        return start + position < 0 ? -1 : file->Position = start + position;
+    }
+#endif
     return file ? lseek(file->Descriptor, position, from) : -1;
 }
 [[noreturn]] void EndOnBadDisc(const char* what)
@@ -196,6 +239,10 @@ INT SystemFiles::SeekEnd(void* file) { return static_cast<INT>(SeekTo(file, 0, S
 INT SystemFiles::Size(void* handle)
 {
     const File* const file = As<File>(handle);
+#if defined(__vita__)
+    if (file && file->Descriptor < 0)
+        return static_cast<INT>(file->Image.Size);
+#endif
     struct stat info;
     return file && fstat(file->Descriptor, &info) == 0 ? static_cast<INT>(info.st_size) : -1;
 }
@@ -255,6 +302,15 @@ void SystemFiles::Find(const TCHAR* wildcard, TArray<FFound>& found)
     const Place place = host::Find(folder);
     std::map<std::string, FFound> names; // sorted, as on the disc, and each only once
     for (const std::string& where : {place.Storage, place.Disc}) {
+#if defined(__vita__)
+        if (InImage(where)) {
+            port::disc::List(WithinImage(where), [&](const char* name, const port::disc::Place& file) {
+                if (Matches(pattern.c_str(), name) && !names.count(name))
+                    names[name] = {FString(std::u16string(name, name + std::strlen(name)).c_str()), file.Size, file.Folder};
+            });
+            continue;
+        }
+#endif
         DIR* const directory = where.empty() ? nullptr : opendir(where.c_str());
         if (!directory)
             continue;

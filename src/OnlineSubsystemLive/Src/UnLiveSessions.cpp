@@ -39,7 +39,7 @@ void SetLiveProperties(DWORD user, const TArray<FSettingsProperty>& properties)
         case SDT_Int64:
         case SDT_Double:
             size = sizeof(QWORD);
-            value = &data.Value2;
+            value = data.Get64Bits();
             break;
         case SDT_String:
             size = data.Value1 + 1;

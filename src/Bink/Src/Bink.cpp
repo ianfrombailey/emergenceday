@@ -1058,6 +1058,28 @@ void DecodeTrack(BINKSND& sound, const u8* data, u32 bytes)
 }
 }  // namespace
 
+s32 BinkStartFrame(HBINK bink)
+{
+    if (!bink || bink->lastdecompframe == bink->FrameNum || !bink->videoon || !bink->FrameBuffers || bink->FrameNum == 0 || bink->ReadError)
+        return -1;
+    // the picture's bits behind the sound tracks' (as BinkDoFrame walks them)
+    const u8* frame = static_cast<const u8*>(bink->compframe);
+    const u8* data = frame;
+    for (s32 track = 0; track < bink->NumTracks; ++track)
+    {
+        u32 size;
+        std::memcpy(&size, data, sizeof(size));
+        data += sizeof(size) + size;
+    }
+    const u32 index = bink->FrameNum - 1;
+    const u32 bytes = (bink->frameoffsets[index + 1] & ~1u) - (bink->frameoffsets[index] & ~1u);
+    const u32 used = static_cast<u32>(data - frame);
+    if (used >= bytes)
+        return -1;
+    return BinkPipeStart(bink, bink->FrameBuffers, bink->FrameNum, bink->Frames, data, bytes - used, bink->frameoffsets[index] & 1, bink->OpenFlags, bink->BinkType, bink->MaskPitch,
+                         bink->MaskLength, bink->LargestFrameSize);
+}
+
 s32 BinkDoFrame(HBINK bink)
 {
     if (!bink || bink->lastdecompframe == bink->FrameNum)
@@ -1157,7 +1179,14 @@ s32 BinkDoFrame(HBINK bink)
                 BinkThreadYield();
             }
         }
-        bink->decompresult = BinkDecompressPlanes(bink->FrameBuffers, bink->MaskPlane, bink->MaskPitch, data, bink->frameoffsets[bink->FrameNum - 1] & 1, bink->bundles, bink->OpenFlags, bink->BinkType);
+        // a frame BinkStartFrame started is built by the pipeline's threads
+        if (BinkPipeFinish(bink, bink->FrameBuffers, bink->FrameNum, bink->Frames))
+            bink->decompresult = 0;
+        else
+        {
+            BinkPipeDrain(bink);
+            bink->decompresult = BinkDecompressPlanes(bink->FrameBuffers, bink->MaskPlane, bink->MaskPitch, data, bink->frameoffsets[bink->FrameNum - 1] & 1, bink->bundles, bink->OpenFlags, bink->BinkType);
+        }
     }
     if (bink->playingtracks)
         UpdateSounds(bink);
@@ -1303,6 +1332,7 @@ void BinkClose(HBINK bink)
 {
     if (!bink)
         return;
+    BinkPipeClose(bink);
     BinkPause(bink, 1);
     BINKIO& io = bink->bio;
     BINKTHREAD* ioThread = (bink->OpenFlags & BINKNOTHREADEDIO) || bink->preloadptr ? nullptr : gIoThread;

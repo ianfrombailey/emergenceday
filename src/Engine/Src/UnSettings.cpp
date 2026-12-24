@@ -41,20 +41,17 @@ void FSettingsData::SetData(INT value)
     Type = SDT_Int32;
 }
 
-// 64 bits go into the pointer's place, on the console they took both values
 void FSettingsData::SetData(QWORD value)
 {
-    static_assert(sizeof(Value2) == sizeof(value));
     Empty();
-    memcpy(&Value2, &value, sizeof(value));
+    memcpy(Get64Bits(), &value, sizeof(value));
     Type = SDT_Int64;
 }
 
 void FSettingsData::SetData(DOUBLE value)
 {
-    static_assert(sizeof(Value2) == sizeof(value));
     Empty();
-    memcpy(&Value2, &value, sizeof(value));
+    memcpy(Get64Bits(), &value, sizeof(value));
     Type = SDT_Double;
 }
 
@@ -101,7 +98,7 @@ DOUBLE FSettingsData::GetDouble() const
 {
     DOUBLE value = 0.0;
     if (Type == SDT_Double)
-        memcpy(&value, &Value2, sizeof(value));
+        memcpy(&value, Get64Bits(), sizeof(value));
     return value;
 }
 

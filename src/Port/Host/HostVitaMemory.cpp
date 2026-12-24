@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 
 #include "HostCensus.h"
@@ -206,6 +207,26 @@ void GameBlock(void** base, size_t* size)
 {
     *base = PageRange().Start;
     *size = PageRange().Bytes;
+}
+void TextureBlock(void** base, size_t* size)
+{
+    struct FBlock {
+        void* Base = nullptr;
+        size_t Bytes = 0;
+        FBlock()
+        {
+            const char* const megabytes = std::getenv("EDAY_TEXTURE_MB");
+            Bytes = static_cast<size_t>(megabytes ? std::atoi(megabytes) : 72) * Megabyte;
+            const SceUID block = Bytes ? sceKernelAllocMemBlock("texture pool", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, Bytes, nullptr) : -1;
+            if (block < 0 || sceKernelGetMemBlockBase(block, &Base) < 0) {
+                Base = nullptr;
+                Bytes = 0;
+            }
+        }
+    };
+    static const FBlock block;
+    *base = block.Base;
+    *size = block.Bytes;
 }
 void ReportMemory(const char* when) { PageRange().Report(when); }
 

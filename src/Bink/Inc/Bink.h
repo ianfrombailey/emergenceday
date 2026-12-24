@@ -356,6 +356,9 @@ void BinkRegisterFrameBuffers(HBINK bink, BINKFRAMEBUFFERS* buffers);
 // 82ae8c30: non zero while the next frame is not due yet
 s32 BinkWait(HBINK bink);
 // 82ae96e8 / 82ae89a0 / 82ae9c90
+// begins the frame BinkDoFrame does next on threads of its own. the result is the frame buffer it goes into, which must not
+// be in use from BinkDoFrame on, or -1 when BinkDoFrame does all of it
+s32 BinkStartFrame(HBINK bink);
 s32 BinkDoFrame(HBINK bink);
 s32 BinkShouldSkip(HBINK bink);
 void BinkNextFrame(HBINK bink);

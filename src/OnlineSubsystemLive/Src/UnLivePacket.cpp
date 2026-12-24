@@ -88,7 +88,7 @@ void CopyToLive(TArray<FLiveProperty>& to, const TArray<FSettingsProperty>& from
         property.Value.Type = value.Type;
         switch (value.Type) {
         case SDT_Int32: property.Value.Int = value.GetInt(); break;
-        case SDT_Int64: memcpy(&property.Value.Int64, &value.Value2, sizeof(QWORD)); break;
+        case SDT_Int64: memcpy(&property.Value.Int64, value.Get64Bits(), sizeof(QWORD)); break;
         case SDT_Double: property.Value.Double = value.GetDouble(); break;
         case SDT_Float: property.Value.Float = value.GetFloat(); break;
         case SDT_String:

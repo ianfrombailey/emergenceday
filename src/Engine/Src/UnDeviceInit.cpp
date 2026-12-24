@@ -24,8 +24,10 @@ static void SetFormat(INT format, DWORD deviceFormat, DWORD blockBytes = 0, UBOO
 // 824a4d48
 void RHIInit(UBOOL isHighDefinition)
 {
+#if !defined(__vita__) // its screen has one size
     GScreenWidth = isHighDefinition ? 1280 : 960;
     GScreenHeight = 720;
+#endif
     GDirect3DDevice = Xdk::CreateDevice();
 
     constexpr DWORD formatBackBuffer = 0x18280186;

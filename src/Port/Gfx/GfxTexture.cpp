@@ -8,6 +8,13 @@
 #include <tuple>
 #include <vector>
 
+#if defined(__vita__)
+#include <psp2/kernel/dmac.h>
+
+#include "HostVita.h"
+#include "PortCensus.h"
+#endif
+
 namespace gfx = port::gfx;
 
 namespace {
@@ -66,7 +73,7 @@ void SwapBytes(BYTE* data, size_t size, DWORD endian)
 
 bool IsResolveTarget(const FRHITexture& texture) { return texture.Flags & TexCreate_ResolveTargetable; }
 
-gfx::Texture CreateDeviceTexture(const FRHITexture& texture)
+gfx::TextureDesc GetTextureDesc(const FRHITexture& texture)
 {
     const FDeviceFormat format(texture.DeviceFormat);
     constexpr DWORD signSigned = 1, signGamma = 3;
@@ -94,8 +101,94 @@ gfx::Texture CreateDeviceTexture(const FRHITexture& texture)
         else if (format.Format == FDeviceFormat::Format_2_10_10_10 || format.Format == FDeviceFormat::Format_2_10_10_10_Float)
             desc.Format = FDeviceFormat::Format_16_16_16_16_Float;
     }
-    return gfx::CreateTexture(desc);
+    return desc;
 }
+gfx::Texture CreateDeviceTexture(const FRHITexture& texture) { return gfx::CreateTexture(GetTextureDesc(texture)); }
+
+#if defined(__vita__)
+struct FMipBlocks {
+    DWORD X, Y;
+};
+FMipBlocks GetMipBlocks(const FRHITexture& texture, DWORD mip)
+{
+    const FPixelFormatInfo& info = GPixelFormats[texture.Format];
+    return {(std::max(1u, texture.SizeX >> mip) + info.BlockSizeX - 1) / info.BlockSizeX,
+            (std::max(1u, texture.SizeY >> mip) + info.BlockSizeY - 1) / info.BlockSizeY};
+}
+// the gpu's layout: the mips follow each other without gaps, each with its blocks in morton order
+DWORD GetGpuMipOffset(const FRHITexture& texture, DWORD mip)
+{
+    DWORD blocks = 0;
+    for (DWORD i = 0; i < mip; i++) {
+        const FMipBlocks size = GetMipBlocks(texture, i);
+        blocks += size.X * size.Y;
+    }
+    return blocks * GPixelFormats[texture.Format].BlockBytes;
+}
+DWORD TakeEvenBits(DWORD value)
+{
+    value &= 0x55555555;
+    value = (value | value >> 1) & 0x33333333;
+    value = (value | value >> 2) & 0x0f0f0f0f;
+    value = (value | value >> 4) & 0x00ff00ff;
+    return (value | value >> 8) & 0xffff;
+}
+// y has the lowest bit. past the shorter side the squares follow each other along the longer one.
+FMipBlocks GetGpuBlock(DWORD index, FMipBlocks size)
+{
+    const DWORD side = std::min(size.X, size.Y), square = index / (side * side), inside = index % (side * side);
+    FMipBlocks place = {TakeEvenBits(inside >> 1), TakeEvenBits(inside)};
+    (size.X > size.Y ? place.X : place.Y) += square * side;
+    return place;
+}
+void WriteGpuMip(FRHITexture& texture, DWORD mip, const BYTE* tiles)
+{
+    constexpr DWORD TileSide = 32, TileBlocks = TileSide * TileSide, MaxBlockBytes = 16;
+    alignas(16) static thread_local BYTE blocks[TileBlocks * MaxBlockBytes];
+    const DWORD blockBytes = GPixelFormats[texture.Format].BlockBytes, blockShift = static_cast<DWORD>(__builtin_ctz(blockBytes));
+    const FDeviceFormat format(texture.DeviceFormat);
+    const FRHITexture::FMip place = texture.GetMipTiles(0, mip);
+    const FMipBlocks size = GetMipBlocks(texture, mip);
+    BYTE* to = texture.Memory + GetGpuMipOffset(texture, mip);
+    const DWORD count = size.X * size.Y;
+    // the order inside a whole tile is the same everywhere. (blocks of one or two bytes spread over more than a tile)
+    const bool wholeTiles = blockBytes >= 4 && std::min(size.X, size.Y) >= TileSide;
+    static thread_local DWORD tileOffsets[TileBlocks], tileOffsetsShift = ~0u;
+    if (wholeTiles && tileOffsetsShift != blockShift) {
+        for (DWORD i = 0; i < TileBlocks; i++) {
+            const FMipBlocks block = GetGpuBlock(i, {TileSide, TileSide});
+            tileOffsets[i] = GetTiledOffset(block.X, block.Y, TileSide, blockShift);
+        }
+        tileOffsetsShift = blockShift;
+    }
+    const auto gather = [&]<DWORD Bytes>(DWORD first, DWORD number) {
+        if (wholeTiles) {
+            const FMipBlocks corner = GetGpuBlock(first, size);
+            const BYTE* const tile = tiles + (corner.X / TileSide + corner.Y / TileSide * (place.Pitch / TileSide)) * static_cast<size_t>(TileBlocks * Bytes);
+            for (DWORD i = 0; i < number; i++)
+                std::memcpy(blocks + i * Bytes, tile + tileOffsets[i], Bytes);
+            return;
+        }
+        for (DWORD i = 0; i < number; i++) {
+            const FMipBlocks block = GetGpuBlock(first + i, size);
+            std::memcpy(blocks + i * Bytes, tiles + GetTiledOffset(place.BlockX + block.X, place.BlockY + block.Y, place.Pitch, blockShift), Bytes);
+        }
+    };
+    for (DWORD first = 0; first < count; first += TileBlocks) {
+        const DWORD number = std::min(TileBlocks, count - first);
+        switch (blockBytes) {
+        case 1: gather.template operator()<1>(first, number); break;
+        case 2: gather.template operator()<2>(first, number); break;
+        case 4: gather.template operator()<4>(first, number); break;
+        case 8: gather.template operator()<8>(first, number); break;
+        default: gather.template operator()<16>(first, number); break;
+        }
+        SwapBytes(blocks, static_cast<size_t>(number) * blockBytes, format.Endian);
+        std::memcpy(to, blocks, static_cast<size_t>(number) * blockBytes);
+        to += static_cast<size_t>(number) * blockBytes;
+    }
+}
+#endif
 
 // what a processor wrote to a resolve target: rows, with blue first in 8 bit pixels
 void SwapRedAndBlue(BYTE* pixels, size_t count)
@@ -168,9 +261,18 @@ DWORD GetHostFormat(const FRHISurface& surface)
     // the raw view of the scene colour is the same memory with another name for its pixels
     return format == FDeviceFormat::Format_2_10_10_10 ? DWORD(FDeviceFormat::Format_2_10_10_10_Float_Edram) : format;
 }
+DWORD GetMultiSampleType([[maybe_unused]] const FRHISurface& surface)
+{
+#if defined(__vita__)
+    // every target has one sample, so the depth with more is the scene's depth itself and needs no copy
+    return 0;
+#else
+    return surface.MultiSampleType;
+#endif
+}
 FSurfaceKey GetKey(const FRHISurface& surface)
 {
-    return {surface.Parameters.Base, surface.SizeX, surface.SizeY, GetHostFormat(surface), surface.MultiSampleType};
+    return {surface.Parameters.Base, surface.SizeX, surface.SizeY, GetHostFormat(surface), GetMultiSampleType(surface)};
 }
 
 }
@@ -188,7 +290,7 @@ gfx::Texture GetDeviceTexture(FRHISurface* surface)
         desc.Height = surface->SizeY;
         desc.Depth = desc.Levels = 1;
         desc.Format = GetHostFormat(*surface);
-        desc.Samples = 1u << surface->MultiSampleType;
+        desc.Samples = 1u << GetMultiSampleType(*surface);
         for (uint8_t channel = 0; channel < 4; channel++)
             desc.Swizzle[channel] = channel;
         desc.DepthStencil = IsDeviceDepthFormat(surface->DeviceFormat);
@@ -205,6 +307,14 @@ gfx::Texture GetDeviceTexture(const FRHITexture* texture)
         return nullptr;
     if (!texture->DeviceTexture)
         texture->DeviceTexture = CreateDeviceTexture(*texture);
+#if defined(__vita__)
+    if (texture->bHasDeviceLayout) {
+        if (!texture->DeviceGeneration)
+            gfx::PlaceTexture(texture->DeviceTexture, texture->Memory);
+        texture->DeviceGeneration = texture->Generation;
+        return texture->DeviceTexture;
+    }
+#endif
     if (texture->DeviceGeneration != texture->Generation) {
         texture->DeviceGeneration = texture->Generation;
         if (texture->Memory)
@@ -214,6 +324,55 @@ gfx::Texture GetDeviceTexture(const FRHITexture* texture)
 }
 
 namespace Xdk {
+
+#if defined(__vita__)
+DWORD GetDeviceTextureSize(const FRHITexture& texture, DWORD numFaces)
+{
+    const auto isPower = [](DWORD value) { return value && !(value & (value - 1)); };
+    constexpr DWORD leastSide = 8;
+    if (numFaces != 1 || texture.Flags & (TexCreate_ResolveTargetable | TexCreate_Linear) || !FDeviceFormat(texture.DeviceFormat).bTiled ||
+        !isPower(texture.SizeX) || !isPower(texture.SizeY) || std::min(texture.SizeX, texture.SizeY) < leastSide || texture.NumMips > FRHITexture::MaxMips ||
+        !gfx::ReadsPlaced(GetTextureDesc(texture)))
+        return 0;
+    return GetGpuMipOffset(texture, texture.NumMips);
+}
+void WriteDeviceMip(FRHITexture& texture, DWORD mip, const BYTE* tiles, bool bWholeTail)
+{
+    CENSUS_SCOPE("gfx/texture", "mips turned to the gpu's layout");
+    for (DWORD i = mip; i < (bWholeTail ? texture.NumMips : mip + 1); i++)
+        WriteGpuMip(texture, i, tiles);
+}
+bool CopyDeviceMips(const FRHITexture& from, FRHITexture& to, DWORD fromMip, DWORD toMip, DWORD count)
+{
+    if (!from.bHasDeviceLayout || !to.bHasDeviceLayout)
+        return false;
+    const DWORD start = GetGpuMipOffset(from, fromMip), bytes = GetGpuMipOffset(from, fromMip + count) - start;
+    // (the processor reads video memory slowly)
+    sceDmacMemcpy(to.Memory + GetGpuMipOffset(to, toMip), from.Memory + start, bytes);
+    return true;
+}
+BYTE* GetTexturePool(INT& size)
+{
+    void* memory;
+    size_t bytes;
+    host::TextureBlock(&memory, &bytes);
+    if (memory)
+        size = static_cast<INT>(bytes);
+    return static_cast<BYTE*>(memory);
+}
+QWORD GetDevicePlace() { return gfx::GetPlace(); }
+bool IsDevicePast(QWORD place) { return gfx::IsGpuPast(place); }
+void FinishDevice() { gfx::FinishGpu(); }
+#else
+// the backend copies what it is given, so nothing here is the device's to keep
+DWORD GetDeviceTextureSize(const FRHITexture&, DWORD) { return 0; }
+void WriteDeviceMip(FRHITexture&, DWORD, const BYTE*, bool) {}
+bool CopyDeviceMips(const FRHITexture&, FRHITexture&, DWORD, DWORD, DWORD) { return false; }
+BYTE* GetTexturePool(INT&) { return nullptr; }
+QWORD GetDevicePlace() { return 0; }
+bool IsDevicePast(QWORD) { return true; }
+void FinishDevice() {}
+#endif
 
 void ReleaseTexture(FRHITexture& texture)
 {
@@ -231,6 +390,28 @@ void ReleaseSurface(FRHISurface& surface)
         SurfaceTextures.erase(shared);
     }
     surface.DeviceTexture = nullptr;
+}
+QWORD ShowMoviePlane(FRHITexture& plane)
+{
+#if defined(__vita__)
+    // read where it lies, a copy of each plane takes too long
+    if (!plane.DeviceTexture)
+        plane.DeviceTexture = CreateDeviceTexture(plane);
+    plane.DeviceGeneration = ++plane.Generation;
+    const QWORD use = gfx::UploadTextureBorrowed(plane.DeviceTexture, 0, 0, plane.Memory, GetRowStride(plane), plane.SizeX, plane.SizeY);
+    gfx::MovieFrame();
+    return use;
+#else
+    plane.Generation++;
+    return 0;
+#endif
+}
+void WaitForMoviePlane([[maybe_unused]] QWORD use)
+{
+#if defined(__vita__)
+    if (use)
+        gfx::UploadTaken(use);
+#endif
 }
 void WriteDepth(FRHISurface* surface, const FRHITexture* depth, FLOAT offset)
 {

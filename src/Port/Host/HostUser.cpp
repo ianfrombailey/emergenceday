@@ -3,7 +3,11 @@
 #include <dirent.h>
 #include <ftw.h>
 #include <sys/stat.h>
+#if defined(__vita__)
+#include <psp2/io/devctl.h>
+#else
 #include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -433,10 +437,20 @@ void WriteContentFile(const char* path, const void* data, DWORD size) { WriteWho
 DWORD XContentGetDeviceState(DWORD device, void*) { return device == StorageDevice ? LIVE_Ok : ErrorPathNotFound; }
 DWORD XContentGetDeviceData(DWORD deviceId, FContentDeviceData& data)
 {
+    if (deviceId != StorageDevice)
+        return ErrorPathNotFound;
+#if defined(__vita__)
+    constexpr unsigned getSpace = 0x3001;
+    SceIoDevInfo info{};
+    if (sceIoDevctl("ux0:", getSpace, nullptr, 0, &info, sizeof(info)) < 0)
+        return ErrorPathNotFound;
+    data = {deviceId, 1, static_cast<QWORD>(info.max_size), static_cast<QWORD>(info.free_size), {}};
+#else
     struct statvfs info;
-    if (deviceId != StorageDevice || statvfs(port::StoragePath(), &info))
+    if (statvfs(port::StoragePath(), &info))
         return ErrorPathNotFound;
     data = {deviceId, 1, static_cast<QWORD>(info.f_blocks) * info.f_frsize, static_cast<QWORD>(info.f_bavail) * info.f_frsize, {}};
+#endif
     const std::u16string name = TEXT("Hard Drive");
     std::copy(name.begin(), name.end(), data.Name);
     return LIVE_Ok;

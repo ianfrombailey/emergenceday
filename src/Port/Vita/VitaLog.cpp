@@ -1,7 +1,9 @@
 // the vita's log file, ux0:data/emergenceday/log.txt. the previous boot's is kept as log_prev.txt. everything the game
 // prints goes there.
 #include "PortApp.h"
+#include "HostVita.h"
 #include "PortCensus.h"
+#include "PortLock.h"
 #include "VitaPort.h"
 
 #include <malloc.h>
@@ -30,16 +32,12 @@
 #include <reent.h>
 
 
-namespace host {
-void NoteThread(const char* name);
-}
-
 namespace {
 
 const char* const LogPath = "ux0:data/emergenceday/log.txt";
 const char* const PreviousPath = "ux0:data/emergenceday/log_prev.txt";
 constexpr size_t MostPending = 1024 * 1024;
-// the card is written once every few seconds (each write held the card ~180 ms on Conviction's test 20), sooner when much waits
+// the card is written once every few seconds (each write holds it for some 180 ms), sooner when much waits
 constexpr auto WriteEvery = std::chrono::seconds(3);
 constexpr size_t WriteAtBytes = 256 * 1024;
 
@@ -244,6 +242,22 @@ extern "C" int __wrap_pte_osSemaphorePost(SceUID semaphore, int count)
     return __real_pte_osSemaphorePost(semaphore, count);
 }
 
+// every pthread mutex, condition variable and semaphore is kernel semaphores underneath, made here: counted for the memory
+// line (alive ones that only ever grow are objects ending without their destroy call)
+std::atomic<unsigned> GPthreadMade{0}, GPthreadGone{0};
+extern "C" int __real_pte_osSemaphoreCreate(int initial, SceUID* handle);
+extern "C" int __wrap_pte_osSemaphoreCreate(int initial, SceUID* handle)
+{
+    GPthreadMade.fetch_add(1, std::memory_order_relaxed);
+    return __real_pte_osSemaphoreCreate(initial, handle);
+}
+extern "C" int __real_pte_osSemaphoreDelete(SceUID handle);
+extern "C" int __wrap_pte_osSemaphoreDelete(SceUID handle)
+{
+    GPthreadGone.fetch_add(1, std::memory_order_relaxed);
+    return __real_pte_osSemaphoreDelete(handle);
+}
+
 // newlib takes a free FILE (__sfp) without a lock: two threads opening files at once (the game's saves and vitaGL's shader
 // cache) could get the same one
 extern "C" FILE* __real___sfp(struct _reent* reent);
@@ -406,14 +420,6 @@ extern "C" void vgl_port_log(const char* format, ...)
         port::vita::Log("vitaGL: %s", text);
 }
 
-namespace host {
-bool PhysicalPoolUse(int index, size_t* now, size_t* peak);
-bool PhysicalPool(int index, void** base, size_t* size);
-void ReportPhysical(); // (HostVita.cpp)
-unsigned GameHeapUse(bool report);
-size_t ArenaLent();
-}
-
 namespace port::vita {
 
 const char* const Root = "ux0:data/emergenceday";
@@ -449,16 +455,9 @@ void LogMemory(const char* when)
     Log("memory (%s): newlib heap %u KB used of %u KB taken; system free: main %d KB, cdram %d KB, phycont %d KB", when,
         static_cast<unsigned>(heap.uordblks) / 1024, static_cast<unsigned>(heap.arena) / 1024, info.size_user / 1024,
         info.size_cdram / 1024, info.size_phycont / 1024);
-    size_t now, peak;
-    for (int i = 0; host::PhysicalPoolUse(i, &now, &peak); i++)
-        Log("memory (%s): pool %d %u KB in use, peak %u KB", when, i, static_cast<unsigned>(now / 1024),
-            static_cast<unsigned>(peak / 1024));
-    Log("memory (%s): game heap %u KB of it taken, %u KB lent", when, host::GameHeapUse(false), static_cast<unsigned>(host::ArenaLent() / 1024));
-    void* base;
-    size_t size;
-    if (host::PhysicalPool(0, &base, &size))
-        Log("memory (%s): the game block is %u MB", when, unsigned(size >> 20));
-    host::ReportPhysical();
+    host::ReportMemory(when);
+    Log("memory (%s): lock sleepers: %u semaphores made, %u refused, %u sleeps; pthread semaphores alive: %u", when, park::GMade.load(), park::GRefused.load(),
+        park::GSleeps.load(), GPthreadMade.load() - GPthreadGone.load());
 }
 
 }

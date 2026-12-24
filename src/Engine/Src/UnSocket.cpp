@@ -5,9 +5,11 @@
 
 #include <cstdarg>
 #include <cstring>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#if !defined(__vita__)
+#include <sys/ioctl.h>
+#endif
 
 FSocketSubsystem* GSocketSubsystem;
 
@@ -43,7 +45,11 @@ sockaddr_in FSocket::GetAddress() const
 UBOOL FSocket::SetNonBlocking(UBOOL nonBlocking)
 {
     INT value = nonBlocking != 0;
+#if defined(__vita__)
+    return setsockopt(Handle, SOL_SOCKET, SO_NONBLOCK, &value, sizeof(value)) == 0;
+#else
     return ioctl(Handle, FIONBIO, &value) == 0;
+#endif
 }
 UBOOL FSocket::SetOption(INT option, const void* value, INT size) { return setsockopt(Handle, SOL_SOCKET, option, value, size) == 0; }
 // 825a84d8

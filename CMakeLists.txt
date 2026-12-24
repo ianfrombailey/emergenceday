@@ -26,6 +26,12 @@ if(VITA)
     add_compile_options(-g1 -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
 endif()
 
+# dev aid: the census (PortCensus.h)
+option(EDAY_CENSUS "count every use of the machine" OFF)
+if(EDAY_CENSUS)
+    add_compile_definitions(EDAY_CENSUS)
+endif()
+
 add_subdirectory(src/Common)
 add_subdirectory(src/CRuntime)
 add_subdirectory(src/FaceFX)

@@ -59,6 +59,7 @@ void SetPixelShaderValue(FCommandContextRHI* context, FShader* shader, const FSh
     const INT index = parameter.BaseIndex + offset;
     std::copy_n(values, 4, context->PixelShaderConstants[index]);
     context->DirtyPixelConstants |= 0x8000000000000000ull >> (index >> 2);
+    FCommandContextRHI::MarkChanged(context->ChangedPixelConstants, index, 1);
 }
 void SetPixelShaderValue(FCommandContextRHI* context, FShader* shader, const FShaderParameter& parameter, const FMatrix& value)
 {

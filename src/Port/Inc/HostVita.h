@@ -15,6 +15,8 @@ void StartWatch();
 
 // the block all of the game's memory comes from. it is mapped for the gpu whole
 void GameBlock(void** base, size_t* size);
+// video memory for the game's texture pool, taken the first time it is asked for (null without)
+void TextureBlock(void** base, size_t* size);
 void ReportMemory(const char* when);
 // free memory of it for the graphics, null when the game may need it
 void* LendBlock(size_t size);

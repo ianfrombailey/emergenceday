@@ -1,8 +1,9 @@
 // PortGfx.h on the vita: the game's threads write what they draw into a ring, and the gpu thread reads it and gives it to
 // vitaGL (VitaGpu.h). memory the gpu thread reads later (buffers that keep their contents) is named, the rest is copied.
 #include "PortStages.h"
-#include "VitaGpu.h"
+#include "HostVita.h"
 #include "PortLock.h"
+#include "VitaGpu.h"
 #include "VitaPort.h"
 
 #include <psp2/kernel/processmgr.h>
@@ -21,19 +22,11 @@
 extern std::atomic<bool> GWorldShown;  // VitaGfx.cpp: a world is on screen
 extern std::atomic<uint64_t> GMovieFrameAt; // VitaGfx.cpp: when the last movie frame was drawn
 
-namespace host {
-extern void (*GTakeBackVideo)();
-void NoteThread(const char* name);
-void LogThreadTimes();
-}
-
 namespace port::gfx {
 
 int GpuThreadId;
 
 namespace gpu {
-KeptDraw* GKept;
-bool GCoversTarget;
 uint32_t ScenesDone();                    // VitaGxmFilter.cpp
 extern std::atomic<uint32_t> GPresentFence; // VitaGfx.cpp
 bool InPlaceOn();                         // VitaGfx.cpp
@@ -55,7 +48,7 @@ constexpr uint32_t MostState = sizeof(DrawState) + ConstantRegisters * 2 * (16 +
 // a buffer that changed this often is copied with each draw (as the backend's own copies end)
 constexpr uint32_t MostChanges = 8;
 
-enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Copy, Blit, DrawDepth, DrawDistances, Present, MakeTexture, DestroyTexture, Upload, ForgetBuffer, Page, TakeBack, Caller, DrawKept, FreeKept, FreeCopy };
+enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture };
 
 struct Header {
     Op What;
@@ -64,7 +57,7 @@ struct Header {
 };
 
 // the parts of the state that differ from the last draw's, in this order
-enum : uint16_t { PartState = 1, PartTargets = 2, PartTextures = 4, PartSamplers = 8, PartStreams = 16, PartVertex = 32, PartPixel = 64, PartBools = 128, PartCovers = 256 };
+enum : uint16_t { PartState = 1, PartTargets = 2, PartTextures = 4, PartSamplers = 8, PartStreams = 16, PartVertex = 32, PartPixel = 64, PartBools = 128 };
 
 struct DrawCommand {
     Shader Vertex, Pixel;
@@ -78,12 +71,6 @@ struct BufferCommand {
     IndexSource Source;
     int32_t BaseVertex;
 };
-struct KeptCommand {
-    Shader Vertex, Pixel;
-    const VertexLayout* Layout;
-    KeptDraw* Kept;
-    uint32_t More; // indices of the sections after it that go with it (JoinKept)
-};
 struct ClearCommand {
     Texture Target, Depth;
     uint32_t Flags, Stencil;
@@ -92,27 +79,17 @@ struct ClearCommand {
     int32_t Rect[4];
     float Color[4];
 };
-struct CopyCommand {
+struct ResolveCommand {
     Texture From, To;
     bool HasRect;
     int32_t Rect[4];
-    uint32_t Level, Slice;
+    uint32_t Slice;
     int32_t X, Y;
     float Scale;
 };
-struct BlitCommand {
-    Texture From, To;
-    uint32_t FromLevel, FromSlice, ToLevel, ToSlice;
-    bool Linear;
-    float Scale;
-};
-struct DepthCommand {
-    Texture Depth, Distances;
-    float Slope, Offset;
-};
-struct DistancesCommand {
-    Texture Target, Depth;
-    float Slope, Offset, None;
+struct WriteDepthCommand {
+    Texture Depth, From;
+    float Offset;
 };
 struct PresentCommand {
     Texture Front;
@@ -124,10 +101,9 @@ struct UploadCommand {
     const void* Data;
     size_t Owned; // bytes of the heap to free after it
 };
-
-struct PageCommand {
+struct PlaceCommand {
     Texture To;
-    TexturePage Page;
+    const void* Data;
 };
 // the heap block of a draw too large for the ring, freed once the draw before it is read
 struct FreeCopyCommand {
@@ -145,10 +121,18 @@ alignas(64) uint8_t GRing[RingBytes];
 // places in the ring only go up. the gpu thread knows their low words, the writer (under Lock) the whole ones.
 uint64_t GWritten, GPresentEnd;
 std::atomic<uint32_t> GKicked{0}, GDone{0};
+// the presents of the last frames: where each ends in the ring (writer), and the fence of the gpu's work before it (gpu thread)
+constexpr uint32_t KeptPresents = 8;
+uint64_t GPresentPlaces[KeptPresents];
+std::atomic<uint32_t> GPresentFences[KeptPresents];
+uint32_t GPresentsWritten;
+std::atomic<uint32_t> GPresentsRun{0};
+// the gpu itself is done with everything before this place
+uint64_t GGpuDone;
 std::atomic<bool> GAsleep{false}, GWaiting{false};
 std::atomic<uint32_t> GWaitFor{0};
 std::atomic<size_t> GUploads{0};
-// bytes of draws too large for the ring waiting in the heap; past the most the writer waits for the ring as before
+// bytes of draws too large for the ring waiting in the heap; past the most the writer waits for the ring
 std::atomic<size_t> GDrawCopies{0};
 constexpr size_t MostDrawCopies = 1024 * 1024;
 SceUID GWork = -1, GRoom = -1;
@@ -273,49 +257,6 @@ void ReadDraw(Reader& from, uint16_t parts, const Command& draw, ReadState& stat
         std::copy_n(&from.Take<uint32_t>(8), 8, state.Bools);
 }
 
-// what a kept block holds put over the state; what it changed of it
-struct KeptChanges {
-    bool Textures = false, Streams = false, Bools = false;
-};
-KeptChanges PutKept(const KeptDraw& kept, ReadState& state)
-{
-    KeptChanges changed;
-    const Texture* texture = kept.Textures;
-    for (uint32_t mask = kept.TextureMask; mask; mask &= mask - 1, texture++) {
-        Texture& to = state.Draw.Textures[__builtin_ctz(mask)];
-        changed.Textures |= to != *texture;
-        to = *texture;
-    }
-    for (uint32_t mask = kept.StreamMask; mask; mask &= mask - 1) {
-        const uint32_t n = __builtin_ctz(mask);
-        if (std::memcmp(&state.Draw.Streams[n], &kept.Streams[n], sizeof(Stream)) != 0) {
-            std::memcpy(static_cast<void*>(&state.Draw.Streams[n]), &kept.Streams[n], sizeof(Stream));
-            changed.Streams = true;
-        }
-    }
-    gpu::ConstantStamps& stamps = gpu::GConstants[1];
-    bool stamped = false;
-    const float* values = kept.Values;
-    for (uint32_t i = 0; i < kept.RunCount; i++) {
-        const uint32_t start = kept.Runs[i].Start, count = kept.Runs[i].Count;
-        if (std::memcmp(state.Pixel + start * 4, values, count * 16) != 0) {
-            std::memcpy(state.Pixel + start * 4, values, count * 16);
-            if (!stamped) {
-                stamped = true;
-                stamps.Of = state.Pixel;
-                stamps.Last = ++gpu::GConstantStamp;
-            }
-            for (uint32_t block = start / 16; block <= (start + count - 1) / 16; block++)
-                stamps.Blocks[block] = stamps.Last;
-        }
-        values += count * 4;
-    }
-    const uint32_t bools = (state.Bools[4] & ~kept.BoolMask) | kept.BoolBits;
-    changed.Bools = bools != state.Bools[4];
-    state.Bools[4] = bools;
-    return changed;
-}
-
 // a draw from a kept index buffer whose vertices the backend could not keep: its indices widened, its vertices copied
 void DrawWidened(const DrawState& state, const BufferCommand& command)
 {
@@ -361,10 +302,9 @@ void Run(const Header& header, ReadState& state)
     static port::census::Node commands[] = {
         {"gpu/thread", "command: skip to the ring's start"}, {"gpu/thread", "command: draw (one in 32 timed)"}, {"gpu/thread", "command: draw, indices copied (one in 32 timed)"},
         {"gpu/thread", "command: draw, kept buffer (one in 32 timed)"}, {"gpu/thread", "command: clear"}, {"gpu/thread", "command: copy (resolve)"},
-        {"gpu/thread", "command: blit"}, {"gpu/thread", "command: draw depth"}, {"gpu/thread", "command: draw distances"}, {"gpu/thread", "command: present"},
+        {"gpu/thread", "command: write depth"}, {"gpu/thread", "command: present"},
         {"gpu/thread", "command: make texture"}, {"gpu/thread", "command: destroy texture"}, {"gpu/thread", "command: upload"},
-        {"gpu/thread", "command: forget buffer"}, {"gpu/thread", "command: texture page"}, {"gpu/thread", "command: take back memory"},
-        {"gpu/thread", "command: census caller"}, {"gpu/thread", "command: draw, kept section (one in 32 timed)"}, {"gpu/thread", "command: free a kept section"},
+        {"gpu/thread", "command: forget buffer"}, {"gpu/thread", "command: take back memory"},
         {"gpu/thread", "command: free a large draw's copy"}};
     // (of the draws only one in 32 is timed, and counts for 32)
     struct Timed {
@@ -378,38 +318,22 @@ void Run(const Header& header, ReadState& state)
         }
     };
     static uint32_t draws;
-    const bool isDraw = header.What == Op::Draw || header.What == Op::DrawIndexed || header.What == Op::DrawBuffer || header.What == Op::DrawKept;
-    const uint32_t stands = header.What == Op::Skip || header.What == Op::Caller ? 0 : !isDraw ? 1 : (draws++ & 31) ? 0 : 32;
+    const bool isDraw = header.What == Op::Draw || header.What == Op::DrawIndexed || header.What == Op::DrawBuffer;
+    const uint32_t stands = header.What == Op::Skip ? 0 : !isDraw ? 1 : (draws++ & 31) ? 0 : 32;
     const Timed timed = {commands[int(header.What)], stands, stands ? port::census::Now() : 0};
     GPU_TALLY("gpu/ring", "bytes of commands", header.Bytes);
 #endif
     static bool afterBuffer;
-    if (header.What != Op::DrawBuffer && header.What != Op::Skip && header.What != Op::Caller && header.What != Op::DrawKept && header.What != Op::FreeKept) {
+    if (header.What != Op::DrawBuffer && header.What != Op::Skip)
         afterBuffer = false;
-    }
     switch (header.What) {
     case Op::Skip:
-        break;
-    case Op::Caller:
-#ifdef EDAY_CENSUS
-        gpu::CensusCaller(from.Take<const void*>());
-#endif
         break;
     case Op::Draw: {
         const DrawCommand& c = from.Take<DrawCommand>();
         from.At += c.Inside;
         ReadDraw(from, header.Parts, c, state);
-        if (header.Parts & PartCovers) {
-            // (taken at its word only when nothing of the state keeps pixels back; the alpha of a picture may stay as it is)
-            const RenderState& s = state.Draw.State;
-            const float* const v = s.Viewport;
-            gpu::GCoversTarget = !s.AlphaBlend && !s.AlphaTest && (!state.Draw.DepthTarget || (!s.StencilEnable && !s.ZEnable)) &&
-                                 (!s.Scissor || (s.ScissorRect[0] <= 0 && s.ScissorRect[1] <= 0 && s.ScissorRect[2] >= 0xffff && s.ScissorRect[3] >= 0xffff)) &&
-                                 (s.ColorWrite[0] & 7) == 7 &&
-                                 v[0] == 0.f && v[1] == 0.f && v[2] == 0.f && v[3] == 0.f;
-        }
         gpu::Draw(state.Draw, c.Primitive, c.Start, c.Count);
-        gpu::GCoversTarget = false;
         break;
     }
     case Op::DrawIndexed: {
@@ -432,29 +356,6 @@ void Run(const Header& header, ReadState& state)
             DrawWidened(state.Draw, c);
         break;
     }
-    case Op::DrawKept: {
-        const KeptCommand& c = from.Take<KeptCommand>();
-        KeptDraw& kept = *c.Kept;
-        const bool sameProgram = afterBuffer && !(header.Parts & (PartState | PartTargets)) && c.Vertex == state.Draw.VertexShader &&
-                                 c.Pixel == state.Draw.PixelShader && c.Layout == state.Draw.Layout;
-        // (bools that came with the draw lose the block's bits, so they are compared with those before both)
-        uint32_t bools[8];
-        std::memcpy(bools, state.Bools, sizeof(bools));
-        ReadDraw(from, header.Parts, c, state);
-        const KeptChanges changed = PutKept(kept, state);
-        gpu::GShares.Program = sameProgram && std::memcmp(bools, state.Bools, sizeof(bools)) == 0;
-        gpu::GShares.Textures = afterBuffer && !(header.Parts & (PartTextures | PartSamplers)) && !changed.Textures;
-        gpu::GShares.Streams = afterBuffer && !(header.Parts & PartStreams) && !changed.Streams;
-        gpu::GKept = &kept;
-        afterBuffer = gpu::DrawIndexedBuffer(state.Draw, kept.Primitive, kept.Source, kept.Start, kept.Count + c.More, 0);
-        gpu::GKept = nullptr;
-        if (!afterBuffer)
-            DrawWidened(state.Draw, {{c.Vertex, c.Pixel, c.Layout, kept.Primitive, kept.Start, kept.Count + c.More, 2, nullptr, 0}, kept.Source, 0});
-        break;
-    }
-    case Op::FreeKept:
-        std::free(from.Take<KeptDraw*>());
-        break;
     case Op::FreeCopy: {
         const FreeCopyCommand& c = from.Take<FreeCopyCommand>();
         std::free(c.Block);
@@ -469,31 +370,22 @@ void Run(const Header& header, ReadState& state)
         gpu::Clear(targets, c.Flags, c.HasRect ? c.Rect : nullptr, c.HasColor ? c.Color : nullptr, c.Far, c.Stencil);
         break;
     }
-    case Op::Copy: {
-        const CopyCommand& c = from.Take<CopyCommand>();
-        gpu::Copy(c.From, c.HasRect ? c.Rect : nullptr, c.To, c.Level, c.Slice, c.X, c.Y, c.Scale);
+    case Op::Resolve: {
+        const ResolveCommand& c = from.Take<ResolveCommand>();
+        gpu::Resolve(c.From, c.HasRect ? c.Rect : nullptr, c.To, c.Slice, c.X, c.Y, c.Scale);
         break;
     }
-    case Op::Blit: {
-        const BlitCommand& c = from.Take<BlitCommand>();
-        gpu::Blit(c.From, c.FromLevel, c.FromSlice, c.To, c.ToLevel, c.ToSlice, c.Linear, c.Scale);
-        break;
-    }
-    case Op::DrawDepth: {
-        const DepthCommand& c = from.Take<DepthCommand>();
-        static DrawState targets = {};
-        targets.DepthTarget = c.Depth;
-        gpu::DrawDepth(targets, c.Distances, c.Slope, c.Offset);
-        break;
-    }
-    case Op::DrawDistances: {
-        const DistancesCommand& c = from.Take<DistancesCommand>();
-        gpu::DrawDistances(c.Target, c.Depth, c.Slope, c.Offset, c.None);
+    case Op::WriteDepth: {
+        const WriteDepthCommand& c = from.Take<WriteDepthCommand>();
+        gpu::WriteDepth(c.Depth, c.From, c.Offset);
         break;
     }
     case Op::Present: {
         const PresentCommand& c = from.Take<PresentCommand>();
         gpu::Present(c.Front, c.Width, c.Height);
+        const uint32_t run = GPresentsRun.load(std::memory_order_relaxed);
+        GPresentFences[run % KeptPresents].store(gpu::GPresentFence.load(std::memory_order_acquire), std::memory_order_relaxed);
+        GPresentsRun.store(run + 1, std::memory_order_release);
         NoteGpuFrame();
         static unsigned long long last;
         static uint32_t frames;
@@ -519,14 +411,17 @@ void Run(const Header& header, ReadState& state)
     case Op::TakeBack:
         gpu::TakeBackPages();
         break;
+    case Op::PlaceTexture: {
+        const PlaceCommand& c = from.Take<PlaceCommand>();
+        gpu::PlaceTexture(c.To, c.Data);
+        break;
+    }
+    case Op::Finish:
+        gpu::FinishGpu();
+        break;
     case Op::ForgetBuffer:
         gpu::ForgetBuffer(from.Take<uint64_t>());
         break;
-    case Op::Page: {
-        const PageCommand& c = from.Take<PageCommand>();
-        gpu::SetTexturePage(c.To, c.Page);
-        break;
-    }
     case Op::Upload: {
         const UploadCommand& c = from.Take<UploadCommand>();
         const unsigned long long start = GTimed && c.Owned ? sceKernelGetProcessTimeWide() : 0;
@@ -817,7 +712,7 @@ const VertexLayout* LayoutOf(const VertexLayout* layout)
 constexpr uint32_t WrittenBeforeTold = 0x80000000u;
 
 // whether a buffer the cpu rewrites too often to keep is read where it is by the gpu thread, its next lock waiting for that
-// read (BufferUse End), instead of its vertices being copied into the ring (EDAY_COPY_DRAWS: copied, as before)
+// read (BufferUse End), instead of its vertices being copied into the ring (EDAY_COPY_DRAWS: copied)
 bool ReadInPlace()
 {
     static const bool copy = std::getenv("EDAY_COPY_DRAWS") != nullptr;
@@ -914,7 +809,7 @@ struct DrawStreams {
 };
 
 // a heap block for the indices and copied vertices of a draw too large for the ring, so that the writer need not wait for the
-// gpu thread to read the game's memory; the gpu thread frees it after the draw (EDAY_NO_DRAW_HEAP: waits as before)
+// gpu thread to read the game's memory; the gpu thread frees it after the draw (EDAY_NO_DRAW_HEAP: waits)
 struct HeapBlock {
     uint8_t* Block = nullptr;
     uint8_t* At = nullptr;
@@ -1018,12 +913,9 @@ bool WriteConstants(Writer& to, const float* constants, uint64_t* changed)
     return any;
 }
 
-bool GNextCovers; // NextDrawCovers, under Lock
-
 void WriteState(Writer& to, const DrawState& state, const Stream* streams)
 {
-    uint16_t parts = GNextCovers ? PartCovers : 0;
-    GNextCovers = false;
+    uint16_t parts = 0;
     const bool stateKnown = state.StateAt && state.StateAt == GLast.StateAt && &state == GLast.Of;
     GLast.Of = &state;
     GLast.StateAt = state.StateAt;
@@ -1047,8 +939,7 @@ void WriteState(Writer& to, const DrawState& state, const Stream* streams)
     if (WriteSetSlots(to, state.Samplers, GLast.Samplers, changing.SamplersSet))
         parts |= PartSamplers;
     changing.TexturesSet = changing.SamplersSet = 0;
-    // (null: the draw has its streams from its kept block)
-    if (streams && WriteSlots(to, *reinterpret_cast<const Stream (*)[MaxStreams]>(streams), GLast.Streams))
+    if (WriteSlots(to, *reinterpret_cast<const Stream (*)[MaxStreams]>(streams), GLast.Streams))
         parts |= PartStreams;
     if (WriteConstants(to, state.VertexConstants, state.VertexChanged))
         parts |= PartVertex;
@@ -1077,6 +968,39 @@ void WriteState(Writer& to, const DrawState& state, const Stream* streams)
 #endif
 }
 
+// whether the gpu itself is done with what stands before a place in the ring: the newest present it has shown tells
+bool GpuIsPast(uint64_t place)
+{
+    if (place <= GGpuDone)
+        return true;
+    const uint32_t run = GPresentsRun.load(std::memory_order_acquire);
+    // (the slot of the present under way is about to be written)
+    for (uint32_t back = 1; back < KeptPresents && back <= run; back++) {
+        const uint32_t slot = (run - back) % KeptPresents;
+        if (GPresentsWritten - (run - back) > KeptPresents)
+            break;
+        if (static_cast<int32_t>(gpu::ScenesDone() - GPresentFences[slot].load(std::memory_order_relaxed)) >= 0) {
+            GGpuDone = std::max(GGpuDone, GPresentPlaces[slot]);
+            break;
+        }
+    }
+    return place <= GGpuDone;
+}
+void WaitForPlace(uint64_t place)
+{
+    if (GpuIsPast(place))
+        return;
+    Writer(Op::Finish, sizeof(uint32_t)).Put(uint32_t(0));
+    WaitUntil(GWritten);
+    GGpuDone = GWritten;
+}
+// a buffer the gpu reads in place: its draws so far done on the gpu itself. one wait serves every buffer drawn before it
+void WaitForGpu(const BufferUse& use)
+{
+    if (Keeps(use))
+        WaitForPlace(use.End);
+}
+
 void WaitForBuffer(uint64_t id)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
@@ -1088,6 +1012,7 @@ void WaitForBuffer(uint64_t id)
             WRITER_TALLY("gpu/writer", "locks of buffers read in place that waited for the gpu thread", 1);
             WRITER_TALLY("gpu/writer", "buffers read in place copied again from now (their locks waited 3 times)", use.LockWaits == MostLockWaits);
         }
+        WaitForGpu(use);
         WaitUntil(use.End);
     }
 }
@@ -1137,6 +1062,8 @@ void ForgetBuffer(uint64_t id)
     if (!id)
         return;
     const std::lock_guard<port::RecursiveLock> guard(Lock());
+    if (const auto found = GBuffers.find(id); found != GBuffers.end())
+        WaitForGpu(found->second);
     Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
 }
 
@@ -1212,44 +1139,6 @@ void UploadTaken(uint64_t place)
     }
 }
 
-#ifdef EDAY_CENSUS
-// the code that sets the targets, told by the d3d layer: what comes next is counted as its pass
-void CensusCaller(const void* caller)
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    static const void* last;
-    if (GWork < 0 || caller == last)
-        return;
-    last = caller;
-    Writer(Op::Caller, sizeof(caller)).Put(caller);
-}
-#endif
-
-bool TakesCorners(Shader shader) { return gpu::TakesCorners(shader); }
-
-uint32_t PageSum(const void* data, size_t bytes)
-{
-    uint32_t sum = 2166136261u;
-    const uint8_t* at = static_cast<const uint8_t*>(data);
-    for (; bytes >= 4; bytes -= 4, at += 4) {
-        uint32_t word;
-        std::memcpy(&word, at, 4);
-        sum = (sum ^ word) * 16777619u;
-    }
-    return sum;
-}
-
-uint32_t TakePageRequest(TexturePage* page) { return gpu::TakePageRequest(page); }
-void GivePage(uint32_t request, void* data, size_t bytes) { gpu::GivePage(request, data, bytes); }
-
-void SetTexturePage(Texture texture, const TexturePage& page)
-{
-    if (!texture)
-        return;
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    Writer(Op::Page, Round(sizeof(PageCommand))).Put(PageCommand{texture, page});
-}
-
 Shader CreateShader(bool pixel, const void* code)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
@@ -1258,24 +1147,21 @@ Shader CreateShader(bool pixel, const void* code)
     return gpu::CreateShader(pixel, code);
 }
 
+// (a shader's programs stay: the next level draws with most of them)
 void DestroyShader(Shader) {}
+// every program is shipped compiled, so there is nothing to do ahead
+void CompileAhead(Shader, bool) {}
+uint32_t ShaderTextures(Shader shader) { return gpu::ShaderTextures(shader); }
 
-void BeginExport(void* target, size_t bytes)
+// waits until all that was recorded is drawn, so the gpu thread stands still while the texture is read
+void ReadTexture(Texture texture, void* data, uint32_t rowBytes)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
-    gpu::BeginExport(target, bytes);
+    WaitUntil(GWritten);
+    gpu::ReadTexture(texture, data, rowBytes);
 }
 
-void EndExport()
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    gpu::EndExport();
-}
-
-uint64_t WaitedUs() { return GWaitedAll.load(std::memory_order_relaxed); }
-
-// dev aid: EDAY_SKIP_DRAWS drops every draw here, after the cpu's visibility draws (what the render thread costs
-// without recording them)
+// dev aid: EDAY_SKIP_DRAWS drops every draw here (what the render thread costs without recording them)
 bool SkipDraws()
 {
     static int skipState = -1;
@@ -1285,17 +1171,11 @@ bool SkipDraws()
     return skip;
 }
 
-void NextDrawCovers()
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    GNextCovers = true;
-}
-
 void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     CENSUS_SCOPE("gpu/writer", "draw written (vertices in order)");
-    if (gpu::OnCpu(state, primitive, start, count) || !count || SkipDraws())
+    if (!count || SkipDraws())
         return;
     DrawStreams streams(state);
     streams.Measure(start, count);
@@ -1317,7 +1197,7 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     CENSUS_SCOPE("gpu/writer", "draw written (indices copied)");
-    if (gpu::OnCpu(state, primitive, indices, indexBytes, count) || !count || SkipDraws())
+    if (!count || SkipDraws())
         return;
     WRITER_TALLY("gpu/writer", "indices looked through for their range", count);
     DrawStreams streams(state);
@@ -1354,57 +1234,6 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
         heap.Hand();
     else if (!inside)
         WaitUntil(GWritten);
-}
-
-bool DrawSprites(const DrawState& state, const VertexLayout* corners, uint32_t first, uint32_t sprites)
-{
-    for (uint32_t i = 0; i < corners->Count; i++)
-        if (corners->Elements[i].Stream != 0)
-            return false;
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    CENSUS_SCOPE_FEW("gpu/writer", "sprites written (four corners each)");
-    if (SkipDraws())
-        return true;
-    // two triangles a sprite, the same for every draw
-    constexpr uint32_t Most = 256;
-    static uint16_t quads[Most * 6];
-    if (!quads[1]) {
-        for (uint32_t i = 0; i < Most * 6; i++) {
-            static constexpr uint8_t corner[6] = {0, 1, 2, 0, 2, 3};
-            quads[i] = static_cast<uint16_t>(i / 6 * 4 + corner[i % 6]);
-        }
-    }
-    const Stream& from = state.Streams[0];
-    const uint32_t stride = from.Stride, wide = stride + 4;
-    uint32_t numbers[4];
-    for (uint32_t i = 0; i < 4; i++) {
-        const float number = static_cast<float>(i);
-        std::memcpy(&numbers[i], &number, 4);
-        if (from.BigEndian)
-            numbers[i] = __builtin_bswap32(numbers[i]);
-    }
-    static Stream streams[MaxStreams];
-    std::memcpy(static_cast<void*>(streams), state.Streams, sizeof(streams));
-    const uint8_t* in = static_cast<const uint8_t*>(from.Data) + size_t(first) * stride;
-    const uint32_t most = std::max<uint32_t>(std::min<uint32_t>(Most, MostInline / (size_t(wide) * 4)), 1);
-    while (sprites) {
-        const uint32_t count = std::min(sprites, most), bytes = count * 4 * wide;
-        Writer to(Op::DrawIndexed, sizeof(DrawCommand) + sizeof(gpu::IndexRange) + MostState + bytes);
-        to.Put(DrawCommand{state.VertexShader, state.PixelShader, LayoutOf(corners), 4, 0, count * 6, 2, quads, Round(bytes)});
-        to.Put(gpu::IndexRange{0, count * 4 - 1});
-        uint8_t* out = static_cast<uint8_t*>(to.Take(bytes));
-        streams[0] = {out, bytes, wide, from.BigEndian, 0, 0};
-        for (uint32_t i = 0; i < count; i++, in += stride) {
-            for (uint32_t number : numbers) {
-                std::memcpy(out, in, stride);
-                std::memcpy(out + stride, &number, 4);
-                out += wide;
-            }
-        }
-        WriteState(to, state, streams);
-        sprites -= count;
-    }
-    return true;
 }
 
 namespace {
@@ -1495,7 +1324,7 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
     if (!source.Id || !source.Data || source.Bytes != 2 || baseVertex < 0 || size_t(startIndex + count) * 2 > source.Size)
         return false;
     CENSUS_SCOPE_FEW("gpu/writer", "draw written (kept buffers)");
-    if (gpu::OnCpu(state, primitive, source, startIndex, count, baseVertex) || !count || SkipDraws())
+    if (!count || SkipDraws())
         return true;
 #ifdef EDAY_CENSUS
     // (a skinned partition sets its bones, three registers each, before its draw)
@@ -1529,123 +1358,6 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
     return true;
 }
 
-bool ReadyKept(KeptDraw& draw, const VertexLayout* layout)
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    const IndexSource& source = draw.Source;
-    if (!source.Id || !source.Data || source.Bytes != 2 || size_t(draw.Start + draw.Count) * 2 > source.Size || !draw.Count)
-        return false;
-    // every stream the layout reads has to be the block's
-    uint32_t read = 0;
-    for (uint32_t i = 0; layout && i < layout->Count; i++)
-        read |= 1u << layout->Elements[i].Stream;
-    if (!read || (read & ~draw.StreamMask))
-        return false;
-    std::memset(draw.Uses, 0, sizeof(draw.Uses));
-    for (uint32_t i = 0; i <= KeptDraw::MaxKeptStreams; i++) {
-        const bool indices = i == KeptDraw::MaxKeptStreams;
-        // (an empty stream is read as nothing, as in any draw)
-        if (!indices && (!(draw.StreamMask >> i & 1) || !draw.Streams[i].Data))
-            continue;
-        if (!indices && !draw.Streams[i].Id)
-            return false;
-        BufferUse& use = indices ? UseOf(source.Id, source.Generation) : UseOf(draw.Streams[i].Id, draw.Streams[i].Generation);
-        if (!Keeps(use))
-            return false;
-        draw.Uses[i] = &use;
-    }
-    return true;
-}
-
-// whether a block's triangles are the ones after another's in the same buffers, with the same textures and constants
-static bool Follows(const KeptDraw& draw, const KeptDraw& last, uint32_t end)
-{
-    if (draw.Start != end || draw.Source.Id != last.Source.Id || draw.Primitive != 4 || last.Primitive != 4 || draw.TextureMask != last.TextureMask ||
-        draw.StreamMask != last.StreamMask || draw.RunCount != last.RunCount || draw.BoolMask != last.BoolMask || draw.BoolBits != last.BoolBits ||
-        draw.Source.Generation != last.Source.Generation || draw.Source.Data != last.Source.Data)
-        return false;
-    if (std::memcmp(draw.Textures, last.Textures, __builtin_popcount(draw.TextureMask) * sizeof(Texture)) != 0)
-        return false;
-    for (uint32_t mask = draw.StreamMask; mask; mask &= mask - 1)
-        if (std::memcmp(&draw.Streams[__builtin_ctz(mask)], &last.Streams[__builtin_ctz(mask)], sizeof(Stream)) != 0)
-            return false;
-    uint32_t values = 0;
-    for (uint32_t i = 0; i < draw.RunCount; i++) {
-        if (draw.Runs[i].Start != last.Runs[i].Start || draw.Runs[i].Count != last.Runs[i].Count)
-            return false;
-        values += draw.Runs[i].Count;
-    }
-    return std::memcmp(draw.Values, last.Values, values * 16) == 0;
-}
-
-// the last command when it draws a kept block, for a block that only goes on with it (under Lock)
-static struct {
-    KeptCommand* Command;
-    const KeptDraw* Draw;
-    uint64_t Start, End; // its place in the ring
-} GLastKept;
-
-// the draw just written goes with the command before it: nothing differs but the range of indices, and the gpu thread was not told
-// of that command yet
-static bool JoinKept(const Writer& to, const KeptCommand& command)
-{
-    static const bool off = std::getenv("EDAY_NO_JOIN") != nullptr;
-    if (off || !GLastKept.Command || GLastKept.End != GWritten || reinterpret_cast<const Header*>(to.First)->Parts != 0 ||
-        int32_t(static_cast<uint32_t>(GLastKept.Start) - GKicked.load(std::memory_order_relaxed)) < 0)
-        return false;
-    KeptCommand& last = *GLastKept.Command;
-    if (last.Vertex != command.Vertex || last.Pixel != command.Pixel || last.Layout != command.Layout ||
-        !Follows(*command.Kept, *GLastKept.Draw, GLastKept.Draw->Start + GLastKept.Draw->Count + last.More))
-        return false;
-    last.More += command.Kept->Count;
-    return true;
-}
-
-bool DrawKept(const DrawState& state, KeptDraw& draw)
-{
-    if (!state.Targets[0])
-        return false;
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    if (SkipDraws())
-        return true;
-    {
-        Writer to(Op::DrawKept, sizeof(KeptCommand) + MostState);
-        KeptCommand& command = to.Put(KeptCommand{state.VertexShader, state.PixelShader, LayoutOf(state.Layout), &draw, 0});
-        WriteState(to, state, nullptr);
-        if (JoinKept(to, command)) {
-            WRITER_TALLY("gpu/writer", "kept sections joined with the one before", 1);
-            to.At = to.First;
-        } else {
-            GLastKept = {&command, &draw, GWritten, GWritten + uint64_t(to.At - to.First)};
-        }
-    }
-    for (void* use : draw.Uses)
-        if (use)
-            static_cast<BufferUse*>(use)->End = GWritten;
-    WRITER_TALLY("gpu/writer", "draws of kept sections", 1);
-    return true;
-}
-
-void LeaveKept(const KeptDraw& draw)
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    const Texture* texture = draw.Textures;
-    for (uint32_t mask = draw.TextureMask; mask; mask &= mask - 1)
-        GLast.Textures[__builtin_ctz(mask)] = *texture++;
-    for (uint32_t mask = draw.StreamMask; mask; mask &= mask - 1) {
-        const uint32_t n = __builtin_ctz(mask);
-        std::memcpy(static_cast<void*>(&GLast.Streams[n]), &draw.Streams[n], sizeof(Stream));
-    }
-    GLast.Bools[4] = (GLast.Bools[4] & ~draw.BoolMask) | draw.BoolBits;
-    WRITER_TALLY("gpu/writer", "kept sections put back into the state", 1);
-}
-
-void FreeKept(KeptDraw* draw)
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    Writer(Op::FreeKept, sizeof(draw)).Put(draw);
-}
-
 void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const float* color, float depth, uint32_t stencil)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
@@ -1657,37 +1369,25 @@ void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const fl
     Writer(Op::Clear, sizeof(command)).Put(command);
 }
 
-void Copy(Texture from, const int32_t* rect, Texture to, uint32_t level, uint32_t slice, int32_t toX, int32_t toY, float scale)
+void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int32_t toX, int32_t toY, float scale)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
-    CopyCommand command = {from, to, rect != nullptr, {}, level, slice, toX, toY, scale};
+    ResolveCommand command = {from, to, rect != nullptr, {}, slice, toX, toY, scale};
     if (rect)
         std::copy_n(rect, 4, command.Rect);
-    Writer(Op::Copy, sizeof(command)).Put(command);
+    Writer(Op::Resolve, sizeof(command)).Put(command);
 }
 
-void Blit(Texture from, uint32_t fromLevel, uint32_t fromSlice, Texture to, uint32_t toLevel, uint32_t toSlice, bool linear, float scale)
+void WriteDepth(Texture depthTarget, Texture from, float offset)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
-    Writer(Op::Blit, sizeof(BlitCommand)).Put(BlitCommand{from, to, fromLevel, fromSlice, toLevel, toSlice, linear, scale});
-}
-
-void DrawDepth(const DrawState& state, Texture distances, float slope, float offset)
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    Writer(Op::DrawDepth, sizeof(DepthCommand)).Put(DepthCommand{state.DepthTarget, distances, slope, offset});
-}
-
-void DrawDistances(Texture target, Texture depth, float slope, float offset, float none)
-{
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    Writer(Op::DrawDistances, sizeof(DistancesCommand)).Put(DistancesCommand{target, depth, slope, offset, none});
+    Writer(Op::WriteDepth, sizeof(WriteDepthCommand)).Put(WriteDepthCommand{depthTarget, from, offset});
 }
 
 // ------------------------------------------------------------------ dynamic resolution
 
-// the 3d views are drawn smaller when frames are over budget because they wait on the gpu: D3DDrv draws them in the top left of
-// their targets at ViewScaleSize and the final pass stretches them over the screen. the load is measured at each present (the
+// the 3d views are drawn smaller when frames are over budget because they wait on the gpu: the view is drawn in the top left of
+// its targets at ViewScaleSize and the final pass stretches them over the screen. the load is measured at each present (the
 // frame's time, the render thread's run time, the gpu thread's run time, sleep and swap), the size is chosen every half second.
 // dev switches: EDAY_RENDER_SCALE=0.75 pins a scale (0.5 to 1), EDAY_DYNRES=0 turns it off.
 namespace {
@@ -1695,8 +1395,8 @@ namespace {
 // 1 down to 0.5 of the vita's 960x544 by 1/32 (to 480x272)
 constexpr int ScaleLevels = 17;
 constexpr uint64_t WindowUs = 500000, LogUs = 10000000;
-// a frame's time at the console's present interval (30 a second for fallout), with a little room for the display's timing
-double BudgetMs() { return port::gfx::FrameBudgetMs() * 1.04; }
+// a frame's time at the console's present interval (30 a second), with a little room for the display's timing
+double BudgetMs() { return 1000.0 / 30.0 * 1.04; }
 
 float LevelScale(int level) { return 1.f - 0.03125f * static_cast<float>(level); }
 
@@ -1888,7 +1588,7 @@ void ViewScaleSize(int32_t width, int32_t height, int32_t* drawnWidth, int32_t* 
 {
     const ScaleMode& mode = Mode();
     // menus with no world behind them are always drawn whole (VitaGfx.cpp GWorldShown), and so are movies: their cost is the
-    // decode on the cpu, which a smaller picture does not lower (hardware test 9: the intro went to 0.5 and showed a cutout)
+    // decode on the cpu, which a smaller picture does not lower
     const bool movie = sceKernelGetProcessTimeWide() - ::GMovieFrameAt.load(std::memory_order_relaxed) < 250000;
     const float scale = mode.Mode == 0 || movie || !::GWorldShown.load(std::memory_order_relaxed) ? 1.f
                         : mode.Mode == 1                                           ? mode.Pinned
@@ -1913,6 +1613,7 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
     CENSUS_SCOPE("gpu/writer", "present written (with the wait for the frame before)");
     NoteWriterFrame();
     Writer(Op::Present, sizeof(PresentCommand)).Put(PresentCommand{frontBuffer, width, height});
+    GPresentPlaces[GPresentsWritten++ % KeptPresents] = GWritten;
 #ifdef EDAY_CENSUS
     gpu::GiveTallies(gpu::GWriterTallies);
 #endif
@@ -1922,11 +1623,27 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
     GPresentEnd = GWritten;
 }
 
-void GetVideoSize(uint32_t* width, uint32_t* height)
+bool ReadsPlaced(const TextureDesc& desc) { return gpu::ReadsPlaced(desc); }
+void PlaceTexture(Texture texture, const void* data)
 {
-    // the vita's own screen
-    *width = 960;
-    *height = 544;
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    Writer(Op::PlaceTexture, sizeof(PlaceCommand)).Put(PlaceCommand{texture, data});
+}
+uint64_t GetPlace()
+{
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    return GWritten;
+}
+bool IsGpuPast(uint64_t place)
+{
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    return GpuIsPast(place);
+}
+void FinishGpu()
+{
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    if (GWork >= 0)
+        WaitForPlace(GWritten);
 }
 
 // occlusion queries: not counted on the vita yet, so whatever was asked about counts as seen
@@ -1942,14 +1659,11 @@ void DestroyQuery(Query query)
 }
 void BeginQuery(Query) {}
 void EndQuery(Query) {}
-bool QueryResult(Query, uint32_t* pixels)
+bool QueryResult(Query, uint32_t* pixels, bool)
 {
     CENSUS_ADD("gpu/writer", "occlusion query results asked for (always seen, so nothing is culled by them)", 1);
     *pixels = 0xffff;
     return true;
 }
-
-// open: the ramp is not applied on the vita yet
-void SetGammaRamp(const uint16_t (*)[256]) {}
 
 }

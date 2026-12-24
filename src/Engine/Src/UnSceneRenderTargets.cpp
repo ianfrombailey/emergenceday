@@ -18,8 +18,13 @@ extern UBOOL GIsTiledScreenshot; // 82bfa0b8
 
 FCommandContextRHI* GDirect3DDevice;
 FRenderTargetsRHI GRenderTargets;
+#if defined(__vita__)
+INT GScreenWidth = 960;
+INT GScreenHeight = 544;
+#else
 INT GScreenWidth = 1280;
 INT GScreenHeight = 720;
+#endif
 INT GCurrentColorExpBias;
 DOUBLE GCurrentTime;
 
@@ -541,6 +546,7 @@ void SetPixelShaderValue(FCommandContextRHI* context, const FShaderParameter& pa
         return;
     std::fill_n(context->PixelShaderConstants[parameter.BaseIndex], 4, value);
     context->DirtyPixelConstants |= 0x8000000000000000ull >> (parameter.BaseIndex >> 2);
+    FCommandContextRHI::MarkChanged(context->ChangedPixelConstants, parameter.BaseIndex, 1);
 }
 
 // the states the renderer names. each has a getter and an InitRHI of its own.

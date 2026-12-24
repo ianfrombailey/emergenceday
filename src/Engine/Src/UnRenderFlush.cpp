@@ -1,5 +1,6 @@
 // waiting for the render thread.
 #include <thread>
+#include "EngineXdk.h"
 #include "UnRenderingThread.h"
 
 void ReleasePendingResources(); // 825888d0, frees what the device no longer reads
@@ -32,6 +33,7 @@ UBOOL IsInRenderingThread() { return !GRenderingThread || GRenderingThread->get_
 void FlushRenderingCommands()
 {
     WaitForRenderThread();
+    Xdk::FinishDevice();
     for (INT i = 0; i < 2; i++) {
         if (GIsThreadedRendering)
             EnqueueRenderCommand<FReleasePendingResourcesCommand>();

@@ -143,7 +143,7 @@ static void CopyStats(TArray<FLiveProperty>& to, const TArray<FSettingsProperty>
                 to(i).Value.Int = value.GetInt();
             }
             break;
-        case SDT_Int64: memcpy(&to(i).Value.Int64, &value.Value2, sizeof(QWORD)); break;
+        case SDT_Int64: memcpy(&to(i).Value.Int64, value.Get64Bits(), sizeof(QWORD)); break;
         case SDT_Double: to(i).Value.Double = value.GetDouble(); break;
         default: to(i).Value.Type = SDT_Empty; break;
         }

@@ -2585,6 +2585,9 @@ struct FSettingsData
     void SetData(DWORD size, const BYTE* data); // 822f8be0
     // each gives zero when the type is another one
     INT GetInt() const { return Type == SDT_Int32 ? Value1 : 0; }
+    // where a value of 64 bits lies: over both values as on the console, or in the pointer's place where that is large enough
+    void* Get64Bits() { return reinterpret_cast<BYTE*>(this) + (sizeof(void*) == sizeof(QWORD) ? offsetof(FSettingsData, Value2) : offsetof(FSettingsData, Value1)); }
+    const void* Get64Bits() const { return const_cast<FSettingsData*>(this)->Get64Bits(); }
     FLOAT GetFloat() const;
     DOUBLE GetDouble() const;
     const TCHAR* GetString() const { return Type == SDT_String && Value2 ? static_cast<const TCHAR*>(Value2) : TEXT(""); }

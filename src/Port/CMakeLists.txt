@@ -21,6 +21,25 @@ if(APPLE)
 elseif(VITA)
     file(GLOB VITA_SOURCES CONFIGURE_DEPENDS Vita/*.cpp)
     target_sources(Port PRIVATE ${VITA_SOURCES})
+    target_link_libraries(Port PUBLIC Common)
+    # the shipped programs hold for one text of the translator, whatever tree or day it was built in
+    set(TRANSLATOR ${CMAKE_CURRENT_SOURCE_DIR}/Vita/XenosCg.cpp ${CMAKE_CURRENT_SOURCE_DIR}/Vita/XenosCg.h)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TRANSLATOR})
+    set(TRANSLATOR_HASH "")
+    foreach(source IN LISTS TRANSLATOR)
+        file(SHA256 ${source} hash)
+        string(APPEND TRANSLATOR_HASH ${hash})
+    endforeach()
+    set_source_files_properties(Vita/XenosCg.cpp PROPERTIES COMPILE_DEFINITIONS "TRANSLATOR_HASH=\"${TRANSLATOR_HASH}\"")
+    # (the compiler would turn the loops of memset and memcpy into calls of themselves)
+    set_source_files_properties(Vita/VitaMemory.cpp PROPERTIES COMPILE_OPTIONS "-fno-builtin;-fno-tree-loop-distribute-patterns;-fno-tree-vectorize;-fno-lto")
+    # the sdk's own structs are built with short enums
+    target_compile_options(Port PRIVATE -fshort-enums)
+    set(EDAY_VITAGL vitaGL CACHE STRING "vitaGL library to link: a name or the path of a libvitaGL.a")
+    target_link_libraries(Port PUBLIC
+        ${EDAY_VITAGL} vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub SceGxm_stub
+        SceDisplay_stub SceCommonDialog_stub SceAppMgr_stub SceCtrl_stub SceTouch_stub SceAudio_stub ScePower_stub
+        SceSysmodule_stub SceRtc_stub SceNet_stub SceNetCtl_stub z m)
 else()
     message(FATAL_ERROR "this platform has no port yet")
 endif()
@@ -33,6 +52,8 @@ add_library(PortHost STATIC
     Host/HostNet.cpp
     Host/HostThread.cpp
     Host/HostUser.cpp
+    Host/HostVita.cpp
+    Host/HostVitaMemory.cpp
 )
 target_include_directories(PortHost PRIVATE Host)
 target_link_libraries(PortHost PUBLIC Port WarfareGame OnlineSubsystemLive XeAudio XeDrv XeVoice Bink)

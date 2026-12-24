@@ -46,7 +46,7 @@ public:
         case SDT_Int64:
         case SDT_Double: {
             QWORD bits;
-            memcpy(&bits, &value.Value2, sizeof(bits));
+            memcpy(&bits, value.Get64Bits(), sizeof(bits));
             WriteInt64(bits);
             break;
         }

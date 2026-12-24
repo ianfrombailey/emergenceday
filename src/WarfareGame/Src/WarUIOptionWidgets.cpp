@@ -558,18 +558,20 @@ void UUIWarSafeRegionPanel::Render_Widget(FCanvas* canvas)
     DrawTile(canvas, x + width, y, 1.f, height, 0.f, 0.f, 1.f, 1.f, white, nullptr, 1);
 }
 
-// 8218f170: a wide screen can keep a region of 960 by 720 in its middle
+// 8218f170: a wide screen can keep a region of 960 by 720 in its middle, sized with the screen's height
 void UUIWarSafeRegionPanel::AlignPanel()
 {
     FVector2D viewport;
     if (!OwnerScene->GetViewportSize(viewport))
         return;
-    const UBOOL full = bUseFullRegionIn4x3 && (bForce4x3AspectRatio || viewport.X == 960.f);
+    const UBOOL full = bUseFullRegionIn4x3 && (bForce4x3AspectRatio || viewport.X * 3.f == viewport.Y * 4.f);
     const FLOAT size = RegionPercentages(full ? 0 : RegionType);
     if (bForce4x3AspectRatio) {
-        const FLOAT x = static_cast<FLOAT>((viewport.X - 960.f) * 0.5 + (1.0 - size) * 480.0);
-        const FLOAT y = static_cast<FLOAT>((viewport.Y - 720.f) * 0.5 + (1.0 - size) * 360.0);
-        SetPosition(x, y, size * 960.f + x, size * 720.f + y, EVALPOS_PixelViewport, 0, 0);
+        const FLOAT height = viewport.Y;
+        const FLOAT width = height * 4.f / 3.f;
+        const FLOAT x = static_cast<FLOAT>((viewport.X - width) * 0.5 + (1.0 - size) * 0.5 * width);
+        const FLOAT y = static_cast<FLOAT>((1.0 - size) * 0.5 * height);
+        SetPosition(x, y, size * width + x, size * height + y, EVALPOS_PixelViewport, 0, 0);
     } else {
         const FLOAT border = static_cast<FLOAT>((1.0 - size) * 0.5);
         SetPosition(border, border, size, size, EVALPOS_PercentageOwner, 0, 0);

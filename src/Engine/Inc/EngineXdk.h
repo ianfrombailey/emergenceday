@@ -26,11 +26,32 @@ void DrawImmediateIndexedVertices(FCommandContextRHI* context, DWORD type, INT m
 
 // the device's part of a resource that is gone
 void ReleaseTexture(FRHITexture& texture);
+// a device can keep textures in a layout of its own: the bytes one takes there, 0 when it stays as the console has it
+DWORD GetDeviceTextureSize(const FRHITexture& texture, DWORD numFaces);
+// a mip from the console's tiles into that layout, with all smaller ones when the tiles hold the whole tail
+void WriteDeviceMip(FRHITexture& texture, DWORD mip, const BYTE* tiles, bool bWholeTail);
+// mips of the same size from one texture in that layout to another. false when they are not in it.
+bool CopyDeviceMips(const FRHITexture& from, FRHITexture& to, DWORD fromMip, DWORD toMip, DWORD count);
+// memory of the device for the pool of textures, and its size. null when it has none and the size asked for stays.
+BYTE* GetTexturePool(INT& size);
+// how far the commands for the device go, and whether it is done with those before a place
+QWORD GetDevicePlace();
+bool IsDevicePast(QWORD place);
+void FinishDevice();
+// a plane of a movie, written each frame into the texture's memory. show gives the device what is there now, and the result
+// names that use; its memory may change again once the wait for it is over.
+QWORD ShowMoviePlane(FRHITexture& plane);
+void WaitForMoviePlane(QWORD use);
 void ReleaseSurface(FRHISurface& surface);
 void ReleaseShader(FRHIShader& shader);
 // the code of a shader that was just read from a package, a port can make it before the first draw needs it
 void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel);
 void ReleaseBuffer(FRHIBuffer& buffer);
+// comes before the memory of a buffer is written
+void PrepareBufferWrite(FRHIBuffer& buffer);
+// around the load of a map, for what a port makes ready ahead
+void BeginLevelLoad(const TCHAR* map);
+void EndLevelLoad();
 // the picture that was resolved to a texture, into its memory
 void ReadTexture(FRHITexture& texture);
 // all of a depth surface from the depth in a texture with the offset added, and the stencil to 0

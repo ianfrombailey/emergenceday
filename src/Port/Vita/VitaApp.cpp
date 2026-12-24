@@ -1,6 +1,8 @@
 // the vita platform layer: start up, the pad, the folders and the dev aids.
 #include "PortApp.h"
 #include "HostCensus.h"
+#include "HostVita.h"
+#include "PortLock.h"
 #include "VitaPort.h"
 
 #include <atomic>
@@ -24,30 +26,17 @@
 #include <string>
 #include <vector>
 
-namespace host {
-void LogBigRequest(size_t size, bool always, const char* what);
-void NoteThread(const char* name);
-void LogThreadTimes();
-void StartWatch();
-#ifdef EDAY_CENSUS
-extern unsigned GCensusNews, GCensusNewBytes;
-#endif
-}
-
 extern "C" {
-// newlib's heap: the host's malloc and new (the game's own heaps are in HostMemory.cpp's block)
-// port dev aid: test builds that compile shaders in vita3k set EDAY_DEV_NEWLIB_MB=36 (the compiler waits for 14 MB free)
-#ifndef EDAY_DEV_NEWLIB_MB
-#define EDAY_DEV_NEWLIB_MB 28
+// newlib's heap: the host's malloc and new (the game's own memory is in HostVitaMemory.cpp's block). a build that compiles
+// shaders sets EDAY_NEWLIB_MB=36: the compiler waits for 14 MB free
+#ifndef EDAY_NEWLIB_MB
+#define EDAY_NEWLIB_MB 28
 #endif
-unsigned int _newlib_heap_size_user = EDAY_DEV_NEWLIB_MB * 1024 * 1024;
+unsigned int _newlib_heap_size_user = EDAY_NEWLIB_MB * 1024 * 1024;
 unsigned int _pthread_stack_default_user = 256 * 1024;
-// vita-elf-create reads it by name. the native layout tables' static initializers need the room.
-__attribute__((used, externally_visible)) int sceUserMainThreadStackSize = 4 * 1024 * 1024;
+// vita-elf-create reads it by name. the static objects of the game are made on this stack
+__attribute__((used, externally_visible)) int sceUserMainThreadStackSize = 1024 * 1024;
 }
-
-// the graphics call it while a long shader compile runs (fo3 has no watchdog to keep alive); its address is the census's anchor
-void KickWatchdog() {}
 
 // the keyboard's request and its state (AskText, PollTextDialog)
 struct TextRequest {
@@ -63,8 +52,6 @@ static TextRequest GText;
 namespace {
 
 int (*GGame)(int, char**);
-int GArgc;
-char** GArgv;
 std::string GCommandLine;
 
 // xinput's button bits
@@ -76,7 +63,13 @@ enum : uint16_t {
 int GameThread(SceSize, void*)
 {
     host::NoteThread("game");
-    return GGame(GArgc, GArgv);
+    // the command line of dev.txt, one word at a time
+    std::string text = "emergenceday " + GCommandLine;
+    std::vector<char*> words;
+    for (char* word = std::strtok(text.data(), " "); word; word = std::strtok(nullptr, " "))
+        words.push_back(word);
+    words.push_back(nullptr);
+    return GGame(static_cast<int>(words.size()) - 1, words.data());
 }
 
 // dev aid: each NAME=value line of ux0:data/emergenceday/dev.txt becomes an environment variable. COMMANDLINE is the
@@ -95,7 +88,7 @@ void ReadDevFile()
         *equals = 0;
         port::vita::Log("dev: %s=%s", line, equals + 1);
         if (std::strcmp(line, "COMMANDLINE") == 0)
-            GCommandLine = std::string(equals + 1) + " -nostream";
+            GCommandLine = equals + 1;
         else
             setenv(line, equals + 1, 1);
     }
@@ -206,103 +199,187 @@ void ReadRearTouch(port::PadState* state)
 
 }
 
-namespace host {
-extern void (*GTakeBackVideo)();
-void* NewFromGameBlock(size_t size); // (HostMemory.cpp)
-}
 namespace port::gfx {
 extern int GpuThreadId; // (VitaSubmit.cpp)
 }
 
-// the request operator new could not meet, for the new handler's log
-static size_t GAskedFor;
-static void* GAskedFrom;
-
-#ifdef EDAY_CENSUS
-// one request in 32, by thread and by the code that asks: who makes memory each frame
-static void CensusNew(size_t size, const void* from)
-{
-    if (host::GCensusNews % 32)
-        return;
-    const char* const thread = host::CensusThread();
-    port::census::AddTo(port::census::Keyed(reinterpret_cast<uintptr_t>(thread), reinterpret_cast<uintptr_t>(from), 0x32, "system/new", "%s makes memory at %08x (bytes, one call in 32)", thread,
-                                            static_cast<unsigned>(reinterpret_cast<uintptr_t>(from))), static_cast<int64_t>(size));
-}
-#endif
-
-// dev aid: EDAY_NEW_LOG=bytes logs every host request of that size or more with its first callers (who fills newlib)
-static void LogBigNew(size_t size)
-{
-    static const size_t from = [] {
-        const char* value = std::getenv("EDAY_NEW_LOG");
-        return value ? size_t(std::strtoul(value, nullptr, 0)) : size_t(0);
-    }();
-    if (!from || size < from)
-        return;
-    // (no unwinder in this sdk: the stack's words that look like return addresses into the game's code, thumb bit set)
-    extern char __executable_start[], etext[];
-    const uintptr_t low = reinterpret_cast<uintptr_t>(__executable_start), high = reinterpret_cast<uintptr_t>(etext);
-    uintptr_t found[6] = {};
-    int count = 0;
-    const uintptr_t* stack = static_cast<const uintptr_t*>(__builtin_frame_address(0));
-    for (int i = 0; i < 160 && count < 6; i++)
-        if ((stack[i] & 1) && stack[i] > low && stack[i] < high)
-            found[count++] = stack[i];
-    const struct mallinfo heap = mallinfo();
-    port::vita::Log("big new: %u bytes, newlib %u KB used; from %08x %08x %08x %08x %08x", unsigned(size), unsigned(heap.uordblks / 1024),
-              unsigned(found[0]), unsigned(found[1]), unsigned(found[2]), unsigned(found[3]), unsigned(found[4]));
+// the c library's allocator, wrapped at the link (Launcher CMakeLists) where the library itself calls it: _malloc_r, _calloc_r,
+// _realloc_r, _free_r and _memalign_r. malloc, calloc, realloc and free go through these, and so does what the library asks for
+// on its own (a number printed or read takes its digits from _calloc_r, and stops the game when it gets none). what newlib cannot give comes out
+// of the game's block, and free and realloc tell those blocks by address.
+extern "C" {
+void* __real__malloc_r(struct _reent* reent, size_t size);
+void* __real__realloc_r(struct _reent* reent, void* memory, size_t size);
+void __real__free_r(struct _reent* reent, void* memory);
+void* __real__memalign_r(struct _reent* reent, size_t alignment, size_t size);
 }
 
-// the library's, keeping the size and caller of a request that fails
+// the threads inside newlib's memalign or realloc now. memalign cuts the block its own malloc gives it, so that one must be
+// newlib's; realloc calls its malloc with the heap's lock held, and the last resort takes the game heap's lock, which other code
+// holds while it asks newlib. so the inner malloc of both never falls back: realloc's fallback comes after it has let go
+static std::atomic<uintptr_t> GInside[8];
+
+static bool Inside()
+{
+    const uintptr_t me = port::ThreadRegister();
+    for (const auto& slot : GInside)
+        if (slot.load(std::memory_order_relaxed) == me)
+            return true;
+    return false;
+}
+
+// marks the calling thread as inside for a scope (more threads at once than slots: the rest wait their turn)
+struct InsideScope {
+    std::atomic<uintptr_t>* Mine = nullptr;
+    InsideScope()
+    {
+        const uintptr_t me = port::ThreadRegister();
+        for (;;) {
+            for (auto& slot : GInside) {
+                uintptr_t none = 0;
+                if (slot.compare_exchange_strong(none, me, std::memory_order_relaxed)) {
+                    Mine = &slot;
+                    return;
+                }
+            }
+            sceKernelDelayThread(100);
+        }
+    }
+    ~InsideScope() { Mine->store(0, std::memory_order_relaxed); }
+};
+
+static void* LastResort(struct _reent* reent, size_t size, const void* from)
+{
+    // the game's block first. what the graphics borrowed comes back only when it has no such piece either (not from the gpu's
+    // own thread: it waits for that one): taking it back throws the depth targets and the lent textures out
+    void* memory = host::LastResortBlock(size);
+    static std::atomic<bool> asking;
+    static std::atomic<unsigned> tookBack;
+    if (!memory && host::GTakeBackVideo && sceKernelGetThreadId() != port::gfx::GpuThreadId && !asking.exchange(true)) {
+        host::GTakeBackVideo();
+        asking = false;
+        const unsigned times = ++tookBack;
+        if ((times & (times - 1)) == 0)
+            port::vita::Log("malloc: the memory lent to the graphics was taken back for %u bytes (time %u)", unsigned(size), times);
+        memory = __real__malloc_r(reent, size);
+        if (!memory)
+            memory = host::LastResortBlock(size);
+    }
+    static std::atomic<unsigned> blocks, bytes, failed;
+    static std::atomic<bool> telling;
+    const unsigned count = memory ? ++blocks : ++failed;
+    if (memory)
+        bytes += static_cast<unsigned>(size);
+    if ((count & (count - 1)) == 0 && !telling.exchange(true)) {
+        const struct mallinfo heap = mallinfo();
+        if (memory)
+            port::vita::Log("malloc: newlib has no %u bytes in one piece (%u KB used of %u KB taken, %u free pieces), asked from %p: "
+                            "block %u from the game's, %u KB so far, %d held now",
+                            unsigned(size), unsigned(heap.uordblks) / 1024, unsigned(heap.arena) / 1024, unsigned(heap.ordblks), from, count,
+                            bytes.load() / 1024, static_cast<int>(host::LastResortBlocks()));
+        else
+            port::vita::Log("malloc: NO MEMORY for %u bytes asked from %p: newlib %u KB used of %u KB taken, and the game's block "
+                            "has no such piece either (time %u)",
+                            unsigned(size), from, unsigned(heap.uordblks) / 1024, unsigned(heap.arena) / 1024, count);
+        telling = false;
+    }
+    return memory;
+}
+
+extern "C" void* __wrap__malloc_r(struct _reent* reent, size_t size)
+{
+    if (void* memory = __real__malloc_r(reent, size))
+        return memory;
+    if (Inside())
+        return nullptr;
+    return LastResort(reent, size ? size : 1, __builtin_return_address(0));
+}
+
+// (not newlib's: that one reads the header of the block its malloc gave it to see how much to clear)
+extern "C" void* __wrap__calloc_r(struct _reent* reent, size_t count, size_t size)
+{
+    const unsigned long long whole = static_cast<unsigned long long>(count) * size;
+    if (whole > 0x7fffffffull)
+        return nullptr;
+    void* memory = __real__malloc_r(reent, static_cast<size_t>(whole));
+    if (!memory && !Inside())
+        memory = LastResort(reent, whole ? static_cast<size_t>(whole) : 1, __builtin_return_address(0));
+    if (memory)
+        std::memset(memory, 0, static_cast<size_t>(whole));
+    return memory;
+}
+
+extern "C" void __wrap__free_r(struct _reent* reent, void* memory)
+{
+    if (memory && host::FreeLastResort(memory))
+        return;
+    __real__free_r(reent, memory);
+}
+
+extern "C" void* __wrap__realloc_r(struct _reent* reent, void* memory, size_t size)
+{
+    if (memory && host::LastResortBlocks()) {
+        if (const size_t held = host::LastResortSize(memory)) {
+            if (!size) {
+                host::FreeLastResort(memory);
+                return nullptr;
+            }
+            if (size <= held)
+                return memory;
+            void* const moved = __wrap__malloc_r(reent, size);
+            if (moved) {
+                std::memcpy(moved, memory, held);
+                host::FreeLastResort(memory);
+            }
+            return moved;
+        }
+    }
+    void* moved;
+    {
+        const InsideScope inside;
+        moved = __real__realloc_r(reent, memory, size);
+    }
+    if (moved || !size)
+        return moved;
+    // newlib left the old block as it was
+    moved = LastResort(reent, size, __builtin_return_address(0));
+    if (moved && memory) {
+        std::memcpy(moved, memory, std::min(size, static_cast<size_t>(malloc_usable_size(memory))));
+        __real__free_r(reent, memory);
+    }
+    return moved;
+}
+
+extern "C" void* __wrap__memalign_r(struct _reent* reent, size_t alignment, size_t size)
+{
+    const InsideScope inside;
+    return __real__memalign_r(reent, alignment, size);
+}
+
+// the library's, telling who asked for what could not be had
 void* operator new(size_t size)
 {
-    LogBigNew(size);
 #ifdef EDAY_CENSUS
     host::GCensusNews++;
     host::GCensusNewBytes += static_cast<unsigned>(size);
-    CensusNew(size, __builtin_return_address(0));
-#endif
-    // dev aid: EDAY_NEW_FALLBACK_FROM=bytes sends requests of that size or more to the game block, as when newlib is full
-    // (read at each big request: dev.txt is read after the first news)
-    const char* forcedFrom = size >= 16 * 1024 ? std::getenv("EDAY_NEW_FALLBACK_FROM") : nullptr;
-    const bool forced = forcedFrom && size >= std::strtoul(forcedFrom, nullptr, 0);
-    for (;;) {
-        if (!forced)
-            if (void* memory = std::malloc(size ? size : 1))
-                return memory;
-        // what the graphics borrowed comes back before this is given up (not from its own thread: it waits for that one)
-        static std::atomic<bool> asking;
-        if (!forced && host::GTakeBackVideo && sceKernelGetThreadId() != port::gfx::GpuThreadId && !asking.exchange(true)) {
-            host::GTakeBackVideo();
-            asking = false;
-            if (void* memory = std::malloc(size ? size : 1))
-                return memory;
-        }
-        // newlib's heap is a fixed 28 MB: a big request then comes from the game block (test 8: 921600 bytes failed with 38 MB free there).
-        // (small ones stay out: the arena's own map nodes come from newlib, and a fallback inside its lock would never return)
-        if (size >= 16 * 1024) {
-            if (void* memory = host::NewFromGameBlock(size)) {
-                static std::atomic<int> told;
-                if (told++ < 20) {
-                    const struct mallinfo heap = mallinfo();
-                    port::vita::Log("operator new: newlib full (%u KB used), %u KB from the game block for %p", unsigned(heap.uordblks / 1024),
-                              unsigned((size + 1023) / 1024), __builtin_return_address(0));
-                }
-                return memory;
-            }
-        }
-        GAskedFor = size;
-        GAskedFrom = __builtin_return_address(0);
-        const std::new_handler handler = std::get_new_handler();
-        if (!handler)
-            throw std::bad_alloc();
-        handler();
+    // one request in 32, by thread and by the code that asks
+    if (host::GCensusNews % 32 == 0) {
+        const char* const thread = host::CensusThread();
+        const uintptr_t from = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+        port::census::AddTo(port::census::Keyed(reinterpret_cast<uintptr_t>(thread), from, 0x32, "system/new", "%s makes memory at %08x (bytes, one call in 32)", thread,
+                                                static_cast<unsigned>(from)), static_cast<int64_t>(size));
     }
+#endif
+    if (void* const memory = std::malloc(size ? size : 1))
+        return memory;
+    port::vita::Log("out of memory in operator new: %u bytes asked from %p", static_cast<unsigned>(size), __builtin_return_address(0));
+    port::vita::LogMemory("out");
+    std::abort();
 }
 
 namespace port {
 
-int RunApp(int (*game)(int, char**), int argc, char** argv)
+int RunApp(int (*game)(int, char**), int, char**)
 {
     std::setvbuf(stdout, nullptr, _IOLBF, 1024);
     std::setvbuf(stderr, nullptr, _IOLBF, 1024);
@@ -315,44 +392,27 @@ int RunApp(int (*game)(int, char**), int argc, char** argv)
     SceIoStat info;
     std::memset(&info, 0, sizeof(info));
     sceIoGetstat("app0:eboot.bin", &info);
-    vita::Log("columbia district: eboot %u bytes; clocks: cpu %d, bus %d, gpu %d, xbar %d MHz", static_cast<unsigned>(info.st_size),
+    vita::Log("emergence day: eboot %u bytes; clocks: cpu %d, bus %d, gpu %d, xbar %d MHz", static_cast<unsigned>(info.st_size),
               scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
               scePowerGetGpuXbarClockFrequency());
     vita::Log("shader compiler: %s", sceIoGetstat("ur0:data/libshacccg.suprx", &info) >= 0 ? "there" : "NOT there");
     host::NoteThread("main");
     vita::LogMemory("start");
     ReadDevFile();
-    // dev aid: EDAY_HARDWARE_MEMORY=1 takes what vita3k gives a program beyond a vita (the logs of hardware tests 5: 68.6 MB of main
-    // memory free here with 262 MB of heaps, vita3k 103.4, and 7 MB more went before vitaGL began)
+    // dev aid: EDAY_HARDWARE_MEMORY=1 takes what vita3k gives a program beyond a vita
     if (std::getenv("EDAY_HARDWARE_MEMORY")) {
         sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 42 * 1024 * 1024, nullptr);
         vita::LogMemory("as on a vita");
     }
-    // the engine's cost breakdowns (game tick stages, render thread scene stages, gpu thread, audio, file io) go to the
-    // log on every run: they are what hardware tests are for. dev.txt can set EDAY_THREAD_TIME=0 (off) or 2 (adds
-    // the per draw traces).
-    if (const char* level = std::getenv("EDAY_THREAD_TIME"); !level)
-        setenv("EDAY_THREAD_TIME", "1", 1);
-    else if (std::strcmp(level, "0") == 0)
-        unsetenv("EDAY_THREAD_TIME");
     vita::StartProfiler();
-    std::set_new_handler([] {
-        std::set_new_handler(nullptr);
-        vita::Log("out of memory in operator new: %u bytes asked from %p", unsigned(GAskedFor), GAskedFrom);
-        host::LogBigRequest(GAskedFor, true, "operator new");
-        vita::LogMemory("out");
-    });
-
-    vita::InstallGame();
+    vita::FindDisc();
     host::StartWatch();
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 
     GGame = game;
-    GArgc = argc;
-    GArgv = argv;
-    const SceUID thread = sceKernelCreateThread("game main", GameThread, 0x10000100, 8 * 1024 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
+    const SceUID thread = sceKernelCreateThread("game main", GameThread, 0x10000100, 2 * 1024 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
     if (thread < 0 || sceKernelStartThread(thread, 0, nullptr) < 0) {
         vita::Log("no game thread (0x%08x)", thread);
         ExitApp(1);
@@ -423,9 +483,9 @@ void SetPadVibration(uint32_t, uint16_t, uint16_t)
 {
 }
 
-void SetMenusOpen(bool open)
+void BeginTick(bool menuOpen)
 {
-    GMenusOpen = open;
+    GMenusOpen = menuOpen;
     GTickBefore = GTickStart;
     GTickStart = sceKernelGetProcessTimeWide();
 }
@@ -455,7 +515,7 @@ bool PollTextDialog()
     static bool tested = false;
     if (!tested && std::getenv("EDAY_KEYBOARD_TEST") && sceKernelGetProcessTimeWide() > 15000000) {
         tested = true;
-        AskText(u"Keyboard test", u"Vault 101", 20, [](const char16_t* text) {
+        AskText(u"Keyboard test", u"Marcus", 20, [](const char16_t* text) {
             std::string out;
             for (; text != nullptr && *text != 0; text++)
                 out += *text < 0x80 ? char(*text) : '?';
@@ -504,11 +564,6 @@ bool PollTextDialog()
     done(entered ? text.c_str() : nullptr);
     return true;
 }
-}
-
-const char* GameRoot()
-{
-    return "ux0:data/emergenceday/game";
 }
 
 const char* StoragePath()

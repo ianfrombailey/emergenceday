@@ -11,33 +11,28 @@ namespace port::gfx::gpu {
 Texture NewTexture(const TextureDesc& desc);
 // on any thread: the bytes UploadTexture reads
 size_t UploadBytes(Texture texture, uint32_t rowBytes, uint32_t height);
+// on any thread: whether PlaceTexture can take such a texture
+bool ReadsPlaced(const TextureDesc& desc);
 // on any thread, one at a time
 Shader CreateShader(bool pixel, const void* code);
-
-// on the thread that draws: the draws whose results the game's cpu reads (the visibility exports) or that only feed the
-// occlusion test. done there and then; true when the gpu has nothing to do for them.
-void BeginExport(void* target, size_t bytes);
-void EndExport();
-bool OnCpu(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count);
-bool OnCpu(const DrawState& state, uint32_t primitive, const void* indices, uint32_t indexBytes, uint32_t count);
-bool OnCpu(const DrawState& state, uint32_t primitive, const IndexSource& source, uint32_t startIndex, uint32_t count, int32_t baseVertex);
 
 void MakeTexture(Texture texture);
 void DestroyTexture(Texture texture);
 void ForgetBuffer(uint64_t id);
+// all levels of a texture from the game's memory or the texture pool, which the gpu then reads in place
+void PlaceTexture(Texture texture, const void* data);
+void FinishGpu(); // all that was drawn so far is done, on the gpu too
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height);
 // on any thread
-bool TakesCorners(Shader shader);
-void SetTexturePage(Texture texture, const TexturePage& page);
+uint32_t ShaderTextures(Shader shader);
+// while the gpu thread stands still: the first level and slice in host byte order
+void ReadTexture(Texture texture, void* data, uint32_t rowBytes);
 // dev aid: microseconds the gpu thread spent in large uploads and in the swap, since the last log line
 inline uint32_t GUploadTime, GSwapTime;
 // microseconds the gpu thread spent in the swap since boot (the dynamic resolution's gauge of waits on the gpu, VitaSubmit.cpp)
 inline uint64_t GSwapTotal;
-// the read textures in the level geometry's memory dropped, and that memory given back
+// what the graphics borrowed of the game's memory given back
 void TakeBackPages();
-// on the reading thread
-uint32_t TakePageRequest(TexturePage* page);
-void GivePage(uint32_t request, void* data, size_t bytes);
 void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count);
 // the range of the indices when the writer knew it: Least to Most; Most below Least for not known
 struct IndexRange {
@@ -48,13 +43,9 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
 bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSource& source, uint32_t startIndex, uint32_t count,
                        int32_t baseVertex);
 void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const float* color, float depth, uint32_t stencil);
-void Copy(Texture from, const int32_t* rect, Texture to, uint32_t level, uint32_t slice, int32_t toX, int32_t toY, float scale);
-void Blit(Texture from, uint32_t fromLevel, uint32_t fromSlice, Texture to, uint32_t toLevel, uint32_t toSlice, bool linear, float scale);
-void DrawDepth(const DrawState& state, Texture distances, float slope, float offset);
-void DrawDistances(Texture target, Texture depth, float slope, float offset, float none);
+void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int32_t toX, int32_t toY, float scale);
+void WriteDepth(Texture depthTarget, Texture from, float offset);
 void Present(Texture frontBuffer, uint32_t width, uint32_t height);
-// the draw in hand writes every pixel of its colour target: what the target is owed need not be copied back first
-extern bool GCoversTarget;
 // what the next DrawIndexedBuffer shares with the one before it, when nothing else ran between them (VitaSubmit fills it in from
 // what the draw's command carries)
 struct DrawShares {
@@ -65,9 +56,6 @@ struct DrawShares {
 extern DrawShares GShares;
 // counted up by VitaSubmit with each draw that brings another render state
 extern uint32_t GStateAt;
-// the kept block the next DrawIndexedBuffer draws (PortGfx.h), null for any other draw: its Backend words are the backend's, and it
-// is the same block only while its buffers, textures and constants are the same
-extern KeptDraw* GKept;
 // when the vertex and the pixel constants the draws come with last changed, by blocks of 16 registers (VitaSubmit counts), so that a
 // program is given only what changed since it was last drawn with
 struct ConstantStamps {
@@ -105,8 +93,6 @@ inline void GiveTallies(Tally* all)
         all->Value = 0;
     }
 }
-// on the gpu thread: the code that set the targets of what comes next, as a place in the program
-void CensusCaller(const void* caller);
 #define GPU_TALLY(area, name, amount) \
     do { \
         static port::gfx::gpu::Tally tally = {area, name, 0, nullptr, nullptr}; \

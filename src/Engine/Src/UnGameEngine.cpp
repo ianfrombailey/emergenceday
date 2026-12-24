@@ -1,4 +1,5 @@
 // the engine of the game: start and end, the way from one map to the next, the frame and the console commands.
+#include "EngineXdk.h"
 #include "UnMemStack.h"
 #include <algorithm>
 #include "Crt.h"
@@ -688,6 +689,7 @@ UBOOL UGameEngine::LoadMap(const FURL& url, UPendingLevel* pending, FString& err
             LoadMultiplayerSounds();
     }
 
+    Xdk::BeginLevelLoad(*url.Map);
     constexpr DWORD LOAD_NoWarn = 2;
     LoadIfThere(url.Map + TEXT("_LOC"), LOAD_NoWarn);
     UObject* const package = LoadPackage(nullptr, *url.Map, 0);
@@ -728,6 +730,7 @@ UBOOL UGameEngine::LoadMap(const FURL& url, UPendingLevel* pending, FString& err
     NotifyStreamingOfLevelChange();
     GCallbackEvent->Send(CALLBACK_PostLoadMap);
     LoadPackagesOfMap(GWorld->PersistentLevel->GetOutermost()->GetFName());
+    Xdk::EndLevelLoad();
     return 1;
 }
 
