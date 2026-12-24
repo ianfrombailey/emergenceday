@@ -48,3 +48,28 @@ PxcQuat PxcQuatFromNormal(const PxcVec3& normal)
     const float s = std::sin(half);
     return {s * axis.x, s * axis.y, s * axis.z, std::cos(half)};
 }
+
+// 82a6d8a0
+float PxcMat44::Cofactor(u32 row, u32 column) const
+{
+    const float *a = m[(row + 1) & 3], *b = m[(row + 2) & 3], *c = m[(row + 3) & 3];
+    const u32 x = (column + 1) & 3, y = (column + 2) & 3, z = (column + 3) & 3;
+    const float determinant = (a[x] * b[y] * c[z] + a[y] * b[z] * c[x] + a[z] * b[x] * c[y]) - (a[z] * b[y] * c[x] + a[y] * b[x] * c[z] + a[x] * b[z] * c[y]);
+    return (row + column) & 1 ? -determinant : determinant;
+}
+
+// 82a6d9a8
+void PxcMat44::Invert()
+{
+    const float determinant = m[0][0] * Cofactor(0, 0) + m[0][1] * Cofactor(0, 1) + m[0][2] * Cofactor(0, 2) + m[0][3] * Cofactor(0, 3);
+    if (std::fabs(determinant) < 1e-7f)
+        return;
+    const float inverse = 1.0f / determinant;
+    PxcMat44 result;
+    for (u32 row = 0; row < 4; ++row)
+    {
+        for (u32 column = 0; column < 4; ++column)
+            result.m[column][row] = Cofactor(row, column) * inverse;
+    }
+    *this = result;
+}

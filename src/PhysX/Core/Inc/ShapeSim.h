@@ -1,6 +1,7 @@
 // base of the simulation shapes: poses, filtering data and the link to the broad phase. numbers are console offsets.
 #pragma once
 
+#include "SkeletonVolume.h"
 #include "Actor.h"
 #include "BodyShape.h"
 #include "BroadPhaseVolume.h"
@@ -25,7 +26,8 @@ enum ShapeSimState : u16
 
 constexpr u32 NX_SF_DISABLE_COLLISION = 0x10;
 constexpr u32 ACTOR_DISABLE_COLLISION = 0x1;
-constexpr u32 NX_SF_DISABLE_RAYCASTING = 0x4000;
+constexpr u32 NX_SF_DISABLE_RAYCASTING = 0x40;
+constexpr u32 NX_SF_DISABLE_SCENE_QUERIES = 0x4000;
 constexpr u32 SHAPE_PAIR_SKIN_CHANGED = 0x400;
 
 // the interactions of type 0 and 1: a pair of shapes that can touch. ContactPair is the only one there is.
@@ -90,6 +92,10 @@ public:
     // no more moves and overlaps, the pairs are deleted.
     virtual void LeaveScene();                          // 1d0
     void SetSkeleton(CCDSkeleton* skeleton);
+    // the skeleton at a pose, for the continuous collision. nothing without a skeleton.
+    void AddSkeletonTo(PlacedSkeletonVolume& volume, const Pose& pose) const;
+    void AddSkeletonTo(MovingSkeletonVolume& volume, const Pose& pose, const NxVec3& localDirection, const NxVec3& direction) const;
+    void GetSkeletonSize(u32& faceCount, u32& edgeCount, u32& vertexCount) const;
     // the pairs of the actor lose the parts with this shape.
     void RemoveContactParts();
 
@@ -123,7 +129,6 @@ public:
     NxBounds3 Bounds{{NX_MAX_REAL, NX_MAX_REAL, NX_MAX_REAL}, {-NX_MAX_REAL, -NX_MAX_REAL, -NX_MAX_REAL}};   // c4
     BroadPhase* OwnerBroadPhase = nullptr;              // dc
     ShapePrunable Prunable;                             // e0
-    u32 GroupBit = 1;                                   // 104
     Body* OwnerBody;                                    // 10c
     Scene* OwnerScene;                                  // 110
     NxGroupsMask GroupsMask;                            // 114
@@ -137,6 +142,8 @@ public:
     u16 Flags;                                          // 13a
     CCDSkeleton* Skeleton;                              // 140
     ShapeActor* StaticActor = nullptr;                  // 148
+    // from the pruner, or from the local bounds for a shape that is in none.
+    void QueryWorldBounds(NxBounds3& bounds) const;
 
 protected:
     ~ShapeSim() = default;
@@ -154,8 +161,6 @@ protected:
     // the part of a hit that no type does its own way. the material comes last.
     void SetHit(NxRaycastHit& hit) const;
     void SetHitMaterial(NxRaycastHit& hit, u32 hintFlags) const;
-    // from the pruner, or from the local bounds for a shape that is in none.
-    void QueryWorldBounds(NxBounds3& bounds) const;
     // 829bd418: the destructor of the console, DeleteThis calls it first.
     void Dispose();
 
@@ -196,6 +201,7 @@ class ShapeOf : public Interface, public ShapeSim
 public:
     using ShapeSim::ShapeSim;
 
+    void ReleaseShape() override { ShapeSim::ReleaseShape(); }
     NxShapeType GetType() const override { return Type; }                       // 829bd550
     Shape* GetShape() override { return this; }
     NpShape* GetNpShape() const override { return ApiBase; }                    // 82991ab8

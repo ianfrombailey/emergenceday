@@ -26,6 +26,11 @@ struct FPoly {
     INT iLink;                   // 0x50
     INT iBrushPoly;              // 0x54
     FLOAT ShadowMapScale;        // 0x5c
+
+    enum ESide { SP_Coplanar, SP_Front, SP_Back, SP_Split };
+    ESide SplitWithPlane(const FPlane& plane, FPoly* front, FPoly* back) const; // 82534f90
+    INT Split(const FVector& normal, const FVector& base); // 82535360
+    FLOAT Area() const; // 82534d80
 };
 
 class UPolys : public UObject {
@@ -98,6 +103,7 @@ public:
     TArray<FModelVertex> Vertices; // 0x1c
 
     void InitRHI() override; // 825c4c20
+    FString GetFriendlyName() const override { return TEXT("BSP vertices"); } // 825c8f78
 };
 
 // the points of the nodes once as they are and once pushed away from the light
@@ -105,6 +111,7 @@ class FModelShadowVertexBuffer final : public FSkinShadowVertexBuffer {
 public:
     explicit FModelShadowVertexBuffer(UModel* model) : FSkinShadowVertexBuffer(0.f, 0), Model(model) {}
     void InitRHI() override; // 825c4cd8
+    FString GetFriendlyName() const override { return TEXT("BSP shadow vertices"); } // 825c8f40
 
 private:
     UModel* Model; // 0xe0
@@ -148,6 +155,7 @@ class UModel : public UObject {
     FBoxSphereBounds Bounds;            // 0x8fc
 
     UModel();                              // 8252f210
+    void UpdateVertices();                 // 8252d6c0
     void StaticConstructor();              // 8252d298
     void Serialize(FArchive& ar) override; // 8252c930
     void PostLoad() override;              // 8252cbb0

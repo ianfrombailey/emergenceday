@@ -1,27 +1,12 @@
 // the triangle mesh shared by the sdk and the cooking library, and the format it is cooked to.
 #pragma once
 
+#include "NxMeshDescs.h"
 #include "InternalTriangleMesh.h"
 #include "NxMeshes.h"
 #include "NxStream.h"
 
 class PenetrationMap;
-
-struct NxTriangleMeshDesc
-{
-    u32 numVertices = 0;
-    u32 numTriangles = 0;
-    u32 pointStrideBytes = 0;
-    u32 triangleStrideBytes = 0;
-    const void* points = nullptr;
-    const void* triangles = nullptr;
-    u32 flags = 0;
-    u32 materialIndexStride = 0;
-    const void* materialIndices = nullptr;
-    u32 heightFieldVerticalAxis = 0xff;
-    NxReal heightFieldVerticalExtent = 0.0f;
-    NxReal convexEdgeThreshold = 0.0f;
-};
 
 struct NxPMap
 {
@@ -52,6 +37,7 @@ public:
     bool saveToDesc(NxTriangleMeshDesc& desc) const;
     bool loadPMap(const NxPMap& pmap);
     bool hasPMap() const { return PMap != nullptr; } // 828fcf68
+    PenetrationMap* GetPenetrationMap() const { return PMap; }
     u32 getPMapSize() const;
     bool getPMapData(NxPMap& pmap) const;
     u32 getPMapDensity() const;
@@ -70,6 +56,7 @@ public:
     NxSphere GetSphere() const { return {SphereCenter, SphereRadius}; }
     NxReal GetGeomEpsilon() const { return GeomEpsilon; }
     u32 GetHeightFieldAxis() const { return HeightFieldAxis; }
+    u32 GetHeightFieldSide() const { return HeightFieldSide; }
 
     InternalTriangleMesh Mesh;
 
@@ -91,6 +78,10 @@ protected:
     void* RangeData = nullptr;
     NxMeshMassInfo MassInfo;
 };
+
+// samples the inside of a closed mesh. the data belongs to the caller until ReleasePMap.
+bool CreatePMap(NxPMap& pmap, const TriangleMesh& mesh, u32 density, NxUserOutputStream* errors);     // 828ff9b0
+bool ReleasePMap(NxPMap& pmap);                                                                       // 828ffa98
 
 // serial flags of a cooked mesh.
 enum MeshSerialFlag

@@ -813,3 +813,6 @@ void UUICond_CompareInt::Activated()
         if (results[i])
             OutputLinks(i).bHasImpulse = 1;
 }
+
+// 821763b8
+void UUIAction_SetWarPCControllerId::Activated() { ProcessEvent(FindFunctionChecked(FName(TEXT("SetPlayerControllerId"))), nullptr); }

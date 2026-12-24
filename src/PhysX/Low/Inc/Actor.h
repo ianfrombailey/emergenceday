@@ -50,6 +50,8 @@ struct WheelCoreDesc : ShapeCoreDesc
     NxReal motorTorque = 0.0f, brakeTorque = 0.0f, steerAngle = 0.0f;
 };
 
+class NxDebugRenderable;
+
 // the simulation scene as the actor uses it.
 class SceneCore
 {
@@ -106,6 +108,7 @@ public:
     void SetCMassGlobalPose(const NxMat34& pose);
     NxReal ComputeKineticEnergy() const;
     void WakeUp();
+    void Visualize(NxDebugRenderable& renderable) const;
 
     NxActor* Api = nullptr;         // 04
     SceneCore* Scene;               // 08

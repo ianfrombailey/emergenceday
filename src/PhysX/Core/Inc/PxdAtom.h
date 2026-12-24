@@ -50,11 +50,17 @@ struct PxdAtomPose
 class PxdAtom
 {
 public:
+    virtual const NxReal* GetPose() const = 0;                                  // 00
     virtual void SetPose(const NxReal* pose) = 0;                               // 04
+    virtual const NxReal* GetVelocity() const = 0;                              // 08
     virtual void SetVelocity(const NxReal* velocity) = 0;                       // 0c
+    virtual const NxReal* GetAcceleration() const = 0;                          // 10
     virtual void SetAcceleration(const NxReal* acceleration) = 0;               // 14
+    virtual void GetDamping(NxReal& linear, NxReal& angular) const = 0;         // 18
     virtual void SetDamping(NxReal linear, NxReal angular) = 0;                 // 1c
+    virtual void GetMaxVelocity(NxReal& linear, NxReal& angular) const = 0;     // 20
     virtual void SetMaxVelocity(NxReal linear, NxReal angular) = 0;             // 24
+    virtual void GetMass(NxReal* inverseInertia, NxReal& inverseMass) const = 0;        // 28
     virtual void SetMass(NxReal inverseMass, const NxReal* inverseInertia) = 0; // 2c
     virtual void SetSleeping(bool sleeping) = 0;                                // 34
     virtual void Enable() = 0;                                                  // 38

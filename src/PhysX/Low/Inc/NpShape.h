@@ -56,11 +56,12 @@ public:
     NxReal Density = 0.0f;          // 14
     NxReal Mass = 0.0f;             // 18
 
-protected:
-    void MirrorFrame();
     // the debugger knows the bounds and the trigger state by addresses inside the shape.
     void* BoundsHandle() { return reinterpret_cast<u8*>(this) + 2; }
     void* TriggerHandle() { return reinterpret_cast<u8*>(this) + 1; }
+
+protected:
+    void MirrorFrame();
 
 private:
     bool OwnerMoves() const { return Actor->GetBody() != nullptr; }

@@ -138,11 +138,13 @@ bool TriangleMesh::load(const NxStream& stream)
     }
     if (Mesh.NbFlatParts)
     {
-        // the parts are saved and loaded as raw memory, so words stay in the order of the machine that cooked them.
         const bool bytes = Mesh.NbFlatParts < 0x100;
         const u32 size = bytes ? triangleCount : triangleCount * sizeof(u16);
         Mesh.FlatParts = GNxAllocator->malloc(size, bytes ? 0x107 : 0x106);
-        stream.readBuffer(Mesh.FlatParts, size);
+        if (bytes)
+            stream.readBuffer(Mesh.FlatParts, size);
+        else
+            ReadHalves(static_cast<u16*>(Mesh.FlatParts), triangleCount, mismatch, stream);
     }
 
     const u32 modelSize = ReadDword(mismatch, stream);
@@ -215,6 +217,26 @@ bool TriangleMesh::loadPMap(const NxPMap& pmap)
     ReleasePMap();
     NxReportError(NXE_INVALID_PARAMETER, TRIANGLE_MESH_FILE, 0x174, nullptr, "TriangleMesh::loadPMap: pmap creation failed!");
     return false;
+}
+
+bool CreatePMap(NxPMap& pmap, const TriangleMesh& mesh, u32 density, NxUserOutputStream* errors)
+{
+    PenetrationMap map;
+    CustomArray out;
+    if (!map.Create(&mesh, density, nullptr, &out, false, errors))
+        return false;
+    pmap.dataSize = out.GetOffset();
+    pmap.data = GNxAllocator->malloc(pmap.dataSize, 0x108);
+    memcpy(pmap.data, out.Collapse(), pmap.dataSize);
+    return true;
+}
+
+bool ReleasePMap(NxPMap& pmap)
+{
+    if (pmap.data)
+        GNxAllocator->free(pmap.data);
+    pmap.data = nullptr;
+    return true;
 }
 
 // 828fcf88

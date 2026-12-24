@@ -100,9 +100,20 @@ struct PxcOverlapAxis
 // adds a direction unless a nearly parallel one is there.
 void AddDirection(std::vector<PxcVec3>& directions, PxcVec3 direction);
 
+struct PxcSolidBounds
+{
+    PxcVec3 Min;
+    PxcVec3 Max;
+};
+
 // looks for the axis with the smallest overlap. false when an axis separates the two.
+// an edge counts when it touches the bounds of the other solid. worldBounds has those of both in the world, else each solid gives its own.
 bool PxcFindOverlapAxis(const PxcPolyhedron& a, const PxcPolyhedron& b, const PxcMat34& worldA, const PxcMat34& worldB, const PxcMat34& aToB, const PxcMat34& bToA,
-                        const PxcVec3& centerDelta, const PxcContactParams& params, PxcOverlapAxis& result);
+                        const PxcVec3& centerDelta, const PxcContactParams& params, PxcOverlapAxis& result,
+                        const PxcSolidBounds* worldBounds = nullptr);
+// whether two solids touch, without the contacts.
+bool PxcSolidsTouch(const PxcPolyhedron& a, const PxcPolyhedron& b, const PxcMat34& worldA, const PxcMat34& worldB, const PxcSolidBounds (&worldBounds)[2],
+                    const PxcContactParams& params);
 
 // the entry of a direction in a cube map with size * size entries a side. a convex shape with many vertices keeps such a map.
 u32 PxcCubeMapIndex(u32 size, const PxcVec3& direction);

@@ -1,5 +1,6 @@
 #include "Actor.h"
 
+#include "NpCallbackGuard.h"
 #include "NpJoint.h"
 
 #include <algorithm>
@@ -28,7 +29,7 @@ Shape* CreateShapeOfType(Actor& actor, const ApiDesc& desc, CoreDesc& core)
     if (!shape->LoadFromDesc(desc))
     {
         delete shape;
-        delete simulated;
+        simulated->ReleaseShape();
         return nullptr;
     }
     shape->Lock = actor.Scene->GetNpScene()->Lock;
@@ -45,32 +46,8 @@ CoreDesc StartDesc(const ShapeCoreDesc& shared)
 }
 }
 
-// 82bd2918: set while an actor adds or removes a shape, so that a callback can not do the same.
-static bool GInShapeChange = false;
-
 namespace
 {
-class ShapeChangeScope
-{
-public:
-    explicit ShapeChangeScope(int line) : Entered(!GInShapeChange)
-    {
-        if (!Entered)
-            NxReportError(NXE_INVALID_OPERATION, NX_ACTOR_FILE, line, nullptr,
-                          "Reentry check: You may not call this API method from a callback!");
-        GInShapeChange = true;
-    }
-    ~ShapeChangeScope()
-    {
-        if (Entered)
-            GInShapeChange = false;
-    }
-    ShapeChangeScope(const ShapeChangeScope&) = delete;
-    ShapeChangeScope& operator=(const ShapeChangeScope&) = delete;
-
-    const bool Entered;
-};
-
 NxMat34 MakePose(const NxVec3& position, const NxQuat& orientation)
 {
     NxMat34 pose;
@@ -105,14 +82,14 @@ Actor::~Actor()
             for (u32 i = 0; i < count; ++i)
             {
                 delete shapes[i]->GetNpShape();
-                delete shapes[i];
+                shapes[i]->ReleaseShape();
             }
         }
         else
         {
             delete RootShape->GetNpShape();
         }
-        delete RootShape;
+        RootShape->ReleaseShape();
     }
     if (SimulatedBody)
         SimulatedBody->Release();
@@ -384,7 +361,7 @@ Shape* Actor::CreateCompound(u32 capacity) const
 // 8296de08: the second shape puts a compound around the first.
 Shape* Actor::AddShape(const NxShapeDesc& desc)
 {
-    const ShapeChangeScope scope(602);
+    const NpCallbackGuard scope(NX_ACTOR_FILE, 602);
     if (!scope.Entered)
         return nullptr;
     Shape* shape;
@@ -411,7 +388,7 @@ Shape* Actor::AddShape(const NxShapeDesc& desc)
 // 82969da8
 void Actor::RemoveShape(Shape* shape)
 {
-    const ShapeChangeScope scope(667);
+    const NpCallbackGuard scope(NX_ACTOR_FILE, 667);
     if (!scope.Entered)
         return;
     const auto report = [](int line, const char* message) {
@@ -434,10 +411,10 @@ void Actor::RemoveShape(Shape* shape)
             return;
         }
         delete shape->GetNpShape();
-        delete shape;
+        shape->ReleaseShape();
         if (compound->GetShapeCount() == 0)
         {
-            delete RootShape;
+            RootShape->ReleaseShape();
             RootShape = nullptr;
         }
         return;
@@ -453,7 +430,7 @@ void Actor::RemoveShape(Shape* shape)
         return;
     }
     delete shape->GetNpShape();
-    delete shape;
+    shape->ReleaseShape();
     RootShape = nullptr;
 }
 
@@ -634,4 +611,67 @@ bool Actor::Load(const NxActorDesc& desc)
     if (RootShape)
         RootShape->SetActorFlags(Flags);
     return true;
+}
+
+// 8296d7b0
+void Actor::Visualize(NxDebugRenderable& renderable) const
+{
+    static constexpr NxU32 axisColors[3] = {0xffff0000, 0xff00ff00, 0xff0000ff};
+    constexpr NxU32 LINEAR_VELOCITY_COLOR = 0xffffff, ANGULAR_VELOCITY_COLOR = 0;
+    const NxReal worldScale = GNxParameters->getParameter(NX_VISUALIZATION_SCALE);
+    const auto getScale = [&](NxParameter parameter) { return GNxParameters->getParameter(parameter) * worldScale; };
+
+    if (GNxParameters->getParameter(NX_VISUALIZE_ACTOR_AXES) != 0.0f)
+    {
+        const NxMat34 pose = GetGlobalPose();
+        renderable.AddBasis(pose.t, pose.M, {1.0f, 1.0f, 1.0f}, getScale(NX_VISUALIZE_ACTOR_AXES), axisColors);
+    }
+    if (SimulatedBody)
+    {
+        // a body that is not drawn hides its shapes too.
+        if (!(SimulatedBody->GetFlags() & NX_BF_VISUALIZATION))
+            return;
+        const NxMat34 frame = GetCMassGlobalPose();
+        const NxReal axisScale = getScale(NX_VISUALIZE_BODY_AXES);
+        if (axisScale > 0.0f)
+        {
+            static constexpr NxU32 lineColors[3] = {0xff0000, 0xff00, 0xff};
+            for (int i = 0; i < 3; ++i)
+            {
+                const NxVec3 axis(frame.M.m[0][i], frame.M.m[1][i], frame.M.m[2][i]);
+                renderable.AddLine(frame.t, frame.t + axis * axisScale, lineColors[i]);
+            }
+        }
+        const auto drawVelocity = [&](NxParameter parameter, const NxVec3& velocity, NxU32 color)
+        {
+            const NxReal speed = std::sqrt(velocity.Dot(velocity));
+            if (speed != 0.0f)
+                renderable.AddArrow(frame.t, velocity * (1.0f / speed), speed, getScale(parameter), color);
+        };
+        if (GNxParameters->getParameter(NX_VISUALIZE_BODY_LIN_VELOCITY) != 0.0f)
+            drawVelocity(NX_VISUALIZE_BODY_LIN_VELOCITY, SimulatedBody->GetLinearVelocity(), LINEAR_VELOCITY_COLOR);
+        if (GNxParameters->getParameter(NX_VISUALIZE_BODY_ANG_VELOCITY) != 0.0f)
+            drawVelocity(NX_VISUALIZE_BODY_ANG_VELOCITY, SimulatedBody->GetAngularVelocity(), ANGULAR_VELOCITY_COLOR);
+        if (GNxParameters->getParameter(NX_VISUALIZE_BODY_MASS_AXES) != 0.0f)
+        {
+            // a solid box with the same mass and inertia.
+            const NxVec3 inertia = NxReciprocal(SimulatedBody->GetInverseInertia());
+            const NxReal factor = 6.0f / (1.0f / SimulatedBody->GetInverseMass());
+            const NxReal scale = getScale(NX_VISUALIZE_BODY_MASS_AXES) * 0.5f;
+            NxBox box;
+            box.center = frame.t;
+            box.extents.x = std::sqrt(std::fabs((inertia.y + inertia.z - inertia.x) * factor)) * scale;
+            box.extents.y = std::sqrt(std::fabs((inertia.x - inertia.y + inertia.z) * factor)) * scale;
+            box.extents.z = std::sqrt(std::fabs((inertia.x + inertia.y - inertia.z) * factor)) * scale;
+            box.rot = frame.M;
+            // darker the closer the body is to its sleep.
+            const NxU32 brightness = static_cast<NxU32>(SimulatedBody->GetWakeCounter() * 2.5f * 255.0f) & 0xff;
+            const bool sleeps = SimulatedBody->IsSleeping();
+            renderable.AddBox(box, sleeps ? 0xffff0000 : 0xff000000 | brightness * 0x010101, false);
+        }
+    }
+    Shape* const* shapes = GetShapes();
+    for (u32 count = GetShapeCount(); count; --count, ++shapes)
+        if ((*shapes)->GetFlags() & NX_SF_VISUALIZATION)
+            (*shapes)->GetNpShape()->Visualize(renderable);
 }

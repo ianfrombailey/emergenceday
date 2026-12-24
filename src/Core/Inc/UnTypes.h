@@ -14,4 +14,6 @@ using QWORD = u64;
 using FLOAT = f32;
 using DOUBLE = f64;
 
+constexpr INT INDEX_NONE = -1;
+
 #define TEXT(s) u##s

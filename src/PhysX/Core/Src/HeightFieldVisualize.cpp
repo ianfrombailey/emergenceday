@@ -30,7 +30,7 @@ void HeightFieldShapeSim::Visualize(NxDebugRenderable& renderable)
         renderable.AddLine(start, start + normal * length, color);
     };
 
-    if (GNxSdkParameters[NX_VISUALIZE_COLLISION_SHAPES] != 0.0f)
+    if (GNxSdkParameters[VISUALIZE_COLLISION_SHAPES] != 0.0f)
     {
         for (u32 i = 0; i < vertexCount * 2; ++i)
         {
@@ -57,7 +57,7 @@ void HeightFieldShapeSim::Visualize(NxDebugRenderable& renderable)
         }
     }
 
-    const NxReal scale = GNxSdkParameters[NX_VISUALIZATION_SCALE];
+    const NxReal scale = GNxSdkParameters[SDK_VISUALIZATION_SCALE];
     const NxReal vertexNormals = GNxSdkParameters[NX_VISUALIZE_COLLISION_VERTEX_NORMALS] * scale;
     const NxReal faceNormals = GNxSdkParameters[NX_VISUALIZE_COLLISION_FACE_NORMALS] * scale;
     if (faceNormals != 0.0f)

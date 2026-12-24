@@ -595,3 +595,59 @@ void USequence::DrawSequence(FCanvas* canvas, const TArray<USequenceObject*>& se
     }
     drawWhere([](const USequenceObject* object) { return object->bDrawLast; });
 }
+
+// a box of a sound cue: its name on top, the output on its left and an input for each child on its right
+static FString GetSoundNodeTitle(const USoundNode* node)
+{
+    return node->IsA(USoundNodeWave::StaticClass()) ? node->GetFName().ToString() : node->Class->GetDescription();
+}
+static INT GetSoundNodeHeight(INT numChildren) { return std::max(VariableRadius * 2, std::max(1, numChildren) * 18 + 32); }
+
+// 825a17f0
+void USoundNode::DrawSoundNode(FCanvas* canvas, const FSoundNodeEditorData& data, UBOOL bSelected)
+{
+    constexpr INT ConnectorLength = 10;
+    constexpr INT ConnectorWidth = 8;
+    constexpr FLinearColor black = {0.f, 0.f, 0.f, 1.f};
+    const FString title = GetSoundNodeTitle(this);
+    FObjectProxyScope proxy(canvas, MakeObjectProxy(canvas, this));
+    FIntPoint textSize{};
+    StringSize(GEngine->SmallFont, textSize.X, textSize.Y, TEXT("%s"), *title);
+
+    const INT x = data.NodePosX;
+    const INT y = data.NodePosY;
+    const INT width = std::max(64, textSize.X + 14);
+    const INT height = GetSoundNodeHeight(ChildNodes.Num());
+    DrawPlainTile(canvas, x, y, width, height, bSelected ? FColor{0, 255, 255, 255} : FColor{0, 0, 0, 255});
+    DrawPlainTile(canvas, x + 1, y + 1, width - 2, height - 2, {112, 112, 112, 255});
+    DrawTile(canvas, ToFloat(x + 1), ToFloat(y + 22), ToFloat(width - 2), 1.f, 0.f, 0.f, 0.f, 0.f, black, nullptr, 0);
+    DrawPlainTile(canvas, x + 1, y + 1, width - 2, 21, {140, 140, 140, 255});
+    DrawShadowedString(canvas, ToFloat(x + (width - textSize.X) / 2), ToFloat(y + (22 - textSize.Y) / 2), *title, GEngine->SmallFont,
+        MakeLinearColor({128, 255, 255, 255}));
+    proxy.Close();
+
+    const auto drawConnector = [&](INT type, INT index, INT left, INT top) {
+        FObjectProxyScope connector(canvas, canvas->HitProxyConsumer ? new HLinkedObjConnectorProxy(this, type, index) : nullptr);
+        DrawTile(canvas, ToFloat(left), ToFloat(top), ToFloat(ConnectorLength), ToFloat(ConnectorWidth), 0.f, 0.f, 0.f, 0.f, black, nullptr, 0);
+    };
+    const INT top = y + (height - 22) / 2 + 22 - ConnectorWidth / 2;
+    drawConnector(1, 0, x - ConnectorLength, top);
+    if (const INT count = ChildNodes.Num(); count > 0) {
+        const INT spacing = (height - 22) / count;
+        for (INT i = 0; i < count; i++)
+            drawConnector(0, i, x + width, top - (count - 1) * spacing / 2 + i * spacing);
+    }
+}
+
+// 825a1f20: where the curves to other boxes start. the width is not quite that of the box
+FIntPoint USoundNode::GetConnectionLocation(FCanvas*, INT connType, INT connIndex, const FSoundNodeEditorData& data)
+{
+    const INT free = GetSoundNodeHeight(ChildNodes.Num()) - 22;
+    if (connType == 1)
+        return {data.NodePosX - 10, data.NodePosY + 22 + free / 2};
+    FIntPoint textSize{};
+    StringSize(GEngine->SmallFont, textSize.X, textSize.Y, TEXT("%s"), *GetSoundNodeTitle(this));
+    const INT count = ChildNodes.Num();
+    const INT spacing = free / count;
+    return {data.NodePosX + std::max(64, textSize.X + 6) + 10, data.NodePosY + 22 + free / 2 - (count - 1) * spacing / 2 + connIndex * spacing};
+}

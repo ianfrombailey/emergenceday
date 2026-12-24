@@ -307,3 +307,20 @@ void Body::SetSleepAngularVelocitySquared(NxReal value) { SleepAngularVelocitySq
 
 // 829ae868
 void Body::SetCCDMotionThreshold(NxReal value) { CCDMotionThreshold = value; }
+
+void Body::PublishState()
+{
+    SetPoseValue = ActorPose;
+    ++PoseStamp;
+    SetLinear = LinearVelocity;
+    SetAngular = AngularVelocity;
+    Sleeping = !Active;
+}
+
+void Body::StopAsleep()
+{
+    MarkChanged();
+    VelocityChanged = true;
+    LinearVelocity = AngularVelocity = {};
+    SendChanges();
+}

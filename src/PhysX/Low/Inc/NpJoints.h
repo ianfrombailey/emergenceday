@@ -14,6 +14,18 @@ NP_JOINT_INFO(RevoluteJoint, 0xe, "NxRevoluteJoint", 0x12, 0x13);
 NP_JOINT_INFO(SphericalJoint, 0x12, "NxSphericalJoint", 0x16, 0x17);
 NP_JOINT_INFO(D6Joint, 0x10, "D6Joint", 0x14, 0x16);
 
+// what the simulation joint gets from the descriptor.
+inline PrismaticCoreDesc ToCoreDesc(const NxPrismaticJointDesc&) { return {}; }
+inline CylindricalCoreDesc ToCoreDesc(const NxCylindricalJointDesc&) { return {}; }
+inline PointOnLineCoreDesc ToCoreDesc(const NxPointOnLineJointDesc&) { return {}; }
+inline PointInPlaneCoreDesc ToCoreDesc(const NxPointInPlaneJointDesc&) { return {}; }
+inline FixedCoreDesc ToCoreDesc(const NxFixedJointDesc&) { return {}; }
+DistanceCoreDesc ToCoreDesc(const NxDistanceJointDesc& desc);
+PulleyCoreDesc ToCoreDesc(const NxPulleyJointDesc& desc);
+RevoluteCoreDesc ToCoreDesc(const NxRevoluteJointDesc& desc);
+SphericalCoreDesc ToCoreDesc(const NxSphericalJointDesc& desc);
+D6CoreDesc ToCoreDesc(const NxD6JointDesc& desc);
+
 class NpPrismaticJoint : public NpJointT<NxPrismaticJoint, NxPrismaticJointDesc, NpPrismaticJointInfo>
 {
 public:
@@ -58,6 +70,8 @@ class NpDistanceJoint : public NpJointT<NxDistanceJoint, NxDistanceJointDesc, Np
 public:
     using NpJointT::NpJointT;
     void loadFromDesc(const NxDistanceJointDesc& desc) override;
+    // the values of this joint type for the debugger.
+    void WriteDetails(bool create);
     void saveToDesc(NxDistanceJointDesc& desc) override;
     void Visualize(NxDebugRenderable& renderable) const override;
 };
@@ -67,6 +81,8 @@ class NpPulleyJoint : public NpJointT<NxPulleyJoint, NxPulleyJointDesc, NpPulley
 public:
     using NpJointT::NpJointT;
     void loadFromDesc(const NxPulleyJointDesc& desc) override;
+    // the values of this joint type for the debugger.
+    void WriteDetails(bool create);
     void saveToDesc(NxPulleyJointDesc& desc) override;
     void setMotor(const NxMotorDesc& motor) override;
     bool getMotor(NxMotorDesc& motor) override { return Core->GetMotor(motor); }  // 82981fb8
@@ -80,6 +96,8 @@ class NpRevoluteJoint : public NpJointT<NxRevoluteJoint, NxRevoluteJointDesc, Np
 public:
     using NpJointT::NpJointT;
     void loadFromDesc(const NxRevoluteJointDesc& desc) override;
+    // the values of this joint type for the debugger.
+    void WriteDetails(bool create);
     void saveToDesc(NxRevoluteJointDesc& desc) override;
     void setLimits(const NxJointLimitPairDesc& limits) override;
     bool getLimits(NxJointLimitPairDesc& limits) override { return Core->GetLimits(limits); }  // 829896a8
@@ -96,7 +114,7 @@ public:
     void Visualize(NxDebugRenderable& renderable) const override;
 
 private:
-    void WriteLimits(const NxJointLimitPairDesc& limits);
+    void WriteLimits(const NxJointLimitPairDesc& limits, bool create = false);
 };
 
 class NpSphericalJoint : public NpJointT<NxSphericalJoint, NxSphericalJointDesc, NpSphericalJointInfo>
@@ -104,6 +122,8 @@ class NpSphericalJoint : public NpJointT<NxSphericalJoint, NxSphericalJointDesc,
 public:
     using NpJointT::NpJointT;
     void loadFromDesc(const NxSphericalJointDesc& desc) override;
+    // the values of this joint type for the debugger.
+    void WriteDetails(bool create);
     void saveToDesc(NxSphericalJointDesc& desc) override;
     void setFlags(NxU32 flags) override;
     NxU32 getFlags() override { return Core->GetFlags(); }          // 829820d0
@@ -117,6 +137,8 @@ class NpD6Joint : public NpJointT<NxD6Joint, NxD6JointDesc, NpD6JointInfo>
 public:
     using NpJointT::NpJointT;
     void loadFromDesc(const NxD6JointDesc& desc) override;
+    // the values of this joint type for the debugger.
+    void WriteDetails(bool create);
     void saveToDesc(NxD6JointDesc& desc) override;
     void setDrivePosition(const NxVec3& value) override;
     void setDriveOrientation(const NxQuat& value) override;

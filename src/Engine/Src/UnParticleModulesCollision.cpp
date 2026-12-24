@@ -114,7 +114,7 @@ void UParticleModuleCollision::Update(FEmitterInstance* owner, INT offset, FLOAT
 
             if (bApplyPhysics && hit.Component) {
                 const FLOAT mass = GetValue(ParticleMass, particle.RelativeTime, component);
-                if (URB_BodyInstance* const body = hit.Component->GetBodyInstance(hit.BoneName))
+                if (NxActor* const body = hit.Component->GetNxActor(hit.BoneName))
                     AddImpulseToInstance((newVelocity - oldVelocity) * -mass, hit.Location, 0, body);
             }
             if (counts)

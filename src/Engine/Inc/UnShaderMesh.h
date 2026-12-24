@@ -6,7 +6,7 @@
 #include "UnVertexFactory.h"
 
 class FTexture;
-extern FTexture* GBlackTextureCube; // 82c0ca60
+extern FTexture* GWhiteTextureCube; // 82c0ca60
 
 // a shader of a mesh knows what it is compiled for
 struct FMeshMaterialShaderInitializer : FCompiledShaderInitializer {
@@ -168,14 +168,24 @@ class FVelocityPixelShader final : public FMeshPixelShader {
     FShaderParameter IndividualVelocityScale; // 0x7c
 };
 
-struct FNoLightMapPolicy { static constexpr bool bVertex = false, bTexture = false; };
-struct FVertexLightMapPolicy { static constexpr bool bVertex = true, bTexture = false; };
-struct FLightMapTexturePolicy { static constexpr bool bVertex = false, bTexture = true; };
+struct FNoLightMapPolicy {
+    static constexpr bool bVertex = false, bTexture = false;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment&) {}
+};
+struct FVertexLightMapPolicy {
+    static constexpr bool bVertex = true, bTexture = false;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment) { environment.SetDefine(TEXT("VERTEX_LIGHTMAP"), TEXT("1")); } // 825d0fa8
+};
+struct FLightMapTexturePolicy {
+    static constexpr bool bVertex = false, bTexture = true;
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment) { environment.SetDefine(TEXT("TEXTURE_LIGHTMAP"), TEXT("1")); } // 825d1008
+};
 
 // the color that is there without a light: emissive, sky and baked
 template <class LightMapPolicy>
 class TEmissiveVertexShader final : public FMeshVertexShader {
     DECLARE_MESH_SHADER(TEmissiveVertexShader)
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment);
     FShaderParameter LightMap; // the scale, or where the light map is in its texture
     FShaderParameter ViewProjectionMatrix;
     FShaderParameter CameraPosition;
@@ -188,6 +198,7 @@ class TEmissiveVertexShader final : public FMeshVertexShader {
 template <class LightMapPolicy>
 class TEmissivePixelShader final : public FMeshPixelShader {
     DECLARE_MESH_SHADER(TEmissivePixelShader)
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment);
     FShaderParameter LightMapTextures; // the first two only with a light map texture
     FShaderParameter LightMapScale;
     FShaderParameter AmbientColorAndSkyFactor;

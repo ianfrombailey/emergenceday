@@ -393,3 +393,10 @@ void AWarWeaponPawn::TickSpecial(FLOAT)
 
 // 82211e78
 AVehicle* AWarWeaponPawn::GetVehicleBase() { return MyVehicle; }
+
+// 82212610
+void AWarVehicle::physRigidBody(FLOAT deltaTime)
+{
+    if (!GWorld->GetWorldInfo()->bPlayersOnly)
+        ASVehicle::physRigidBody(deltaTime);
+}

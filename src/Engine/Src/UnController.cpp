@@ -395,3 +395,15 @@ void APawn::eventSetWalking(UBOOL bNewIsWalking)
 {
     ProcessEvent(FindFunctionChecked(ENGINE_SetWalking), &bNewIsWalking);
 }
+
+// 823977b0: a living pawn that is not on the team of the controller
+UBOOL APawn::IsValidTargetFor(const AController* controller) const
+{
+    if (!controller || Health <= 0 || bDeleteMe)
+        return 0;
+    const APlayerReplicationInfo* const own = PlayerReplicationInfo;
+    const APlayerReplicationInfo* const other = controller->PlayerReplicationInfo;
+    if (!own || !other || (WorldInfo->Game && !WorldInfo->Game->bTeamGame))
+        return 1;
+    return own->Team != other->Team;
+}

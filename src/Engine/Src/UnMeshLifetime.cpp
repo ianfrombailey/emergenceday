@@ -168,7 +168,7 @@ void ULevel::PreSave()
                 static_cast<ULightComponent*>(*it)->ValidateLightGUIDs();
                 break;
             }
-    NOT_DECOMPILED(0x82480af0); // makes the data of the physics engine for the meshes of the level
+    BuildPhysBSPData();
     GWorld->RemoveLevelLists(this);
 
     for (INT i = 0; i < Actors.Num(); i++) {

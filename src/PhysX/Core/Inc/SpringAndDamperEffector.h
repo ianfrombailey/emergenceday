@@ -36,6 +36,7 @@ public:
 
     Scene* GetScene() const { return OwnerScene; }
     void SetApiObject(void* object) { ApiObject = object; }
+    void* GetApiObject() const { return ApiObject; }
     void SetBodies(Body* body0, Body* body1);
     // applies the forces of one step.
     void Update() { Apply(Bodies[0], Bodies[1]); }

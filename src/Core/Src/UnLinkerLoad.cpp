@@ -702,7 +702,7 @@ void appPreloadPackage(const TCHAR* name)
     info.PackageDataSize = uncompressedSize != -1 ? uncompressedSize : size;
     info.PackageData = GMalloc->Malloc(info.PackageDataSize, DEFAULT_ALIGNMENT);
     if (uncompressedSize != -1)
-        GAsyncIOSystem->LoadCompressedData(file, 0, size, uncompressedSize, info.PackageData, COMPRESS_LZO, pending, Priority);
+        GetAsyncIOSystem()->LoadCompressedData(file, 0, size, uncompressedSize, info.PackageData, COMPRESS_LZO, pending, Priority);
     else
-        GAsyncIOSystem->LoadData(file, 0, size, info.PackageData, pending, Priority);
+        GetAsyncIOSystem()->LoadData(file, 0, size, info.PackageData, pending, Priority);
 }

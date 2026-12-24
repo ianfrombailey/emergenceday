@@ -196,8 +196,8 @@ void ContactPair::RemakePoints()
     const Pose body1 = GetBodyPose(Shapes[1]->OwnerBody);
     for (const FoundContact& found : Found)
     {
-        const NxMaterial& material0 = *OwnerScene->GetMaterial(found.Materials[0]);
-        const NxMaterial& material1 = *OwnerScene->GetMaterial(found.Materials[1]);
+        const NxMaterialDesc& material0 = *OwnerScene->GetMaterial(found.Materials[0]);
+        const NxMaterialDesc& material1 = *OwnerScene->GetMaterial(found.Materials[1]);
         ContactPoint contact;
         NxVec3 tangent0;
         NxVec3 tangent1;
@@ -265,7 +265,7 @@ void ContactPair::UpdatePoints()
 }
 
 // 829bf3e8: turns the point so that its tangents lie along the directions of the friction.
-void ContactPair::RealignPoint(PxdHandle point, const ShapeSim* const shapes[2], const NxMaterial* const materials[2])
+void ContactPair::RealignPoint(PxdHandle point, const ShapeSim* const shapes[2], const NxMaterialDesc* const materials[2])
 {
     const NxQuat body0 = GetBodyPose(Shapes[0]->OwnerBody).q;
     const NxQuat body1 = GetBodyPose(Shapes[1]->OwnerBody).q;
@@ -301,7 +301,7 @@ void ContactPair::AdjustTriangleMaterials(const ContactPart& part, const PxdHand
     for (u32 i = 0; i < count; ++i)
     {
         const u32 triangle = PxdContactPointGetInt(points[i], side ? PXD_POINT_FEATURE_1 : PXD_POINT_FEATURE_0);
-        const NxMaterial* materials[2];
+        const NxMaterialDesc* materials[2];
         materials[side] = OwnerScene->GetMaterial(part.Shapes[side]->GetTriangleMaterial(triangle));
         materials[1 - side] = OwnerScene->GetMaterial(part.Shapes[1 - side]->Material);
         if ((materials[0]->flags | materials[1]->flags) & NX_MF_ANISOTROPIC)
@@ -340,7 +340,7 @@ void ContactPair::AdjustLowLevelPoints()
             AdjustTriangleMaterials(part, points.begin(), count);
         else if (part.Flags & PART_ANISOTROPIC)
         {
-            const NxMaterial* materials[2] = {OwnerScene->GetMaterial(part.Shapes[0]->Material), OwnerScene->GetMaterial(part.Shapes[1]->Material)};
+            const NxMaterialDesc* materials[2] = {OwnerScene->GetMaterial(part.Shapes[0]->Material), OwnerScene->GetMaterial(part.Shapes[1]->Material)};
             for (const PxdHandle point : points)
                 RealignPoint(point, part.Shapes, materials);
         }

@@ -311,3 +311,11 @@ void AWarPawn::execGetCameraNoRenderCylinder(FFrame& Stack, RESULT_DECL)
     P_FINISH;
     GetCameraNoRenderCylinder(*radius, *height, bViewTarget, bHiddenLocally);
 }
+
+// 821f7ba8
+void APawn_GeistWretch::MarkEndPoints(ANavigationPoint* endAnchor, AActor*, const FVector&)
+{
+    if (endAnchor)
+        endAnchor->bEndPoint = 1;
+    bCanClimbCeilings = 1;
+}

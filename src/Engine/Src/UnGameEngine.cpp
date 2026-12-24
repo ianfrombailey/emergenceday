@@ -105,7 +105,7 @@ struct FSuspendRenderingCommand : FRenderCommand {
         GIsRenderingSuspended = 1;
         return sizeof(*this);
     }
-    const TCHAR* DescribeCommand() const override { return TEXT("SuspendRendering"); }
+    const TCHAR* DescribeCommand() const override { return TEXT("SuspendRendering1"); }
 };
 struct FResumeRenderingCommand : FRenderCommand {
     DWORD Execute() override
@@ -114,7 +114,7 @@ struct FResumeRenderingCommand : FRenderCommand {
         AcquireThreadOwnership();
         return sizeof(*this);
     }
-    const TCHAR* DescribeCommand() const override { return TEXT("ResumeRendering"); }
+    const TCHAR* DescribeCommand() const override { return TEXT("ResumeRendering1"); }
 };
 
 // the picture stands still from the first call to the second one

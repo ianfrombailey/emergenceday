@@ -39,14 +39,6 @@ NxGroupsMask SwapAnd(const NxGroupsMask& a, const NxGroupsMask& b)
 // 8207a8e0
 constexpr FilterOp FILTER_OPS[] = {And, Or, Xor, Nand, Nor, Nxor, SwapAnd};
 
-bool PassesMask(const Scene& scene, const ShapeSim& a, const ShapeSim& b)
-{
-    const NxGroupsMask first = FILTER_OPS[scene.FilterOps[0]](a.GroupsMask, scene.FilterConstants[0]);
-    const NxGroupsMask second = FILTER_OPS[scene.FilterOps[1]](b.GroupsMask, scene.FilterConstants[1]);
-    const NxGroupsMask result = FILTER_OPS[scene.FilterOps[2]](first, second);
-    return (result.bits0 || result.bits1 || result.bits2 || result.bits3) == scene.FilterBool;
-}
-
 bool IsDynamic(const ShapeSim& shape) { return shape.OwnerBody && shape.OwnerBody->CanMove(); }
 
 bool IsPairIgnored(const Scene& scene, const ShapeSim& a, const ShapeSim& b)
@@ -56,6 +48,14 @@ bool IsPairIgnored(const Scene& scene, const ShapeSim& a, const ShapeSim& b)
 }
 }
 
+bool Scene::PassesMask(const NxGroupsMask& a, const NxGroupsMask& b) const
+{
+    const NxGroupsMask first = FILTER_OPS[FilterOps[0]](a, FilterConstants[0]);
+    const NxGroupsMask second = FILTER_OPS[FilterOps[1]](b, FilterConstants[1]);
+    const NxGroupsMask result = FILTER_OPS[FilterOps[2]](first, second);
+    return (result.bits0 || result.bits1 || result.bits2 || result.bits3) == FilterBool;
+}
+
 // 82a2d9f0
 bool Scene::PassesFilter(const ShapeSim& a, const ShapeSim& b)
 {
@@ -63,7 +63,7 @@ bool Scene::PassesFilter(const ShapeSim& a, const ShapeSim& b)
         return false;
     if (a.Group != NO_GROUP && b.Group != NO_GROUP && !(GroupMasks[a.Group] & (1u << b.Group)))
         return false;
-    if (!PassesMask(*this, a, b))
+    if (!PassesMask(a.GroupsMask, b.GroupsMask))
         return false;
     if (!IsDynamic(a) && !IsDynamic(b) && !a.IsTrigger() && !b.IsTrigger())
         return false;
@@ -80,7 +80,7 @@ bool Scene::CanCollide(const ShapeSim& a, const ShapeSim& b)
     // a shape without a group passes the masks too here.
     if (a.Group != NO_GROUP && b.Group != NO_GROUP)
     {
-        if (!(GroupMasks[a.Group] & (1u << b.Group)) || !PassesMask(*this, a, b))
+        if (!(GroupMasks[a.Group] & (1u << b.Group)) || !PassesMask(a.GroupsMask, b.GroupsMask))
             return false;
     }
     if ((a.ActorFlags & ACTOR_DISABLE_COLLISION) || (b.ActorFlags & ACTOR_DISABLE_COLLISION))

@@ -104,6 +104,16 @@ struct PxcMat34
     PxcVec3 TransformInverse(const PxcVec3& v) const { return RotateInverse(PxcSub(v, p)); }
 };
 
+struct PxcMat44
+{
+    float m[4][4];
+
+    // the determinant without the row and the column, with the sign of the place.
+    float Cofactor(u32 row, u32 column) const;
+    // stays as it is when it has no inverse.
+    void Invert();
+};
+
 // two directions that are at right angles to normal and to each other.
 void PxcTangents(const PxcVec3& normal, PxcVec3& first, PxcVec3& second);
 // the shortest rotation that takes the x axis to normal.

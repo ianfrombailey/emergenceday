@@ -3,18 +3,24 @@
 
 #include <atomic>
 
+#include "ContinuousCollider.h"
 #include "BroadPhaseVolume.h"
 #include "InteractionScene.h"
 #include "Materials.h"
 #include "NpScene.h"
+#include "NxDebugRenderable.h"
 #include "NpSceneLock.h"
+#include "NxScene.h"
 #include "NxShapeDescs.h"
 #include "PairFlags.h"
 #include "PruningEngine.h"
 #include "PxdConstraint.h"
 #include "TriggerPairs.h"
 
+class ClothCore;
+class ClothManager;
 class WheelShapeSim;
+class NxUserTriggerReport;
 class NxUserContactReport;
 class MeshShapeSim;
 class MeshPageInteraction;
@@ -33,12 +39,6 @@ class SpringAndDamperEffector;
 
 constexpr u32 SCENE_SHAPES_CHANGED = 0x2;
 
-class ClothManager
-{
-public:
-    void OnShapeDeleted(ShapeSim* shape);               // 829b55d8
-};
-
 enum BroadPhaseFlag : u32
 {
     BROAD_PHASE_BOXES_ONLY = 1,
@@ -55,8 +55,8 @@ constexpr u32 MATERIAL_DELETED = 0x80000000;
 
 struct MaterialRecord
 {
-    void* Unknown = nullptr;                            // 00
-    NxMaterial Material;                                // 04
+    NxMaterialDesc Material;                                // 04
+    NxMaterial* ApiMaterial = nullptr;                  // 30
     u16 Index = 0;                                      // 34: the first one is the default and is never deleted
     u16 NextFree = 0;                                   // 36
 };
@@ -86,9 +86,44 @@ struct SceneStatistic
 constexpr u32 SCENE_FILTERS_CHANGED = 0x8;
 constexpr u32 SCENE_KEEPS_CONTACT_POINTS = 0x10;     // a debugger wants to see them
 
+enum SceneDescFlag : u32
+{
+    SCENE_DESC_DISABLE_COLLISIONS = 0x2,
+    SCENE_DESC_MULTITHREADED = 0x8,                     // the parts of a step run on the scheduler
+    SCENE_DESC_FULL_BROAD_PHASE = 0x20,                 // keeps the hardware broad phase from the boxes only mode
+};
+
+struct SceneCoreDesc
+{
+    NxVec3 Gravity;                                     // 00
+    NxUserTriggerReport* TriggerReport = nullptr;       // 0c
+    NxUserContactReport* ContactReport = nullptr;       // 10
+    BroadPhaseVolumeEvents* VolumeEvents = nullptr;     // 14
+    NxBounds3 WorldBox;                                 // 18: only used when it has a size
+    NxSceneLimits Limits;                               // 30
+    NpScene* ApiScene = nullptr;                        // 44
+    u32 Flags = 0;                                      // 4c
+    NxMaterialDesc DefaultMaterial;                     // 50
+    NxUserScheduler* Scheduler = nullptr;               // 84
+    bool IsHardware = false;                            // 8c
+};
+
 class Scene
 {
 public:
+    Scene() = default;
+    // LowLevelScene is 0 when the low level had no room.
+    explicit Scene(const SceneCoreDesc& desc);
+    ~Scene();
+    Scene(const Scene&) = delete;
+    Scene& operator=(const Scene&) = delete;
+
+    // null when all numbers are used. the record of a released material comes first.
+    MaterialRecord* CreateMaterial(const NxMaterialDesc& desc, u16& index);     // 82990428
+    // the results of the last step become the ones that the api sees.
+    void FetchResults(u32* error);
+    // the poses of the actors that are awake.
+    void CollectActiveTransforms();
     void AddJoint(JointSim* joint);
     void RemoveJoint(JointSim* joint);
     void AddBrokenJoint(JointSim* joint);
@@ -138,6 +173,9 @@ public:
     }
     NxVec3 GetGravity() const { return Gravity; }                       // 8298c710
 
+    // the first cloth makes the manager, the last one takes it away.
+    ClothCore* CreateCloth(const NxClothDesc& desc);                    // 8298cab0
+    void ReleaseCloth(ClothCore* cloth);                                // 8298dbc0
     SpringAndDamperEffector* CreateEffector();                          // 8298ce10
     void RemoveEffector(Effector* effector);             // 8298c8a0
     Body* CreateBody(const BodyCoreDesc& desc, BodyShape* shape);       // 8298e3b8
@@ -151,6 +189,7 @@ public:
     u32 GetShapePairFlagArray(ShapePairFlag* pairs, u32 capacity) const;    // 8298d258
     void SetActorGroupPairFlags(u16 group0, u16 group1, u32 flags);      // 8298cf50
 
+    void SetGroupCollisionFlag(u16 group0, u16 group1, bool enable);    // 8298e498
     // the group ffff meets every other group.
     bool GetGroupCollisionFlag(u16 group0, u16 group1) const;           // 8298cec8
     u32 GetGroupMask(u16 group) const { return group == 0xffff ? u32(-1) : GroupMasks[group]; }     // 8298cf28
@@ -162,11 +201,22 @@ public:
     MaterialRecord* GetMaterialRecord(u16 index) const;                 // 8298dc38
     u16 GetHighestMaterialIndex() const { return static_cast<u16>(Materials.Size() - 1); }  // 8298dc80
     void ReleaseMaterial(MaterialRecord* material);                     // 8298cdb0
+    // the api materials from the cursor on, gives how many it wrote.
+    u32 GetMaterialArray(NxMaterial** materials, u32 capacity, u32& cursor) const;  // 8298dca0
+    // the counts that the api keeps itself stay as they are.
+    void GetStatistics(NxSceneStats& stats) const;                      // 829b8cb0
 
     // the bodies that are held together by contacts and joints with this one.
     u32 GetIslandSize(Body* body);                                      // 8298d0a0
+    // the api actors of that group from the cursor on, gives how many it wrote.
+    u32 GetIslandActors(Body* body, NxActor** actors, u32 capacity, u32& cursor);   // 8298e560
     // one step of the simulation.
     void Step();
+    // the steps of one call of the api, with the drawing after them.
+    void Simulate(u32 stepCount);
+
+    // tells the game about the triggers and contacts of the last steps and forgets them.
+    void DeliverEvents();                                               // 8298f1e0
 
     // the lists of the last step are empty again.
     void ForgetActivityChanges()                                        // 82991b68
@@ -177,6 +227,8 @@ public:
 
     // true when the filters of the scene let the two shapes meet.
     bool PassesFilter(const ShapeSim& a, const ShapeSim& b);
+    // the filter constants and operations, without the groups.
+    bool PassesMask(const NxGroupsMask& a, const NxGroupsMask& b) const;
     // also looks at the joints and actor flags: false when the pair makes no contacts.
     bool CanCollide(const ShapeSim& a, const ShapeSim& b);
     // 8298f300: the pair is about to be deleted.
@@ -189,7 +241,7 @@ public:
     }
 
     // an unknown material counts as the first one.
-    const NxMaterial* GetMaterial(u16 index) const
+    const NxMaterialDesc* GetMaterial(u16 index) const
     {
         const MaterialRecord* record = Materials[index < Materials.Size() ? index : 0];
         return record ? &record->Material : nullptr;
@@ -240,20 +292,30 @@ public:
     NxReal InverseStepCount = 0.0f;                     // 64
     u32 StepsLeft = 0;                                  // 70
     u32 StepStamp = 0;                                  // 6c
+    u32 TotalStepCount = 0;                             // 74
+    NxDebugRenderable Drawing;                          // 290
+    u32 SeenParameterChanges = 0;                       // 5a0
     ClothManager* Cloths = nullptr;                     // e4
     CoreArray<BodyShape*> MovedFlaggedShapes;           // f4
     u32 JointCount = 0;                                 // 160
     NxIdPool BodyIds;                                   // 2cc
     u32 StaticGroup = 0;                                // 2fc: broad phase group of shapes that cannot move
     u32 VolumeGroup = 0;                                // 300: broad phase group of the volumes
+    ContinuousCollider ContinuousCollision;             // 340
     CoreArray<NxActor*> SleepingActors;                 // 404
     CoreArray<NxActor*> WokenActors;                    // 418
     InteractionScene Framework;                         // 440
     PxdHandle LowLevel = 0;                             // 528
     PxdHandle LowLevelScene = 0;                        // 52c
     u32 BroadPhaseFlags = 0;                            // 534
+    CoreArray<NxActiveTransform> ActiveTransforms;      // 42c
     CoreArray<Body*> ChangedBodies;                     // 53c
+    NxSceneLimits Limits;                               // 18
+    NxUserScheduler* Scheduler = nullptr;               // 148: from the game or the api scene
+    class SubTasks* Tasks = nullptr;                    // 14c
+    NpScene* ApiScene = nullptr;                        // 170
     PxActor* StaticActor = nullptr;                     // 538
+    NxUserTriggerReport* TriggerReport = nullptr;       // 154
     NxUserContactReport* ContactReport = nullptr;       // 158
     CoreArray<TriggerEvent> TriggerEvents;              // c0: for the api
     CoreArray<u32> ContactEvents;                       // d4: for the api
@@ -264,6 +326,8 @@ public:
     CoreArray<MeshPageInteraction*> SleepingPages;      // 58c: they give their pages back after the step
 
 private:
+    void InitBroadPhase(const NxBounds3* worldBox);
+    bool CreateLowLevelScene(u32 flags, bool isHardware);
     void BeginStep();                                   // 8298e9f8
     void AdvanceWheels();                               // 8298ede0
     void WakeSeparatedBodies();                         // 8298ee48
@@ -273,6 +337,10 @@ private:
     void UpdateTouches();
     void FinishSolver();                                // 8298faf8
     void ReportEvents();                                // 8298c978
+    void DeliverContactEvents();                        // 8298c9e8
     void WaitForTask(PxdHandle task, const char* message, int line);
     void UpdateBroadPhase();
+    void Visualize();
+    void VisualizeBounds(NxDebugRenderable& renderable, NxU32 color, bool compoundsOnly);
+    void VisualizeShapes(NxDebugRenderable& renderable);
 };

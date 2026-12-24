@@ -2,6 +2,7 @@
 #pragma once
 
 #include "JointSim.h"
+#include "NxJointDescs.h"
 
 // keeps the anchors together along Count axes of the first body: one for the plane, two for the line.
 template<int Count>
@@ -250,17 +251,6 @@ private:
     NxReal SwingCos = 1.0f;                                     // 188
     // the last three are only ever released.
     PxdHandle Rows[4] = {};                                     // 194
-};
-
-enum NxD6JointFlag : u32
-{
-    NX_D6JOINT_SLERP_DRIVE = 1,
-    NX_D6JOINT_GEAR_ENABLED = 2,
-};
-
-enum NxD6JointDriveType : u32
-{
-    NX_D6JOINT_DRIVE_POSITION = 1,
 };
 
 // 82a01f28: rotation = swing * twist, the twist is about x.

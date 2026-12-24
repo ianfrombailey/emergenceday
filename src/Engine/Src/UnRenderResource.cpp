@@ -53,6 +53,15 @@ void FRenderResource::UpdateRHI()
     InitRHI();
 }
 
+// a part of 824a4d48
+void FRenderResource::InitAllRHI()
+{
+    for (FRenderResource* resource = GResourceList; resource; resource = resource->Next)
+        resource->InitDynamicRHI();
+    for (FRenderResource* resource = GResourceList; resource; resource = resource->Next)
+        resource->InitRHI();
+}
+
 template <void (FRenderResource::*Call)()>
 struct TResourceCommand : FRenderCommand {
     FRenderResource* Resource;

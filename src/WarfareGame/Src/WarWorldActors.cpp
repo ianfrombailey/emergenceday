@@ -339,3 +339,6 @@ void AWarWeaponPickupFactory::PostEditChange(UProperty* property)
     }
     Super::PostEditChange(property);
 }
+
+// 821a8188
+UBOOL AWarAI_Corpser_Encroacher::ShouldTrace(UPrimitiveComponent*, AActor* source, DWORD) { return source && source->GetAPawn(); }

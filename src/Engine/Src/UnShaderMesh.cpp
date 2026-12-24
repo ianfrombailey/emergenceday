@@ -2,8 +2,6 @@
 
 #include "UnShaderShadow.h"
 
-FTexture* GBlackTextureCube = nullptr;
-
 // 825b1d60
 void FMaterialPixelShaderParameters::Bind(const FMaterial* material, const FShaderParameterMap& map)
 {
@@ -64,11 +62,11 @@ void FMaterialPixelShaderParameters::Set(FCommandContextRHI* context, FShader* s
         }
         case MPT_Texture2D:
             SetTextureParameter(context, shader->GetPixelShader(), uniform.Parameter,
-                                material ? getTexture(material->Uniform2DTextureExpressions, uniform.Index, GBlackTexture) : GBlackTexture);
+                                material ? getTexture(material->Uniform2DTextureExpressions, uniform.Index, GWhiteTexture) : GWhiteTexture);
             break;
         case MPT_TextureCube:
             SetTextureParameter(context, shader->GetPixelShader(), uniform.Parameter,
-                                material ? getTexture(material->UniformCubeTextureExpressions, uniform.Index, GBlackTextureCube) : GBlackTextureCube);
+                                material ? getTexture(material->UniformCubeTextureExpressions, uniform.Index, GWhiteTextureCube) : GWhiteTextureCube);
             break;
         }
     }
@@ -232,7 +230,7 @@ void TLightPixelShader<LightPolicy, ShadowPolicy>::SetParameters(FCommandContext
 {
     MaterialParameters.Set(context, this, materialInstance, view);
     SetTextureParameter(context, this, LightAttenuationTexture, TStaticSamplerState<SF_Point, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI(),
-                        GLightAttenuationIsValid ? static_cast<const FRHITexture*>(GLightAttenuationTexture) : GBlackTexture->TextureRHI);
+                        GLightAttenuationIsValid ? static_cast<const FRHITexture*>(GLightAttenuationTexture) : GWhiteTexture->TextureRHI);
     SetScreenPositionScaleBias(context, this, ScreenPositionScaleBias, view);
 }
 // 82531158, 8253a250, for a directional light in 82519318
@@ -375,6 +373,18 @@ template <class LightMapPolicy>
 UBOOL TEmissiveVertexShader<LightMapPolicy>::ShouldCache(DWORD, const FMaterial* material, const FVertexFactoryType* type)
 {
     return LightMapPolicy::bVertex || LightMapPolicy::bTexture ? ShouldCacheBakedLight(material, type) : IsOpaqueOrMasked(material);
+}
+// 825d23c0, 825d2878, 825d2b10, shared by the vertex and the pixel shader
+template <class LightMapPolicy>
+void TEmissiveVertexShader<LightMapPolicy>::ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment)
+{
+    environment.SetDefine(TEXT("NUM_LIGHTMAP_COEFFICIENTS"), *Printf(TEXT("%u"), 3));
+    LightMapPolicy::ModifyCompilationEnvironment(environment);
+}
+template <class LightMapPolicy>
+void TEmissivePixelShader<LightMapPolicy>::ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment)
+{
+    TEmissiveVertexShader<LightMapPolicy>::ModifyCompilationEnvironment(environment);
 }
 template <class LightMapPolicy>
 UBOOL TEmissivePixelShader<LightMapPolicy>::ShouldCache(DWORD platform, const FMaterial* material, const FVertexFactoryType* type)

@@ -75,14 +75,14 @@ void ARB_LineImpulseActor::FireLineImpulse()
         FCheckResult hit;
         if (GWorld->SingleLineCheck(hit, this, end, Location, TRACE_ImpulseBodies))
             return;
-        if (URB_BodyInstance* const body = hit.Component->GetBodyInstance())
+        if (NxActor* const body = hit.Component->GetNxActor())
             AddImpulseToInstance(impulse, hit.Location, bVelChange, body);
         return;
     }
 
     FMemMark mark(GMem);
     for (FCheckResult* hit = GWorld->MultiLineCheck(GMem, end, Location, FVector{0.f, 0.f, 0.f}, TRACE_ImpulseBodies, this); hit; hit = hit->Next)
-        if (URB_BodyInstance* const body = hit->Component->GetBodyInstance(hit->BoneName))
+        if (NxActor* const body = hit->Component->GetNxActor(hit->BoneName))
             AddImpulseToInstance(impulse, hit->Location, bVelChange, body);
 }
 

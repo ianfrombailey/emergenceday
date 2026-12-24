@@ -37,6 +37,9 @@ public:
     virtual const void* getBase(u32 submesh, NxInternalArray array) const = 0;          // 10
     virtual u32 getStride(u32 submesh, NxInternalArray array) const = 0;                // 14
     virtual bool load(const NxStream& stream) = 0;                                      // 18
+    u32 getReferenceCount() const { return UseCount; }                                  // 1c
+
+    u32 UseCount = 0;   // 04: shapes made from the mesh, and the frames a user still waits before it goes
 
 protected:
     ~NxConvexMesh() = default;
@@ -60,6 +63,9 @@ public:
     virtual u32 getPMapDensity() const = 0;                                             // 30
     virtual bool load(const NxStream& stream) = 0;                                      // 34
     virtual u16 getTriangleMaterial(u32 triangle) const = 0;                            // 38
+    u32 getReferenceCount() const { return UseCount; }                                  // 3c
+
+    u32 UseCount = 0;   // 04: shapes made from the mesh, and the frames a user still waits before it goes
 
 protected:
     ~NxTriangleMesh() = default;

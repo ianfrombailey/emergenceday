@@ -6,29 +6,7 @@
 #include "NpSceneLock.h"
 #include "NxDebugRenderable.h"
 #include "NxJoints.h"
-
-enum NxParameter : u32
-{
-    NX_SKIN_WIDTH = 1,
-    NX_DEFAULT_SLEEP_LIN_VEL_SQUARED = 2,
-    NX_DEFAULT_SLEEP_ANG_VEL_SQUARED = 3,
-    NX_MAX_ANGULAR_VELOCITY = 7,
-    NX_VISUALIZATION_SCALE = 0x09,
-    NX_VISUALIZE_JOINT_LOCAL_AXES = 0x1b,
-    NX_VISUALIZE_JOINT_WORLD_AXES = 0x1c,
-    NX_VISUALIZE_JOINT_LIMITS = 0x1d,
-};
-
-// 82bd291c: the parameter store of the sdk object.
-class NxParameterSource
-{
-public:
-    virtual NxReal getParameter(NxParameter parameter) const = 0;   // 0c
-
-protected:
-    ~NxParameterSource() = default;
-};
-extern NxParameterSource* GNxParameters;
+#include "NxParameters.h"
 
 class NpJoint
 {
@@ -38,6 +16,9 @@ public:
     // writes the descriptor to the debugger and moves the joint to the descriptor's actors.
     virtual void MirrorDesc(const NxJointDesc& desc);
     virtual void Visualize(NxDebugRenderable& renderable) const;
+
+    // what the simulation joint gets from the shared part of the descriptor.
+    static JointCoreDesc MakeCoreDesc(const NxJointDesc& desc);
 
     void WakeActors() const;
     NxScene* GetScene() const;

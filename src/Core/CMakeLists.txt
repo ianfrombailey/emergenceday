@@ -14,6 +14,10 @@ add_library(Core STATIC
     Src/SystemFiles.cpp
     Src/UnAsyncIO.cpp
     Src/UnBulkData.cpp
+    Src/LzoCompress.cpp
+    Src/LzoSearch.cpp
+    Src/LzoFinder.cpp
+    Src/LzoBits.cpp
     Src/UnCompression.cpp
     Src/UnFactory.cpp
     Src/UnFile.cpp

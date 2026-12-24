@@ -14,6 +14,8 @@ bool LoadedTriangleMesh::Load(const NxStream& stream)
     Bounds = Mesh.GetBounds();
     Sphere = Mesh.GetSphere();
     GeomEpsilon = Mesh.GetGeomEpsilon();
+    EdgeFlags = data.ExtraTrigData;
+    HeightFieldSide = Mesh.GetHeightFieldSide();
     HeightFieldAxis = Mesh.GetHeightFieldAxis();
     return loaded;
 }

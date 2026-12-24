@@ -1049,3 +1049,18 @@ UComponent* FObjectInstancingGraph::GetInstancedComponent(UComponent* source, UC
     AddComponent(source, copy);
     return copy;
 }
+
+// 822ec8e0
+UComponent* UClass::FindComponent(FName name, UBOOL recursive)
+{
+    if (UObject* const component = ComponentNameToDefaultObjectMap.FindRef(name))
+        return static_cast<UComponent*>(component);
+    return ClassDefaultObject ? ClassDefaultObject->FindComponent(name, recursive) : nullptr;
+}
+
+// 822eca20: the name for the editor from the localization files, else the name of the class
+FString UClass::GetDescription() const
+{
+    const FString description = Localize(TEXT("Objects"), *GetName(), TEXT("Descriptions"), nullptr, 1);
+    return description.Len() ? description : GetName();
+}

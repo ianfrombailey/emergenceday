@@ -10,6 +10,8 @@ inline DWORD GetTypeHash(BYTE value) { return value; } // 8249c900
 
 class UXenonClient;
 
+void InitXenonSockets();
+
 class FXenonViewport final : public FViewportFrame, public FViewport {
 public:
     FXenonViewport(UXenonClient* client, FViewportClient* viewportClient, DWORD sizeX, DWORD sizeY); // 825a69b8

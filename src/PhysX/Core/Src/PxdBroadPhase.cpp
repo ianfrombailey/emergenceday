@@ -1,3 +1,5 @@
+#include <mutex>
+
 #include "PxdBroadPhase.h"
 
 PxdContextObject* GPxdContexts[PXD_MAX_CONTEXTS];
@@ -10,6 +12,33 @@ PxdContextObject* PxdGetContext(PxdHandle context)
         return nullptr;
     const u32 index = context & 0xfffff;
     return index < PXD_MAX_CONTEXTS ? GPxdContexts[index] : nullptr;
+}
+
+namespace
+{
+std::mutex ContextLock;                                 // 82bd3290
+}
+
+// 82a309d0
+PxdContextObject* PxdCreateContextObject(int type)
+{
+    std::lock_guard<std::mutex> lock(ContextLock);
+    u32 index = 0;
+    while (index < PXD_MAX_CONTEXTS && GPxdContexts[index])
+        ++index;
+    if (index == PXD_MAX_CONTEXTS || type != 0)
+        return nullptr;
+    return GPxdContexts[index] = MakePxdContext(index);
+}
+
+// 82a30aa8
+void PxdReleaseContextObject(PxdContextObject* context)
+{
+    {
+        std::lock_guard<std::mutex> lock(ContextLock);
+        GPxdContexts[context->GetHandle() & 0xfffff] = nullptr;
+    }
+    context->Destroy();
 }
 
 // 82a30b60

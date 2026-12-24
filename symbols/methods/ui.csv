@@ -33,7 +33,7 @@ UIScreenObject,"virtual UBOOL ProcessInputAxis(const FInputEventParameters& even
 UIScreenObject,"virtual UBOOL ProcessInputChar(INT playerIndex, TCHAR character); // 0x194, 822cd170"
 UIScreenObject,"virtual UBOOL GainFocus(class UUIObject* focusedChild, INT playerIndex); // 0x198, 822cd970"
 UIScreenObject,"virtual UBOOL LoseFocus(class UUIObject* focusedChild, INT playerIndex); // 0x19c, 822cdda0"
-UIScreenObject,"virtual void PostEditChangeChain(struct FEditPropertyChain& chain); // 0x40, 822cb6c0"
+UIScreenObject,"void PostEditChangeChain(FEditPropertyChain& chain) override; // 0x40, 822cb6c0"
 UIScreenObject,TArray<class UUIObject*> GetChildren(UBOOL bRecurse); // 822cb4f0
 UIScreenObject,"FLOAT GetPosition(BYTE face, BYTE outputType, UBOOL bZeroOrigin); // 822cb848"
 UIScreenObject,"void SetPosition(FLOAT value, BYTE face, BYTE inputType, UBOOL bZeroOrigin); // 822cb950"
@@ -693,7 +693,7 @@ UIComp_DrawString,void ResolveFacePosition(BYTE face); // 822fc9e0
 UIComp_DrawString,void SetStringStyle(class UUIStyle_Combo* style); // 822fdfa0
 UIComp_DrawString,void Render_String(FCanvas* canvas); // 822fe018
 UIComp_DrawString,"void NotifyDataStoresChanged(TArray<class UUIDataStore*> detached, TArray<class UUIDataStore*> attached); // 822fe4d8"
-UIComp_DrawString,void PostEditChangeChain(FEditPropertyChain& chain); // 822fe9e8
+UIComp_DrawString,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822fe9e8
 UIComp_DrawString,void PostEditChange(class UProperty* property) override; // 822feb08
 UIProgressBar,void SetBackgroundImage(class USurface* newImage); // 822df1c8
 UIProgressBar,void SetFillImage(class USurface* newImage); // 822de040
@@ -843,7 +843,7 @@ UIComp_DrawStringEditbox,"void ApplyFormatting(FRenderParameters& parameters, UB
 UIComp_DrawStringEditbox,"void InternalRender_String(class FCanvas* canvas, FRenderParameters& parameters) override; // 0xe8, 822fee70"
 UIComp_DrawStringEditbox,"FString GetValue(UBOOL bReturnProcessedText) override; // 0xd0, 822fef10"
 UIComp_DrawStringEditbox,"void SetValue(const FString& newText) override; // 0xcc, 822fefe0"
-UIComp_DrawStringEditbox,void PostEditChangeChain(FEditPropertyChain& chain); // 822ff790
+UIComp_DrawStringEditbox,void PostEditChangeChain(FEditPropertyChain& chain) override; // 822ff790
 UIComp_DrawStringEditbox,void CalculateFirstVisibleCharacter(); // 822ff050
 UIComp_DrawStringEditbox,FLOAT GetHiddenTextWidth(FRenderParameters parameters) const; // 822ff1c8
 UIComp_DrawStringEditbox,FLOAT GetTextWidthBeforeCaret(FRenderParameters parameters) const; // 822ff2a8
@@ -877,7 +877,7 @@ UIComp_ListPresenter,"virtual UBOOL InsertCellField(INT column, FName field); //
 UIComp_ListPresenter,"virtual UBOOL RemoveCell(INT column); // 0x114, 822ffb28"
 UIComp_ListPresenter,"virtual UBOOL RemoveCellField(FName field); // 0x118, 822ffa90"
 UIComp_ListPresenter,"UBOOL AddDockingNode(TArray<FUIDockingNode>& dockingStack, BYTE face); // 82300f70"
-UIComp_ListPresenter,void PostEditChangeChain(FEditPropertyChain& chain); // 823011c0
+UIComp_ListPresenter,void PostEditChangeChain(FEditPropertyChain& chain) override; // 823011c0
 UIComp_ListPresenter,void PostEditChange(class UProperty* property) override; // 823012c0
 UIList,"virtual FScriptInterface ResolveDataProvider(); // 0x1ec, 8233f6c0"
 UIList,"virtual UBOOL RefreshDataProvider(UBOOL bForce); // 0x1f0, 8233f770"
@@ -1036,3 +1036,7 @@ UIInteraction,"void Init() override; // 0xcc, 822f0260"
 UIInteraction,"UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override; // 0x00 of FExec, 822f1468"
 UIInteraction,"void InitializeGlobalDataStore(); // 822f01a0"
 UIInteraction,"class UUISkin* LoadInitialSkin() const; // 822f1240"
+FUIAxisEmulationData,"FUIAxisEmulationData() : NextRepeatTime(0.f), bEnabled(1) {}"
+FUIAxisEmulationData,"FUIAxisEmulationData(ENoInit) : CurrentRepeatKey(NoInit) {}"
+UIScene,"FString GetWidgetPathName() override { return SceneTag.ToString(); } // 0x118, 821726d8"
+GameUISceneClient,"UBOOL Exec(const TCHAR* cmd, FOutputDevice& ar) override { return ScriptConsoleExec(cmd, ar, this) != 0; } // 0x00 of FExec, 822f29d0"

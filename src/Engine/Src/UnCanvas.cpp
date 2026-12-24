@@ -148,7 +148,7 @@ void DrawTile(FCanvas* canvas, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT
 {
     FLinearColor tileColor = color;
     tileColor.A *= canvas->AlphaModulate;
-    FTexture* const texture = resource ? const_cast<FTextureResource*>(resource) : GBlackTexture;
+    FTexture* const texture = resource ? const_cast<FTextureResource*>(resource) : GWhiteTexture;
     FBatchedElements* const elements = canvas->GetBatchedElements(FCanvas::ELEMENT_Triangle, texture, BLEND_Translucent);
     const INT hitProxyId = canvas->GetHitProxyId();
     const INT topLeft = AddVertex(elements, x, y, u, v, tileColor, hitProxyId);
@@ -164,12 +164,12 @@ void DrawTriangle2D(FCanvas* canvas, const FVector2D& p0, const FVector2D& uv0, 
     const FVector2D& uv2, const FLinearColor& color, UBOOL alphaBlend)
 {
     const EBlendMode blendMode = alphaBlend ? BLEND_Translucent : BLEND_Opaque;
-    FBatchedElements* const elements = canvas->GetBatchedElements(FCanvas::ELEMENT_Triangle, GBlackTexture, blendMode);
+    FBatchedElements* const elements = canvas->GetBatchedElements(FCanvas::ELEMENT_Triangle, GWhiteTexture, blendMode);
     const INT hitProxyId = canvas->GetHitProxyId();
     const INT a = AddVertex(elements, p0.X, p0.Y, uv0.X, uv0.Y, color, hitProxyId);
     const INT b = AddVertex(elements, p1.X, p1.Y, uv1.X, uv1.Y, color, hitProxyId);
     const INT c = AddVertex(elements, p2.X, p2.Y, uv2.X, uv2.Y, color, hitProxyId);
-    elements->AddTriangle(a, b, c, GBlackTexture, blendMode);
+    elements->AddTriangle(a, b, c, GWhiteTexture, blendMode);
 }
 
 // has a view of its own, which goes with the command

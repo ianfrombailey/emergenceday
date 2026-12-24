@@ -73,6 +73,8 @@ struct BodyTarget : CoreObject
 
 class Body : public PxActor, public Observable, public BodyCore
 {
+    friend class Cloth;
+
 public:
     using PxActor::PxActor;
     Body(Scene* scene, const BodyCoreDesc& desc, BodyShape* shape);
@@ -155,9 +157,15 @@ public:
     bool GetSweptBounds(NxBounds3& bounds) const;
     // to a point of the last step, for the continuous collision. false when an earlier impact is known.
     bool AdvancePosition(NxReal fraction);
+    // stops the motion against the normal and leaves with speed 1.
+    void LeaveAlong(const NxVec3& normal);              // 82a1fdb8
     bool AdvanceRotation(NxReal fraction);
     void Turn(NxReal timeStep);
     void ApplyFrozenAxes(NxReal timeStep, NxReal inverseTimeStep);
+    // the api sees the state of this step from now on.
+    void PublishState();
+    // the velocity of a body that fell asleep is gone.
+    void StopAsleep();
     void UpdateSleep(NxReal timeStep);
 
     // the bodies that joints hold together form an island.

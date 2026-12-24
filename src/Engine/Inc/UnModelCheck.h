@@ -5,7 +5,6 @@
 
 struct FCheckResult;
 
-constexpr INT INDEX_NONE = -1;
 
 // the four words at 0x28 of a node. FBspNode has their names one place too late, these give what the words are.
 

@@ -7,7 +7,8 @@ in link order, from the output of tools/layout-dump.
     gen_classes.py <layouts.json> --check <Package>...  also writes size and offset asserts to stdout
 
 native functions in symbols/natives.csv are declared in their class, and symbols/native_classes.csv gives the arguments of
-DECLARE_CLASS. symbols/member_types.csv has the c++ types of members, owner is the script name of the class or struct. symbols/methods/*.csv have the c++ methods of a class, or of a struct when the name has its F, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
+DECLARE_CLASS. symbols/member_types.csv has the c++ types of members, owner is the script name of the class or struct. symbols/constructed_members.csv has the members a constructor sets, an empty
+value clears them. symbols/methods/*.csv have the c++ methods of a class, or of a struct when the name has its F, as they are to be declared. a header src/<Package>/Inc/<Package>Types.h with
 hand-written types is included first. src/<Package>/Src/<Package>Classes.cpp gets the IMPLEMENT_CLASS lines. UObject is written by hand in
 UnObjBase.h. members with a constructor get NoInit: a class constructor runs on memory that holds the defaults. a vtable pointer member becomes
 a base class when symbols/interfaces.txt has the name of the C++ class, and stays a pointer when it has not.
@@ -55,6 +56,9 @@ class Generator:
                     code = lambda d: d.split("//")[0].split("{")[0].strip().rstrip(";")
                     if not any(code(row["declaration"]) == code(d) for d in known):
                         known.append(row["declaration"])
+        # what a constructor writes over the copied defaults
+        with open(os.path.join(ROOT, "symbols", "constructed_members.csv")) as f:
+            self.constructed = {(r["owner"], r["member"]): r["value"] for r in csv.DictReader(f)}
         self.args = {}
         with open(os.path.join(ROOT, "symbols", "native_classes.csv")) as f:
             for row in csv.DictReader(f):
@@ -182,6 +186,8 @@ class Generator:
                 dim = f"[{p['arrayDim']}]" if p["arrayDim"] > 1 else ""
                 t = self.type(p, used)
                 init = "{" + ", ".join(["NoInit"] * p["arrayDim"]) + "}" if s["kind"] == "class" and self.keeps(t) else ""
+                if (s["name"], p["name"]) in self.constructed:
+                    init = "{" + self.constructed[s["name"], p["name"]] + "}"
                 out.append(f"    {t} {name}{dim}{init};")
         return out, used
 

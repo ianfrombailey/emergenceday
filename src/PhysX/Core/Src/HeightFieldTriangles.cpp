@@ -284,3 +284,25 @@ NxVec3 HeightFieldShapeSim::GetSmoothNormalAtShapePoint(NxReal x, NxReal z) cons
 {
     return IsShapePointOnHeightField(x, z) ? InterpolateNormal(x, z) : NxVec3{0.0f, 0.0f, 0.0f};
 }
+
+// 82993b68
+NxReal SimHeightField::GetHeight(NxReal row, NxReal column) const
+{
+    if (!(row >= 0.0f && column >= 0.0f && row <= NxReal(Rows - 1) && column <= NxReal(Columns - 1)))
+        return 0.0f;
+    // the last row and column have no cell of their own.
+    const auto split = [](NxReal value, u32 last, NxReal& part) {
+        const u32 whole = u32(value);
+        part = whole > last ? 1.0f : value - NxReal(whole);
+        return whole > last ? last : whole;
+    };
+    NxReal u, v;
+    const u32 index = split(row, Rows - 2, u) * Columns + split(column, Columns - 2, v);
+    const NxReal h00 = GetSampleHeight(index), h01 = GetSampleHeight(index + 1);
+    const NxReal h10 = GetSampleHeight(index + Columns), h11 = GetSampleHeight(index + Columns + 1);
+    if (GetSample(index).IsCutFromFirstCorner())
+        return u < v ? (h11 - h01) * u + (h01 - h00) * v + h00 : (h11 - h10) * v + (h10 - h00) * u + h00;
+    if (u + v < 1.0f)
+        return (h10 - h00) * u + (h01 - h00) * v + h00;
+    return (h01 - h11) * (1.0f - u) + (h10 - h11) * (1.0f - v) + h11;
+}

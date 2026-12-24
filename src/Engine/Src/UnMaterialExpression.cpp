@@ -129,3 +129,21 @@ REMOVE_REFERENCE(UMaterialExpressionDepthBiasBlend, Coordinates, Bias)       // 
 REMOVE_REFERENCE(UMaterialExpressionDepthBiasedAlpha, Bias, Alpha)           // 824b7908
 REMOVE_REFERENCE(UMaterialExpressionDepthBiasedBlend, Bias, Alpha, RGB)      // 824b7af0
 REMOVE_REFERENCE(UMaterialExpressionIf, A, B, AGreaterThanB, AEqualsB, ALessThanB) // 824b8790
+
+// 824b4bc0: the material is compiled again
+void UMaterialExpression::PostEditChange(UProperty* property)
+{
+    Super::PostEditChange(property);
+    Outer->PreEditChange(nullptr);
+    Outer->PostEditChange(nullptr);
+}
+// 824b5378
+void UMaterialExpressionTextureSampleParameter2D::SetDefaultTexture()
+{
+    Texture = static_cast<UTexture*>(StaticFindObject(UTexture2D::StaticClass(), nullptr, TEXT("EngineResources.DefaultTexture")));
+}
+// 824b5540
+void UMaterialExpressionTextureSampleParameterCube::SetDefaultTexture()
+{
+    Texture = static_cast<UTexture*>(StaticFindObject(UTextureCube::StaticClass(), nullptr, TEXT("EngineResources.DefaultTextureCube")));
+}

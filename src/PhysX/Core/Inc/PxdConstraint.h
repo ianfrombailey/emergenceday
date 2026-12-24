@@ -27,6 +27,7 @@ enum PxdConstraintFloat
     PXD_CONSTRAINT_MAX_FORCE = 7,
     PXD_CONSTRAINT_APPLIED_FORCE = 8,
     PXD_CONSTRAINT_SPRING = 9,
+    PXD_CONSTRAINT_DAMPING = 10,
 };
 
 enum PxdConstraintInt
@@ -117,16 +118,19 @@ struct PxdForceTorque
 
 enum NxSdkParameter
 {
-    NX_SKIN_WIDTH = 1,
-    NX_VISUALIZATION_SCALE = 9,
-    NX_VISUALIZE_COLLISION_SHAPES = 39,
+    SDK_SKIN_WIDTH = 1,
+    SDK_CCD_EPSILON = 70,
+    SDK_VISUALIZATION_SCALE = 9,
+    VISUALIZE_COLLISION_SHAPES = 39,
     NX_VISUALIZE_COLLISION_VERTEX_NORMALS = 42,
     NX_VISUALIZE_COLLISION_FACE_NORMALS = 43,
     NX_VISUALIZE_COLLISION_EDGES = 44,
-    NX_VISUALIZE_COLLISION_SKELETONS = 51,
+    VISUALIZE_COLLISION_SKELETONS = 51,
 };
 // 82bd2cb8: the parameters of the sdk.
 extern NxReal GNxSdkParameters[];
+// 82bd2a54: counts the changes of the parameters.
+extern u32 GNxSdkParameterChanges;
 
 PxdHandle PxdConstraintCreate(PxdHandle context, const PxdConstraintDesc& desc);          // 829abe00
 void PxdConstraintRelease(PxdHandle constraint);                                            // 829abe70
@@ -141,9 +145,17 @@ void PxdConstraintGetForceTorque(PxdHandle constraint, int parameter, PxdForceTo
 
 enum PxdJointAxesParameter
 {
+    PXD_JOINT_FRAME_0 = 0,
+    PXD_JOINT_FRAME_1 = 1,
+    PXD_JOINT_MOTION = 2,
+    PXD_JOINT_DRIVES = 3,
     PXD_JOINT_GEAR_RATIO = 0xb,
     PXD_JOINT_DRIVE_POSE = 0xc,
     PXD_JOINT_DRIVE_VELOCITY = 0xd,
+    PXD_JOINT_FORCE_TORQUE = 0xe,
+    PXD_JOINT_MAX_FORCE = 0xf,
+    PXD_JOINT_MAX_TORQUE = 0x10,
+    PXD_JOINT_REPORTS_FORCES = 0x11,
 };
 
 struct PxdJointDrivePose

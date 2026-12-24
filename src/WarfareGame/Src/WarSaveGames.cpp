@@ -379,3 +379,6 @@ void UUIAction_LoadSaveGame::Activated()
     if (!OutputLinks(1).bDisabled)
         OutputLinks(1).bHasImpulse = 1;
 }
+
+// 821b7d40
+FScriptInterface UUIDataStore_Warfare::ResolveListElementProvider(const FString&) { return {this, static_cast<IUIListElementProvider*>(this)}; }

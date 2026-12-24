@@ -395,7 +395,12 @@ class UNetConnection : public UPlayer, public FOutputDevice {
     UNetConnection(); // 8243b560
     void StaticConstructor();              // 8243b7a0
     void Serialize(FArchive& ar) override; // 8243bac0
-    void Serialize(const TCHAR* text, DWORD event) override { NOT_DECOMPILED(0x8243d028); }
+    // a console command goes out on the control channel
+    void Serialize(const TCHAR* text, DWORD event) override // 8243d028
+    {
+        if (Channels[0] && !Channels[0]->Closing)
+            static_cast<UControlChannel*>(Channels[0])->Serialize(text, event);
+    }
     void FinishDestroy() override;         // 8243be70
 
     virtual UNetConnection* GetUChildConnection() { return nullptr; }   // 0xc8, 82790788

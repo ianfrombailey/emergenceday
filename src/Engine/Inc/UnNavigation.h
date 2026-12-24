@@ -111,10 +111,11 @@ INT RemoveItem(TArray<T>& array, const T& item)
 
 // one of the two sides of a hit between bodies
 struct FRigidBodyCollisionInfo {
-    AActor* Actor;
-    UPrimitiveComponent* Component;
+    AActor* Actor = nullptr;
+    UPrimitiveComponent* Component = nullptr;
+    INT BodyIndex = INDEX_NONE; // in the physics asset
 };
-void AddImpulseToInstance(const FVector& impulse, const FVector& position, UBOOL bVelChange, URB_BodyInstance* body); // 82415400
+void AddImpulseToInstance(const FVector& impulse, const FVector& position, UBOOL bVelChange, class NxActor* body); // 82415400
 
 extern UBOOL GIsAssociatingLevel; // 82bf7a9c
 

@@ -28,7 +28,7 @@ NxReal Combine(NxCombineMode mode, NxReal a, NxReal b)
 NxVec3 CrossProduct(const NxVec3& a, const NxVec3& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
 // 82a41738: the friction of the anisotropic material on the other one, and its direction in the world.
-void CombineDirections(ShapeSim& shape, const NxMaterial& anisotropic, const NxMaterial& other, CombinedFriction& out)
+void CombineDirections(ShapeSim& shape, const NxMaterialDesc& anisotropic, const NxMaterialDesc& other, CombinedFriction& out)
 {
     NxReal otherStatic = other.staticFriction;
     NxReal otherDynamic = other.dynamicFriction;
@@ -50,13 +50,13 @@ void CombineDirections(ShapeSim& shape, const NxMaterial& anisotropic, const NxM
 }
 
 // 82a41390
-NxReal CombineRestitution(const NxMaterial& a, const NxMaterial& b)
+NxReal CombineRestitution(const NxMaterialDesc& a, const NxMaterialDesc& b)
 {
     return Combine(std::max(a.restitutionCombineMode, b.restitutionCombineMode), a.restitution, b.restitution);
 }
 
 // 82a41618
-void CombineFriction(const NxMaterial& a, const NxMaterial& b, CombinedFriction& out)
+void CombineFriction(const NxMaterialDesc& a, const NxMaterialDesc& b, CombinedFriction& out)
 {
     out.Flags = a.flags | b.flags;
     const NxCombineMode mode = std::max(a.frictionCombineMode, b.frictionCombineMode);
@@ -68,7 +68,7 @@ void CombineFriction(const NxMaterial& a, const NxMaterial& b, CombinedFriction&
 }
 
 // 82a41ba8
-void CombineAnisotropicFriction(ShapeSim* const shapes[2], const NxMaterial& a, const NxMaterial& b, const NxVec3& normal, CombinedFriction& out,
+void CombineAnisotropicFriction(ShapeSim* const shapes[2], const NxMaterialDesc& a, const NxMaterialDesc& b, const NxVec3& normal, CombinedFriction& out,
                                 NxVec3& tangent0, NxVec3& tangent1)
 {
     out.Flags = (a.flags | b.flags) & (NX_MF_DISABLE_FRICTION | NX_MF_DISABLE_STRONG_FRICTION);
@@ -96,7 +96,7 @@ void CombineAnisotropicFriction(ShapeSim* const shapes[2], const NxMaterial& a, 
 }
 
 // 82a41d70
-void CombineFriction(ShapeSim* const shapes[2], const NxMaterial& a, const NxMaterial& b, const NxVec3& normal, CombinedFriction& out,
+void CombineFriction(ShapeSim* const shapes[2], const NxMaterialDesc& a, const NxMaterialDesc& b, const NxVec3& normal, CombinedFriction& out,
                      NxVec3& tangent0, NxVec3& tangent1)
 {
     if ((a.flags | b.flags) & NX_MF_ANISOTROPIC)

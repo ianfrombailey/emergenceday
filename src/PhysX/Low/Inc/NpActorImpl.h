@@ -2,114 +2,119 @@
 #pragma once
 
 #include "Actor.h"
+#include "NpSceneLock.h"
 
 class NpActorImpl : public NxActor
 {
 public:
     explicit NpActorImpl(SceneCore* scene);
-    virtual ~NpActorImpl();
+    ~NpActorImpl() override;
     NpActorImpl(const NpActorImpl&) = delete;
     NpActorImpl& operator=(const NpActorImpl&) = delete;
 
     // the values of a desc go to the debugger as well.
     bool LoadFromDesc(const NxActorDesc& desc);
-    void saveToDesc(NxActorDesc& desc);
-    bool saveBodyToDesc(NxBodyDesc& desc) const;
-    NxShape* createShape(const NxShapeDesc& desc);
-    void releaseShape(NxShape& shape);
-    NxShape* const* getShapes() const;
-    void updateMassFromShapes(NxReal density, NxReal totalMass);
-    void setMassSpaceInertiaTensor(const NxVec3& inertia);
+    void saveToDesc(NxActorDesc& desc) override;
+    bool saveBodyToDesc(NxBodyDesc& desc) const override;
+    NxShape* createShape(const NxShapeDesc& desc) override;
+    void releaseShape(NxShape& shape) override;
+    NxShape* const* getShapes() const override;
+    void updateMassFromShapes(NxReal density, NxReal totalMass) override;
+    void setMassSpaceInertiaTensor(const NxVec3& inertia) override;
 
     NxMat34 getGlobalPose() const override { return Core.GetGlobalPose(); }     // 8297a8d0
-    NxScene* getScene() const override { return Core.Scene->GetNpScene(); }     // 8297a8b8
+    NxScene* getScene() const override { return Core.Scene->GetNpScene()->Api; }    // 8297a8b8
     BodyCore* GetBody() const override { return Core.SimulatedBody; }
     const NxMat34& GetStaticPose() const override { return Core.StaticPose; }
     void WakeUp() override { Core.WakeUp(); }
 
-    NxReal getMass() const;
-    void setMass(NxReal mass);
-    void setLinearDamping(NxReal damping);
-    NxReal getLinearDamping() const;
-    void setLinearVelocity(const NxVec3& velocity);
-    void setAngularVelocity(const NxVec3& velocity);
-    void setAngularDamping(NxReal damping);
-    NxReal getAngularDamping() const;
-    NxVec3 getMassSpaceInertiaTensor() const;
-    void setMaxAngularVelocity(NxReal velocity);
-    NxReal getMaxAngularVelocity() const;
-    void setCCDMotionThreshold(NxReal threshold);
-    NxReal getCCDMotionThreshold() const;
-    void setSolverIterationCount(u32 count);
-    u32 getSolverIterationCount() const;
-    void addForceAtPos(const NxVec3& force, const NxVec3& position, NxForceMode mode);
-    void addForceAtLocalPos(const NxVec3& force, const NxVec3& position, NxForceMode mode);
-    void addLocalForceAtPos(const NxVec3& force, const NxVec3& position, NxForceMode mode);
-    void addLocalForceAtLocalPos(const NxVec3& force, const NxVec3& position, NxForceMode mode);
-    void addForce(const NxVec3& force, NxForceMode mode);
-    void addTorque(const NxVec3& torque, NxForceMode mode);
-    void addLocalForce(const NxVec3& force, NxForceMode mode);
-    void addLocalTorque(const NxVec3& torque, NxForceMode mode);
-    NxReal computeKineticEnergy() const;
-    bool isSleeping() const;
-    NxReal getSleepLinearVelocity() const;
-    NxReal getSleepAngularVelocity() const;
-    void raiseActorFlag(u32 flag);
-    void clearActorFlag(u32 flag);
-    bool readActorFlag(u32 flag) const;
-    void raiseBodyFlag(u32 flag);
-    void clearBodyFlag(u32 flag);
-    bool readBodyFlag(u32 flag) const;
-    void setName(const char* name);
-    void wakeUp(NxReal wakeCounter);
-    void putToSleep();
-    void moveGlobalPosition(const NxVec3& position);
-    void moveGlobalOrientationQuat(const NxQuat& orientation);
-    void setGroup(u16 group);
-    bool isDynamic() const;
+    NxReal getMass() const override;
+    void setMass(NxReal mass) override;
+    void setLinearDamping(NxReal damping) override;
+    NxReal getLinearDamping() const override;
+    void setLinearVelocity(const NxVec3& velocity) override;
+    void setAngularVelocity(const NxVec3& velocity) override;
+    void setAngularDamping(NxReal damping) override;
+    NxReal getAngularDamping() const override;
+    NxVec3 getMassSpaceInertiaTensor() const override;
+    void setMaxAngularVelocity(NxReal velocity) override;
+    NxReal getMaxAngularVelocity() const override;
+    void setCCDMotionThreshold(NxReal threshold) override;
+    NxReal getCCDMotionThreshold() const override;
+    void setSolverIterationCount(u32 count) override;
+    u32 getSolverIterationCount() const override;
+    void addForceAtPos(const NxVec3& force, const NxVec3& position, NxForceMode mode) override;
+    void addForceAtLocalPos(const NxVec3& force, const NxVec3& position, NxForceMode mode) override;
+    void addLocalForceAtPos(const NxVec3& force, const NxVec3& position, NxForceMode mode) override;
+    void addLocalForceAtLocalPos(const NxVec3& force, const NxVec3& position, NxForceMode mode) override;
+    void addForce(const NxVec3& force, NxForceMode mode) override;
+    void addTorque(const NxVec3& torque, NxForceMode mode) override;
+    void addLocalForce(const NxVec3& force, NxForceMode mode) override;
+    void addLocalTorque(const NxVec3& torque, NxForceMode mode) override;
+    NxReal computeKineticEnergy() const override;
+    bool isSleeping() const override;
+    bool isGroupSleeping() const override { return isSleeping(); }
+    NxReal getSleepLinearVelocity() const override;
+    NxReal getSleepAngularVelocity() const override;
+    void raiseActorFlag(u32 flag) override;
+    void clearActorFlag(u32 flag) override;
+    bool readActorFlag(u32 flag) const override;
+    void raiseBodyFlag(u32 flag) override;
+    void clearBodyFlag(u32 flag) override;
+    bool readBodyFlag(u32 flag) const override;
+    void setName(const char* name) override;
+    void wakeUp(NxReal wakeCounter) override;
+    void putToSleep() override;
+    void moveGlobalPosition(const NxVec3& position) override;
+    void moveGlobalOrientationQuat(const NxQuat& orientation) override;
+    void setGroup(u16 group) override;
+    u16 getGroup() const override { return Core.Group; }   // 8297a8b0
+    u32 getNbShapes() const override { return Core.GetShapeCount(); }            // 82978200
+    const char* getName() const override { return NpGetObjectName(&Core); }     // 82978210
+    bool isDynamic() const override;
     NxVec3 getGlobalPosition() const override;
-    NxVec3 getCMassLocalPosition() const;
-    NxVec3 getLinearVelocity() const;
+    NxVec3 getCMassLocalPosition() const override;
+    NxVec3 getLinearVelocity() const override;
 
-    void setLinearMomentum(const NxVec3& momentum);
-    void setAngularMomentum(const NxVec3& momentum);
-    NxVec3 getAngularVelocity() const;
-    NxVec3 getLinearMomentum() const;
-    NxVec3 getAngularMomentum() const;
+    void setLinearMomentum(const NxVec3& momentum) override;
+    void setAngularMomentum(const NxVec3& momentum) override;
+    NxVec3 getAngularVelocity() const override;
+    NxVec3 getLinearMomentum() const override;
+    NxVec3 getAngularMomentum() const override;
     // velocity of a point of the body, given in world space and relative to the centre of mass frame.
-    NxVec3 getPointVelocity(const NxVec3& point) const;
-    NxVec3 getLocalPointVelocity(const NxVec3& point) const;
+    NxVec3 getPointVelocity(const NxVec3& point) const override;
+    NxVec3 getLocalPointVelocity(const NxVec3& point) const override;
     // a negative velocity takes the sdk's default.
-    void setSleepLinearVelocity(NxReal velocity);
-    void setSleepAngularVelocity(NxReal velocity);
+    void setSleepLinearVelocity(NxReal velocity) override;
+    void setSleepAngularVelocity(NxReal velocity) override;
 
-    void setGlobalPose(const NxMat34& pose);
-    void setGlobalPosition(const NxVec3& position);
-    void setGlobalOrientation(const NxMat33& orientation);
-    void setGlobalOrientationQuat(const NxQuat& orientation);
-    void moveGlobalPose(const NxMat34& pose);
-    void moveGlobalOrientation(const NxMat33& orientation);
-    NxMat33 getGlobalOrientation() const;
-    NxQuat getGlobalOrientationQuat() const;
+    void setGlobalPose(const NxMat34& pose) override;
+    void setGlobalPosition(const NxVec3& position) override;
+    void setGlobalOrientation(const NxMat33& orientation) override;
+    void setGlobalOrientationQuat(const NxQuat& orientation) override;
+    void moveGlobalPose(const NxMat34& pose) override;
+    void moveGlobalOrientation(const NxMat33& orientation) override;
+    NxMat33 getGlobalOrientation() const override;
+    NxQuat getGlobalOrientationQuat() const override;
 
     // these move the actor, the centre of mass stays where it is in the body.
-    void setCMassGlobalPose(const NxMat34& pose);
-    void setCMassGlobalPosition(const NxVec3& position);
-    void setCMassGlobalOrientation(const NxMat33& orientation);
+    void setCMassGlobalPose(const NxMat34& pose) override;
+    void setCMassGlobalPosition(const NxVec3& position) override;
+    void setCMassGlobalOrientation(const NxMat33& orientation) override;
     // these move the centre of mass inside the body.
-    void setCMassOffsetLocalPose(const NxMat34& pose);
-    void setCMassOffsetLocalPosition(const NxVec3& position);
-    void setCMassOffsetLocalOrientation(const NxMat33& orientation);
-    void setCMassOffsetGlobalPose(const NxMat34& pose);
-    void setCMassOffsetGlobalPosition(const NxVec3& position);
-    void setCMassOffsetGlobalOrientation(const NxMat33& orientation);
-    NxMat34 getCMassLocalPose() const;
-    NxMat33 getCMassLocalOrientation() const;
-    NxMat34 getCMassGlobalPose() const;
-    NxVec3 getCMassGlobalPosition() const;
-    NxMat33 getCMassGlobalOrientation() const;
-    NxMat33 getGlobalInertiaTensor() const;
-    NxMat33 getGlobalInertiaTensorInverse() const;
+    void setCMassOffsetLocalPose(const NxMat34& pose) override;
+    void setCMassOffsetLocalPosition(const NxVec3& position) override;
+    void setCMassOffsetLocalOrientation(const NxMat33& orientation) override;
+    void setCMassOffsetGlobalPose(const NxMat34& pose) override;
+    void setCMassOffsetGlobalPosition(const NxVec3& position) override;
+    void setCMassOffsetGlobalOrientation(const NxMat33& orientation) override;
+    NxMat34 getCMassLocalPose() const override;
+    NxMat33 getCMassLocalOrientation() const override;
+    NxMat34 getCMassGlobalPose() const override;
+    NxVec3 getCMassGlobalPosition() const override;
+    NxMat33 getCMassGlobalOrientation() const override;
+    NxMat33 getGlobalInertiaTensor() const override;
+    NxMat33 getGlobalInertiaTensorInverse() const override;
 
     NpSceneLock* Lock = nullptr;    // 0c
     Actor Core;                     // 14

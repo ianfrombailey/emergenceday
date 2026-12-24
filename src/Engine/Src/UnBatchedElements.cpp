@@ -261,7 +261,7 @@ UBOOL FBatchedElements::Draw(FCommandContextRHI* context, const FMatrix& transfo
     SetVertexShaderValue(context, vertexShader, vertexShader->TransformParameter, &transform.XPlane.X, 4);
 
     if (LineVertices.Num() || Points.Num()) {
-        setTexture(GBlackTexture, BLEND_Opaque);
+        setTexture(GWhiteTexture, BLEND_Opaque);
         RHISetBoundShaderState(context, boundState);
         const INT numVertices = LineVertices.Num() / 2 * 2;
         for (INT first = 0; first < numVertices;) {

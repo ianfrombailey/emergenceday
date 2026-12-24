@@ -131,6 +131,17 @@ void TFilterPixelShader<NumSamples>::Serialize(FArchive& ar)
     FShader::Serialize(ar);
     ar << FilterTexture << SampleWeights;
 }
+// 825b7108 to 825b9660, both shaders of a count share one
+template <INT NumSamples>
+void TFilterVertexShader<NumSamples>::ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment)
+{
+    environment.SetDefine(TEXT("NUM_SAMPLES"), *Printf(TEXT("%u"), NumSamples));
+}
+template <INT NumSamples>
+void TFilterPixelShader<NumSamples>::ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment)
+{
+    TFilterVertexShader<NumSamples>::ModifyCompilationEnvironment(environment);
+}
 
 // 825d68b0
 FDistortionApplyScreenPixelShader::FDistortionApplyScreenPixelShader(const FCompiledShaderInitializer& initializer) : FShader(initializer)

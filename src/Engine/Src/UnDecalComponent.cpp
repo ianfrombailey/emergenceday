@@ -140,7 +140,7 @@ public:
         AddDecal(Proxy, Interaction);
         return sizeof(*this);
     }
-    const TCHAR* DescribeCommand() const override { return TEXT("AddDecalInteractionCommand"); }
+    const TCHAR* DescribeCommand() const override { return TEXT("AddDecalInteraction"); }
 
 private:
     FPrimitiveSceneProxy* Proxy;
@@ -155,7 +155,7 @@ public:
         RemoveDecal(Proxy, Decal);
         return sizeof(*this);
     }
-    const TCHAR* DescribeCommand() const override { return TEXT("RemoveDecalInteractionCommand"); }
+    const TCHAR* DescribeCommand() const override { return TEXT("RemoveDecalInteraction"); }
 
 private:
     FPrimitiveSceneProxy* Proxy;

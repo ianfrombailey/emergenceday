@@ -43,3 +43,4 @@ private:
 // a null name removes the entry.
 bool NpSetObjectName(const void* object, const char* name);
 const char* NpGetObjectName(const void* object);
+void NpForgetObjectNames();

@@ -67,15 +67,21 @@ bool NpSetObjectName(const void* object, const char* name)
         }
         names.ReplaceWithLast(i);
         if (names.Size() == 0)
-        {
-            names.~NxArray();
-            GNxAllocator->free(GObjectNames);
-            GObjectNames = nullptr;
-        }
+            NpForgetObjectNames();
         return true;
     }
     names.PushBack({object, name});
     return true;
+}
+
+// 82953010
+void NpForgetObjectNames()
+{
+    if (!GObjectNames)
+        return;
+    GObjectNames->~NxArray();
+    GNxAllocator->free(GObjectNames);
+    GObjectNames = nullptr;
 }
 
 // 82951e48

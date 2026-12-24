@@ -171,6 +171,12 @@ struct FSkeletalMeshSceneProxy final : FPrimitiveSceneProxy {
         if (MeshObject)
             MeshObject->UpdateMinDesiredLODLevel(view, Bounds, bFirstView);
     } // 82474fa8
+    void GetTransforms(const FSceneView*, FMatrix& localToWorld, FMatrix& worldToLocal) const override // 82475990
+    {
+        localToWorld = LocalToWorld;
+        worldToLocal = WorldToLocal;
+    }
+    DWORD GetMemoryStatType() const override { return 0x3ef; } // 82478260
     DWORD GetMemoryFootprint() const override // 82478268
     {
         return sizeof(*this) + Owners.ArrayMax * sizeof(const AActor*) + LODSections.ArrayMax * sizeof(TArray<FSection>);

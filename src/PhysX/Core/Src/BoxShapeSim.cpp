@@ -11,8 +11,7 @@ constexpr NxReal H = 0.7071067690849304f;
 
 // 82077838, 82077850: the corners and edges around each face.
 constexpr u8 FACE_CORNERS[6][4] = {{0, 1, 2, 3}, {1, 5, 6, 2}, {5, 4, 7, 6}, {4, 0, 3, 7}, {3, 2, 6, 7}, {4, 5, 1, 0}};
-constexpr u8 FACE_EDGES[6][8] = {{0, 0, 0, 1, 0, 2, 0, 3}, {0, 1, 0, 8, 0, 5, 0, 9}, {0, 6, 0, 7, 0, 4, 0, 5},
-                                 {0, 11, 0, 3, 0, 10, 0, 7}, {0, 2, 0, 9, 0, 4, 0, 10}, {0, 6, 0, 8, 0, 0, 0, 11}};
+constexpr u16 FACE_EDGES[6][4] = {{0, 1, 2, 3}, {1, 8, 5, 9}, {6, 7, 4, 5}, {11, 3, 10, 7}, {2, 9, 4, 10}, {6, 8, 0, 11}};
 // 82bb5ec8: between the normals of the two faces at an edge.
 const NxVec3 EDGE_NORMALS[EDGE_COUNT] = {{0, -H, -H}, {H, 0, -H}, {0, H, -H}, {-H, 0, -H}, {0, H, H}, {H, 0, H},
                                              {0, -H, H}, {-H, 0, H}, {H, -H, 0}, {H, H, 0}, {-H, H, 0}, {-H, -H, 0}};
@@ -88,6 +87,21 @@ u32 BoxHull::SelectPolygonOrEdge(const NxVec3& direction, const NxMat33* toWorld
     const u32 first = EDGE_FACES[edge][0], second = EDGE_FACES[edge][1];
     return Polygons[first].plane.normal.Dot(local) > Polygons[second].plane.normal.Dot(local) ? first : second;
 }
+
+// 829ea4b8
+void BoxHull::Project(VisitedSet&, NxReal& minimum, NxReal& maximum, const NxVec3& direction, const NxMat34& toWorld) const
+{
+    const NxVec3 local = toWorld.M.MultiplyByTranspose(direction);
+    // the corner that is furthest along the direction.
+    const NxVec3 corner(std::copysign(Extents.x, local.x), std::copysign(Extents.y, local.y), std::copysign(Extents.z, local.z));
+    const NxReal reach = corner.Dot(local);
+    const NxReal center = toWorld.t.Dot(direction);
+    maximum = reach + center;
+    minimum = center - reach;
+}
+
+// 829ea638
+void BoxHull::GetSphere(NxSphere& sphere) const { sphere = {{}, std::sqrt(Extents.Dot(Extents))}; }
 
 // 829ea678
 BoxShapeSim::BoxShapeSim(const BoxCoreDesc& desc, Scene* scene, u32 id) : SingleShapeSim(desc, scene, id)

@@ -8,8 +8,8 @@
 #include <string>
 
 // Info gives Name ("NpBoxShape"), NxName ("NxBoxShape"), Type (of the debugger), File and Line (of the shared functions).
-template<class CoreT, class Info>
-class NpShapeT : public NxShape, public NpShape
+template<class CoreT, class Info, class Interface = NxShape>
+class NpShapeT : public Interface, public NpShape
 {
 public:
     NpShapeT() { GNxRemoteDebugger->createObject(Base(), Info::Type, Info::NxName, NX_DBG_EVENTMASK_OBJECTS); }
@@ -136,12 +136,12 @@ protected:
     template<class Desc>
     void LoadShared(const Desc& desc)
     {
-        LoadBase(desc, userData);
+        LoadBase(desc, this->userData);
         NpSetObjectName(static_cast<NxShape*>(this), desc.name);
     }
 
     template<class Desc>
-    void SaveShared(Desc& desc) const { SaveBase(desc, userData); }
+    void SaveShared(Desc& desc) const { SaveBase(desc, this->userData); }
 };
 
 #define NP_SHAPE_INFO(shape, type, line, memory)                                                        \
@@ -213,38 +213,38 @@ public:
     void getWorldCapsule(NxCapsule& capsule) const { GetCore()->GetWorldCapsule(capsule); } // 8299f9b8
 };
 
-class NpWheelShape final : public NpShapeT<WheelShape, NpWheelShapeInfo>
+class NpWheelShape final : public NpShapeT<WheelShape, NpWheelShapeInfo, NxWheelShape>
 {
 public:
     NpWheelShape();
     bool AddInertia(NxInertiaTensor& inertia) const override;
     bool LoadFromDesc(const NxWheelShapeDesc& desc);
-    void saveToDesc(NxWheelShapeDesc& desc) const;
-    void setRadius(NxReal radius);
-    void setSuspensionTravel(NxReal travel);
-    NxReal getRadius() const { return GetCore()->GetRadius(); }                             // 829991a0
-    NxReal getSuspensionTravel() const { return GetCore()->GetSuspensionTravel(); }         // 829991b8
-    void setSuspension(NxSpringDesc spring);
-    void setLongitudalTireForceFunction(NxTireFunctionDesc function);
-    void setLateralTireForceFunction(NxTireFunctionDesc function);
-    void setInverseWheelMass(NxReal inverseMass);
-    void setWheelFlags(u32 flags);
-    NxSpringDesc getSuspension() const { return GetCore()->GetSuspension(); }               // 829997a0
+    void saveToDesc(NxWheelShapeDesc& desc) const override;
+    void setRadius(NxReal radius) override;
+    void setSuspensionTravel(NxReal travel) override;
+    NxReal getRadius() const override { return GetCore()->GetRadius(); }                             // 829991a0
+    NxReal getSuspensionTravel() const override { return GetCore()->GetSuspensionTravel(); }         // 829991b8
+    void setSuspension(NxSpringDesc spring) override;
+    void setLongitudalTireForceFunction(NxTireFunctionDesc function) override;
+    void setLateralTireForceFunction(NxTireFunctionDesc function) override;
+    void setInverseWheelMass(NxReal inverseMass) override;
+    void setWheelFlags(u32 flags) override;
+    NxSpringDesc getSuspension() const override { return GetCore()->GetSuspension(); }               // 829997a0
     // 829997e0
-    NxTireFunctionDesc getLongitudalTireForceFunction() const { return GetCore()->GetLongitudalTireForceFunction(); }
+    NxTireFunctionDesc getLongitudalTireForceFunction() const override { return GetCore()->GetLongitudalTireForceFunction(); }
     // 82999828
-    NxTireFunctionDesc getLateralTireForceFunction() const { return GetCore()->GetLateralTireForceFunction(); }
-    NxReal getInverseWheelMass() const { return GetCore()->GetInverseWheelMass(); }         // 82999870
-    u32 getWheelFlags() const { return GetCore()->GetWheelFlags(); }                        // 82999888
-    void setMotorTorque(NxReal torque);
-    void setBrakeTorque(NxReal torque);
-    void setSteerAngle(NxReal angle);
-    NxReal getMotorTorque() const { return GetCore()->GetMotorTorque(); }                   // 82999b80
-    NxReal getBrakeTorque() const { return GetCore()->GetBrakeTorque(); }                   // 82999b98
-    NxReal getSteerAngle() const { return GetCore()->GetSteerAngle(); }                     // 82999bb0
-    void setAxleSpeed(NxReal speed);
-    NxReal getAxleSpeed() const { return GetCore()->GetAxleSpeed(); }                       // 82999cb0
-    NxShape* getContact(NxWheelContactData& contact) const;
+    NxTireFunctionDesc getLateralTireForceFunction() const override { return GetCore()->GetLateralTireForceFunction(); }
+    NxReal getInverseWheelMass() const override { return GetCore()->GetInverseWheelMass(); }         // 82999870
+    u32 getWheelFlags() const override { return GetCore()->GetWheelFlags(); }                        // 82999888
+    void setMotorTorque(NxReal torque) override;
+    void setBrakeTorque(NxReal torque) override;
+    void setSteerAngle(NxReal angle) override;
+    NxReal getMotorTorque() const override { return GetCore()->GetMotorTorque(); }                   // 82999b80
+    NxReal getBrakeTorque() const override { return GetCore()->GetBrakeTorque(); }                   // 82999b98
+    NxReal getSteerAngle() const override { return GetCore()->GetSteerAngle(); }                     // 82999bb0
+    void setAxleSpeed(NxReal speed) override;
+    NxReal getAxleSpeed() const override { return GetCore()->GetAxleSpeed(); }                       // 82999cb0
+    NxShape* getContact(NxWheelContactData& contact) const override;
 
 private:
     void WriteTire(const char* const (&names)[5], const NxTireFunctionDesc& function, bool create = false);
@@ -261,7 +261,7 @@ public:
     NxConvexMesh& getConvexMesh() const { return *GetCore()->GetNxMesh(); }                 // 8299e5e8
 };
 
-class NpTriangleMeshShape final : public NpShapeT<TriangleMeshShape, NpTriangleMeshShapeInfo>
+class NpTriangleMeshShape final : public NpShapeT<TriangleMeshShape, NpTriangleMeshShapeInfo, NxTriangleMeshShape>
 {
 public:
     NpTriangleMeshShape() = default;                                                        // 8299d568
@@ -269,7 +269,7 @@ public:
     bool AddInertia(NxInertiaTensor& inertia) const override;
     bool LoadFromDesc(const NxTriangleMeshShapeDesc& desc);
     void saveToDesc(NxTriangleMeshShapeDesc& desc) const;
-    NxTriangleMesh& getTriangleMesh() const { return *GetCore()->GetNxMesh(); }             // 8299d2a8
+    NxTriangleMesh& getTriangleMesh() const override { return *GetCore()->GetNxMesh(); }             // 8299d2a8
     // 8299d448
     bool getTriangle(NxTriangle& world, NxTriangle* edge, u32* flags, u32 index, bool worldTranslation,
                      bool worldRotation) const
@@ -282,9 +282,9 @@ public:
         const NxBounds3 copy = bounds;
         return GetCore()->OverlapAABBTriangles(copy, flags, count, triangles);
     }
-    bool mapPageInstance(u32 page) { return GetCore()->MapPageInstance(page); }             // 8299d460
-    void unmapPageInstance(u32 page);
-    bool isPageInstanceMapped(u32 page) const { return GetCore()->IsPageInstanceMapped(page); }     // 8299d540
+    bool mapPageInstance(u32 page) override { return GetCore()->MapPageInstance(page); }             // 8299d460
+    void unmapPageInstance(u32 page) override;
+    bool isPageInstanceMapped(u32 page) const override { return GetCore()->IsPageInstanceMapped(page); }     // 8299d540
 };
 
 class NpHeightFieldShape final : public NpShapeT<HeightFieldShape, NpHeightFieldShapeInfo>

@@ -1,8 +1,13 @@
 // moves an actor to where the physics put its body.
 #include "UnAnim.h"
+#include "UnAnimUnwritten.h"
 #include "UnClass.h"
 #include "UnMatrix.h"
+#include "UnPhysicsScene.h"
+#include "UnStaticMeshRender.h"
 #include "UnWorld.h"
+
+#include <cmath>
 
 // the body that leads the actor. null when the actor does not follow a body.
 static URB_BodyInstance* FindLeadingBody(UPrimitiveComponent* component, UBOOL& bKeepsStill)
@@ -27,7 +32,7 @@ void AActor::SyncActorToRBPhysics()
     URB_BodyInstance* const body = FindLeadingBody(CollisionComponent, bKeepsStill);
     if (bKeepsStill)
         Velocity = MakeVector(0.f, 0.f, 0.f);
-    if (!body || !body->IsDynamicBody())
+    if (!body || !body->GetNxActor())
         return;
 
     const FMatrix bodyToWorld = body->GetUnrealWorldTM();
@@ -54,5 +59,201 @@ void AActor::SyncActorToRBPhysics()
         // one last update after the actor came to rest
         ForceUpdateComponents(0);
         bIsMoving = 0;
+    }
+}
+
+// the units a body is sent in
+constexpr FLOAT VelocityToNet = 10.f;
+constexpr FLOAT AngularVelocityToNet = 1000.f;
+
+// 823bb368: false when there is no body or it sleeps
+UBOOL AActor::GetCurrentRBState(FRigidBodyState& state)
+{
+    if (Physics != PHYS_RigidBody || !CollisionComponent)
+        return 0;
+    const NxActor* const actor = CollisionComponent->GetNxActor();
+    if (!actor || actor->isSleeping())
+        return 0;
+    ReadBodyState(actor, state);
+    return 1;
+}
+
+void ReadBodyState(const NxActor* actor, FRigidBodyState& state)
+{
+    state.Position = N2UPosition(actor->getGlobalPosition());
+    const NxQuat rotation = actor->getGlobalOrientationQuat();
+    state.Quaternion = MakeQuat(rotation.x, rotation.y, rotation.z, rotation.w);
+    state.LinVel = N2UPosition(actor->getLinearVelocity() * VelocityToNet);
+    state.AngVel = N2UVector(actor->getAngularVelocity() * AngularVelocityToNet);
+}
+
+NxVec3 GetNetLinearVelocity(const FRigidBodyState& state) { return U2NPosition(state.LinVel * (1.f / VelocityToNet)); }
+NxVec3 GetNetAngularVelocity(const FRigidBodyState& state) { return U2NVector(state.AngVel * (1.f / AngularVelocityToNet)); }
+
+// a small part of the way from one rotation to another
+static NxQuat MoveTowards(const NxQuat& from, const NxQuat& to, FLOAT part)
+{
+    FLOAT cosine = from.w * to.w + from.x * to.x + from.z * to.z + from.y * to.y;
+    const FLOAT sign = cosine < 0.f ? -1.f : 1.f;
+    cosine *= sign;
+    const FLOAT sineSquared = 1.f - cosine * cosine;
+    if (sineSquared < 1e-16f)
+        return from;
+    const FLOAT sine = std::sqrt(sineSquared);
+    const FLOAT angle = std::asin(sine);
+    const FLOAT fromPart = std::sin(angle * (1.f - part)) / sine;
+    const FLOAT toPart = std::sin(angle * part) / sine * sign;
+    NxQuat q;
+    q.x = from.x * fromPart + to.x * toPart;
+    q.y = from.y * fromPart + to.y * toPart;
+    q.z = from.z * fromPart + to.z * toPart;
+    q.w = from.w * fromPart + to.w * toPart;
+    return q;
+}
+
+// 823badf8: a body that is almost right only goes a part of the way, its speed brings it there
+void AActor::ApplyNewRBState(const FRigidBodyState& state)
+{
+    constexpr FLOAT MaxDistanceSquared = 5.f;
+    constexpr FLOAT MinSpeedSquared = 0.2f;
+    constexpr FLOAT MaxAngle = 0.6283185f;
+    constexpr FLOAT PositionPart = 0.2f;
+    constexpr FLOAT RotationPart = 0.1f;
+    NxActor* const actor = CollisionComponent ? CollisionComponent->GetNxActor() : nullptr;
+    if (!actor)
+        return;
+    const FQuat& q = state.Quaternion;
+    const FLOAT size = q.W * q.W + q.Z * q.Z + q.X * q.X + q.Y * q.Y;
+    if (!(size >= KINDA_SMALL_NUMBER) || std::fabs(size - 1.f) > KINDA_SMALL_NUMBER)
+        return;
+    if (!actor->isDynamic() || actor->readBodyFlag(NX_BF_KINEMATIC))
+        return;
+    if (actor->isSleeping())
+        actor->wakeUp(0.4f);
+
+    const NxVec3 position = actor->getGlobalPosition();
+    const NxVec3 newPosition = U2NPosition(state.Position);
+    const NxQuat rotation = actor->getGlobalOrientationQuat();
+    const NxQuat newRotation = U2NQuat(q);
+    const NxVec3 speed = actor->getLinearVelocity();
+    const bool bIsMoving = speed.Dot(speed) > MinSpeedSquared;
+
+    NxVec3 setPosition = newPosition;
+    NxVec3 fixVelocity(0.f, 0.f, 0.f);
+    const NxVec3 distance = newPosition - position;
+    if (distance.Dot(distance) < MaxDistanceSquared && bIsMoving) {
+        setPosition = newPosition * PositionPart + position * 0.8f;
+        fixVelocity = newPosition - setPosition;
+    }
+    actor->setGlobalPosition(setPosition);
+    actor->setLinearVelocity(fixVelocity + GetNetLinearVelocity(state));
+
+    // the turn that is missing, as an axis and an angle
+    const NxQuat& r = rotation;
+    const NxQuat& n = newRotation;
+    const FLOAT cosine = r.w * n.w + r.x * n.x + r.y * n.y + r.z * n.z;
+    const NxVec3 imaginary(r.w * n.x - n.w * r.x - n.y * r.z + n.z * r.y, r.w * n.y - n.w * r.y - n.z * r.x + n.x * r.z,
+                           r.w * n.z - n.w * r.z - n.x * r.y + n.y * r.x);
+    const FLOAT angle = std::acos(cosine) * 2.f;
+    const FLOAT sine = std::sqrt(1.f - cosine * cosine);
+    NxVec3 axis = sine < KINDA_SMALL_NUMBER ? NxVec3(1.f, 0.f, 0.f) : imaginary * (1.f / sine);
+
+    NxQuat setRotation = newRotation;
+    NxVec3 fixAngular(0.f, 0.f, 0.f);
+    if (angle < MaxAngle && bIsMoving) {
+        setRotation = MoveTowards(rotation, newRotation, RotationPart);
+        const FLOAT length = std::sqrt(axis.Dot(axis));
+        if (length != 0.f)
+            axis = axis * (1.f / length);
+        fixAngular = axis * angle * (1.f - RotationPart);
+    }
+    actor->setGlobalOrientationQuat(setRotation);
+    actor->setAngularVelocity(fixAngular + GetNetAngularVelocity(state));
+}
+
+// 8257a110: a force does not keep a body awake longer than it would be
+static void AddForceNoWake(NxActor* actor, const NxVec3& force)
+{
+    if (actor->isSleeping())
+        return;
+    NxBodyDesc body;
+    actor->saveBodyToDesc(body);
+    actor->addForce(force, NX_FORCE);
+    actor->wakeUp(body.wakeUpCounter);
+}
+
+// what the volume an actor is in does to its bodies
+struct FVolumeForces
+{
+    FLOAT ExtraGravity;
+    FLOAT Damping;
+    FLOAT MaxDampingForce;
+    NxVec3 Velocity;
+
+    void Apply(NxActor* actor, FLOAT gravityFactor) const
+    {
+        AddForceNoWake(actor, { 0.f, 0.f, ExtraGravity * actor->getMass() * gravityFactor });
+        if (!(Damping > 0.f))
+            return;
+        NxVec3 force = (actor->getLinearVelocity() - Velocity) * -Damping * actor->getMass();
+        const FLOAT sizeSquared = force.Dot(force);
+        if (MaxDampingForce * MaxDampingForce < sizeSquared)
+            force = force * (MaxDampingForce / std::sqrt(sizeSquared));
+        if (KINDA_SMALL_NUMBER < std::fabs(force.x) || KINDA_SMALL_NUMBER < std::fabs(force.y) || KINDA_SMALL_NUMBER < std::fabs(force.z))
+            actor->addForce(force, NX_FORCE);
+    }
+};
+
+static bool IsMovedByForces(const NxActor* actor) { return actor && actor->isDynamic() && !actor->readBodyFlag(NX_BF_KINEMATIC); }
+
+// 823ba838
+void AActor::physRigidBody(FLOAT)
+{
+    SyncActorToRBPhysics();
+    if (IsPendingKill())
+        return;
+    FVolumeForces forces = {};
+    FMatrix volumeToWorld;
+    FVector volumeScale;
+    if (PhysicsVolume) {
+        forces.Damping = PhysicsVolume->RigidBodyDamping >= 0.f ? PhysicsVolume->RigidBodyDamping : 0.f;
+        forces.MaxDampingForce = PhysicsVolume->MaxDampingForce;
+        forces.Velocity = U2NPosition(PhysicsVolume->ZoneVelocity);
+        if (PhysicsVolume->BrushComponent)
+            GetTransformAndScale(PhysicsVolume->BrushComponent, volumeToWorld, volumeScale);
+    }
+    const FLOAT extraGravity = GetGravityZ() - GWorld->GetRBGravityZ();
+    if (!(std::fabs(extraGravity) > KINDA_SMALL_NUMBER) && !(forces.Damping > 0.f))
+        return;
+    forces.ExtraGravity = extraGravity * U2PScale;
+    if (!CollisionComponent)
+        return;
+
+    USkeletalMeshComponent* const skeletal = Cast<USkeletalMeshComponent>(CollisionComponent);
+    if (!skeletal || skeletal->bUseSingleBodyPhysics) {
+        URB_BodyInstance* const body = CollisionComponent->BodyInstance;
+        NxActor* const actor = body ? body->GetNxActor() : nullptr;
+        if (IsMovedByForces(actor))
+            forces.Apply(actor, body->CustomGravityFactor);
+        return;
+    }
+    if (!skeletal->PhysicsAssetInstance)
+        return;
+    const FLOAT scale = DrawScale * skeletal->Scale;
+    const FVector scale3D = MakeVector(skeletal->Scale3D.X * DrawScale3D.X * scale, skeletal->Scale3D.Y * DrawScale3D.Y * scale, skeletal->Scale3D.Z * DrawScale3D.Z * scale);
+    for (INT i = 0; i < skeletal->PhysicsAssetInstance->Bodies.Num(); i++) {
+        URB_BodyInstance* const body = skeletal->PhysicsAssetInstance->Bodies(i);
+        NxActor* const actor = body->GetNxActor();
+        if (!IsMovedByForces(actor))
+            continue;
+        if (PhysicsVolume && PhysicsVolume->BrushComponent && skeletal->bPerBoneVolumeEffects) {
+            // a bone outside of the volume does not feel it
+            const FBox box = CalcGeomAABB(skeletal->PhysicsAsset->BodySetup(i)->AggGeom, body->GetUnrealWorldTM(), scale3D);
+            FCheckResult result;
+            if (AggregatePointCheck(PhysicsVolume->BrushComponent->BrushAggGeom, result, volumeToWorld, volumeScale, (box.Min + box.Max) * 0.5f,
+                                    (box.Max - box.Min) * 0.5f))
+                continue;
+        }
+        forces.Apply(actor, body->CustomGravityFactor);
     }
 }

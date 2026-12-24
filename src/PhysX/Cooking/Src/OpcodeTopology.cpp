@@ -1,4 +1,7 @@
 #include "OpcodeTopology.h"
+
+#include "FusedMath.h"
+#include "HullTriangles.h"
 #include "NxFoundation.h"
 
 #include <cstring>
@@ -58,9 +61,7 @@ u32 OppositeVertex(const Refs& face, const Edge& edge)
 
 NxVec3 FaceNormal(const NxVec3& p0, const NxVec3& p1, const NxVec3& p2)
 {
-    NxVec3 normal = (p1 - p0).Cross(p2 - p0);
-    normal.Normalize();
-    return normal;
+    return TrianglePlane(p0, p1, p2).Normal;
 }
 }
 
@@ -210,9 +211,9 @@ bool EdgeList::ComputeActiveEdges(u32 faceCount, const u32* dFaces, const u16* w
             const Refs refs0 = GetRefs(faces[0], dFaces, wFaces);
             const Refs refs1 = GetRefs(faces[1], dFaces, wFaces);
             const NxVec3& opposite = vertices[OppositeVertex(refs0, Edges[i])];
-            const NxVec3 normal1 = FaceNormal(vertices[refs1.v[0]], vertices[refs1.v[1]], vertices[refs1.v[2]]);
-            // the plane takes its distance from the first point.
-            if (opposite.Dot(normal1) - vertices[refs1.v[0]].Dot(normal1) < 0.0f)
+            const HullPlane plane = TrianglePlane(vertices[refs1.v[0]], vertices[refs1.v[1]], vertices[refs1.v[2]]);
+            const NxVec3& normal1 = plane.Normal;
+            if (FusedDot(opposite.x, normal1.x, opposite.y, normal1.y, opposite.z, normal1.z) + plane.Distance < 0.0f)
             {
                 const NxVec3 normal0 = FaceNormal(vertices[refs0.v[0]], vertices[refs0.v[1]], vertices[refs0.v[2]]);
                 const NxVec3 cross = normal0.Cross(normal1);

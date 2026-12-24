@@ -96,6 +96,7 @@ public:
     // the rows of the suspension and of the tire for the contact of this step.
     void UpdateConstraints();
 
+    void PublishContact() { Current = Next; }
     WheelContact Current;                               // 14c: what the game sees
     WheelContact Next;                                  // 19c: the one of this step
     NxWheelShapeDesc Settings;                          // 1ec

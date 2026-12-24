@@ -40,6 +40,7 @@ struct FRenderTargetsRHI {
     FLOAT ViewportOffsetY = 0.f;            // in 0x2894
     INT ScissorRect[4]{};                   // 0x3070, left, top, right and bottom
     UBOOL bScissorEnabled = 0;              // 0x2d40
+    UBOOL bHalfPixelOffset = 0;             // 0x2940, pixels have their centre at a half
 };
 extern FRenderTargetsRHI GRenderTargets;
 void RHISetRenderTarget(FRHISurface* surface); // 8222b068, sets the viewport to all of it
@@ -49,6 +50,21 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
 extern TRefCountPtr<FRHISurface> GBackBufferSurface; // 82becb9c
 void RHISetScissorRect(FCommandContextRHI* context, UBOOL bEnable, INT minX, INT minY, INT maxX, INT maxY); // 8254e8c8
 void RHISetViewport(const FViewportRHI& viewport); // 8222abf8
+struct FDeviceRect {
+    INT X1, Y1, X2, Y2;
+};
+enum EResolveFlags : DWORD {
+    Resolve_RenderTarget0 = 0,
+    Resolve_DepthStencil = 4,
+    Resolve_Fragment0 = 0x10, // the first sample of each pixel
+    Resolve_ClearRenderTarget = 0x100,
+    Resolve_ClearDepthStencil = 0x200,
+    Resolve_ExponentBiasShift = 26,
+};
+// 82235528: copies from the surface that is set now. a null rectangle is all of it.
+void DeviceResolve(DWORD flags, const FDeviceRect* source, FRHITexture* texture, const FDeviceRect* dest, DWORD face);
+
+// the ways the picture can be split into tiles
 extern INT GTilingMode;        // 82bb6b50
 extern INT GUseTiledRendering; // 82bb6bb8, the world is drawn in tiles with more samples
 // the world is drawn once into the depth and then with all samples, a tile at a time
@@ -75,6 +91,11 @@ void RHIClear(FCommandContextRHI* context, UBOOL bClearColor, const FLinearColor
 void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable);
 void RHISetColorWriteMask(FCommandContextRHI* context, DWORD mask); // a bit for red, green, blue and alpha
 void RHIPresent(UBOOL bLockToVsync); // 824a5170
+FRHISurface* RHICreateBackBufferSurface(DWORD sizeX, DWORD sizeY, DWORD deviceFormat);
+// 824a4d48: makes the device and what waits for it. the narrow screen gets a smaller picture.
+void RHIInit(UBOOL isHighDefinition);
+void RHIReadSettings(); // a part of 8245d248
+extern TRefCountPtr<FRHITexture2D> GFrontBufferTexture; // 82becb98
 extern INT GScreenWidth;  // 82bb6fec
 extern INT GScreenHeight; // 82bb6ff0
 

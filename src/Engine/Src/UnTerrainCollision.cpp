@@ -126,7 +126,7 @@ void UTerrainComponent::PreSave()
     while (outermost->Outer)
         outermost = outermost->Outer;
     if (!(static_cast<UPackage*>(outermost)->PackageFlags & packageWithoutPhysics))
-        NOT_DECOMPILED(0x82419188); // cooks the triangle mesh of the physics
+        BuildPhysTerrainData();
 }
 
 static FkDOPSource GetSource(const UTerrainComponent* component)

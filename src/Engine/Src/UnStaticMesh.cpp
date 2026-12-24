@@ -94,6 +94,88 @@ void FRawStaticIndexBuffer::InitRHI()
         SetBufferRHI(IndexBufferRHI, RHICreateIndexBuffer(sizeof(WORD), Indices.Num() * sizeof(WORD), Indices.GetData()));
 }
 
+// 8244fff8: the vertices once as they are and once to be pushed away from the light
+void FStaticMeshVertexBuffer::Init(const TArray<FStaticMeshVertex>& vertices, INT numTexCoords)
+{
+    const INT count = vertices.Num();
+    NumTexCoords = numTexCoords;
+    Stride = offsetof(FStaticMeshVertex, UVs) + numTexCoords * sizeof(FVector2D);
+    NumVertices = count * 2;
+    Vertices.Empty(NumVertices);
+    Vertices.AddZeroed(NumVertices);
+    for (INT i = 0; i < count; i++)
+        for (INT half = 0; half < 2; half++) {
+            FStaticMeshVertex& vertex = Vertices(i + half * count);
+            vertex.Position = vertices(i).Position;
+            vertex.ShadowExtrusion = half ? 1.f : 0.f;
+            std::memcpy(vertex.Tangents, vertices(i).Tangents, sizeof(vertex.Tangents));
+            for (INT uv = 0; uv < numTexCoords; uv++)
+                vertex.UVs[uv] = vertices(i).UVs[uv];
+        }
+}
+
+namespace {
+
+struct FOldStaticMeshVertex {
+    FVector Position;
+    DWORD Tangents[3];
+};
+FArchive& operator<<(FArchive& ar, FOldStaticMeshVertex& v) { return ar << v.Position << v.Tangents[0] << v.Tangents[1] << v.Tangents[2]; } // 82456c40
+
+struct FOldPositionVertex {
+    FVector Position;
+    FLOAT ShadowExtrusion;
+};
+FArchive& operator<<(FArchive& ar, FOldPositionVertex& v) { return ar << v.Position << v.ShadowExtrusion; }
+
+// the pairs of one channel for all vertices
+struct FOldTexCoordBuffer {
+    TArray<FVector2D> UVs;
+};
+FArchive& operator<<(FArchive& ar, FOldTexCoordBuffer& buffer) // 82450920
+{
+    ar << buffer.UVs;
+    if (ar.ArVer < 0x129) {
+        INT unused = 0;
+        ar << unused;
+    }
+    return ar;
+}
+
+} // namespace
+
+// part of 82450980: older files keep positions, tangents and every texture channel apart
+INT FStaticMeshVertexBuffer::SerializeOldStreams(FArchive& ar)
+{
+    TArray<FStaticMeshVertex> vertices;
+    if (ar.ArVer < 0x14d) {
+        TArray<FOldStaticMeshVertex> oldVertices;
+        ar << oldVertices;
+        vertices.AddZeroed(oldVertices.Num());
+        for (INT i = 0; i < vertices.Num(); i++) {
+            vertices(i).Position = oldVertices(i).Position;
+            std::memcpy(vertices(i).Tangents, oldVertices(i).Tangents, sizeof(vertices(i).Tangents));
+        }
+    } else {
+        TArray<FOldPositionVertex> positions;
+        TArray<DWORD> tangents;
+        ar << positions << tangents;
+        vertices.AddZeroed(tangents.Num() / 3);
+        for (INT i = 0; i < vertices.Num(); i++) {
+            vertices(i).Position = positions(i).Position;
+            std::memcpy(vertices(i).Tangents, &tangents(i * 3), sizeof(vertices(i).Tangents));
+        }
+    }
+    TArray<FOldTexCoordBuffer> channels;
+    ar << channels;
+    const INT channelCount = channels.Num() < MAX_TEXCOORDS ? channels.Num() : MAX_TEXCOORDS;
+    for (INT channel = 0; channel < channelCount; channel++)
+        for (INT i = 0; i < vertices.Num(); i++)
+            vertices(i).UVs[channel] = channels(channel).UVs(i);
+    Init(vertices, channelCount);
+    return vertices.Num();
+}
+
 void FStaticMeshRenderData::Serialize(FArchive& ar, UObject* owner)
 {
     if (ar.ArVer < 0x10a)
@@ -102,7 +184,7 @@ void FStaticMeshRenderData::Serialize(FArchive& ar, UObject* owner)
         RawTriangles.FUntypedBulkData::Serialize(ar, owner);
     ar << Elements;
     if (ar.ArVer < 0x16c && ar.ArIsLoading) {
-        NOT_DECOMPILED(0x82450980); // builds the vertices from the separate streams of older files
+        NumVertices = VertexBuffer.SerializeOldStreams(ar);
     } else {
         VertexBuffer.Serialize(ar);
         ar << NumVertices;

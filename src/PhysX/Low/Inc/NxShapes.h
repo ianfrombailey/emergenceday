@@ -4,6 +4,7 @@
 #include "Shape.h"
 
 class NxActor;
+class NxTriangleMesh;
 
 class NxShape
 {
@@ -46,4 +47,43 @@ public:
     virtual NxGroupsMask getGroupsMask() const = 0;
 
     void* userData = nullptr;   // 04
+};
+
+class NxTriangleMeshShape : public NxShape
+{
+public:
+    virtual NxTriangleMesh& getTriangleMesh() const = 0;                                    // 94
+    virtual bool mapPageInstance(u32 page) = 0;                                             // a0
+    virtual void unmapPageInstance(u32 page) = 0;                                           // a4
+    virtual bool isPageInstanceMapped(u32 page) const = 0;                                  // a8
+};
+
+class NxWheelShape : public NxShape
+{
+public:
+    virtual void saveToDesc(NxWheelShapeDesc& desc) const = 0;                              // 8c
+    virtual void setRadius(NxReal radius) = 0;                                              // 90
+    virtual void setSuspensionTravel(NxReal travel) = 0;                                    // 94
+    virtual NxReal getRadius() const = 0;                                                   // 98
+    virtual NxReal getSuspensionTravel() const = 0;                                         // 9c
+    virtual void setSuspension(NxSpringDesc spring) = 0;                                    // a0
+    virtual void setLongitudalTireForceFunction(NxTireFunctionDesc function) = 0;           // a4
+    virtual void setLateralTireForceFunction(NxTireFunctionDesc function) = 0;              // a8
+    virtual void setInverseWheelMass(NxReal inverseMass) = 0;                               // ac
+    virtual void setWheelFlags(u32 flags) = 0;                                              // b0
+    virtual NxSpringDesc getSuspension() const = 0;                                         // b4
+    virtual NxTireFunctionDesc getLongitudalTireForceFunction() const = 0;                  // b8
+    virtual NxTireFunctionDesc getLateralTireForceFunction() const = 0;                     // bc
+    virtual NxReal getInverseWheelMass() const = 0;                                         // c0
+    virtual u32 getWheelFlags() const = 0;                                                  // c4
+    virtual void setMotorTorque(NxReal torque) = 0;                                         // c8
+    virtual void setBrakeTorque(NxReal torque) = 0;                                         // cc
+    virtual void setSteerAngle(NxReal angle) = 0;                                           // d0
+    virtual NxReal getMotorTorque() const = 0;                                              // d4
+    virtual NxReal getBrakeTorque() const = 0;                                              // d8
+    virtual NxReal getSteerAngle() const = 0;                                               // dc
+    virtual void setAxleSpeed(NxReal speed) = 0;                                            // e0
+    virtual NxReal getAxleSpeed() const = 0;                                                // e4
+    // the shape under the wheel, null in the air.
+    virtual NxShape* getContact(NxWheelContactData& contact) const = 0;                     // e8
 };

@@ -1848,6 +1848,7 @@ class AInterpActor_Pushable : public AInterpActor
 {
     DECLARE_CLASS(AInterpActor_Pushable, AInterpActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    void physRigidBody(FLOAT deltaTime) override; // 0x1bc, 821fb8e0
     FLOAT PushForce;
     FVector PushDirection;
     class USoundCue* PushSound;
@@ -2389,6 +2390,7 @@ class APawn_GeistWretch : public AWarPawn
 {
     DECLARE_CLASS(APawn_GeistWretch, AWarPawn, UObject, 0x5, "WarfareGame", "Pawn")
 
+    void MarkEndPoints(class ANavigationPoint* endAnchor, class AActor* goal, const FVector& goalLocation) override; // 0x30c, 821f7ba8
     BITFIELD bWaitForKnockOff : 1;
     BITFIELD bSuicidal : 1;
     BITFIELD bFleshTimer : 1;
@@ -3376,6 +3378,7 @@ class USeqVar_GenericRemoteSpeaker : public USeqVar_Object
     DECLARE_CLASS(USeqVar_GenericRemoteSpeaker, USeqVar_Object, UObject, 0x0, "WarfareGame", "Engine")
 
     UObject** GetObjectRef(INT index) override; // 0x118, 82201500
+    FString GetValueStr() override { return TEXT("Generic Speaker (Remote)"); } // 0x11c, 821ff998
 };
 
 class USeqVar_Marcus : public USeqVar_Object
@@ -3826,6 +3829,7 @@ class UUIAction_SetWarPCControllerId : public UUIAction
 {
     DECLARE_CLASS(UUIAction_SetWarPCControllerId, UUIAction, UObject, 0x0, "WarfareGame", "Engine")
 
+    void Activated() override; // 0x10c, 821763b8
 };
 
 class UUIAction_ShowCoopGamerCard : public UUIAction
@@ -4049,6 +4053,7 @@ class UUIDataStore_Warfare : public UUIDataStore, public IUIListElementProvider
     UBOOL GetListElements(FName fieldName, TArray<INT>& elements) override; // 821b6e98
     FScriptInterface GetElementCellSchemaProvider(FName fieldName) override; // 821b6f78
     FScriptInterface GetElementCellValueProvider(FName fieldName, INT listIndex) override; // 822c5438
+    FScriptInterface ResolveListElementProvider(const FString& fieldName) override; // 0x104, 821b7d40
     class UUIDataProvider_WarGameSaves* SaveGamesProvider;
     class ULocalPlayer* Player;
 };
@@ -4078,7 +4083,7 @@ class UUIDataStore_WarfareGameResource : public UUIDataStore_GameResource, publi
     void SetButtonBar(class UUIScene* scene); // 8217f5f0
     INT FindMapIndexByTitle(const FString& title); // 82180230
     TArray<FSceneButtons> ButtonsArray{NoInit};
-    FScriptMap ButtonsMap{NoInit};
+    FScriptMap ButtonsMap{};
     INT CurrentFilter;
     FString HostingGame{NoInit};
     FString LoadGame{NoInit};
@@ -4178,7 +4183,7 @@ class UUIOptionButton : public UUILabelButton
     void GetBoundDataStores(TArray<class UUIDataStore*>& boundDataStores) override; // 0x200
     UBOOL SaveSubscriberValue(TArray<class UUIDataStore*>& boundDataStores, INT bindingIndex) override; // 0x208, 82182b78
     FUIDataStoreBinding OptionDataSource{NoInit};
-    FScriptInterface DataProvider;
+    FScriptInterface DataProvider{};
     FName FieldName{NoInit};
     INT CurrentIndex;
     FUIStyleReference LeftArrowStyle{NoInit};
@@ -4317,7 +4322,7 @@ class UUIWarfareBorder : public UUIObject
     FTextureCoordinates CornerCoords[4];
     class UUITexture* TileImages[4];
     FTextureCoordinates TileCoords[4];
-    FRenderParameters RenderParamCache[8];
+    FRenderParameters RenderParamCache[8]{};
 };
 
 class UUIWarLabelButton : public UUILabelButton
@@ -4452,6 +4457,7 @@ class AWarAI_Corpser_Encroacher : public AActor
 {
     DECLARE_CLASS(AWarAI_Corpser_Encroacher, AActor, UObject, 0x0, "WarfareGame", "Engine")
 
+    UBOOL ShouldTrace(class UPrimitiveComponent* primitive, class AActor* source, DWORD traceFlags) override; // 0x13c, 821a8188
     INT LegIdx;
 };
 
@@ -5306,6 +5312,7 @@ class AWarDroppedPickup : public ADroppedPickup
     DECLARE_CLASS(AWarDroppedPickup, ADroppedPickup, UObject, 0x800, "WarfareGame", "Engine")
 
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8220f330
+    void physRigidBody(FLOAT deltaTime) override; // 0x1bc, 821fbb10
     FActionInfo PickupAction{NoInit};
     class UMaterialInstanceConstant* MIC_WeaponSkin;
     FCanvasIcon NoSymbolIcon;
@@ -5464,7 +5471,7 @@ class AWarHUD : public AHUD
     class UMaterial* SniperOverlayMaterial;
     class UMaterial* HitLocatorMaterial;
     INT CurrHitLocatorDataIndex;
-    FHitLocatorDatum HitLocatorList[3]{NoInit, NoInit, NoInit};
+    FHitLocatorDatum HitLocatorList[3]{};
     FActionInfo ActiveAction{NoInit};
     FActionInfo PreviousAction{NoInit};
     FLOAT ActionFadeTime;
@@ -6636,6 +6643,7 @@ class AWarVehicle : public AWarVehicleBase
     FLOAT GetGravityZ() override { return AActor::GetGravityZ() * 2.f; } // 0xdc, 821ee450
     void SteerTo(FVector direction) override; // 0x34c, 822119b8
     UBOOL JumpOutCheck(AActor* goalActor, FLOAT distance, FLOAT zDiff) override; // 0x350, 82211d68
+    void physRigidBody(FLOAT deltaTime) override; // 0x1bc, 82212610
     BITFIELD bDriverHoldsFlag : 1;
     BITFIELD bCanCarryFlag : 1;
     BITFIELD bTeamLocked : 1;
@@ -6769,6 +6777,7 @@ class UWarVehicleSimCar : public USVehicleSimCar
     DECLARE_CLASS(UWarVehicleSimCar, USVehicleSimCar, UObject, 0x0, "WarfareGame", "Engine")
 
     void UpdateVehicle(class ASVehicle* vehicle, FLOAT deltaTime) override; // 0x104, 822119d8
+    FLOAT GetEngineOutput(class ASVehicle* vehicle) override { return vehicle->ForwardVel; } // 0x10c, 822119b0
     FInterpCurveFloat TorqueVSpeedCurve{NoInit};
     FInterpCurveFloat EngineRPMCurve{NoInit};
     FLOAT LSDFactor;

@@ -79,6 +79,14 @@ static DWORD GetHierarchicalZBase(const TCHAR* usage)
     return SameName(usage, TEXT("AuxDepth")) ? 0 : ~0u;
 }
 
+// a part of 824a4d48
+FRHISurface* RHICreateBackBufferSurface(DWORD sizeX, DWORD sizeY, DWORD deviceFormat)
+{
+    FSurfaceParameters parameters;
+    parameters.Base = GetSurfaceBase(TEXT("DefaultBB"));
+    return new FRHISurface(sizeX, sizeY, deviceFormat, parameters);
+}
+
 // 825a9f68
 FSurfaceRHIRef::FSurfaceRHIRef(const FTexture2DRHIRef& target, FRHISurface* surface, const FSurfaceParameters& parameters)
     : Surface(surface), ResolveTarget2D(target), Parameters(parameters)
@@ -110,22 +118,6 @@ void RHISetViewport(const FViewportRHI& viewport)
 {
     GRenderTargets.Viewport = viewport;
     GRenderTargets.ViewportOffsetX = GRenderTargets.ViewportOffsetY = 0.f;
-}
-// the ways the picture can be split into tiles, the console uses two tiles with two samples for a pixel
-INT GTilingMode = 1; // 82bb6b50
-INT GUseTiledRendering = 1;
-void RHIBeginTiledDepthPass() { NOT_PORTED(0x8254f4c0); }
-void RHIBeginTiledRendering() { NOT_PORTED(0x8254f680); }
-void RHIEndTiledRendering(const FTexture2DRHIRef&, const FTexture2DRHIRef&) { NOT_PORTED(0x8254f850); }
-void RHIRestoreTiledDepth(const FTexture2DRHIRef&) { NOT_PORTED(0x8254f9e0); }
-void RHIAddSampleOffset()
-{
-    if (!GUseTiledRendering)
-        return;
-    static constexpr FLOAT OffsetX[] = {-0.125f, -0.25f, -0.25f, -0.25f, 0.f}; // 82bb6b68
-    static constexpr FLOAT OffsetY[] = {-0.125f, 0.25f, 0.25f, 0.25f, 0.f};    // 82bb6b7c
-    GRenderTargets.ViewportOffsetX += OffsetX[GTilingMode];
-    GRenderTargets.ViewportOffsetY += OffsetY[GTilingMode];
 }
 TRefCountPtr<FRHISurface> GBackBufferSurface;
 FSurfaceRHIRef GSceneColorSurface, GSceneDepthSurface, GVelocitySurface, GShadowDepthSurface, GSceneColorRawSurface, GLightAttenuationSurface;
@@ -181,12 +173,7 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
     GCurrentColorExpBias = color.Parameters.ColorExpBias;
 }
 
-struct FDeviceRect {
-    INT X1, Y1, X2, Y2;
-};
-enum EResolveFlags : DWORD { Resolve_RenderTarget0 = 0, Resolve_DepthStencil = 4, Resolve_ExponentBiasShift = 26 };
-// copies from the surface that is set now. a null rectangle is all of it.
-static void DeviceResolve(DWORD, const FDeviceRect*, FRHITexture*, const FDeviceRect*, DWORD) { NOT_PORTED(0x82235528); }
+void DeviceResolve(DWORD, const FDeviceRect*, FRHITexture*, const FDeviceRect*, DWORD) { NOT_PORTED(0x82235528); }
 
 // 825a90d0
 void RHICopyToResolveTarget(const FSurfaceRHIRef& source, UBOOL, const FResolveParams& params)
@@ -428,6 +415,7 @@ static DWORD GetDevicePrimitiveType(EPrimitiveType type)
     case PT_TriangleStrip: return 6;
     case PT_LineList: return 2;
     case PT_QuadList: return 13;
+    case PT_RectList: return 8;
     default: return 4;
     }
 }
@@ -440,29 +428,30 @@ static INT GetVertexCount(EPrimitiveType type, INT numPrimitives)
     case PT_TriangleStrip: return numPrimitives + 2;
     case PT_LineList: return numPrimitives * 2;
     case PT_QuadList: return numPrimitives * 4;
+    case PT_RectList: return numPrimitives * 3;
     default: return 0;
     }
 }
-constexpr INT MaxImmediateBytes = 0x64000; // 82bb6b48
+INT GMaxImmediateBytes = 0x64000; // 82bb6b48
 // room in the command buffer, the draw starts when the vertices are there
 static void* DeviceBeginVertices(FCommandContextRHI*, DWORD, INT, INT) { NOT_PORTED(0x8222cff8); }
 // 8254f168
 void RHIDrawPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type, INT numPrimitives, const void* vertices, INT stride)
 {
     const INT count = GetVertexCount(type, numPrimitives);
-    if (count * stride > MaxImmediateBytes)
+    if (count * stride > GMaxImmediateBytes)
         return;
     if (void* dest = DeviceBeginVertices(context, GetDevicePrimitiveType(type), count, stride))
         std::memcpy(dest, vertices, count * stride);
 }
-constexpr INT MaxImmediateIndexBytes = 0x64000; // 82bb6b4c
+INT GMaxImmediateIndexBytes = 0x64000; // 82bb6b4c
 static bool DeviceBeginIndexedVertices(FCommandContextRHI*, DWORD, INT, INT, INT, INT, INT, void*&, void*&) { NOT_PORTED(0x8222d4f8); }
 // 8254f2b0
 void RHIDrawIndexedPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type, INT minVertex, INT numVertices, INT numPrimitives, const void* indices,
                                INT indexStride, const void* vertices, INT vertexStride)
 {
     const INT count = GetVertexCount(type, numPrimitives);
-    if (count * indexStride > MaxImmediateIndexBytes || numVertices * vertexStride > MaxImmediateBytes)
+    if (count * indexStride > GMaxImmediateIndexBytes || numVertices * vertexStride > GMaxImmediateBytes)
         return;
     void* vertexDest;
     void* indexDest;
@@ -493,7 +482,7 @@ static void DrawSprites(FCommandContextRHI* context, const DataType& data, const
     INT count = data.ActiveParticles;
     if (data.MaxDrawCount >= 0 && data.MaxDrawCount < count)
         count = data.MaxDrawCount;
-    if (count * 4 * static_cast<INT>(sizeof(VertexType)) > MaxImmediateBytes)
+    if (count * 4 * static_cast<INT>(sizeof(VertexType)) > GMaxImmediateBytes)
         return;
     if (void* dest = DeviceBeginVertices(context, GetDevicePrimitiveType(PT_QuadList), count * 4, sizeof(VertexType)))
         data.FillVertices(static_cast<VertexType*>(dest), nullptr, order);

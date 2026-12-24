@@ -6,7 +6,20 @@
 #include "UnFileManager.h"
 #include "UnMisc.h"
 
-FAsyncIOSystem* GAsyncIOSystem;
+FIOManager* GIOManager;
+
+FIOManager::~FIOManager()
+{
+    for (INT i = 0; i < CachedIOSystems.Num(); i++)
+        delete CachedIOSystems(i);
+}
+FAsyncIOSystem* FIOManager::GetIOSystem(DWORD tag)
+{
+    for (INT i = 0; i < CachedIOSystems.Num(); i++)
+        if (CachedIOSystems(i)->GetTag() == tag)
+            return CachedIOSystems(i);
+    return nullptr;
+}
 
 void ShowDirtyDisc();
 
@@ -258,7 +271,7 @@ void FArchiveAsync::PrecacheCompressedChunk(INT chunk, INT i)
     appFree(part.Data);
     part.Data = static_cast<BYTE*>(appMalloc(from.UncompressedSize));
     part.Pending++;
-    GAsyncIOSystem->LoadCompressedData(FileName, from.CompressedOffset, from.CompressedSize, from.UncompressedSize, part.Data,
+    GetAsyncIOSystem()->LoadCompressedData(FileName, from.CompressedOffset, from.CompressedSize, from.UncompressedSize, part.Data,
         CompressionFlags, &part.Pending, AIOP_Low + 1);
 }
 
@@ -279,7 +292,7 @@ UBOOL FArchiveAsync::Precache(INT offset, INT size)
         appFree(part.Data);
         part.Data = static_cast<BYTE*>(appMalloc(part.End - part.Start));
         part.Pending++;
-        GAsyncIOSystem->LoadData(FileName, part.Start, part.End - part.Start, part.Data, &part.Pending, AIOP_Low + 1);
+        GetAsyncIOSystem()->LoadData(FileName, part.Start, part.End - part.Start, part.Data, &part.Pending, AIOP_Low + 1);
         return 0;
     }
 

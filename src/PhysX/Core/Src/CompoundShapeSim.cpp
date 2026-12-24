@@ -15,22 +15,6 @@ struct ShapeCouple
     ShapeSim* Shapes[2];
 };
 
-// 82911fb8: the smallest sphere around two.
-NxSphere MergeSpheres(const NxSphere& a, const NxSphere& b)
-{
-    const NxVec3 offset = b.center - a.center;
-    const NxReal growth = b.radius - a.radius;
-    const NxReal squared = offset.Dot(offset);
-    if (!(growth * growth < squared))
-        return growth >= 0.0f ? b : a;
-    const NxReal distance = std::sqrt(squared);
-    NxSphere result = a;
-    if (distance > 1.19e-07f)
-        result.center = a.center + offset * ((growth + distance) / (distance * 2.0f));
-    result.radius = (a.radius + distance + b.radius) * 0.5f;
-    return result;
-}
-
 // deletes the contact pairs of the actor and keeps their shapes, so that they can be made again with new parts.
 void TakePairs(PxActor& actor, Scene& scene, CoreArray<ShapeCouple>& couples)
 {
@@ -159,7 +143,7 @@ void CompoundShapeSim::GetWorldSphere(NxSphere& sphere) const
     {
         NxSphere part;
         Shapes[i]->GetWorldSphere(part);
-        sphere = i ? MergeSpheres(sphere, part) : part;
+        sphere = i ? NxMergeSpheres(sphere, part) : part;
     }
 }
 
@@ -171,7 +155,7 @@ NxSphere CompoundShapeSim::GetLocalSphere() const
     {
         NxSphere part = Children[i]->GetLocalSphere();
         part.center = Children[i]->Local.Transform(part.center);
-        sphere = i ? MergeSpheres(sphere, part) : part;
+        sphere = i ? NxMergeSpheres(sphere, part) : part;
     }
     return sphere;
 }

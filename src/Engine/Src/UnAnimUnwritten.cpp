@@ -7,18 +7,7 @@
 #include "UnWorld.h"
 
 AWorldInfo* GetWorldInfo() { return GWorld->GetWorldInfo(); }
-void USkeletalMeshComponent::InitArticulated(UBOOL bFixed) { NOT_DECOMPILED(0x82416ed0); }
-void USkeletalMeshComponent::TermArticulated(void* scene) { NOT_DECOMPILED(0x82416fa0); }
-void USkeletalMeshComponent::InitClothSim(void* physScene) { NOT_DECOMPILED(0x82417600); }
-void* GetWorldPhysScene() { return GWorld->RBPhysScene; }
-UBOOL ReleaseCloth(void* cloth, INT sceneIndex, UBOOL bHardwareScene) { NOT_DECOMPILED(0x82579560); }
-void MountFaceFXAnimSet(UFaceFXAsset* asset, UFaceFXAnimSet* animSet) { NOT_DECOMPILED(0x824ffe08); }
-void UPrimitiveComponent::SetBlockRigidBody(UBOOL bNewBlockRigidBody) { NOT_DECOMPILED(0x824144d0); }
-void UPrimitiveComponent::UpdateRBKinematicData() { NOT_DECOMPILED(0x82415f80); }
-void USkeletalMeshComponent::UpdateFaceFX(TArray<FBoneAtom>& atoms, UBOOL bTickFaceFX) { NOT_DECOMPILED(0x823ee668); }
-void USkeletalMeshComponent::BlendInPhysics() { NOT_DECOMPILED(0x82510458); }
-void USkeletalMeshComponent::UpdateRBBonesFromSpaceBases(UBOOL bMoveUnfixedBodies, UBOOL bTeleport) { NOT_DECOMPILED(0x82510678); }
-void USkeletalMeshComponent::UpdateRBJointMotors() { NOT_DECOMPILED(0x825109f0); }
+FRBPhysScene* GetWorldPhysScene() { return GWorld->RBPhysScene; }
 void AddToPrimitiveHash(FPrimitiveHashBase* hash, UPrimitiveComponent* component) { hash->AddPrimitive(component); }
 void RemoveFromPrimitiveHash(FPrimitiveHashBase* hash, UPrimitiveComponent* component) { hash->RemovePrimitive(component); }
 void BeginDetachFence(UPrimitiveComponent* component) { BeginFence(component->DetachFence); }
@@ -26,4 +15,3 @@ UBOOL IsWorldInTick() { return GWorld->InTick; }
 INT GetWorldTickGroup() { return GWorld->TickGroup; }
 UBOOL IsLevelBusy(const UObject* level) { return static_cast<const ULevel*>(level)->Field164; }
 const TArray<BYTE>& GetLODRequiredBones(const USkeletalMesh* mesh, INT lodIndex) { return LODModels(const_cast<USkeletalMesh*>(mesh))(lodIndex).RequiredBones; }
-FBox CalcGeomAABB(const FKAggregateGeom& geom, const FMatrix& bone, const FVector& scale) { NOT_DECOMPILED(0x82571168); }

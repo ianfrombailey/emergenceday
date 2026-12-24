@@ -261,7 +261,7 @@ struct FShadowQueryKey {
     bool operator==(const FShadowQueryKey& other) const { return Primitive == other.Primitive && Light == other.Light && bPreShadow == other.bPreShadow; }
 };
 // the original mixes the bits more (82491410)
-inline DWORD GetTypeHash(const FShadowQueryKey& key) { return GetTypeHash(key.Primitive) ^ GetTypeHash(key.Light); }
+inline DWORD GetTypeHash(const FShadowQueryKey& key) { return HashCombine(key.bPreShadow, HashCombine(GetTypeHash(key.Primitive), GetTypeHash(key.Light))); } // 82491410
 struct FViewOcclusionQueries {
     TMap<FShadowQueryKey, FOcclusionQueryRHIRef> Shadows;                // 0x14
     TMap<const UPrimitiveComponent*, FOcclusionQueryRHIRef> Primitives;  // 0x28

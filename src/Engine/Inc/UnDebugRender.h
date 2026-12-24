@@ -38,6 +38,7 @@ struct FDebugRenderSceneProxy : FPrimitiveSceneProxy {
     ~FDebugRenderSceneProxy() override;                                    // 821ad980
     void DrawDynamicElements(FPrimitiveDrawInterface* pdi, const FSceneView* view, BYTE depthPriorityGroup) override; // 82402c50
     FPrimitiveViewRelevance GetViewRelevance(const FSceneView* view) override;                                        // 824cca10
+    DWORD GetMemoryStatType() const override { return 0x3f1; } // 824cca68
     DWORD GetMemoryFootprint() const override;                                                                        // 824c99b0
 
     TArray<FWireCylinder> Cylinders; // 0x28

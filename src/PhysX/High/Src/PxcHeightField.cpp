@@ -17,6 +17,17 @@ static void InternalError(const char* message)
     PxcErrorHook(3, "Internal error: %s: \n", message, nullptr);
 }
 
+// 82a872a0
+PxcHeightField::PxcHeightField(const PxcHeightFieldDesc& desc)
+    : HeightScale(desc.HeightScale), RowScale(desc.RowScale), ColumnScale(desc.ColumnScale), HoleMaterial(static_cast<u16>(desc.HoleMaterial)),
+      Rows(desc.Rows), Columns(desc.Columns), SampleStride(desc.SampleStride), Samples(desc.Samples), Thickness(desc.Thickness),
+      ConvexEdgeThreshold(desc.ConvexEdgeThreshold), Flags(desc.Flags)
+{
+    InvHeightScale = HeightScale > ScaleEpsilon ? 1.0f / HeightScale : FLT_MAX;
+    InvRowScale = std::fabs(RowScale) > ScaleEpsilon ? 1.0f / RowScale : FLT_MAX;
+    InvColumnScale = std::fabs(ColumnScale) > ScaleEpsilon ? 1.0f / ColumnScale : FLT_MAX;
+}
+
 // 82a87398
 void PxcHeightField::SetRows(u32 rows)
 {

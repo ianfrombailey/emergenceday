@@ -99,7 +99,7 @@ bool ComputeVertexNormals(u32 triangleCount, u32 vertexCount, const NxVec3* vert
     {
         const Corners corners = GetCorners(i, triangles, triangles16);
         const NxVec3& origin = vertices[corners.v[0]];
-        faceNormals[i] = (vertices[corners.v[flip ? 2 : 1]] - origin).Cross(vertices[corners.v[flip ? 1 : 2]] - origin);
+        faceNormals[i] = (vertices[corners.v[flip ? 1 : 2]] - origin).Cross(vertices[corners.v[flip ? 2 : 1]] - origin);
         faceNormals[i].Normalize();
     }
 

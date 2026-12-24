@@ -219,7 +219,7 @@ void ConvexShapeSim::Visualize(NxDebugRenderable& renderable)
         return;
     const NxMat34& pose = GetWorldPose();
     VisualizeSkeleton(renderable);
-    const NxReal scale = GNxSdkParameters[NX_VISUALIZATION_SCALE];
+    const NxReal scale = GNxSdkParameters[SDK_VISUALIZATION_SCALE];
     const NxReal vertexNormals = GNxSdkParameters[NX_VISUALIZE_COLLISION_VERTEX_NORMALS] * scale;
     const NxReal faceNormals = GNxSdkParameters[NX_VISUALIZE_COLLISION_FACE_NORMALS] * scale;
     if (!Mesh->Hull)
@@ -234,7 +234,7 @@ void ConvexShapeSim::Visualize(NxDebugRenderable& renderable)
         {
             const NxVec3& p0 = hull.Vertices[polygon.Vertices[corner]];
             const NxVec3& p1 = hull.Vertices[polygon.Vertices[(corner + 1) % count]];
-            if (GNxSdkParameters[NX_VISUALIZE_COLLISION_SHAPES] != 0.0f)
+            if (GNxSdkParameters[VISUALIZE_COLLISION_SHAPES] != 0.0f)
                 renderable.AddLine(pose.Multiply(p0), pose.Multiply(p1), EDGE_COLOR);
             sum += p0;
         }

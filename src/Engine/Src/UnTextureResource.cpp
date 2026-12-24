@@ -9,11 +9,45 @@
 #include "UnCompression.h"
 #include "UnRenderingThread.h"
 #include "UnSceneRenderTargets.h"
+#include "UnShaderMesh.h"
 
-FTexture* GBlackTexture;
 FTextureLinkedListMirror* GStreamableTextures;
 FTextureLinkedListMirror* GNextStreamableTexture;
 INT GNumStreamableTextures;
+
+// one white pixel, for a material without a texture of its own
+class FWhiteTexture final : public FTexture {
+public:
+    FWhiteTexture() { Init(); }
+    ~FWhiteTexture() override { Release(); }
+    void InitRHI() override // 823e7c20
+    {
+        const FTexture2DRHIRef texture = RHICreateTexture2D(1, 1, PF_A8R8G8B8, 1, TexCreate_ResolveTargetable);
+        TextureRHI = texture;
+        DWORD stride;
+        *static_cast<FColor*>(RHILockTexture2D(texture, 0, 1, stride)) = FColor{255, 255, 255, 255};
+        RHIUnlockTexture2D(texture, 0);
+        SamplerStateRHI = RHICreateSamplerState({SF_Point, AM_Wrap, AM_Wrap, AM_Wrap});
+    }
+};
+class FWhiteTextureCube final : public FTexture {
+public:
+    FWhiteTextureCube() { Init(); }
+    ~FWhiteTextureCube() override { Release(); }
+    void InitRHI() override // 823e7dc8
+    {
+        const FTextureCubeRHIRef texture = RHICreateTextureCube(1, PF_A8R8G8B8, 1, TexCreate_ResolveTargetable);
+        TextureRHI = texture;
+        for (DWORD face = 0; face < 6; face++) {
+            DWORD stride;
+            *static_cast<FColor*>(RHILockTextureCubeFace(texture, face, 0, 1, stride)) = FColor{255, 255, 255, 255};
+            RHIUnlockTextureCubeFace(texture, face, 0);
+        }
+        SamplerStateRHI = RHICreateSamplerState({SF_Point, AM_Wrap, AM_Wrap, AM_Wrap});
+    }
+};
+FTexture* GWhiteTexture = new FWhiteTexture;
+FTexture* GWhiteTextureCube = new FWhiteTextureCube;
 
 void FTexture::ReleaseRHI()
 {
@@ -150,10 +184,10 @@ void FTexture2DResource::UpdateMipCount()
         PendingStatus()++;
         if (data.BulkDataFlags & (BULKDATA_SerializeCompressedZLIB | BULKDATA_SerializeCompressedLZO)) {
             const DWORD flags = data.BulkDataFlags & BULKDATA_SerializeCompressedZLIB ? COMPRESS_ZLIB : COMPRESS_LZO;
-            IORequests[IORequestCount++] = GAsyncIOSystem->LoadCompressedData(Filename, data.BulkDataOffsetInFile,
+            IORequests[IORequestCount++] = GetAsyncIOSystem()->LoadCompressedData(Filename, data.BulkDataOffsetInFile,
                 data.BulkDataSizeOnDisk, data.GetBulkDataSize(), to, flags, &PendingStatus(), AIOP_Low);
         } else {
-            IORequests[IORequestCount++] = GAsyncIOSystem->LoadData(Filename, data.BulkDataOffsetInFile, data.GetBulkDataSize(), to,
+            IORequests[IORequestCount++] = GetAsyncIOSystem()->LoadData(Filename, data.BulkDataOffsetInFile, data.GetBulkDataSize(), to,
                 &PendingStatus(), AIOP_Low);
         }
     }
@@ -176,7 +210,7 @@ void FTexture2DResource::FinalizeMipCount()
 // the canceled reads do not count down on their own
 void FTexture2DResource::CancelUpdate()
 {
-    if (IORequestCount && GAsyncIOSystem->CancelRequests(IORequests, IORequestCount))
+    if (IORequestCount && GetAsyncIOSystem()->CancelRequests(IORequests, IORequestCount))
         for (INT i = 0; i < IORequestCount; i++)
             PendingStatus()--;
 }
@@ -245,7 +279,7 @@ FTextureRenderTargetResource::~FTextureRenderTargetResource() = default;
 
 void FTextureRenderTarget2DResource::InitDynamicRHI()
 {
-    TextureRHI = GBlackTexture->TextureRHI;
+    TextureRHI = GWhiteTexture->TextureRHI;
     SamplerStateRHI = CreateSampler(Owner, Owner->AddressX, Owner->AddressY);
 }
 void FTextureRenderTarget2DResource::ReleaseDynamicRHI()
@@ -267,7 +301,7 @@ void FTextureRenderTarget2DResource::UpdateResource()
 
 void FTextureRenderTargetCubeResource::InitDynamicRHI()
 {
-    TextureRHI = GBlackTexture->TextureRHI;
+    TextureRHI = GWhiteTexture->TextureRHI;
     SamplerStateRHI = CreateSampler(Owner, TA_Wrap, TA_Wrap);
 }
 void FTextureRenderTargetCubeResource::ReleaseDynamicRHI()

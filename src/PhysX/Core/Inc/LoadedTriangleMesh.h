@@ -11,6 +11,7 @@ public:
     bool SaveToDesc(NxTriangleMeshDesc& desc) const override { return Mesh.saveToDesc(desc); }
     bool LoadPMap(const NxPMap& pmap) override { return Mesh.loadPMap(pmap); }
     bool HasPMap() const override { return Mesh.hasPMap(); }
+    PenetrationMap* GetPenetrationMap() const override { return Mesh.GetPenetrationMap(); }
     u32 GetPMapSize() const override { return Mesh.getPMapSize(); }
     bool GetPMapData(NxPMap& pmap) const override { return Mesh.getPMapData(pmap); }
     u32 GetPMapDensity() const override { return Mesh.getPMapDensity(); }

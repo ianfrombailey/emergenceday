@@ -43,6 +43,9 @@ public:
     // in samples, towards positive heights and not of unit length.
     NxVec3 GetTriangleNormal(u32 triangle) const;
 
+    // on the surface at a place in samples, 0 outside of the field.
+    NxReal GetHeight(NxReal row, NxReal column) const;
+
     u32 Rows = 0;                                       // 08
     u32 Columns = 0;                                    // 0c
     u32 SampleStride = 0;                               // 14

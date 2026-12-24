@@ -408,8 +408,8 @@ void ContactPair::UpdateParts()
         anyPasses |= passes;
         SetFlag(part.Flags, PART_FILTERED, !passes);
 
-        const NxMaterial& materialA = *OwnerScene->GetMaterial(a.Material);
-        const NxMaterial& materialB = *OwnerScene->GetMaterial(b.Material);
+        const NxMaterialDesc& materialA = *OwnerScene->GetMaterial(a.Material);
+        const NxMaterialDesc& materialB = *OwnerScene->GetMaterial(b.Material);
         const NxReal restitution = CombineRestitution(materialA, materialB);
         CombinedFriction friction;
         CombineFriction(materialA, materialB, friction);

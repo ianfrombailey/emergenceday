@@ -2,7 +2,10 @@
 #include "UnClass.h"
 #include "UnFullScreenMovie.h"
 #include "UnScript.h"
+#include "UnWorld.h"
 #include "WarfareGameClasses.h"
+
+#include <cmath>
 
 // the found tags are bits, three in each profile setting
 constexpr INT PSI_FirstCogTagGroup = 0x50;
@@ -142,4 +145,37 @@ void AWarPC::execClientPlayMovie(FFrame& Stack, RESULT_DECL)
     if (GFullScreenMovie->GameThreadIsMoviePlaying(TEXT("Startup.sfd")) == 1)
         GFullScreenMovie->GameThreadStopMovie(0.f);
     GFullScreenMovie->GameThreadPlayMovie(0, *movieName, 0);
+}
+
+// 821cd8e0: does nothing with the actor
+void AWarGameSP::execResetActorChannel(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_OBJECT(AActor, actor);
+    P_FINISH;
+}
+
+// 821fb8e0: a pushed actor never gets faster than its limit
+void AInterpActor_Pushable::physRigidBody(FLOAT deltaTime)
+{
+    Super::physRigidBody(deltaTime);
+    if (!CollisionComponent || !(MaxSpeed < std::sqrt(Velocity.X * Velocity.X + Velocity.Y * Velocity.Y + Velocity.Z * Velocity.Z)))
+        return;
+    Velocity = SafeNormal(Velocity) * MaxSpeed;
+    CollisionComponent->SetRBLinearVelocity(Velocity, 0);
+}
+
+// 821fbb10: the server sends where a dropped weapon lies, the client moves it there
+void AWarDroppedPickup::physRigidBody(FLOAT deltaTime)
+{
+    if (GWorld->GetWorldInfo()->NetMode != NM_Standalone) {
+        if (Role == ROLE_Authority) {
+            if (GetCurrentRBState(RBState))
+                RBState.bNewData = 1;
+        } else if (RBState.bNewData == 1) {
+            if (Physics == PHYS_RigidBody)
+                ApplyNewRBState(RBState);
+            RBState.bNewData = 0;
+        }
+    }
+    Super::physRigidBody(deltaTime);
 }

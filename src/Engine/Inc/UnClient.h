@@ -32,6 +32,32 @@ class UCodecMovieTheora : public UCodecMovie {
 };
 class UCodecMovieWMV : public UCodecMovie {
     DECLARE_CLASS(UCodecMovieWMV, UCodecMovie, UObject, 0x10000000, "Engine", "Engine")
+
+    void* Movie;          // 0x40, the decoder
+    DWORD MovieSizeX;     // 0x44
+    DWORD MovieSizeY;     // 0x48
+    FLOAT FrameRate;      // 0x4c
+    DWORD Milliseconds;   // 0x50
+    void* File;           // 0x54, null when the movie is in memory
+    DWORD FileOffset;     // 0x60
+    DWORD MovieBytes;     // 0x64
+    void* MovieData;      // 0x68, owned
+    UBOOL bIsOpen;        // 0x6c
+
+    void FinishDestroy() override;                                       // 825b1b18
+    DWORD GetSizeX() override { return MovieSizeX; }                     // 827e6898
+    DWORD GetSizeY() override { return MovieSizeY; }                     // 827dabb0
+    BYTE GetFormat() override { return PF_A8R8G8B8; }                    // 823820e8
+    FLOAT GetFrameRate() override { return FrameRate; }                  // 825b19e0
+    UBOOL Open(void* source, DWORD size) override;                       // 825b1af8
+    UBOOL Open(const FString& file, DWORD offset, DWORD size) override;  // 825b19e8
+    void Close() override;                                               // 825b1b68
+    void ResetStream() override { CreateDecoder(); }                     // 825b1bd8
+    FLOAT GetMovieTime() override;                                       // 825b1be0
+    UBOOL GetFrameData(void* dest, DWORD size) override;                 // 825b1c48
+
+private:
+    UBOOL CreateDecoder(); // 825b1c78, from the start of the movie
 };
 
 class UServerCommandlet : public UCommandlet {

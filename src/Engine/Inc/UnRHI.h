@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UnTemplate.h"
+#include "UnTextureMemory.h"
 
 class FRHIResource {
 public:
@@ -16,6 +17,15 @@ public:
     }
 };
 // a picture with its mips, whole faces one after another. the console tiles it and packs the small mips into one block of 32 by 32.
+struct FRHITexture;
+// a block that several textures lie in, one at a time has its picture there. it knows them until the block is free. (0x20 bytes)
+struct FRHISharedMemory : FRHIResource {
+    TArray<const FRHITexture*> Textures; // 0x04
+    BYTE* Memory = nullptr;              // 0x10
+    DWORD Size = 0;                      // 0x14
+
+    ~FRHISharedMemory() override;
+};
 struct FRHITexture : FRHIResource {
     DWORD SizeX = 0;
     DWORD SizeY = 0;
@@ -23,9 +33,13 @@ struct FRHITexture : FRHIResource {
     DWORD DeviceFormat = 0;
     BYTE Format = 0;
     DWORD Flags = 0; // 0x14
-    TArray<BYTE> Data; // 0x0c
+    BYTE* Memory = nullptr;                 // 0x0c
+    ETextureMemory MemorySource = TM_Pool;  // in 0x14
+    TRefCountPtr<FRHISharedMemory> SharedMemory; // 0x18
 
-    void Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags, DWORD numFaces);
+    ~FRHITexture() override { ReleaseTextureMemory(Memory, MemorySource); } // 8257b560
+
+    void Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags, DWORD numFaces, FRHISharedMemory* shared = nullptr);
     // where a mip of a face starts and the bytes of a row of blocks
     BYTE* GetMip(DWORD face, DWORD mip, DWORD& stride);
 };
@@ -80,6 +94,7 @@ struct FRHIRasterizerState : FRHIResource {
     FLOAT SlopeScaleDepthBias = 0.f; // 0x10
 };
 
+using FSharedMemoryRHIRef = TRefCountPtr<FRHISharedMemory>;
 using FTextureRHIRef = TRefCountPtr<FRHITexture>;
 using FTexture2DRHIRef = TRefCountPtr<FRHITexture2D>;
 using FTextureCubeRHIRef = TRefCountPtr<FRHITextureCube>;
@@ -101,6 +116,7 @@ struct FRHISurface : FRHIResource {
     DWORD SizeY;
     DWORD DeviceFormat;
     FSurfaceParameters Parameters;
+    DWORD MultiSampleType = 0; // 0, 1 and 2 are 1, 2 and 4 samples for a pixel
 
     FRHISurface(DWORD sizeX, DWORD sizeY, DWORD deviceFormat, const FSurfaceParameters& parameters)
         : SizeX(sizeX), SizeY(sizeY), DeviceFormat(deviceFormat), Parameters(parameters) {}
@@ -172,11 +188,15 @@ struct FBlendStateInitializerRHI {
     ECompareFunction AlphaTest = CF_Always;
     BYTE AlphaRef = 255;
 };
-enum EPrimitiveType { PT_TriangleList, PT_TriangleFan, PT_TriangleStrip, PT_LineList, PT_QuadList };
+enum EPrimitiveType { PT_TriangleList, PT_TriangleFan, PT_TriangleStrip, PT_LineList, PT_QuadList, PT_RectList };
 
 extern UBOOL GInvertZ; // 82bfa554, near is 1 and far 0 in the depth buffer
 
 FTexture2DRHIRef RHICreateTexture2D(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags); // 8257a9c8
+// the bytes a target takes in a shared block, whole pages (8257b128)
+DWORD RHICalculateSharedSize(DWORD sizeX, DWORD sizeY, BYTE format);
+FSharedMemoryRHIRef RHICreateSharedMemory(DWORD size); // 8257b198
+FTexture2DRHIRef RHICreateSharedTexture2D(DWORD sizeX, DWORD sizeY, BYTE format, DWORD flags, const FSharedMemoryRHIRef& shared); // 8257b2a0
 void* RHILockTexture2D(FRHITexture2D* texture, DWORD mip, UBOOL write, DWORD& stride);                   // 8257ac98
 void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD mip); // in each caller on the console: writes the cache back
 FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, DWORD flags);            // 8257adb8

@@ -273,7 +273,7 @@ UBOOL ULightComponent::HasProjectedShadowing(const UPrimitiveComponent* primitiv
 // 8250df30
 UBOOL ULightComponent::UsesDirectLightMap(UBOOL bForceDirectLightMap) const
 {
-    return (UseDirectLightMap || bForceDirectLightMap) && HasStaticShadowing();
+    return (UseDirectLightMap || bForceDirectLightMap) && (!Owner || Owner->bStatic) && !Function && !bForceDynamicLight;
 }
 
 // 8250f2d0: everything that has this light in its light map needs a new one
@@ -576,4 +576,92 @@ FPlane USkyLightComponent::GetPosition() const
     position.Z = 1.f;
     position.W = 0.f;
     return position;
+}
+
+// 82529ef8
+void ALight::SetStaticLighting()
+{
+    LightComponent->Modify();
+    LightComponent->LightAffectsClassification = LAC_StaticAffecting;
+    LightComponent->CastShadows = 1;
+    LightComponent->CastStaticShadows = 1;
+    LightComponent->CastDynamicShadows = 0;
+    LightComponent->bForceDynamicLight = 0;
+    LightComponent->UseDirectLightMap = 1;
+    FLightingChannelContainer channels{};
+    channels.bInitialized = LightComponent->LightingChannels.bInitialized;
+    channels.BSP = 1;
+    channels.Static = 1;
+    LightComponent->LightingChannels = channels;
+}
+// 82529fc8
+void ALight::SetDynamicAndStaticLighting()
+{
+    LightComponent->Modify();
+    LightComponent->LightAffectsClassification = LAC_DynamicAndStaticAffecting;
+    LightComponent->CastShadows = 1;
+    LightComponent->CastStaticShadows = 1;
+    LightComponent->CastDynamicShadows = 1;
+    LightComponent->bForceDynamicLight = 0;
+    LightComponent->UseDirectLightMap = 0;
+    FLightingChannelContainer channels{};
+    channels.bInitialized = LightComponent->LightingChannels.bInitialized;
+    channels.BSP = 1;
+    channels.Static = 1;
+    channels.Dynamic = 1;
+    LightComponent->LightingChannels = channels;
+}
+// 8252a9a8: a light that can be switched off is not in the light map of the others
+void ASpotLightToggleable::SetStaticLighting()
+{
+    Super::SetStaticLighting();
+    LightComponent->UseDirectLightMap = 0;
+}
+void APointLightToggleable::SetStaticLighting()
+{
+    Super::SetStaticLighting();
+    LightComponent->UseDirectLightMap = 0;
+}
+void ADirectionalLightToggleable::SetStaticLighting()
+{
+    Super::SetStaticLighting();
+    LightComponent->UseDirectLightMap = 0;
+}
+// 82529de8
+void ALight::PostEditMove(UBOOL bFinished)
+{
+    Super::PostEditMove(bFinished);
+    LightComponent->InvalidateLightingCache();
+}
+
+// 82323470: grows with a drag to the positive side of any axis, shrinks otherwise
+static void ScaleByDrag(FLOAT& value, const FVector& drag, FLOAT speed)
+{
+    if (!(drag.X > 0.f) && !(drag.Y > 0.f) && !(drag.Z > 0.f))
+        speed = -speed;
+    value = std::fmax(0.f, value + std::sqrt(drag.X * drag.X + drag.Y * drag.Y + drag.Z * drag.Z) * speed);
+}
+// 823234e0
+void APointLight::EditorApplyScale(const FVector& deltaScale, const FMatrix&, const FVector*, UBOOL, UBOOL, UBOOL)
+{
+    ScaleByDrag(Cast<UPointLightComponent>(LightComponent)->Radius, MakeVector(deltaScale.X * 500.f, deltaScale.Y * 500.f, deltaScale.Z * 500.f), 1.f);
+    PostEditChange(nullptr);
+}
+// 82323578: with control the outer cone, with alt the inner one. the outer cone is never the smaller
+void ASpotLight::EditorApplyScale(const FVector& deltaScale, const FMatrix&, const FVector*, UBOOL bAltDown, UBOOL, UBOOL bCtrlDown)
+{
+    USpotLightComponent* const light = Cast<USpotLightComponent>(LightComponent);
+    const FVector drag = MakeVector(deltaScale.X * 500.f, deltaScale.Y * 500.f, deltaScale.Z * 500.f);
+    if (bCtrlDown) {
+        ScaleByDrag(light->OuterConeAngle, drag, 0.01f);
+        light->OuterConeAngle = std::fmin(89.f, light->OuterConeAngle);
+        light->InnerConeAngle = std::fmin(light->OuterConeAngle, light->InnerConeAngle);
+    } else if (bAltDown) {
+        ScaleByDrag(light->InnerConeAngle, drag, 0.01f);
+        light->InnerConeAngle = std::fmin(89.f, light->InnerConeAngle);
+        light->OuterConeAngle = std::fmax(light->OuterConeAngle, light->InnerConeAngle);
+    } else {
+        ScaleByDrag(light->Radius, drag, 1.f);
+    }
+    PostEditChange(nullptr);
 }

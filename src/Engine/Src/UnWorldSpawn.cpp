@@ -6,7 +6,6 @@
 
 UBOOL GIsAssociatingLevel = 0; // 82bf7a9c, while a level is put into the world
 
-UBOOL TermRBBody(URB_BodyInstance* body, void* scene); // 8245a988
 
 constexpr BYTE TICK_PostAsync = 2; // after the rigid bodies have moved
 
@@ -308,23 +307,22 @@ void AActor::InitRBPhys()
         return;
     const UBOOL bRigidBody = Physics == PHYS_RigidBody;
     for (INT i = 0; i < Components.Num(); i++)
-        if (UPrimitiveComponent* const primitive = Cast<UPrimitiveComponent>(Components(i)))
-            if (!bRigidBody || primitive == CollisionComponent)
-                primitive->InitComponentRBPhys(!bRigidBody);
+        if (Components(i) && (!bRigidBody || Components(i) == CollisionComponent))
+            Components(i)->InitComponentRBPhys(!bRigidBody);
 }
 
 // 823ba1d8
-void AActor::TermRBPhys(void* scene)
+void AActor::TermRBPhys(FRBPhysScene* scene)
 {
     for (INT i = 0; i < Components.Num(); i++)
-        if (UPrimitiveComponent* const primitive = Cast<UPrimitiveComponent>(Components(i)))
-            primitive->TermComponentRBPhys(scene);
+        if (Components(i))
+            Components(i)->TermComponentRBPhys(scene);
 }
 
 // 824186b8
-void UPrimitiveComponent::TermComponentRBPhys(void* scene)
+void UPrimitiveComponent::TermComponentRBPhys(FRBPhysScene* scene)
 {
-    if (BodyInstance && TermRBBody(BodyInstance, scene))
+    if (BodyInstance && BodyInstance->TermBody(scene))
         BodyInstance = nullptr;
 }
 
@@ -336,7 +334,7 @@ void APawn::InitRBPhys()
 }
 
 // 823bb6e8
-void APawn::TermRBPhys(void* scene)
+void APawn::TermRBPhys(FRBPhysScene* scene)
 {
     AActor::TermRBPhys(scene);
     SetPushesRigidBodies(0);

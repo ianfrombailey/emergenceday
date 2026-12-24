@@ -43,8 +43,8 @@ struct NxShapeDesc
 {
     explicit NxShapeDesc(NxShapeType inType) : type(inType) {}
     virtual ~NxShapeDesc() = default;
-    // slot 08, every type has its own. none of them is written yet, the address is the caller in createShape.
-    virtual bool isValid() const { NOT_DECOMPILED(0x8297bbb8); return false; }
+    // 82413310: what every shape has to keep to.
+    virtual bool isValid() const;
 
     NxShapeType type;                       // 04
     NxMat34 localPose;                      // 08
@@ -63,6 +63,8 @@ struct NxShapeDesc
 struct NxPlaneShapeDesc : NxShapeDesc
 {
     NxPlaneShapeDesc() : NxShapeDesc(NX_SHAPE_PLANE) {}
+    bool isValid() const override;
+
     NxVec3 normal{0.0f, 1.0f, 0.0f};        // 68
     NxReal d = 0.0f;                        // 74: points on the plane have normal.p = d
 };
@@ -70,18 +72,21 @@ struct NxPlaneShapeDesc : NxShapeDesc
 struct NxSphereShapeDesc : NxShapeDesc
 {
     NxSphereShapeDesc() : NxShapeDesc(NX_SHAPE_SPHERE) {}
+    bool isValid() const override;          // 82413b88
     NxReal radius = 0.0f;                   // 68
 };
 
 struct NxBoxShapeDesc : NxShapeDesc
 {
     NxBoxShapeDesc() : NxShapeDesc(NX_SHAPE_BOX) {}
+    bool isValid() const override;          // 82570a30
     NxVec3 dimensions;                      // 68: half sides
 };
 
 struct NxCapsuleShapeDesc : NxShapeDesc
 {
     NxCapsuleShapeDesc() : NxShapeDesc(NX_SHAPE_CAPSULE) {}
+    bool isValid() const override;          // 82570dc8
     NxReal radius = 0.0f;                   // 68
     NxReal height = 0.0f;                   // 6c
     u32 flags = 0;                          // 70
@@ -89,14 +94,16 @@ struct NxCapsuleShapeDesc : NxShapeDesc
 
 struct NxConvexShapeDesc : NxShapeDesc
 {
-    NxConvexShapeDesc() : NxShapeDesc(NX_SHAPE_CONVEX) {}
+    NxConvexShapeDesc() : NxShapeDesc(NX_SHAPE_CONVEX) {} // 825710d0
+    bool isValid() const override { return meshData && NxShapeDesc::isValid(); } // 82413eb8
     NxConvexMesh* meshData = nullptr;       // 68
     u32 meshFlags = 0;                      // 6c
 };
 
 struct NxTriangleMeshShapeDesc : NxShapeDesc
 {
-    NxTriangleMeshShapeDesc() : NxShapeDesc(NX_SHAPE_MESH) {}
+    NxTriangleMeshShapeDesc() : NxShapeDesc(NX_SHAPE_MESH) {} // 82413e20
+    bool isValid() const override { return meshData && NxShapeDesc::isValid(); } // 82413eb8
     NxTriangleMesh* meshData = nullptr;     // 68
     u32 meshFlags = 0;                      // 6c
     u32 meshPagingMode = 0;                 // 70
@@ -114,9 +121,11 @@ struct NxHeightFieldShapeDesc : NxShapeDesc
     u32 meshFlags = 0;                      // 7c
 };
 
-// 14 bytes of data behind a vtable. the defaults are from public knowledge.
+// 14 bytes of data behind a vtable.
 struct NxTireFunctionDesc
 {
+    bool isValid() const;                   // 82478a38
+
     NxReal extremumSlip = 1.0f;             // 04
     NxReal extremumValue = 0.02f;           // 08
     NxReal asymptoteSlip = 2.0f;            // 0c
@@ -127,6 +136,7 @@ struct NxTireFunctionDesc
 struct NxWheelShapeDesc : NxShapeDesc
 {
     NxWheelShapeDesc() : NxShapeDesc(NX_SHAPE_WHEEL) {}
+    bool isValid() const override;                      // 82478ba0
     NxReal radius = 1.0f;                               // 68
     NxReal suspensionTravel = 1.0f;                     // 6c
     NxSpringDesc suspension{1.0f, 0.0f, 0.0f};          // 70

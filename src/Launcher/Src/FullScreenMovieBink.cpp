@@ -371,7 +371,7 @@ void FFullScreenMovieBink::SuspendGameIO()
     constexpr DWORD BinkResume = 2;
     if (Bink)
         BinkControlBackgroundIO(Bink, BinkResume);
-    GAsyncIOSystem->Suspend();
+    GetAsyncIOSystem()->Suspend();
     bIsGameIOSuspended = 1;
 }
 // 8221b5f0
@@ -382,7 +382,7 @@ void FFullScreenMovieBink::ResumeGameIO()
     constexpr DWORD BinkSuspend = 1;
     if (Bink)
         BinkControlBackgroundIO(Bink, BinkSuspend);
-    GAsyncIOSystem->Resume();
+    GetAsyncIOSystem()->Resume();
     bIsGameIOSuspended = 0;
 }
 
@@ -445,7 +445,7 @@ UBOOL FFullScreenMovieBink::OpenPreloadedMovie(const TCHAR* fileName)
         }
         movie.Pending++;
         constexpr INT Priority = 2;
-        GAsyncIOSystem->LoadData(name, 0, movie.Size, movie.Data, &movie.Pending, Priority);
+        GetAsyncIOSystem()->LoadData(name, 0, movie.Size, movie.Data, &movie.Pending, Priority);
     }
     StartupIndex = first;
     return 1;

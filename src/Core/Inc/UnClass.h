@@ -260,6 +260,9 @@ class UClass : public UState {
     void Link(FArchive& ar, UBOOL relinkExistingProperties) override;
     void PropagateStructDefaults() override;
 
+    UComponent* FindComponent(FName name, UBOOL recursive = 0) override; // 822ec8e0
+    FString GetDesc() override { return GetName(); }                     // 822ef140
+    FString GetDescription() const;                                      // 822eca20
     // 0xf4 in the vtable: A for actors, U for the rest
     const TCHAR* GetPrefixCPP() const override;
     UBOOL ImplementsInterface(const UClass* interface) const;
@@ -284,9 +287,14 @@ class UFunction : public UStruct {
     static constexpr DWORD FUNC_Defined = 0x2;
     static constexpr DWORD FUNC_Singular = 0x20;
     static constexpr DWORD FUNC_Net = 0x40;
+    static constexpr DWORD FUNC_NetReliable = 0x80;
+    static constexpr DWORD FUNC_Simulated = 0x100; // also runs on a copy of the actor
     static constexpr DWORD FUNC_Native = 0x400;
+    static constexpr DWORD FUNC_Static = 0x2000;
+    static constexpr DWORD FUNC_NetServer = 0x200000; // called by the owner, runs on the server
     static constexpr DWORD FUNC_HasOutParms = 0x400000;
     static constexpr DWORD FUNC_HasDefaults = 0x800000;
+    static constexpr DWORD FUNC_NetClient = 0x1000000; // called by the server, runs at the owner
     static constexpr WORD NoReturnValue = 0xffff;
 
     UFunction() = default;
@@ -423,6 +431,8 @@ struct FObjectInstancingGraph {
     void SetDestinationRoot(UObject* destination, UObject* source);
     UBOOL IsCreatingArchetype(UBOOL userOnly) const { return CreatingArchetype && (!userOnly || !Field1C); } // 82411c58
     void AddComponent(UObject* source, UObject* copy);
+    // the copies that are inside an object of the destination
+    void RetrieveObjectInstances(UObject* searchOuter, TArray<UObject*>& instances) const; // 82411b18
     // stands for: keep the component there is
     static UComponent* KeepComponent() { return reinterpret_cast<UComponent*>(static_cast<intptr_t>(-1)); }
     // the copy of a component for owner

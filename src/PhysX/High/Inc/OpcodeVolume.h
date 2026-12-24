@@ -70,6 +70,12 @@ struct NodeBox
     NxVec3 Extents;
 };
 
+struct BoundsCache : VolumeCache
+{
+    NodeBox Previous;
+    NxReal FatCoefficient = 1.1f;
+};
+
 enum class NodeState
 {
     Outside,
@@ -209,6 +215,25 @@ private:
     NxVec3 Reach;              // 110, the box along the axes of the model
     NxVec3 CrossReach[3];      // 120, the box along the crosses of the axes, by model axis
     bool FullTest = true;      // 174, tests the crosses in every node and not only in the first
+};
+
+// finds what an axis aligned box touches.
+class BoundsCollider final : public VolumeCollider
+{
+public:
+    bool Collide(BoundsCache& cache, const NodeBox& box, const HybridModel* model);
+    bool Collide(BoundsCache& cache, const NodeBox& box, const AABBTreeNode* tree);
+
+private:
+    friend class VolumeCollider;
+    bool Init(BoundsCache& cache, const NodeBox& box);
+    void VisitTree(const AABBTreeNode* node);
+    NodeState TestNode(const NodeBox& box, u32& mask) const;
+    bool TouchesTriangle(const NxVec3& a, const NxVec3& b, const NxVec3& c, bool inLeaf) const;
+
+    NodeBox Box;               // 34
+    NxVec3 Min;                // 4c
+    NxVec3 Max;                // 58
 };
 
 f32 DistancePointTriangleSquared(const NxVec3& point, const NxVec3& a, const NxVec3& b, const NxVec3& c);

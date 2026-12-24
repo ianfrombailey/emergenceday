@@ -25,6 +25,9 @@ NxReal NxSegmentBoxDistanceSquared(const NxSegment& segment, const NxBox& box, N
 NxReal NxSegmentSegmentDistanceSquared(const NxSegment& a, const NxSegment& b, NxReal* s, NxReal* t);
 NxReal NxPointBoxDistanceSquared(const NxVec3& point, const NxBox& box, NxVec3* boxPoint);
 
+// 829a7418, 82938080: around the box on its way along the direction. the first axis is the direction.
+NxBox NxSweptBox(const NxBox& box, const NxVec3& direction, NxReal distance);
+
 inline NxBox BoundsToBox(const NxBounds3& bounds)
 {
     return {(bounds.max + bounds.min) * 0.5f, (bounds.max - bounds.min) * 0.5f, {}};

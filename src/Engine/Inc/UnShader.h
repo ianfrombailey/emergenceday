@@ -276,6 +276,7 @@ class UShaderCache : public UObject {
     DWORD Platforms; // 0x94, a bit for each platform that is in it
 
     void Serialize(FArchive& ar) override; // 825368c8
+    void FinishDestroy() override;         // 82536858
     // 82536798: forgets the shaders of a material on a platform, or on all of them
     void Flush(const FGuid& id, DWORD platform);
 };

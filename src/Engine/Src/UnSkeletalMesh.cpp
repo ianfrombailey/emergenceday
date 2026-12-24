@@ -182,11 +182,10 @@ void USkeletalMesh::PostEditChange(UProperty* property)
     Super::PostEditChange(property);
 }
 
-TArray<void*> GPendingKillClothMeshes;
 void USkeletalMesh::ClearClothMeshCache()
 {
     for (INT i = 0; i < ClothMesh.Num(); i++)
-        GPendingKillClothMeshes.AddItem(ClothMesh(i));
+        GPendingKillClothMeshes.AddItem(static_cast<NxClothMesh*>(ClothMesh(i)));
     ClothMesh.Empty();
     ClothMeshScale.Empty();
 }

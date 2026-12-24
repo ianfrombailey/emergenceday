@@ -1,5 +1,6 @@
 // the device functions the renderer uses.
 #include "EngineClasses.h"
+#include "UnMemory.h"
 #include "UnRHI.h"
 #include "UnSceneRenderTargets.h"
 
@@ -70,7 +71,7 @@ static DWORD GetFaceSize(const FRHITexture& texture)
     return size;
 }
 
-void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags, DWORD numFaces)
+void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags, DWORD numFaces, FRHISharedMemory* shared)
 {
     SizeX = sizeX;
     SizeY = sizeY;
@@ -81,12 +82,27 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
     DeviceFormat = GPixelFormats[format].PlatformFormat;
     if (flags & TexCreate_SRGB)
         DeviceFormat |= 0x7e00; // the sign of three components says gamma
-    Data.AddZeroed(GetFaceSize(*this) * numFaces);
+    const DWORD size = GetFaceSize(*this) * numFaces;
+    if (shared) {
+        SharedMemory = shared;
+        shared->Textures.AddItem(this);
+        MemorySource = TM_Shared;
+        Memory = shared->Memory;
+        return;
+    }
+    // the targets lie outside the pool
+    if (flags & TexCreate_ResolveTargetable) {
+        MemorySource = TM_Own;
+        Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+    } else {
+        Memory = AllocateTextureMemory(size, MemorySource);
+    }
+    std::memset(Memory, 0, size);
 }
 
 BYTE* FRHITexture::GetMip(DWORD face, DWORD mip, DWORD& stride)
 {
-    BYTE* data = Data.GetData() + GetFaceSize(*this) * face;
+    BYTE* data = Memory + GetFaceSize(*this) * face;
     const DWORD tail = GetTailMip(*this);
     for (DWORD i = 0; i < std::min(mip, tail); i++)
         data += GetMipLayout(*this, i).Size;
@@ -117,6 +133,23 @@ FTexture2DRHIRef RHICreateTexture2D(DWORD sizeX, DWORD sizeY, BYTE format, DWORD
     texture->Create(sizeX, sizeY, format, numMips, flags, 1);
     return texture;
 }
+// 8257b128: a tiled picture covers whole tiles
+DWORD RHICalculateSharedSize(DWORD sizeX, DWORD sizeY, BYTE format)
+{
+    constexpr DWORD FormatTiled = 0x100;
+    if (GPixelFormats[format].PlatformFormat & FormatTiled) {
+        sizeX = Align(sizeX, TileBlocks);
+        sizeY = Align(sizeY, TileBlocks);
+    }
+    return Align(CalculateImageBytes(sizeX, sizeY, format), TextureAlignment);
+}
+// 8257b2a0
+FTexture2DRHIRef RHICreateSharedTexture2D(DWORD sizeX, DWORD sizeY, BYTE format, DWORD flags, const FSharedMemoryRHIRef& shared)
+{
+    FTexture2DRHIRef texture = new FRHITexture2D;
+    texture->Create(sizeX, sizeY, format, 1, flags | TexCreate_ResolveTargetable, 1, shared.Reference);
+    return texture;
+}
 // 8257adb8
 FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, DWORD flags)
 {
@@ -129,7 +162,7 @@ static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, DWORD& stride)
 {
     if (texture.Flags & TexCreate_ResolveTargetable || mip != GetTailMip(texture))
         return texture.GetMip(face, mip, stride);
-    BYTE* data = texture.Data.GetData() + GetFaceSize(texture) * face;
+    BYTE* data = texture.Memory + GetFaceSize(texture) * face;
     for (DWORD i = 0; i < mip; i++)
         data += GetMipLayout(texture, i).Size;
     stride = GetMipLayout(texture, mip).Stride;

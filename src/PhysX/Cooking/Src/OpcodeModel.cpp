@@ -239,8 +239,9 @@ bool MeshInterface::RemapTriangles(u32 count, const u32* order) const
 {
     if (!count || !order || count != NbTriangles)
         return false;
+    // false from the callback says that it has sorted the triangles itself.
     if (Remap && !Remap(count, order, RemapUser))
-        return false;
+        return true;
     IndexedTriangle* old = IceNewArray<IndexedTriangle>(count, 1);
     if (!old)
         return false;

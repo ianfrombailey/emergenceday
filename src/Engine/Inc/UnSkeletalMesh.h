@@ -48,6 +48,7 @@ public:
     UBOOL bUsedByCPU = 0;             // 0x2c, the mesh is skinned without the device
 
     void InitRHI() override; // 825c4c20
+    FString GetFriendlyName() const override { return TEXT("Skeletal-mesh vertex positions"); } // 82477760
 };
 
 // what 8210d1f8 holds, one number for each vertex
@@ -115,12 +116,12 @@ class UShadowMap1D : public UObject, public FVertexBuffer {
     void BeginDestroy() override;               // 82538d80
     UBOOL IsReadyForFinishDestroy() override { return ReleaseResourcesFence == 0; } // 82538dc8
     void Serialize(FArchive& ar) override;      // 82538ce8
-    void InitRHI() override { NOT_DECOMPILED(0x82538dd8); }
+    void InitRHI() override;                    // 82538dd8
 };
 
 // script only knows these as mirrors of an array
 static_assert(sizeof(TIndirectArray<FStaticLODModel>) == sizeof(FIndirectArray_Mirror));
-extern TArray<void*> GPendingKillClothMeshes; // 82c0daa0, let go of once no scene uses them
+extern TArray<class NxClothMesh*> GPendingKillClothMeshes; // 82c0daa0, let go of once no scene uses them
 
 inline TIndirectArray<FStaticLODModel>& LODModels(USkeletalMesh* mesh) { return reinterpret_cast<TIndirectArray<FStaticLODModel>&>(mesh->LODModels); }
 inline TMap<FName, INT>& BoneIndexMap(USkeletalMesh* mesh) { return reinterpret_cast<TMap<FName, INT>&>(mesh->NameIndexMap); }

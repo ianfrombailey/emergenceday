@@ -1,0 +1,247 @@
+#include "UnTextureMemory.h"
+
+#include "UnConfig.h"
+#include "UnMemory.h"
+#include "UnRHI.h"
+#include "UnShader.h"
+#include "UnSystem.h"
+
+extern FCommandContextRHI* GDirect3DDevice;
+
+UBOOL GIsTexturePoolFull;
+
+FBestFitAllocator::~FBestFitAllocator()
+{
+    while (FirstChunk) {
+        FMemoryChunk* const chunk = FirstChunk;
+        FirstChunk = chunk->NextChunk;
+        delete chunk;
+    }
+}
+void FBestFitAllocator::Initialize(BYTE* base, INT size, INT alignment)
+{
+    MemoryBase = base;
+    MemorySize = size;
+    AllocationAlignment = alignment;
+    AvailableSize = size;
+    AddChunk(base, size, nullptr);
+}
+void FBestFitAllocator::LinkFree(FMemoryChunk* chunk)
+{
+    chunk->bIsAvailable = 1;
+    chunk->PreviousFreeChunk = nullptr;
+    chunk->NextFreeChunk = FirstFreeChunk;
+    if (FirstFreeChunk)
+        FirstFreeChunk->PreviousFreeChunk = chunk;
+    FirstFreeChunk = chunk;
+}
+void FBestFitAllocator::UnlinkFree(FMemoryChunk* chunk)
+{
+    chunk->bIsAvailable = 0;
+    if (chunk->PreviousFreeChunk)
+        chunk->PreviousFreeChunk->NextFreeChunk = chunk->NextFreeChunk;
+    else
+        FirstFreeChunk = chunk->NextFreeChunk;
+    if (chunk->NextFreeChunk)
+        chunk->NextFreeChunk->PreviousFreeChunk = chunk->PreviousFreeChunk;
+    chunk->PreviousFreeChunk = nullptr;
+    chunk->NextFreeChunk = nullptr;
+}
+void FBestFitAllocator::AddChunk(BYTE* base, INT size, FMemoryChunk* after)
+{
+    FMemoryChunk* const chunk = new FMemoryChunk;
+    chunk->Base = base;
+    chunk->Size = size;
+    if (after) {
+        chunk->NextChunk = after->NextChunk;
+        chunk->PreviousChunk = after;
+        after->NextChunk = chunk;
+        if (chunk->NextChunk)
+            chunk->NextChunk->PreviousChunk = chunk;
+    } else {
+        FirstChunk = chunk;
+    }
+    LinkFree(chunk);
+}
+void* FBestFitAllocator::Allocate(INT size)
+{
+    size = (size + AllocationAlignment - 1) & ~(AllocationAlignment - 1);
+    FMemoryChunk* best = nullptr;
+    for (FMemoryChunk* chunk = FirstFreeChunk; chunk; chunk = chunk->NextFreeChunk) {
+        if (size > chunk->Size)
+            continue;
+        if (!best || chunk->Size < best->Size)
+            best = chunk;
+        if (best->Size == size)
+            break;
+    }
+    if (!best)
+        return nullptr;
+
+    UnlinkFree(best);
+    if (size < best->Size) {
+        AddChunk(best->Base + size, best->Size - size, best);
+        best->Size = size;
+    }
+    AllocatedSize += best->Size;
+    AvailableSize -= best->Size;
+    PointerToChunk[best->Base] = best;
+    return best->Base;
+}
+void FBestFitAllocator::Free(void* memory)
+{
+    const auto found = PointerToChunk.find(memory);
+    FMemoryChunk* const chunk = found->second;
+    PointerToChunk.erase(found);
+    AllocatedSize -= chunk->Size;
+    AvailableSize += chunk->Size;
+    FreeChunk(chunk);
+}
+void FBestFitAllocator::FreeChunk(FMemoryChunk* chunk)
+{
+    LinkFree(chunk);
+    FMemoryChunk* const previous = chunk->PreviousChunk;
+    FMemoryChunk* const next = chunk->NextChunk;
+    if (previous && previous->bIsAvailable) {
+        // the one before takes this and what is free behind it
+        do {
+            if (!chunk->bIsAvailable)
+                return;
+            previous->Size += chunk->Size;
+            chunk = DeleteChunk(chunk);
+        } while (chunk);
+    } else if (next && next->bIsAvailable) {
+        next->Base -= chunk->Size;
+        next->Size += chunk->Size;
+        DeleteChunk(chunk);
+    }
+}
+FBestFitAllocator::FMemoryChunk* FBestFitAllocator::DeleteChunk(FMemoryChunk* chunk)
+{
+    FMemoryChunk* const next = chunk->NextChunk;
+    if (chunk->PreviousChunk)
+        chunk->PreviousChunk->NextChunk = next;
+    else
+        FirstChunk = next;
+    if (next)
+        next->PreviousChunk = chunk->PreviousChunk;
+    UnlinkFree(chunk);
+    delete chunk;
+    return next;
+}
+
+static FBestFitAllocator GTexturePool; // 82bfac20
+
+BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source)
+{
+    constexpr INT PageSize = 0x1000;
+    if (!GTexturePool.IsInitialized()) {
+        INT poolSize = 0; // in megabytes
+        if (GConfig)
+            GConfig->GetInt(TEXT("TextureStreaming"), TEXT("PoolSize"), poolSize, GEngineIni);
+        poolSize *= 0x100000;
+        // on the console the page before the pool stands in for textures that do not fit
+        BYTE* const memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(poolSize + PageSize, 1));
+        GTexturePool.Initialize(memory + PageSize, poolSize, PageSize);
+    }
+    source = TM_Pool;
+    if (void* const memory = GTexturePool.Allocate(size))
+        return static_cast<BYTE*>(memory);
+    GIsTexturePoolFull = 1;
+    source = TM_Own;
+    return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+}
+
+struct FPendingTextureMemory {
+    BYTE* Memory;          // 0x04
+    ETextureMemory Source; // 0x08, two bits
+};
+static TArray<FPendingTextureMemory> GPendingTextureMemory[2]; // 82c0daac
+static INT GPendingTextureMemoryIndex;                         // 82bfaa54, the list of this frame
+
+void ReleaseTextureMemory(BYTE* memory, ETextureMemory source)
+{
+    if (memory)
+        GPendingTextureMemory[GPendingTextureMemoryIndex].AddItem({memory, source});
+}
+
+// the textures of a block that was given back, and the block (0x10 bytes)
+struct FPendingSharedMemory {
+    TArray<const FRHITexture*> Textures; // 0x00
+    BYTE* Memory;                        // 0x0c, null when the entry can be used again
+};
+static TArray<FPendingSharedMemory> GPendingSharedMemory; // 82c0dac4
+
+// 825889f0
+static void ReleaseSharedMemory(const TArray<const FRHITexture*>& textures, BYTE* memory)
+{
+    INT index = 0;
+    while (index < GPendingSharedMemory.Num() && GPendingSharedMemory(index).Memory)
+        index++;
+    if (index == GPendingSharedMemory.Num())
+        GPendingSharedMemory.AddZeroed(1);
+    GPendingSharedMemory(index).Textures = textures;
+    GPendingSharedMemory(index).Memory = memory;
+}
+static UBOOL IsSetOnDevice(const FRHITexture* texture)
+{
+    if (GDirect3DDevice)
+        for (const auto& sampler : GDirect3DDevice->Samplers)
+            if (sampler.Texture == texture)
+                return 1;
+    return 0;
+}
+// 82588b08: a block goes when the device has let go of all its textures
+static void ReleasePendingSharedMemory()
+{
+    INT numWaiting = 0;
+    for (INT i = 0; i < GPendingSharedMemory.Num(); i++) {
+        FPendingSharedMemory& pending = GPendingSharedMemory(i);
+        if (!pending.Memory)
+            continue;
+        INT numSet = 0;
+        for (INT j = 0; j < pending.Textures.Num(); j++) {
+            if (!pending.Textures(j))
+                continue;
+            if (IsSetOnDevice(pending.Textures(j)))
+                numSet++;
+            else
+                pending.Textures(j) = nullptr;
+        }
+        if (numSet) {
+            numWaiting++;
+            continue;
+        }
+        GMalloc->PhysicalFree(pending.Memory);
+        pending.Textures.Empty();
+        pending.Memory = nullptr;
+    }
+    if (!numWaiting)
+        GPendingSharedMemory.Empty();
+}
+
+// 825888d0: what was given back in the frame before this one. a port whose device runs on its own waits for it here.
+void ReleasePendingResources()
+{
+    TArray<FPendingTextureMemory>& pending = GPendingTextureMemory[1 - GPendingTextureMemoryIndex];
+    for (INT i = 0; i < pending.Num(); i++) {
+        if (pending(i).Source == TM_Pool)
+            GTexturePool.Free(pending(i).Memory);
+        else if (pending(i).Source == TM_Own)
+            GMalloc->PhysicalFree(pending(i).Memory);
+    }
+    pending.Empty();
+    GPendingTextureMemoryIndex = 1 - GPendingTextureMemoryIndex;
+    ReleasePendingSharedMemory();
+}
+
+// 8257b7a0
+FRHISharedMemory::~FRHISharedMemory() { ReleaseSharedMemory(Textures, Memory); }
+// 8257b198
+FSharedMemoryRHIRef RHICreateSharedMemory(DWORD size)
+{
+    FRHISharedMemory* const shared = new FRHISharedMemory;
+    shared->Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+    shared->Size = shared->Memory ? size : 0;
+    return shared;
+}

@@ -300,3 +300,39 @@ bool NxDiagonalizeInertiaTensor(const NxMat33& tensor, NxVec3& diagonal, NxMat33
             rotation.m[row][column] = static_cast<NxReal>(vectors[column * 3 + row]);
     return true;
 }
+
+namespace
+{
+NxReal SizeProduct(const NxVec3& size)
+{
+    NxReal product = size.x != 0.0f ? size.x : 1.0f;
+    if (size.y != 0.0f)
+        product *= size.y;
+    if (size.z != 0.0f)
+        product *= size.z;
+    return product;
+}
+}
+
+// 829565e8
+NxReal NxComputeBoxMass(const NxVec3& size, NxReal density) { return SizeProduct(size) * density; }
+// 82956630
+NxReal NxComputeBoxDensity(const NxVec3& size, NxReal mass) { return mass / SizeProduct(size); }
+// 82956678
+NxReal NxComputeEllipsoidMass(const NxVec3& size, NxReal density) { return SizeProduct(size) * density * SphereVolume; }
+// 829566d0
+NxReal NxComputeEllipsoidDensity(const NxVec3& size, NxReal mass) { return mass / (SizeProduct(size) * SphereVolume); }
+
+// 829567b8
+void NxComputeBoxInertiaTensor(NxVec3& inertia, NxReal mass, NxReal x, NxReal y, NxReal z)
+{
+    const NxReal scale = mass * 0.0833333358f;
+    inertia = {(z * z + y * y) * scale, (x * x + z * z) * scale, (x * x + y * y) * scale};
+}
+
+// 829567f8
+void NxComputeSphereInertiaTensor(NxVec3& inertia, NxReal mass, NxReal radius, bool hollow)
+{
+    const NxReal moment = mass * radius * radius * (hollow ? 0.666666687f : 0.4f);
+    inertia = {moment, moment, moment};
+}

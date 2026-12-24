@@ -158,3 +158,7 @@ UBOOL AVehicle::IsRelevancyOwnerFor(AActor*, AActor* actorOwner)
 FPlane ULadderReachSpec::PathColor() { return MakeColor(1.f, 0.5f, 1.f); }
 // 82326a58
 FPlane UProscribedReachSpec::PathColor() { return MakeColor(1.f, 0.f, 0.f); }
+// 82326580
+FPlane UForcedReachSpec::PathColor() { return MakeColor(1.f, 1.f, 0.f); }
+// 82326be0
+FPlane UAdvancedReachSpec::PathColor() { return MakeColor(1.f, 0.f, 1.f); }

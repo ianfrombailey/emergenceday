@@ -1,5 +1,7 @@
 #include "ShapeQueries.h"
 
+#include <algorithm>
+#include <algorithm>
 #include <cmath>
 
 // 82912188
@@ -244,4 +246,40 @@ bool NxBoxBoxOverlap(const NxVec3& extentsA, const NxVec3& centerA, const NxMat3
         }
     }
     return true;
+}
+
+// the second axis comes from the axis of the box that points the least along the direction.
+NxBox NxSweptBox(const NxBox& box, const NxVec3& direction, NxReal distance)
+{
+    const auto axisOf = [&](int i) { return NxVec3{box.rot.m[0][i], box.rot.m[1][i], box.rot.m[2][i]}; };
+    NxReal along[3];
+    for (int i = 0; i < 3; ++i)
+        along[i] = std::fabs(axisOf(i).Dot(direction));
+    int first = 1;
+    int second = 2;
+    if (along[1] > along[0])
+        first = 0;
+    if (along[2] > std::max(along[0], along[1]))
+    {
+        first = 0;
+        second = 1;
+    }
+    const int smallest = along[second] < along[first] ? second : first;
+
+    NxVec3 side = axisOf(smallest) - direction * direction.Dot(axisOf(smallest));
+    side.Normalize();
+    const NxVec3 axes[3] = {direction, side, direction.Cross(side)};
+    NxBox swept;
+    NxReal extents[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        extents[i] = direction.Dot(axes[i]) * distance * 0.5f + box.extents.x * std::fabs(axes[i].Dot(axisOf(0)))
+                   + box.extents.y * std::fabs(axes[i].Dot(axisOf(1))) + box.extents.z * std::fabs(axes[i].Dot(axisOf(2)));
+        swept.rot.m[0][i] = axes[i].x;
+        swept.rot.m[1][i] = axes[i].y;
+        swept.rot.m[2][i] = axes[i].z;
+    }
+    swept.extents = {extents[0], extents[1], extents[2]};
+    swept.center = box.center + direction * (distance * 0.5f);
+    return swept;
 }

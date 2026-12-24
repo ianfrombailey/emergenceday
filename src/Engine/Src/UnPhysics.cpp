@@ -31,11 +31,11 @@ void AActor::SetPhysics(BYTE newPhysics, AActor* newFloor, FVector newFloorNorma
 
     if (Physics == PHYS_RigidBody) {
         if (CollisionComponent) {
-            CollisionComponent->SetRBFixed(0);
+            CollisionComponent->SetComponentRBFixed(0);
             CollisionComponent->WakeRigidBody();
         }
     } else if (oldPhysics == PHYS_RigidBody && CollisionComponent) {
-        CollisionComponent->SetRBFixed(1);
+        CollisionComponent->SetComponentRBFixed(1);
     }
 }
 

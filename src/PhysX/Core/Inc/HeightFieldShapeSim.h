@@ -5,6 +5,8 @@
 #include "SimHeightField.h"
 #include "SimpleShapes.h"
 
+struct ConvexHullData;
+
 // 820762c0
 class HeightFieldShapeSim final : public SingleShapeSim<HeightFieldShapeSim, HeightFieldShape>
 {
@@ -39,6 +41,7 @@ public:
     bool TouchesShapeSphere(const NxSphere& sphere) const;      // 82a16f60
     bool TouchesShapeBox(const NxBox& box) const;               // 82a10f30
     bool TouchesShapeCapsule(const NxCapsule& capsule) const;   // 82a0b030
+    bool TouchesShapeHull(const ConvexHullData& hull, const NxMat34& pose) const;
     u32 GetTriangleAtShapePoint(NxReal x, NxReal z) const;
     bool GetTriangle(NxTriangle& world, NxTriangle* edge, u32* flags, u32 index, bool worldTranslation, bool worldRotation) const override;
     bool OverlapAABBTriangles(const NxBounds3& bounds, u32 flags, NxU32& count, const NxU32*& triangles) const override;

@@ -53,3 +53,10 @@ UIComp_DrawStringEditbox,CaretNode,struct FUIStringNode*
 UIProviderFieldValue,CustomStringNode,struct FUIStringNode*
 UIInteraction,AxisEmulationDefinitions,"TMap<FName, FUIAxisEmulationDefinition>"
 Input,NameToPtr,"TMap<FName, void*>"
+RB_BodyInstance,BodyData,class NxActor*
+RB_BodyInstance,BoneSpring,class NxJoint*
+RB_ConstraintInstance,ConstraintData,class NxJoint*
+RB_BodySetup,CollisionGeom,TArray<struct NxActorDesc*>
+RB_Handle,HandleData,class NxJoint*
+RB_Handle,KinActorData,class NxActor*
+RB_Spring,SpringData,class NxSpringAndDamperEffector*

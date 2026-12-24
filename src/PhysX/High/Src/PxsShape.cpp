@@ -1,5 +1,7 @@
 #include "PxsContext.h"
 
+#include <new>
+
 void PxsShape::Touch()
 {
     Stamp = Context->GetStamp();
@@ -35,8 +37,10 @@ void PxsShape::Initialize(const PxsShapeDesc& desc)
         MeshFlag = desc.MeshFlag;
         break;
     case PXD_SHAPE_HEIGHTFIELD:
-        // the constructor of PxcHeightField from a descriptor.
-        NOT_DECOMPILED(0x82a872a0);
+        HeightField = static_cast<PxcHeightField*>(PXC_ALLOC(sizeof(PxcHeightField)));
+        if (HeightField)
+            new (HeightField) PxcHeightField(desc.Field);
+        break;
     default:
         break;
     }

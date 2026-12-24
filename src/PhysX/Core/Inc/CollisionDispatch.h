@@ -12,6 +12,8 @@ using OverlapFunction = bool (*)(ShapeSim& a, ShapeSim& b, OverlapCache& cache, 
 class CollisionDispatch
 {
 public:
+    CollisionDispatch();
+
     // makes a part for each pair of single shapes. without a contact function the low level makes the contacts.
     void AddParts(ShapeSim* a, ShapeSim* b, ContactPair& pair) const;
     void AddTriggerParts(ShapeSim* a, ShapeSim* b, ContactPair& pair) const;

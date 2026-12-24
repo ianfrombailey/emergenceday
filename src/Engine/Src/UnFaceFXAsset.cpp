@@ -2,6 +2,8 @@
 #include <cstring>
 #include "EngineClasses.h"
 #include "FxActor.h"
+#include "UnClass.h"
+#include "UnCountMem.h"
 #include "FxMemory.h"
 #include "UnMisc.h"
 #include "UnOutputDevice.h"
@@ -154,4 +156,112 @@ void UFaceFXAnimSet::FixupReferencedSoundCues()
         if (!FixupSoundCue(set->Group.Anims[i], ReferencedSoundCues, this, set->GetName(), set->Group.GetName(),
                 TEXT("Error finding SoundCue for FaceFX Anim: %s.%s.%s. Open and resave FaceFXAnimSet (%s).")))
             NumLoadErrors++;
+}
+
+// which sets are mounted on which assets. the console keeps it as two maps, 82bbfea8 by set and 82bbfebc by asset
+struct FMountedAnimSet {
+    UFaceFXAnimSet* AnimSet;
+    UFaceFXAsset* Asset;
+};
+static TArray<FMountedAnimSet> MountedAnimSets;
+
+static void ForgetMountedAnimSet(const UFaceFXAnimSet* animSet, const UFaceFXAsset* asset)
+{
+    for (INT i = MountedAnimSets.Num() - 1; i >= 0; i--)
+        if (MountedAnimSets(i).AnimSet == animSet && MountedAnimSets(i).Asset == asset)
+            MountedAnimSets.Remove(i);
+}
+
+// 824ffe08
+void UFaceFXAsset::MountFaceFXAnimSet(UFaceFXAnimSet* animSet)
+{
+    if (!FaceFXActor || !animSet || !animSet->InternalFaceFXAnimSet)
+        return;
+    if (!static_cast<FxActor*>(FaceFXActor)->MountAnimSet(*static_cast<FxAnimSet*>(animSet->InternalFaceFXAnimSet), nullptr))
+        return;
+    if (GIsCooking)
+        MountedFaceFXAnimSets.AddUniqueItem(animSet);
+    MountedAnimSets.AddItem(FMountedAnimSet{animSet, this});
+}
+// 824fff50
+void UFaceFXAsset::UnmountFaceFXAnimSet(UFaceFXAnimSet* animSet)
+{
+    if (FaceFXActor && animSet && animSet->InternalFaceFXAnimSet) {
+        const FxName group = static_cast<FxAnimSet*>(animSet->InternalFaceFXAnimSet)->GetAnimGroup().GetName();
+        static_cast<FxActor*>(FaceFXActor)->UnmountAnimSet(group, true, nullptr);
+    }
+    for (INT i = MountedFaceFXAnimSets.Num() - 1; i >= 0; i--)
+        if (MountedFaceFXAnimSets(i) == animSet)
+            MountedFaceFXAnimSets.Remove(i);
+    ForgetMountedAnimSet(animSet, this);
+}
+
+// 82500bb0
+void UFaceFXAsset::FinishDestroy()
+{
+    for (INT i = MountedAnimSets.Num() - 1; i >= 0; i--)
+        if (MountedAnimSets(i).Asset == this)
+            MountedAnimSets.Remove(i);
+    if (FaceFXActor) {
+        FxActor::RemoveActor(static_cast<FxActor*>(FaceFXActor));
+        FaceFXActor = nullptr;
+    }
+    Super::FinishDestroy();
+}
+// 82526e28
+void UFaceFXAnimSet::FinishDestroy()
+{
+    TArray<UFaceFXAsset*> assets;
+    for (INT i = 0; i < MountedAnimSets.Num(); i++)
+        if (MountedAnimSets(i).AnimSet == this)
+            assets.AddItem(MountedAnimSets(i).Asset);
+    for (INT i = 0; i < assets.Num(); i++)
+        assets(i)->UnmountFaceFXAnimSet(this);
+    delete static_cast<FxAnimSet*>(InternalFaceFXAnimSet);
+    InternalFaceFXAnimSet = nullptr;
+    Super::FinishDestroy();
+}
+
+// 825007e0
+FString UFaceFXAsset::GetDesc()
+{
+    FxActor* const actor = static_cast<FxActor*>(FaceFXActor);
+    if (!actor)
+        return Printf(TEXT("%d FG Nodes, %d Ref. Bones, %d Anim Groups, %d Anims, FaceFX Actor Name: %s"), 0, 0, 0, 0, TEXT(""));
+    // the mounted groups belong to their sets
+    INT numGroups = 0;
+    INT numAnims = 0;
+    const u32 count = actor->AnimGroups.Size + actor->MountedAnimGroups.Size + 1;
+    for (u32 i = 0; i < count; i++) {
+        const FxAnimGroup& group = actor->GetAnimGroup(i);
+        UBOOL mounted = 0;
+        for (auto* node = actor->MountedAnimGroups.Begin(); node != actor->MountedAnimGroups.End() && !mounted; node = node->Next)
+            mounted = node->Value.GetName() == group.GetName();
+        if (mounted)
+            continue;
+        numGroups++;
+        numAnims += group.Anims.Size;
+    }
+    return Printf(TEXT("%d FG Nodes, %d Ref. Bones, %d Anim Groups, %d Anims, FaceFX Actor Name: %s"), actor->FaceGraph.Nodes.Size,
+        actor->MasterBoneList.Entries.Size, numGroups, numAnims, *MakeString(actor->GetName()));
+}
+// 82526d00
+FString UFaceFXAnimSet::GetDesc()
+{
+    const FxAnimSet* const set = static_cast<const FxAnimSet*>(InternalFaceFXAnimSet);
+    return Printf(TEXT("%d Anims, Created From: %s"), set ? set->GetAnimGroup().Anims.Size : 0, set ? *MakeString(set->OwningActorName) : TEXT(""));
+}
+// 82500f78
+INT UFaceFXAsset::GetResourceSize()
+{
+    FArchiveCountMem counter(this);
+    counter << RawFaceFXActorBytes << ReferencedSoundCues;
+    return static_cast<INT>(counter.GetNum());
+}
+// 82527120
+INT UFaceFXAnimSet::GetResourceSize()
+{
+    FArchiveCountMem counter(this);
+    counter << RawFaceFXAnimSetBytes << ReferencedSoundCues;
+    return static_cast<INT>(counter.GetNum());
 }

@@ -63,6 +63,7 @@ constexpr QWORD SHOW_Lit = QWORD(1) << 12; // without it the materials show thei
 constexpr QWORD SHOW_Lighting = QWORD(1) << 13;
 constexpr QWORD SHOW_Editor = QWORD(1) << 32;
 constexpr QWORD SHOW_Bounds = QWORD(1) << 37;
+constexpr QWORD SHOW_SkeletalMeshes = QWORD(1) << 41;
 constexpr QWORD SHOW_Fog = QWORD(1) << 43;
 constexpr QWORD SHOW_Translucency = QWORD(1) << 49;
 constexpr QWORD SHOW_HitProxies = QWORD(1) << 51;
@@ -432,7 +433,9 @@ struct FPrimitiveSceneProxy {
     }
     virtual UBOOL CreateRenderThreadResources() { return 1; }  // 0x24
     virtual void OnDetachLight(const FLightSceneInfo* light) {} // 0x28
+    virtual DWORD GetMemoryStatType() const { return 0; }      // 0x2c
     virtual DWORD GetMemoryFootprint() const = 0;              // 0x30
+    virtual void GetTransforms(const FSceneView* view, FMatrix& localToWorld, FMatrix& worldToLocal) const {} // 0x34
     virtual UBOOL ReleaseRenderThreadResources() { return 1; } // 0x38
     BYTE GetDepthPriorityGroup(const FSceneView* view) const;  // 82402bf0
     UBOOL IsShown(const FSceneView* view) const;               // 823fd7a8

@@ -1,12 +1,21 @@
 // what an actor and its body are made from. console offsets.
 #pragma once
 
-#include "NpActor.h"
 #include "NxArray.h"
 #include "NxShapeDescs.h"
 
+enum NxBodyFlag : u32
+{
+    NX_BF_FROZEN = 0x7e,        // the six directions a body cannot move in
+    NX_BF_KINEMATIC = 0x80,
+    NX_BF_VISUALIZATION = 0x100,
+    NX_BF_ENERGY_SLEEP_TEST = 0x800,
+};
+
 struct NxBodyDesc
 {
+    bool isValid() const;
+
     NxMat34 massLocalPose;                  // 00
     NxVec3 massSpaceInertia;                // 30: zero to work it out from the shapes
     NxReal mass = 0.0f;                     // 3c
@@ -17,16 +26,17 @@ struct NxBodyDesc
     NxReal angularDamping = 0.05f;          // 60
     NxReal maxAngularVelocity = -1.0f;      // 64: this and the two below: the sdk's parameter unless positive
     NxReal CCDMotionThreshold = 0.0f;       // 68
-    u32 flags = 0;                          // 6c
+    u32 flags = NX_BF_VISUALIZATION | NX_BF_ENERGY_SLEEP_TEST;    // 6c
     NxReal sleepLinearVelocity = -1.0f;     // 70
     NxReal sleepAngularVelocity = -1.0f;    // 74
     u32 solverIterationCount = 4;           // 78
-    NxReal sleepEnergyThreshold = -1.0f;    // 7c
+    NxReal sleepEnergyThreshold = 0.005f;   // 7c
     NxReal sleepDamping = 0.0f;             // 80
 };
 
 enum NxActorFlag : u32
 {
+    NX_AF_DISABLE_COLLISION = 0x1,
     NX_AF_LOCK_COM = 0x4,       // keeps the centre of mass when the mass is worked out from the shapes
 };
 
@@ -39,6 +49,8 @@ enum NxActorDescType : u32
 
 struct NxActorDesc
 {
+    bool isValid() const;
+
     NxMat34 globalPose;                     // 00
     const NxBodyDesc* body = nullptr;       // 30: null for a static actor
     NxReal density = 0.0f;                  // 34

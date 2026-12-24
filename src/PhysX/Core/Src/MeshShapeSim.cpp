@@ -210,7 +210,28 @@ bool MeshShapeSim::CheckOverlapAABB(const NxBounds3& bounds) const { return Mode
 // 829d8e58
 bool MeshShapeSim::CheckOverlapCapsule(const NxCapsule& capsule) const { return ModelTouchesCapsule(capsule, Mesh->Model, GetWorldPose()); }
 
-bool MeshShapeSim::OverlapAABBTriangles(const NxBounds3&, u32, NxU32&, const NxU32*&) const { NOT_DECOMPILED(0x829dbb18); return false; }
+// 829dbb18, 829d7f98: the list is valid until the next question of the thread.
+bool MeshShapeSim::OverlapAABBTriangles(const NxBounds3& world, u32 flags, NxU32& count, const NxU32*& triangles) const
+{
+    constexpr u32 WORLD_BOUNDS = 1, FIRST_ONLY = 2;
+    if (!Mesh->Model)
+        return false;
+    Opcode::NodeBox box{(world.max + world.min) * 0.5f, (world.max - world.min) * 0.5f};
+    if (flags & WORLD_BOUNDS)
+    {
+        const NxMat34& pose = GetWorldPose();
+        box = {pose.MultiplyByInverse(box.Center), RotatedExtents(pose.M.Transposed(), box.Extents)};
+    }
+    const ScopedContactContext context(*OwnerScene->Contacts);
+    Opcode::BoundsCache cache;
+    cache.Touched = &context->Touched;
+    Opcode::BoundsCollider collider;
+    collider.SetFlags(flags & FIRST_ONLY ? Opcode::VolumeCollider::FIRST_CONTACT : 0);
+    collider.Collide(cache, box, Mesh->Model);
+    count = context->Touched.GetNbEntries();
+    triangles = context->Touched.GetEntries();
+    return count != 0;
+}
 
 // 829d9188: the edge normals are halfway to the neighbour. the console reads past a mesh without adjacency, here it has no edges.
 bool MeshShapeSim::GetTriangle(NxTriangle& world, NxTriangle* edge, u32* flags, u32 index, bool worldTranslation, bool worldRotation) const
@@ -274,7 +295,7 @@ void MeshShapeSim::Visualize(NxDebugRenderable& renderable)
         for (int i = 0; i < 3; ++i)
             corners[i] = pose.Multiply(Mesh->Vertices[Mesh->Triangles[triangle * 3 + i]]);
     };
-    if (GNxSdkParameters[NX_VISUALIZE_COLLISION_SHAPES] != 0.0f)
+    if (GNxSdkParameters[VISUALIZE_COLLISION_SHAPES] != 0.0f)
     {
         const u32 color = Mesh->HeightFieldAxis == SimTriangleMesh::NO_AXIS ? SHAPE_COLOR : HEIGHT_FIELD_COLOR;
         for (u32 i = 0; i < Mesh->TriangleCount; ++i)
@@ -302,7 +323,7 @@ void MeshShapeSim::Visualize(NxDebugRenderable& renderable)
                 renderable.AddLine(p[1], p[2], SHAPE_COLOR);
         }
     }
-    const NxReal scale = GNxSdkParameters[NX_VISUALIZATION_SCALE];
+    const NxReal scale = GNxSdkParameters[SDK_VISUALIZATION_SCALE];
     const NxReal vertexNormals = GNxSdkParameters[NX_VISUALIZE_COLLISION_VERTEX_NORMALS] * scale;
     const NxReal faceNormals = GNxSdkParameters[NX_VISUALIZE_COLLISION_FACE_NORMALS] * scale;
     if (vertexNormals != 0.0f)

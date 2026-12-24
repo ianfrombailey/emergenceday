@@ -4,6 +4,7 @@
 #include "EngineClasses.h"
 #include "EngineEnums.h"
 #include "UnClass.h"
+#include "UnEditPropertyChain.h"
 
 // PrivateFlags of a widget, constants of UIRoot
 constexpr BYTE PRIVATE_NotFocusable = 0x04;
@@ -19,23 +20,6 @@ inline bool operator==(const FInputKeyAction& a, const FInputKeyAction& b)
 constexpr DWORD SCENEFILTER_IncludeTransient = 0x01; // that scene alone does not count
 constexpr DWORD SCENEFILTER_InputProcessorOnly = 0x02;
 constexpr DWORD SCENEFILTER_PausersOnly = 0x04;
-
-// what a change of a property in the editor went through, from the object down to the property
-struct FEditPropertyChain {
-    struct FNode {
-        UProperty* Property;
-        FNode* Next;
-        FNode* Prev;
-    };
-
-    virtual ~FEditPropertyChain() = default;
-    virtual void SetListSize(INT size) { Size = size; }
-
-    FNode* Head = nullptr;               // 0x04
-    FNode* Tail = nullptr;               // 0x08
-    INT Size = 0;                        // 0x0c
-    FNode* ActivePropertyNode = nullptr; // 0x10
-};
 
 // finds the objects of a class that an object refers to. with an outer set only those inside it.
 template <class T>

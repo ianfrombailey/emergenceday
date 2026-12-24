@@ -3,6 +3,7 @@
 
 #include "PxcArray.h"
 #include "PxcHeightField.h"
+#include "PxdShapeType.h"
 #include "PxsBroadPhase.h"
 #include "PxsConstraint.h"
 #include "PxsSolver.h"
@@ -35,17 +36,6 @@ inline PxdHandle PxdMakeHandle(u32 context, PxdHandleType type, u32 index)
     return (context << 26) + index + (static_cast<u32>(type) << 20);
 }
 
-enum PxdShapeType : s32
-{
-    PXD_SHAPE_SPHERE = 1,
-    PXD_SHAPE_PLANE = 2,
-    PXD_SHAPE_CAPSULE = 3,
-    PXD_SHAPE_BOX = 5,
-    PXD_SHAPE_CONVEX = 6,
-    PXD_SHAPE_MESH = 7,
-    PXD_SHAPE_HEIGHTFIELD = 8,
-};
-
 struct PxsShapeDesc
 {
     s32 Type = 0;                // 0
@@ -53,6 +43,7 @@ struct PxsShapeDesc
     PxcVec3 Extents = {};        // 8, radius and half height or the half extents
     const void* Mesh = nullptr;  // 8, mesh and convex
     u8 MeshFlag = 0;             // c
+    PxcHeightFieldDesc Field;    // 8, height fields
 };
 
 class PxsShape
@@ -404,6 +395,12 @@ public:
     PxsRowConstraint* FindRowConstraint(PxdHandle handle) { return RowConstraints.Find(handle & 0xfffff); }        // 82a6f168
     void ReleaseConstraint(PxsRowConstraint* constraint) { RowConstraints.Put(constraint); }                       // 82a6f0f8
     void ReleaseConstraint(PxsPointConstraint* constraint) { PointConstraints.Put(constraint); }                   // 82a6f228
+    // the contact behind a handle from a contact manager, null when the islands are gone.
+    PxsContactView* FindContact(PxdHandle handle)
+    {
+        const PxsIslandContact& contact = Contacts[handle & 0xfffff];
+        return contact.Manager->GetContact(contact.Index);
+    }
     PxsContext* GetContext() const { return Context; }
 
 private:

@@ -27,6 +27,52 @@ static PxcFace FaceOf(const PxcPolyhedron& solid, const PxcPolygon& polygon, con
     return {polygon.VertexCount, solid.GetVertices(), polygon.Vertices, &world, &polygon.Normal, polygon.Distance};
 }
 
+// the two faces that meet along the axis, which points from a to b.
+static void SelectFaces(const PxcPolyhedron& a, const PxcPolyhedron& b, const PxcMat34& worldA, const PxcMat34& worldB, const PxcOverlapAxis& found, const PxcVec3& axis,
+                        s32& faceA, s32& faceB)
+{
+    faceA = found.PolygonA;
+    faceB = found.PolygonB;
+    u32 isEdge = 0;
+    if (found.From != PxcOverlapAxis::PolygonOfA)
+        faceA = s32(a.SelectPolygonOrEdge(axis, &worldA, &isEdge));
+    if (found.From != PxcOverlapAxis::PolygonOfB)
+        faceB = s32(b.SelectPolygonOrEdge({-axis.x, -axis.y, -axis.z}, &worldB, &isEdge));
+}
+
+// 82a0a4a8
+bool PxcSolidsTouch(const PxcPolyhedron& a, const PxcPolyhedron& b, const PxcMat34& worldA, const PxcMat34& worldB, const PxcSolidBounds (&worldBounds)[2],
+                    const PxcContactParams& params)
+{
+    const PxcVec3 centerDelta = PxcSub(worldB.Transform(b.GetCenter()), worldA.Transform(a.GetCenter()));
+    float minA, maxA, minB, maxB;
+    a.Project(centerDelta, worldA, params, minA, maxA);
+    b.Project(centerDelta, worldB, params, minB, maxB);
+    if (maxA < minB || !(maxB >= minA))
+        return false;
+
+    const auto toLocal = [](const PxcMat34& frame, const PxcMat34& pose) {
+        return PxcMat34{frame.RotateInverse(pose.X), frame.RotateInverse(pose.Y), frame.RotateInverse(pose.Z), frame.TransformInverse(pose.p)};
+    };
+    const PxcMat34 aToB = toLocal(worldB, worldA), bToA = toLocal(worldA, worldB);
+    PxcOverlapAxis found;
+    if (!PxcFindOverlapAxis(a, b, worldA, worldB, aToB, bToA, centerDelta, params, found, worldBounds))
+        return false;
+    PxcVec3 axis = found.Axis;
+    if (!(PxcDot(axis, centerDelta) >= 0.0f))
+        axis = {-axis.x, -axis.y, -axis.z};
+    s32 faceA, faceB;
+    SelectFaces(a, b, worldA, worldB, found, axis, faceA, faceB);
+    const PxcPolygon& polygonA = a.GetPolygon(u32(faceA));
+    const PxcPolygon& polygonB = b.GetPolygon(u32(faceB));
+    const PxcVec3 normalA = worldA.Rotate(polygonA.Normal), normalB = worldB.Rotate(polygonB.Normal);
+    const PxcFace sideA = FaceOf(a, polygonA, worldA), sideB = FaceOf(b, polygonB, worldB);
+
+    if (std::fabs(PxcDot(normalA, axis)) > std::fabs(PxcDot(normalB, axis)))
+        return PxcPolygonsTouch(sideA, sideB, normalA, aToB, bToA);
+    return PxcPolygonsTouch(sideB, sideA, normalB, bToA, aToB);
+}
+
 // 82a91820
 static bool CollideSolids(const PxcPolyhedron& a, const PxcPolyhedron& b, const PxcTransform& poseA, const PxcTransform& poseB, PxcContactBuffer& contacts,
                           const PxcContactParams& params)
@@ -79,14 +125,7 @@ static bool CollideSolids(const PxcPolyhedron& a, const PxcPolyhedron& b, const 
         axis = found.Axis;
         if (!(PxcDot(axis, centerDelta) >= 0.0f))
             axis = {-axis.x, -axis.y, -axis.z};
-        const PxcVec3 opposite = {-axis.x, -axis.y, -axis.z};
-        faceA = found.PolygonA;
-        faceB = found.PolygonB;
-        u32 isEdge = 0;
-        if (found.From != PxcOverlapAxis::PolygonOfA)
-            faceA = s32(a.SelectPolygonOrEdge(axis, &worldA, &isEdge));
-        if (found.From != PxcOverlapAxis::PolygonOfB)
-            faceB = s32(b.SelectPolygonOrEdge(opposite, &worldB, &isEdge));
+        SelectFaces(a, b, worldA, worldB, found, axis, faceA, faceB);
         cache.Feature = s16(faceA);
         cache.FaceB = s16(faceB);
     }

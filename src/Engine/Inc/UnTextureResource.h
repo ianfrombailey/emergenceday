@@ -18,7 +18,7 @@ public:
 
     void ReleaseRHI() override; // 823eb9b8
 };
-extern FTexture* GBlackTexture; // 82c0ca5c
+extern FTexture* GWhiteTexture; // 82c0ca5c
 
 class FTextureResource : public FTexture {
 public:

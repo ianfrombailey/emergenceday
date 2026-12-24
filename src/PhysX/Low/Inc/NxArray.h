@@ -57,6 +57,9 @@ public:
         First[index] = *Last;
     }
 
+    // the memory stays.
+    void Truncate(u32 count) { Last = First + count; }
+
     void Clear()
     {
         if (First)

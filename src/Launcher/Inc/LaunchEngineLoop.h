@@ -21,5 +21,8 @@ private:
 };
 extern FEngineLoop GEngineLoop; // 82bfb3d0
 
+void InitSplashScreen();       // 8249aed8
+void ShowServerSplashScreen(); // 8249b038
+
 // 82218e10: from the command line to the end of the game
 void GuardedMain(const TCHAR* commandLine);

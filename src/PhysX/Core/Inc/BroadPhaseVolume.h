@@ -60,6 +60,11 @@ public:
 class BroadPhase
 {
 public:
+    BroadPhase() = default;
+    BroadPhase(const BroadPhase&) = delete;
+    BroadPhase& operator=(const BroadPhase&) = delete;
+    ~BroadPhase() { GNxAllocator->free(Overlaps); }             // 829b1f88
+
     BroadPhaseVolumeHandle* CreateVolume(Scene* scene, const NxBounds3& bounds);
     void ReleaseVolume(BroadPhaseVolumeHandle* volume);
     // the old overlaps are lost. a buffer four times too large is only given back when asked for.

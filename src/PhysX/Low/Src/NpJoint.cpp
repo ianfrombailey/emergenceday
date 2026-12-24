@@ -97,25 +97,34 @@ void NpJoint::MirrorDesc(const NxJointDesc& desc)
     WakeActors();
 }
 
-// 829a8610
-void NpJoint::LoadBase(const NxJointDesc& desc, JointCoreDesc& core)
+// inline in 829a8610 and 8295da70.
+JointCoreDesc NpJoint::MakeCoreDesc(const NxJointDesc& desc)
 {
-    NpSetObjectName(this, desc.name);
-    core.apiJoint = this;
+    JointCoreDesc core;
     core.type = desc.type;
-    WakeActors();
     for (int i = 0; i < 2; ++i)
     {
-        SetActor(i, desc.actor[i]);
-        BodyCore* body = Actor[i] ? Actor[i]->GetBody() : nullptr;
+        BodyCore* body = desc.actor[i] ? desc.actor[i]->GetBody() : nullptr;
         core.body[i] = body ? body->GetSimulationBody() : nullptr;
         core.localAnchor[i] = desc.localAnchor[i];
         core.localFrame[i] = MakeJointFrame(desc.localNormal[i], desc.localAxis[i]);
     }
-    WakeActors();
     core.maxForce = desc.maxForce;
     core.maxTorque = desc.maxTorque;
     core.jointFlags = desc.jointFlags;
+    return core;
+}
+
+// 829a8610
+void NpJoint::LoadBase(const NxJointDesc& desc, JointCoreDesc& core)
+{
+    NpSetObjectName(this, desc.name);
+    WakeActors();
+    for (int i = 0; i < 2; ++i)
+        SetActor(i, desc.actor[i]);
+    WakeActors();
+    core = MakeCoreDesc(desc);
+    core.apiJoint = this;
     WriteDesc(desc);
 }
 

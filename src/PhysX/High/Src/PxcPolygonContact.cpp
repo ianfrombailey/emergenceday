@@ -39,7 +39,7 @@ PxcMat34 PxcRotationBetween(const PxcVec3& from, const PxcVec3& to)
     return {{v.x * hx + e, xy + v.z, xz - v.y}, {xy - v.z, v.y * v.y * h + e, yz + v.x}, {xz + v.y, yz - v.x, v.z * hz + e}, {0.0f, 0.0f, 0.0f}};
 }
 
-// 82a9dcc8
+// 82a9dcc8, 82a57bf0
 bool PxcPointInPolygon(const PxcVec3* points, u32 count, float x, float y)
 {
     const PxcVec3* previous = points + count - 1;
@@ -91,7 +91,7 @@ struct FacePlane
     }
 };
 
-// where an edge starting at start crosses the side plane of the edge p0-p1, and how deep that is under it.
+// 82a57cb8: where an edge starting at start crosses the side plane of the edge p0-p1, and how deep that is under it.
 static bool CrossEdge(const PxcVec3& p0, const PxcVec3& p1, const PxcVec3& direction, const PxcVec3& normal, u32 first, u32 second, float scale, const PxcVec3& side,
                       float sideDistance, const PxcVec3& start, const PxcVec3& end, PxcVec3& point, float& depth)
 {
@@ -115,12 +115,11 @@ static bool CrossEdge(const PxcVec3& p0, const PxcVec3& p1, const PxcVec3& direc
     return PxcDot(PxcSub(p1, point), PxcSub(p0, point)) < 0.0f;
 }
 
-// 82a9e018
-bool PxcContactPolygonPolygon(const PxcFace& a, const PxcFace& b, const PxcVec3& normal, const PxcMat34& aToB, const PxcMat34& bToA, u32 featureA, u32 featureB,
-                              bool flip, PxcContactBuffer& contacts)
+// gives every contact to add, as the world point and the separation. addContact returns true to stop at once.
+template<class AddContact>
+static bool CollidePolygons(const PxcFace& a, const PxcFace& b, const PxcVec3& normal, const PxcMat34& aToB, const PxcMat34& bToA, const AddContact& addContact)
 {
     const PxcVec3 against = {-normal.x, -normal.y, -normal.z};
-    const PxcVec3 contactNormal = flip ? against : normal;
     PxcVec3 points[256];
     bool touching = false;
 
@@ -153,8 +152,9 @@ bool PxcContactPolygonPolygon(const PxcFace& a, const PxcFace& b, const PxcVec3&
                 if (!PxcPointInPolygon(points, b.VertexCount, PxcDot(plane.Rotation.X, onPlane), PxcDot(plane.Rotation.Y, onPlane)))
                     continue;
                 ++inside;
-                contacts.Add(a.World->Transform(vertex), contactNormal, separation, featureA, featureB);
                 touching = true;
+                if (addContact(a.World->Transform(vertex), separation))
+                    return true;
             }
         }
         if (inside == a.VertexCount)
@@ -181,8 +181,9 @@ bool PxcContactPolygonPolygon(const PxcFace& a, const PxcFace& b, const PxcVec3&
             if (!PxcPointInPolygon(points, a.VertexCount, onPlane.x, onPlane.y))
                 continue;
             ++inside;
-            contacts.Add(b.World->Transform(vertex), contactNormal, onPlane.z - plane.Height, featureA, featureB);
             touching = true;
+            if (addContact(b.World->Transform(vertex), onPlane.z - plane.Height))
+                return true;
         }
         if (inside == b.VertexCount)
             return touching;
@@ -221,9 +222,27 @@ bool PxcContactPolygonPolygon(const PxcFace& a, const PxcFace& b, const PxcVec3&
             const PxcVec3& end = a.Vertices[a.Indices[j + 1 < a.VertexCount ? j + 1 : 0]];
             if (!CrossEdge(p0, p1, direction, *a.Normal, first, second, scale, side, sideDistance, start, end, point, depth))
                 continue;
-            contacts.Add(a.World->Transform(point), contactNormal, -depth, featureA, featureB);
             touching = true;
+            if (addContact(a.World->Transform(point), -depth))
+                return true;
         }
     }
     return touching;
+}
+
+// 82a9e018
+bool PxcContactPolygonPolygon(const PxcFace& a, const PxcFace& b, const PxcVec3& normal, const PxcMat34& aToB, const PxcMat34& bToA, u32 featureA, u32 featureB,
+                              bool flip, PxcContactBuffer& contacts)
+{
+    const PxcVec3 contactNormal = flip ? PxcVec3{-normal.x, -normal.y, -normal.z} : normal;
+    return CollidePolygons(a, b, normal, aToB, bToA, [&](const PxcVec3& point, float separation) {
+        contacts.Add(point, contactNormal, separation, featureA, featureB);
+        return false;
+    });
+}
+
+// 82a57f60
+bool PxcPolygonsTouch(const PxcFace& a, const PxcFace& b, const PxcVec3& normal, const PxcMat34& aToB, const PxcMat34& bToA)
+{
+    return CollidePolygons(a, b, normal, aToB, bToA, [](const PxcVec3&, float) { return true; });
 }

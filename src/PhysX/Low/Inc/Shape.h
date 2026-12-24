@@ -19,7 +19,8 @@ template<class T> class NxUserEntityReport;
 class Shape
 {
 public:
-    virtual ~Shape() = default;
+    // takes the shape out of its actor and the scene and deletes it.
+    virtual void ReleaseShape() = 0;                                                    // 00
     virtual NxShapeType GetType() const = 0;                                            // 04
     // the shared part of the same api shape.
     virtual NpShape* GetNpShape() const = 0;                                            // 10
@@ -53,6 +54,9 @@ public:
     virtual bool CheckOverlapCapsule(const NxCapsule& capsule) const = 0;               // 80
     virtual void SetCCDSkeleton(CCDSkeleton* skeleton) = 0;                             // 84
     virtual CCDSkeleton* GetCCDSkeleton() const = 0;                                    // 88
+
+protected:
+    ~Shape() = default;
 };
 
 // NX_SHAPE_COMPOUND: an actor with more than one shape has this one around them.

@@ -1,5 +1,9 @@
 #include "UnLightMap.h"
 #include "UnLinker.h"
+#include "UnSkeletalMesh.h"
+#include "UnVertexFactory.h"
+
+#include <cstring>
 
 void FLightMap::Serialize(FArchive& ar) { ar << LightGuids; }
 
@@ -71,10 +75,26 @@ void FLightMap1D::InitResources()
     BeginInitResource(this);
 }
 
-void FLightMap1D::InitRHI() { NOT_DECOMPILED(0x825293b0); }
+void FLightMap1D::InitRHI()
+{
+    const DWORD size = DirectionalSamples.GetBulkDataSize();
+    const FBufferRHIRef buffer = RHICreateVertexBuffer(size);
+    SetBufferRHI(VertexBufferRHI, buffer);
+    std::memcpy(RHILockVertexBuffer(buffer, 0, size), CachedSampleData, size);
+    appFree(CachedSampleData);
+    CachedSampleData = nullptr;
+    RHIUnlockBuffer(buffer);
+}
 
 void FLightMap1D::Cleanup()
 {
     BeginReleaseResource(this);
     BeginCleanup(this);
+}
+
+// 82538dd8: the device reads the samples where they are
+void UShadowMap1D::InitRHI()
+{
+    if (Samples.Num())
+        SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(Samples.Num() * sizeof(FLOAT), Samples.GetData()));
 }

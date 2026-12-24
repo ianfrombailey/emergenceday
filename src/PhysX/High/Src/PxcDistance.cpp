@@ -160,7 +160,7 @@ static float ClampOutside(float value, float extent, float& distanceSq)
     return value;
 }
 
-// 82aa3690
+// 82aa3690, 82a77e00
 float PxcDistancePointBoxSquared(const PxcVec3& point, const PxcOrientedBox& box, PxcVec3* closest)
 {
     PxcVec3 local = box.Pose.TransformInverse(point);
@@ -192,7 +192,7 @@ struct LineBox
         T = 0.0f;
     }
 
-    // 82a45608: the line runs along axis a.
+    // 82a45608, 82a47e58: the line runs along axis a.
     void TwoZero(int a, int b, int c)
     {
         T = (Extents[a] - Point[a]) / Direction[a];
@@ -223,7 +223,7 @@ struct LineBox
         }
     }
 
-    // 82aa2a38: the line has no part along c.
+    // 82aa2a38, 82a670e0: the line has no part along c.
     void OneZero(int a, int b, int c)
     {
         if ((Point[a] - Extents[a]) * Direction[b] >= (Point[b] - Extents[b]) * Direction[a])
@@ -248,7 +248,7 @@ struct LineBox
         Point[c] = -Extents[c];
     }
 
-    // 82aa2310: the line crosses the plane of side a first.
+    // 82aa2310, 82a669b8: the line crosses the plane of side a first.
     void Face(int a, int b, int c, const float (&past)[3])
     {
         float above[3] = {};
@@ -288,7 +288,7 @@ struct LineBox
         Point[c] = -Extents[c];
     }
 
-    // 82aa2908
+    // 82aa2908, 82a66fb0
     void NoZero()
     {
         const float past[3] = {Point[0] - Extents[0], Point[1] - Extents[1], Point[2] - Extents[2]};
@@ -300,7 +300,7 @@ struct LineBox
 };
 }
 
-// 82aa2c28
+// 82aa2c28, 82a672d0
 float PxcDistanceLineBoxSquared(const PxcVec3& origin, const PxcVec3& direction, const PxcOrientedBox& box, float* t, PxcVec3* closest)
 {
     const PxcVec3 p = box.Pose.TransformInverse(origin);
@@ -334,7 +334,7 @@ float PxcDistanceLineBoxSquared(const PxcVec3& origin, const PxcVec3& direction,
     return line.DistanceSq;
 }
 
-// 82aa2f30
+// 82aa2f30, 82a675d8
 float PxcDistanceSegmentBoxSquared(const PxcVec3& start, const PxcVec3& end, const PxcOrientedBox& box, float* t, PxcVec3* closest)
 {
     float at;

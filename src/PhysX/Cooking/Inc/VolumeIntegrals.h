@@ -2,12 +2,7 @@
 #pragma once
 
 #include "NxMath.h"
-
-enum NxMeshFlag
-{
-    NX_MF_FLIPNORMALS = 1,
-    NX_MF_16_BIT_INDICES = 2,
-};
+#include "NxMeshDescs.h"
 
 struct NxSimpleTriangleMesh
 {

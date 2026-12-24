@@ -1,6 +1,7 @@
 // two shapes whose boxes overlap, with the contacts of their parts. numbers are console offsets.
 #pragma once
 
+#include "NxContactReport.h"
 #include "Materials.h"
 #include "NxShapes.h"
 #include "ShapeSim.h"
@@ -82,8 +83,6 @@ struct ContactStream
     CoreArray<u32> Words;                               // 28
 };
 
-constexpr u32 STREAM_HAS_FEATURES = 0x4;
-constexpr u32 STREAM_HAS_FORCES = 0x80;
 
 // a contact as the software functions find it.
 struct FoundContact
@@ -114,14 +113,6 @@ struct ContactPoint
     bool NoStrongFriction;                              // 82
 };
 
-// what the api tells the game about a pair.
-struct NxContactPair
-{
-    NxActor* actors[2];                                 // 00
-    const u32* stream;                                  // 08
-    NxVec3 sumNormalForce;                              // 0c
-    NxVec3 sumFrictionForce;                            // 18
-};
 
 // 829bfef0: what the game can change on a contact point.
 struct NxContactCallbackData
@@ -243,7 +234,7 @@ private:
     void UpdateParts();
     void RemakePoints();
     void ReleasePoints();
-    void RealignPoint(PxdHandle point, const ShapeSim* const shapes[2], const NxMaterial* const materials[2]);
+    void RealignPoint(PxdHandle point, const ShapeSim* const shapes[2], const NxMaterialDesc* const materials[2]);
     void AdjustTriangleMaterials(const ContactPart& part, const PxdHandle* points, u32 count);
 };
 

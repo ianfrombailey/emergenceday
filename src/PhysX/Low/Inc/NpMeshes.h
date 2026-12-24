@@ -79,7 +79,6 @@ public:
     bool load(const NxStream& stream) override;
     ConvexMesh* GetInternal() const;
 
-    u32 UseCount = 0;   // 04: shapes made from the mesh
     ConvexMesh* Core;   // 08
 };
 
@@ -114,7 +113,6 @@ public:
     // 82965c90
     u16 getTriangleMaterial(u32 triangle) const override { return Core->GetTriangleMaterial(triangle); }
 
-    u32 UseCount = 0;   // 04
     CoreTriangleMesh* Core; // 08
 };
 
@@ -138,6 +136,6 @@ public:
     // 82967228
     const void* getCells() const override { return Core->GetCells(); }
 
-    u32 UseCount = 0;   // 04
+    u32 UseCount = 0;       // 04: shapes made from the height field
     HeightField* Core;  // 08
 };

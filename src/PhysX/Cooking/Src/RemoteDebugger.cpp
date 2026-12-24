@@ -1,6 +1,13 @@
 #include "RemoteDebugger.h"
 
+#include <arpa/inet.h>
+#include <cerrno>
 #include <cstring>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace
 {
@@ -244,27 +251,54 @@ DebugSocketStream::~DebugSocketStream()
     Close();
 }
 
-// 82906368: on the console a blocking tcp connection, by address or by name.
+// 82906368: by name or by address
 bool DebugSocketStream::Connect(const char* host, u32 port)
 {
     Host.Assign(host);
     Port = port;
-    NOT_PORTED(0x82906368);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(static_cast<u16>(port));
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &found) == 0 && found)
+        address.sin_addr = reinterpret_cast<const sockaddr_in*>(found->ai_addr)->sin_addr;
+    else
+        address.sin_addr.s_addr = inet_addr(host);
+    if (found)
+        freeaddrinfo(found);
+
+    Socket = socket(AF_INET, SOCK_STREAM, 0);
+    if (Socket == -1)
+        return false;
+    if (connect(Socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == -1) {
+        close(Socket);
+        return false;
+    }
+    int nonBlocking = !Blocking;
+    ioctl(Socket, FIONBIO, &nonBlocking);
+    Connected = true;
+    return true;
 }
 
 // 82906490
 void DebugSocketStream::Close()
 {
-    if (Socket != -1)
-        NOT_PORTED(0x827d9070);
+    if (Socket != -1) {
+        close(Socket);
+        Socket = -1;
+    }
     Connected = false;
 }
 
 // 829064f0: a failed read counts as the end of the connection.
 int DebugSocketStream::Receive(void* data, int size)
 {
-    if (Socket != -1)
-        NOT_PORTED(0x827d9120);
+    const int received = static_cast<int>(recv(Socket, data, size, 0));
+    if (received >= 0)
+        return received;
     Connected = false;
     return 0;
 }
@@ -272,10 +306,14 @@ int DebugSocketStream::Receive(void* data, int size)
 // 82906548: retries while the socket is busy.
 int DebugSocketStream::Send(const void* data, int size)
 {
-    if (Socket != -1)
-        NOT_PORTED(0x827d9158);
+    int sent;
+    do
+        sent = static_cast<int>(send(Socket, data, size, 0));
+    while (sent == -1 && errno == EWOULDBLOCK);
+    if (sent != -1)
+        return sent;
     Connected = false;
-    return -1;
+    return 0;
 }
 
 // 82907210

@@ -732,3 +732,20 @@ UBOOL USeqVar_Object::SupportsProperty(UProperty* property)
     const UArrayProperty* const array = Cast<UArrayProperty>(property);
     return array && array->Inner->IsA(UObjectProperty::StaticClass());
 }
+
+// 82349058
+void USequenceOp::GetVectorVars(TArray<FVector*>& values, const TCHAR* description)
+{
+    for (INT i = 0; i < VariableLinks.Num(); i++) {
+        const FSeqVarLink& link = VariableLinks(i);
+        if (!SupportsVariableType(link, USeqVar_Vector::StaticClass(), 1) || appStricmp(*link.LinkDesc, description) != 0)
+            continue;
+        for (INT j = 0; j < link.LinkedVariables.Num(); j++)
+            if (USequenceVariable* const variable = link.LinkedVariables(j))
+                if (FVector* const value = variable->GetVectorRef())
+                    values.AddItem(value);
+    }
+}
+
+// 82345118 and 82359498
+FString USeqVar_Vector::GetValueStr() { return Printf(TEXT("X=%3.3f Y=%3.3f Z=%3.3f"), VectValue.X, VectValue.Y, VectValue.Z); }

@@ -150,6 +150,19 @@ bool Body::AdvancePosition(NxReal fraction)
     return true;
 }
 
+// 82a1fdb8
+void Body::LeaveAlong(const NxVec3& normal)
+{
+    const NxReal speed = LinearVelocity.Dot(normal);
+    NxVec3 velocity = LinearVelocity;
+    if (speed < 0.0f)
+        velocity = velocity - normal * speed;
+    if (!PoseChanged && !VelocityChanged)
+        OwnerSimulation->QueueChangedBody(this);
+    VelocityChanged = true;
+    LinearVelocity = velocity + normal;
+}
+
 // 829af778
 bool Body::AdvanceRotation(NxReal fraction)
 {

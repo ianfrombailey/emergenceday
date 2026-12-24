@@ -4,6 +4,7 @@
 
 #include <zlib.h>
 
+#include "LzoCompress.h"
 #include "UnArchive.h"
 
 // 8255d3d8: the lzo1x format. the original has a case for every length and does not check its bounds.
@@ -97,12 +98,31 @@ UBOOL appUncompressMemory(DWORD flags, void* data, INT size, const void* packed,
     return UncompressLZO(static_cast<BYTE*>(data), size, static_cast<const BYTE*>(packed), packedSize);
 }
 
-static UBOOL CompressLZO(void* packed, INT& packedSize, const void* data, INT size) { NOT_DECOMPILED(0x823333c0); }
+static INT CompressLZOBest(BYTE* packed, const BYTE* data, INT size) { return LzoCompressBest(packed, data, size); }
+
+static UBOOL CompressLZO(DWORD flags, void* packed, INT& packedSize, const void* data, INT size) // 823333c0
+{
+    TArray<BYTE> buffer;
+    buffer.Add(LzoCompressBound(size), sizeof(BYTE), 8);
+    const BYTE* const from = static_cast<const BYTE*>(data);
+    INT used;
+    if (flags & COMPRESS_BiasSpeed)
+        used = LzoCompress(&buffer(0), from, size, LZO_SearchFast);
+    else if (flags & COMPRESS_BiasMemory)
+        used = CompressLZOBest(&buffer(0), from, size);
+    else
+        used = LzoCompress(&buffer(0), from, size, LZO_SearchDefault);
+    const UBOOL fits = used <= packedSize;
+    if (fits)
+        memcpy(packed, &buffer(0), used);
+    packedSize = used;
+    return fits;
+}
 
 UBOOL appCompressMemory(DWORD flags, void* packed, INT& packedSize, const void* data, INT size)
 {
     if (!(flags & COMPRESS_ZLIB))
-        return CompressLZO(packed, packedSize, data, size);
+        return CompressLZO(flags, packed, packedSize, data, size);
     uLongf length = packedSize; // 82333258
     const UBOOL ok = compress(static_cast<Bytef*>(packed), &length, static_cast<const Bytef*>(data), size) == Z_OK;
     packedSize = static_cast<INT>(length);

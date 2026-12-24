@@ -1,3 +1,4 @@
+#include "ClothManager.h"
 #include "ShapeSim.h"
 
 #include "Body.h"
@@ -35,6 +36,8 @@ ShapeSim::ShapeSim(const ShapeCoreDesc& desc, Scene* scene, u32 broadPhaseGroup)
     }
     SetGroup(desc.group);
     Prunable.Owner = this;
+    GPrunableBoxCallback = [](ShapeSim* shape, NxBounds3& box) { shape->ComputeWorldBounds(box); };         // 829bc860
+    GPrunableSphereCallback = [](ShapeSim* shape, NxSphere& sphere) { shape->GetWorldSphere(sphere); };     // 829bc870
     UseLocalPoseInWorld();
     if (!OwnerBody)
         return;
@@ -90,8 +93,8 @@ void ShapeSim::SetLocalPose(const NxVec3& position, const NxQuat& orientation)
 // 829be9c8
 void ShapeSim::SetFlags(u32 flags)
 {
-    const bool wasDisabled = Flags & NX_SF_DISABLE_RAYCASTING;
-    const bool disabled = flags & NX_SF_DISABLE_RAYCASTING;
+    const bool wasDisabled = Flags & NX_SF_DISABLE_SCENE_QUERIES;
+    const bool disabled = flags & NX_SF_DISABLE_SCENE_QUERIES;
     if (!wasDisabled && disabled)
         OwnerScene->Pruning.Remove(Prunable);
     else if (wasDisabled && !disabled)
@@ -123,7 +126,7 @@ void ShapeSim::SetGroup(u16 group)
         NxReportError(NXE_INVALID_PARAMETER, NX_SOURCE_FILE("SDKs\\Core\\Common\\src\\Shape.cpp"), 0x10b, nullptr, "group ID must be < 32!");
     else
         Group = group;
-    GroupBit = 1u << Group;
+    Prunable.GroupBit = 1u << Group;
     RefilterPairs(nullptr, false);
 }
 
@@ -252,13 +255,13 @@ bool ShapeSim::VisualizeShape(NxDebugRenderable& renderable)
     if (!(Flags & NX_SF_VISUALIZATION))
         return false;
     VisualizeSkeleton(renderable);
-    return GNxSdkParameters[NX_VISUALIZE_COLLISION_SHAPES] != 0.0f;
+    return GNxSdkParameters[VISUALIZE_COLLISION_SHAPES] != 0.0f;
 }
 
 // 829bd980
 void ShapeSim::VisualizeSkeleton(NxDebugRenderable& renderable)
 {
-    if (Skeleton && GNxSdkParameters[NX_VISUALIZE_COLLISION_SKELETONS] != 0.0f)
+    if (Skeleton && GNxSdkParameters[VISUALIZE_COLLISION_SKELETONS] != 0.0f)
         VisualizeCCDSkeleton(*Skeleton, renderable, GetWorldPose());
 }
 
@@ -282,7 +285,10 @@ void ShapeSim::SetHitMaterial(NxRaycastHit& hit, u32 hintFlags) const
 void ShapeSim::QueryWorldBounds(NxBounds3& bounds) const
 {
     if (Prunable.Handle != NO_PRUNER_HANDLE)
-        NOT_DECOMPILED(0x829aac68);
+    {
+        bounds = const_cast<ShapePrunable&>(Prunable).RefreshBox();
+        return;
+    }
     NxBounds3 local{{NX_MAX_REAL, NX_MAX_REAL, NX_MAX_REAL}, {-NX_MAX_REAL, -NX_MAX_REAL, -NX_MAX_REAL}};
     const NxMat34 pose = ApiBase->GetGlobalPose();
     const_cast<ShapeSim*>(this)->GetLocalBounds(local);

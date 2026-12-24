@@ -80,6 +80,19 @@ add_library(Engine STATIC
     Src/UnActorFactoryMenu.cpp
     Src/UnNavigationReview.cpp
     Src/UnRigidBodyEvents.cpp
+    Src/UnPhysicsScene.cpp
+    Src/UnPhysicsLevel.cpp
+    Src/UnPhysicsGeometry.cpp
+    Src/UnPhysicsAsset.cpp
+    Src/UnRigidBody.cpp
+    Src/UnComponentPhysics.cpp
+    Src/UnSkeletalPhysics.cpp
+    Src/UnMeshPhysics.cpp
+    Src/UnForceComponents.cpp
+    Src/UnPoly.cpp
+    Src/UnVehiclePhysics.cpp
+    Src/UnPhysicsActors.cpp
+    Src/UnConstraint.cpp
     Src/UnActorFactory.cpp
     Src/UnPathSearch.cpp
     Src/UnPlayerTick.cpp
@@ -121,6 +134,7 @@ add_library(Engine STATIC
     Src/UnNetReplication.cpp
     Src/UnBits.cpp
     Src/UnConn.cpp
+    Src/UnNetRemote.cpp
     Src/UnNetServer.cpp
     Src/UnMaterial.cpp
     Src/UnMaterialTranslator.cpp
@@ -237,6 +251,8 @@ add_library(Engine STATIC
     Src/UnPhysicalMaterial.cpp
     Src/UnSequenceMover.cpp
     Src/UnFaceFXSupport.cpp
+    Src/UnPlayerNatives.cpp
+    Src/UnFaceFXUpdate.cpp
     Src/UnSkeletalMeshActor.cpp
     Src/UnActorNativesMove.cpp
     Src/UnActorIterators.cpp
@@ -291,10 +307,19 @@ add_library(Engine STATIC
     Src/UnTerrainRenderBuffers.cpp
     Src/UnTerrainNoise.cpp
     Src/UnTerrainRender.cpp
+    Src/UnTerrainLighting.cpp
+    Src/UnModelLighting.cpp
+    Src/UnStaticLighting.cpp
+    Src/UnStaticMeshLighting.cpp
     Src/UnTerrainSceneProxy.cpp
     Src/UnTerrainShaderParameters.cpp
     Src/UnSocket.cpp
     Src/UnSceneRenderTargets.cpp
+    Src/UnTiledRendering.cpp
+    Src/UnDeviceInit.cpp
+    Src/UnTextureMemory.cpp
+    Src/UnCodecWMV.cpp
+    Src/EngineXdkUnported.cpp
     Src/UnScenePrimitives.cpp
     Src/UnScene.cpp
     Src/UnSceneEmissive.cpp
@@ -316,7 +341,7 @@ add_library(Engine STATIC
     Src/ParticlesUnwritten.cpp
 )
 target_include_directories(Engine PUBLIC Inc)
-target_link_libraries(Engine PUBLIC Core)
+target_link_libraries(Engine PUBLIC Core PhysXNp)
 target_include_directories(Engine PRIVATE ../FaceFX/Inc)
 if(TARGET FaceFX)
     target_link_libraries(Engine PRIVATE FaceFX)

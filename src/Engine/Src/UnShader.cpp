@@ -437,3 +437,11 @@ void RHISetVertexShaderConstants(FCommandContextRHI* context, WORD baseIndex, co
     for (INT i = baseIndex >> 2; i <= (baseIndex + count - 1) >> 2; i++)
         context->DirtyVertexConstants |= 0x8000000000000000ull >> i;
 }
+
+// 82536858
+void UShaderCache::FinishDestroy()
+{
+    Super::FinishDestroy();
+    if (GShaderCache == this)
+        GShaderCache = nullptr;
+}

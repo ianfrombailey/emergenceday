@@ -25,6 +25,9 @@ public:
 
     void Serialize(FArchive& ar); // 824501d0
     void InitRHI() override;      // 824502a0
+    FString GetFriendlyName() const override { return TEXT("Static-mesh vertices"); } // 82456ad8
+    void Init(const TArray<FStaticMeshVertex>& vertices, INT numTexCoords); // 8244fff8
+    INT SerializeOldStreams(FArchive& ar);                                  // gives the number of vertices in one half
 };
 
 class FRawStaticIndexBuffer : public FIndexBuffer {
@@ -62,6 +65,8 @@ struct FStaticMeshTriangle {
 struct FStaticMeshTriangleBulkData : FUntypedBulkData {
     INT GetElementSize() const override { return sizeof(FStaticMeshTriangle); }            // 8244fc70
     void SerializeElement(FArchive& ar, void* data, INT element) override;                 // 8244fc78
+    // the layout of a triangle was another one before that version
+    UBOOL RequiresSingleElementSerialization(FArchive& ar) override { return ar.ArVer < 0x10f; } // 8244ff40
 };
 
 class UStaticMesh;
@@ -106,6 +111,9 @@ class UStaticMesh : public UObject {
     TArray<FkDOPCollisionTriangle> CollisionTriangles{NoInit}; // 0x80
     URB_BodySetup* BodySetup;                                 // 0x8c
     FBoxSphereBounds Bounds;                                  // 0x90
+    TArray<class NxTriangleMesh*> PhysMesh{NoInit};           // 0xac, all triangles, one for each scale
+    TArray<class NxTriangleMesh*> PhysMeshHW{NoInit};         // 0xb8, the same for the hardware scene
+    TArray<FVector> PhysMeshScale3D{NoInit};                  // 0xc4
     UBOOL UseSimpleLineCollision;                             // 0xd0
     UBOOL UseSimpleBoxCollision;                              // 0xd4
     UBOOL UseVertexColor;                                     // 0xd8
@@ -122,7 +130,8 @@ class UStaticMesh : public UObject {
     FString GetDesc() override;                // 82452058
     void ReleaseResources();                   // 82451128
     void BeginDestroy() override;              // 82451c28
-    UBOOL IsReadyForFinishDestroy() override { return ReleaseResourcesFence == 0; } // 82451c60
+    UBOOL IsReadyForFinishDestroy() override; // 82451c60
+    void ClearPhysMeshCache();                 // 82418700
     void PreEditChange(UProperty* property) override;  // 82451a30
     void PostEditChange(UProperty* property) override; // 82451a70
     void StripData() override;                 // 82451f50

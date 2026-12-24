@@ -33,6 +33,21 @@ struct FArray {
     void Remove(INT index, INT count, INT elementSize, DWORD alignment);
 };
 
+// 82493f08: mixes two hashes
+inline DWORD HashCombine(DWORD c, DWORD a)
+{
+    DWORD b = 0x9e3779b9;
+    c = (c - a) ^ a >> 13;
+    b = (b - c - a) ^ c << 8;
+    a = (a - b - c) ^ b >> 13;
+    c = (c - b - a) ^ a >> 12;
+    b = (b - c - a) ^ c << 16;
+    a = (a - b - c) ^ b >> 5;
+    c = (c - b - a) ^ a >> 3;
+    b = (b - c - a) ^ c << 10;
+    return (a - b - c) ^ b >> 15;
+}
+
 template <class T>
 struct TArray : FArray {
     TArray() = default;

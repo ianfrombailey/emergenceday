@@ -19,6 +19,8 @@ struct PxcFace
 // normal is the one of a in the world. the contacts get it as it is, or turned around when flip is set.
 bool PxcContactPolygonPolygon(const PxcFace& a, const PxcFace& b, const PxcVec3& normal, const PxcMat34& aToB, const PxcMat34& bToA, u32 featureA, u32 featureB,
                               bool flip, PxcContactBuffer& contacts);
+// the same test, stopped at the first contact.
+bool PxcPolygonsTouch(const PxcFace& a, const PxcFace& b, const PxcVec3& normal, const PxcMat34& aToB, const PxcMat34& bToA);
 
 // the rotation that takes one direction to another.
 PxcMat34 PxcRotationBetween(const PxcVec3& from, const PxcVec3& to);

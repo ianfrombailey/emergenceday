@@ -76,6 +76,10 @@ struct FCachedPhysSMData {
     FVector Scale3D;
     INT CachedDataIndex;
 };
+class FRBPhysScene;
+class NxActor;
+class NxTriangleMesh;
+
 struct FKCachedPerTriData {
     TArray<BYTE> CachedPerTriData;
 };
@@ -90,6 +94,9 @@ class ULevel : public ULevelBase {
     TMap<UTexture2D*, UBOOL> ForceStreamTextures;                                    // 0xc0
     INT iFirstNetRelevantActor;                                                      // 0xd4
     INT iFirstDynamicActor;                                                          // 0xd8, the actors before it never go away in play
+    INT SceneIndex = -1;                                                             // 0xdc, of the physics scene the level is in
+    NxTriangleMesh* LevelBSPTriMesh[2] = {};                                         // 0xe0, one for each scene
+    NxActor* LevelBSPActor[2] = {};                                                  // 0xe8
     TArray<BYTE> CachedPhysBSPData;                                                  // 0xf0
     INT CachedPhysBSPDataVersion;                                                    // 0xfc
     TMap<UStaticMesh*, FCachedPhysSMData> CachedPhysSMDataMap;                       // 0x100, a mesh has one for each scale
@@ -124,6 +131,7 @@ class ULevel : public ULevelBase {
     void PreSave() override;               // 8243f848
     void AddReferencedObjects(TArray<UObject*>& objects) override; // 8243ef90
     void PostLoad() override;              // 8243fd68
+    void FinishDestroy() override;         // 824812f8
 
     const FKCachedConvexData* GetStaticMeshPhysData(UStaticMesh* mesh, const FVector& scale3D) const; // 82481418
     AWorldInfo* GetWorldInfo() const; // 82440848
@@ -133,9 +141,10 @@ class ULevel : public ULevelBase {
     void AddListsToWorld();                        // 82376858
     void ClearComponents();                        // 8243fe50
     void IncrementalUpdateComponents(INT count);   // 8243ffd8, 0 for all of them
+    void BuildPhysBSPData();                       // 82480af0
     void InitLevelRBPhys();                        // 82480d98
     void IncrementalInitActorsRBPhys(INT count);   // 824811a0
-    void TermLevelRBPhys(void* scene);             // 82481268
+    void TermLevelRBPhys(FRBPhysScene* scene);             // 82481268
     void InitializeActors();                       // 824408d0
     void RouteBeginPlay();                         // 82440a60
 };
@@ -216,7 +225,7 @@ class UWorld : public UObject, public FNetworkNotify {
     UBOOL bShowLineChecks;              // 0x14c, draws the traces and point checks
     UBOOL bShowExtentLineChecks;        // 0x150
     UBOOL bShowPointChecks;             // 0x154
-    void* RBPhysScene;                  // 0x158, the scene of the rigid bodies
+    FRBPhysScene* RBPhysScene;                  // 0x158, the scene of the rigid bodies
     FLOAT TimeSinceGarbageCollection;   // 0x160
     UDecalManager* DecalManager;        // 0x164
     UBOOL bIsInitialized = 0;           // 0x168, the search trees and the scene are there
@@ -232,6 +241,8 @@ class UWorld : public UObject, public FNetworkNotify {
     void Serialize(FArchive& ar) override; // 82373150
     void PostLoad() override;              // 823733a0
     void FinishDestroy() override;         // 823732e8
+    UBOOL PreSaveRoot(const TCHAR* filename) override; // 823733d8
+    virtual UBOOL IsCurrentWorld() const;  // 0xc8, 82373c70
 
     static void CreateNew();                    // 82373738
     void Init();                                // 82373430

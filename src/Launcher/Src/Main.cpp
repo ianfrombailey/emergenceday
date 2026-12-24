@@ -1,14 +1,17 @@
 // the start of the program.
 #include "Decomp.h"
 #include "LaunchEngineLoop.h"
+#include "SystemSettings.h"
 #include "UnClass.h"
 #include "UnConfig.h"
 #include "UnFullScreenMovie.h"
 #include "UnMalloc.h"
 #include "UnOutputDevices.h"
+#include "UnSceneRenderTargets.h"
 #include "UnSecureHash.h"
 #include "UnSystem.h"
 #include "UnThreadPool.h"
+#include "XeDrvXdk.h"
 
 FFullScreenMovieSupport* CreateFullScreenMovie(); // 82219d28
 
@@ -20,7 +23,10 @@ int main(int argc, char** argv)
     static FQueuedThreadPoolThreads threadPool; // 82bbe75c
     GThreadPool = &threadPool;
     threadPool.Create(2);
+    InitSplashScreen();
+    SystemSettings::ReadDeviceSettings = &RHIReadSettings;
     appReadFileHashes();
+    RHIInit(Xdk::IsHighDefinition());
     GFullScreenMovie = CreateFullScreenMovie();
 
     FString commandLine;

@@ -1,25 +1,38 @@
 // the convex mesh as the simulation keeps it, and the shape made of it. numbers are console offsets.
 #pragma once
 
+#include "NxMeshDescs.h"
 #include "ConvexHullData.h"
 #include "NpMeshes.h"
 #include "SimpleShapes.h"
 
-namespace Opcode { class HybridModel; }
+namespace Opcode { class EdgeList; class HybridModel; class MeshInterface; }
 class CustomArray;
 
-struct NxConvexMeshDesc
+// 8205a0f0
+class SimConvexMesh;
+
+// 8205a0c8: the hull of a mesh with its corners, faces and edges.
+class SimConvexHull final : public ConvexHull
 {
-    u32 numVertices = 0;                                // 00
-    u32 numTriangles = 0;                               // 04
-    u32 pointStrideBytes = 0;                           // 08
-    u32 triangleStrideBytes = 0;                        // 0c
-    const void* points = nullptr;                       // 10
-    const void* triangles = nullptr;                    // 14
-    u32 flags = 0;                                      // 18
+public:
+    explicit SimConvexHull(const SimConvexMesh& mesh) : Mesh(mesh) {}
+
+    const NxVec3& GetCenter() const override;                                       // 82938d48
+    u32 GetCornerCount() const override;                                            // 82938d58
+    const NxVec3* GetCorners() const override;                                      // 82938d68
+    u32 GetPolygonCount() const override;                                           // 82938d88
+    HullPolygon GetPolygon(u32 index) const override;                               // 82938d98
+    u32 GetEdgeCount() const override;                                              // 82938db8
+    u32 SelectPolygon(const NxVec3& direction, const NxMat33* toWorld) const override;
+    u32 SelectPolygonOrEdge(const NxVec3& direction, const NxMat33* toWorld, u32* isEdge) const override;
+    void Project(VisitedSet& visited, NxReal& minimum, NxReal& maximum, const NxVec3& direction, const NxMat34& toWorld) const override;
+    void GetSphere(NxSphere& sphere) const override;                                // 82939618
+
+private:
+    const SimConvexMesh& Mesh;
 };
 
-// 8205a0f0
 class SimConvexMesh : public ConvexMesh
 {
 public:
@@ -35,6 +48,8 @@ public:
     const void* GetBase(u32 submesh, NxInternalArray array) const override;
     u32 GetStride(u32 submesh, NxInternalArray array) const override;
     bool Load(const NxStream& stream) override;
+    // of the triangles, made at the first request.
+    const Opcode::EdgeList* GetEdges();
     NxInertiaTensor GetMassInformation() const override { return Mass.Mass < 0.0f ? NxInertiaTensor() : Mass; }
 
     const Opcode::HybridModel* Model = nullptr;         // 08
@@ -45,15 +60,19 @@ public:
     ConvexHullData* Hull = nullptr;                     // 78
     NxInertiaTensor Mass{-1.0f, {}, {}};                // 80
     NxConvexMesh* ApiMesh = nullptr;                    // b4
+    SimConvexHull PolygonHull{*this};                   // b8
 
 private:
     void Release();
     void LoadModel(CustomArray& in);
+    friend class SimConvexHull;
 
     // what Load made, the pointers above lead to it.
     LoadedConvexHull* LoadedHull = nullptr;             // 78
     ConvexSupportMap* SupportMap = nullptr;             // 7c
     Opcode::HybridModel* LoadedModel = nullptr;         // 08
+    Opcode::EdgeList* Edges = nullptr;                  // 2c
+    Opcode::MeshInterface* ModelMesh = nullptr;         // 30: the model reads its triangles through this
 };
 
 // 820771e8

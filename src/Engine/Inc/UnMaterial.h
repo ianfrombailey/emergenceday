@@ -328,6 +328,11 @@ public:
     void Serialize(FArchive& ar) override; // 825032a8
     void GetNumberValue(const FMaterialRenderContext& context, FLinearColor& value) const override; // 82503300
     UBOOL IsConstant() const override { return A.Reference->IsConstant() && B.Reference->IsConstant(); } // 82503558
+    UBOOL IsIdentical(const FMaterialUniformExpression* other) const override // 825035c0
+    {
+        const auto* const o = static_cast<const FMaterialUniformExpressionFoldedMath*>(other);
+        return A.Reference == o->A.Reference && B.Reference == o->B.Reference && Op == o->Op;
+    }
 };
 
 class FMaterialUniformExpressionClamp : public FMaterialUniformExpression {

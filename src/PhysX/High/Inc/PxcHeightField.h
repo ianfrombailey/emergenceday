@@ -12,9 +12,27 @@ enum PxcHeightFieldFlags : u32
 // reports through the sdk's error stream (829aa1f0). type 1 is an invalid parameter, 3 an internal error, 4 unimplemented.
 extern void (*PxcErrorHook)(int type, const char* format, const char* function, const char* message);
 
+struct PxcHeightFieldDesc
+{
+    u32 Rows = 0;                      // 8
+    u32 Columns = 0;                   // c
+    u32 SampleStride = 0;              // 10
+    const void* Samples = nullptr;     // 14
+    float RowScale = 1.0f;             // 18
+    float ColumnScale = 1.0f;          // 1c
+    float HeightScale = 1.0f;          // 20
+    float Thickness = 0.0f;            // 24
+    u32 Flags = 0;                     // 28
+    u32 HoleMaterial = 0;              // 2c
+    float ConvexEdgeThreshold = 0.0f;  // 30
+};
+
 class PxcHeightField
 {
 public:
+    PxcHeightField() = default;
+    explicit PxcHeightField(const PxcHeightFieldDesc& desc);
+
     void SetRows(u32 rows);
     void SetColumns(u32 columns);
     void SetSampleStride(u32 stride);

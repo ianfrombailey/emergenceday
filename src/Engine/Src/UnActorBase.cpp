@@ -3,6 +3,8 @@
 #include "UnMatrix.h"
 #include "UnModel.h"
 #include "UnNavigation.h"
+#include "UnParticleRender.h"
+#include "UnScene.h"
 #include "UnScript.h"
 
 UBOOL ModelFastLineCheck(UModel* model, INT node, const FVector& end, const FVector& start, BYTE bOutside); // 8256ecb8
@@ -273,4 +275,57 @@ UBOOL AActor::ClampRotation(FRotator& out_Rot, FRotator rBase, FRotator rUpperLi
         return 1;
     eventOverRotated(wanted, out_Rot);
     return 0;
+}
+
+// 8231fef0
+void AActor::FinishDestroy()
+{
+    ClearComponents();
+    Super::FinishDestroy();
+}
+
+// 823190b0
+void AActor::NetDirty(UProperty* property)
+{
+    if (property && property->PropertyFlags & CPF_Net)
+        bNetDirty = 1;
+}
+
+// 82320148: no script runs before play starts, but for the default objects
+void AActor::ProcessEvent(UFunction* function, void* parms, void* result)
+{
+    if (!HasBegunPlay() && !HasAnyFlags(RF_ClassDefaultObject))
+        return;
+    if (!GIsGarbageCollecting)
+        Super::ProcessEvent(function, parms, result);
+}
+
+// 823701f8: broken code in a state stops the state, anywhere else it is only written to the log
+void AActor::ProcessUndefinedNative(FFrame& Stack, void* result)
+{
+    if (Stack.Node && Stack.Node->IsA(UState::StaticClass()))
+        bBadStateCode = 1;
+    else
+        Stack.Logf(NAME_Critical, TEXT("Unknown code token %02X"), Stack.Code[-1]);
+}
+
+// 82323698: the editor has switches of its own, and layers
+UBOOL AActor::IsShown(const FSceneView* view) const
+{
+    if (!(view->Family->ShowFlags & SHOW_Editor))
+        return !bHidden;
+    return !bHiddenEd && !bHiddenEdGroup && (!Layer || Layer->bVisible);
+}
+// 82323720
+UBOOL ANavigationPoint::IsShown(const FSceneView* view) const
+{
+    const QWORD flags = view->Family->ShowFlags;
+    return (!(flags & SHOW_Editor) || flags & SHOW_NavigationNodes) && Super::IsShown(view);
+}
+
+// 8254bdf0
+void UEdLayer::PostEditChange(UProperty* property)
+{
+    GCallbackEvent->Send(4);
+    Super::PostEditChange(property);
 }

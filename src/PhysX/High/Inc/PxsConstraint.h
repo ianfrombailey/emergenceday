@@ -74,6 +74,17 @@ public:
     float GetBounceVelocity() const { return BounceVelocity; }  // 82a78570
     void SetBounceVelocity(float velocity) { BounceVelocity = velocity; }  // 82a78578
     float GetForce() const;
+    s32 GetType() const { return Type; }
+    float GetError() const { return Error; }
+    void SetError(float error) { Error = error; }
+    float GetMinForce() const { return MinForce; }
+    void SetMinForce(float force) { MinForce = force; }
+    float GetMaxForce() const { return MaxForce; }
+    void SetMaxForce(float force) { MaxForce = force; }
+    float GetSpring() const { return Spring; }
+    void SetSpring(float spring) { Spring = spring; }
+    float GetDamping() const { return Damping; }
+    void SetDamping(float damping) { Damping = damping; }
 
 private:
     s32 Type = 0;                 // 18, 1 linear, 2 angular
@@ -129,6 +140,12 @@ public:
     const PxcVec3& GetVelocity() const { return Velocity; }             // 82a79418
     void SetVelocity(const PxcVec3& velocity) { Velocity = velocity; }  // 82a79420
     const PxcVec3& GetForce() const { return Force.Force; }             // 82a79440
+    float GetMinForce() const { return MinForce; }
+    void SetMinForce(float force) { MinForce = force; }
+    float GetMaxForce() const { return MaxForce; }
+    void SetMaxForce(float force) { MaxForce = force; }
+    float GetStaticFriction() const { return StaticFriction; }
+    void SetStaticFriction(float friction) { StaticFriction = friction; }
     float GetStaticFriction2() const { return StaticFriction2; }              // 82a79448
     void SetStaticFriction2(float friction) { StaticFriction2 = friction; }   // 82a79450
     float GetDynamicFriction() const { return DynamicFriction; }              // 82a79458

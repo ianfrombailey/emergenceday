@@ -194,3 +194,5 @@ LevelStreamingKismet,"UBOOL ShouldBeVisible(const FVector& viewLocation) overrid
 LevelStreamingDistance,"UBOOL ShouldBeLoaded(const FVector& viewLocation) override; // 0xc8, 82379610"
 Sequence,"void CleanUp() override; // 0xfc, 82358320"
 SequenceObject,"virtual void CleanUp() {} // 0xfc, 82482408"
+SequenceVariable,"virtual FVector* GetVectorRef() { return nullptr; } // 0x10c, 82790788"
+SeqVar_Vector,"FVector* GetVectorRef() override { return &VectValue; } // 0x10c, 82345110"

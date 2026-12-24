@@ -6,6 +6,7 @@
 #include "UnNetwork.h"
 #include "UnParticle.h"
 #include "UnTickable.h"
+#include "UnPhysicsScene.h"
 
 constexpr INT TICK_PlayersOnly = 1;
 constexpr INT TICK_All = 2;
@@ -20,11 +21,6 @@ constexpr FLOAT MAX_FRAME_TIME = 0.4f;
 
 // the second stack of short lived memory, 82becba4. the start of the engine sets its block size
 FMemStack GEngineMem;
-
-void StartWorldRBPhysFrame(UWorld* world, FLOAT deltaSeconds);               // 82481800
-void WaitRBPhysScene(void* scene);                                           // 82482f10
-void DrawRBPhysDebugLines(void* scene, ULineBatchComponent* lineBatcher);    // 8247ff80
-void WaitRBPhysCommands(void* scene);                                        // 82483040
 
 // what waits for a later group of the frame, 82c0c98c
 struct FDeferredTicks {
@@ -366,7 +362,7 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
 
     world->TickGroup = TG_PostAsyncWork;
     if (world->RBPhysScene)
-        WaitRBPhysCommands(world->RBPhysScene);
+        DispatchRBCollisions(world->RBPhysScene);
     world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.PostActors);
     TickDeferredComponents(GDeferredTicks.PostComponents, deltaSeconds);
 

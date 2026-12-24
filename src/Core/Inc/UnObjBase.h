@@ -12,6 +12,7 @@ class UPackage;
 struct FGuid;
 class UProperty;
 class UState;
+struct FEditPropertyChain;
 struct FObjectInstancingGraph;
 struct FStateFrame;
 
@@ -154,6 +155,9 @@ class UObject {
     UBOOL IsNotSuperClass(const UClass* super) const;
     virtual ~UObject();                                      // 0x08
     static void operator delete(void* memory) { appFree(memory); }
+    // of the object a package is saved for. 1 when PostSaveRoot has something to undo
+    virtual UBOOL PreSaveRoot(const TCHAR* filename) { return 0; }    // 0x0c
+    virtual void PostSaveRoot(UBOOL needsCleanup) {}                  // 0x10
     virtual void PreSave() {}                                // 0x14
     virtual void Modify(UBOOL alwaysMarkDirty = 0);          // 0x18
     virtual void PostLoad();                                 // 0x1c
@@ -165,6 +169,8 @@ class UObject {
     virtual void ShutdownAfterError() {}                     // 0x34, lets go of the hardware
     // before and after a change of its properties in the editor, or by a loader
     virtual void PreEditChange(UProperty* property);         // 0x3c, 822a80b0
+    virtual void PreEditChangeChain(FEditPropertyChain& chain);  // 0x38, 822a84b8, the whole way to the property
+    virtual void PostEditChangeChain(FEditPropertyChain& chain); // 0x40, 822a84d0
     virtual void PostEditChange(UProperty* property);        // 0x44, 822a82b0
     virtual void PostRename() {}                             // 0x48
     virtual void PostDuplicate() {}                          // 0x4c
@@ -280,6 +286,12 @@ class UObject {
     // one line about the object, for lists in the editor
     virtual void StripData() {}                              // 0x78, lets go of what the console does not need
     virtual FString GetDesc();                               // 0x7c, 8236a258
+    virtual UBOOL IsSelected() const { return (ObjectFlags & RF_EdSelected) != 0; } // 0x80, 822a7cd8
+    // an archetype with the values of the object. its own archetype is the alternate one, or that of the object
+    virtual UObject* CreateArchetype(const TCHAR* name, UObject* outer, UObject* alternateArchetype = nullptr,
+        FObjectInstancingGraph* graph = nullptr); // 0x84, 822b68d0
+    virtual void UpdateArchetype();                          // 0x88, 822b69d0, gives its values to its archetype
+    virtual void Slot8C() {}                                 // 0x8c, navigation points let go of their paths
     virtual INT GetResourceSize() { return 0; }              // 0x90, in bytes
     virtual UBOOL IsLocalizedResource() { return (ObjectFlags & 0x80000) != 0; } // 0x94, 82170b30, there is one for each language
     void CollectComponents(TArray<UComponent*>& components, UBOOL directOnly = 0); // 822a98f0

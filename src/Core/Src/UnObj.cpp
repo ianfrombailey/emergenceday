@@ -1,7 +1,9 @@
 // the table of objects: making, finding, naming and destroying them.
 #include "UnConfig.h"
+#include "UnEditPropertyChain.h"
 #include "UnLinker.h"
 #include "UnMisc.h"
+#include "UnObjectCollector.h"
 
 TArray<UObject*> UObject::GObjObjects;
 TArray<INT> UObject::GObjAvailable;
@@ -824,4 +826,67 @@ void UObject::PostEditChange(UProperty* property)
     GCallbackEvent->Send(0x20, static_cast<UObject*>(this));
     if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && GReloadObjectArc && property)
         ReloadDependentObjects();
+}
+
+// 822a84b8
+void UObject::PreEditChangeChain(FEditPropertyChain& chain) { PreEditChange(chain.ActivePropertyNode->Property); }
+// 822a84d0
+void UObject::PostEditChangeChain(FEditPropertyChain& chain) { PostEditChange(chain.ActivePropertyNode->Property); }
+
+// 822b68d0
+UObject* UObject::CreateArchetype(const TCHAR* name, UObject* outer, UObject* alternateArchetype, FObjectInstancingGraph* graph)
+{
+    QWORD flags = RF_Public | RF_ArchetypeObject;
+    // one that is not part of an other archetype stays without references
+    if (outer->IsA(UPackage::StaticClass()))
+        flags |= RF_Standalone;
+    UObject* const archetype = StaticConstructObject(Class, outer, FName(name), flags, this, GError, INVALID_OBJECT, graph);
+    UObject* const parent = alternateArchetype ? alternateArchetype : ObjectArchetype;
+    if (parent != archetype)
+        archetype->SetArchetype(parent);
+    return archetype;
+}
+
+// 822b69d0: the archetype is made again in its place, with the object as the template
+void UObject::UpdateArchetype()
+{
+    const DWORD oldFlags = GUglyHackFlags;
+    GUglyHackFlags |= 4;
+    FObjectInstancingGraph graph;
+    graph.SetDestinationRoot(ObjectArchetype, this);
+    TArray<UObject*> references;
+    FArchiveObjectReferenceCollector collector(references);
+    Serialize(collector);
+
+    UObject* const archetype = CreateArchetype(*ObjectArchetype->GetName(), ObjectArchetype->Outer, ObjectArchetype->ObjectArchetype, &graph);
+    archetype->Class->InstanceComponentTemplates(reinterpret_cast<BYTE*>(archetype), reinterpret_cast<BYTE*>(this), archetype, &graph);
+    TArray<UObject*> instances;
+    graph.RetrieveObjectInstances(archetype, instances);
+    for (INT i = 0; i < instances.Num(); i++) {
+        UObject* const instance = instances(i);
+        UObject* source = nullptr;
+        for (INT k = 0; k < graph.SourceToDestinationMap.Num() && !source; k++)
+            if (graph.SourceToDestinationMap.Pairs(k).Value == instance)
+                source = graph.SourceToDestinationMap.Pairs(k).Key;
+        instance->Class->InstanceComponentTemplates(reinterpret_cast<BYTE*>(instance), reinterpret_cast<BYTE*>(source), instance, &graph);
+    }
+    GUglyHackFlags = oldFlags;
+}
+
+static UBOOL IsInside(const UObject* object, const UObject* outer)
+{
+    for (const UObject* o = object->Outer; o; o = o->Outer)
+        if (o == outer)
+            return 1;
+    return 0;
+}
+
+// 82411b18
+void FObjectInstancingGraph::RetrieveObjectInstances(UObject* searchOuter, TArray<UObject*>& instances) const
+{
+    if (!DestinationRoot || !searchOuter || (searchOuter != DestinationRoot && !IsInside(searchOuter, DestinationRoot)))
+        return;
+    for (INT i = 0; i < SourceToDestinationMap.Num(); i++)
+        if (IsInside(SourceToDestinationMap.Pairs(i).Value, searchOuter))
+            instances.AddUniqueItem(SourceToDestinationMap.Pairs(i).Value);
 }

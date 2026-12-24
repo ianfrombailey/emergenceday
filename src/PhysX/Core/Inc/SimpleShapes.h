@@ -57,10 +57,12 @@ public:
     u32 GetCornerCount() const override { return 8; }                               // 828f8788
     const NxVec3* GetCorners() const override { return Corners; }                   // 829ea170
     u32 GetPolygonCount() const override { return 6; }                              // 82aa0168
-    const HullPolygon& GetPolygon(u32 index) const override { return Polygons[index]; }     // 829ea178
+    HullPolygon GetPolygon(u32 index) const override { return Polygons[index]; }     // 829ea178
     u32 GetEdgeCount() const override { return 12; }                                // 82aa0190
     u32 SelectPolygon(const NxVec3& direction, const NxMat33* toWorld) const override;
     u32 SelectPolygonOrEdge(const NxVec3& direction, const NxMat33* toWorld, u32* isEdge) const override;
+    void Project(VisitedSet& visited, NxReal& minimum, NxReal& maximum, const NxVec3& direction, const NxMat34& toWorld) const override;
+    void GetSphere(NxSphere& sphere) const override;
 
     NxVec3 Extents;                                     // 150
     NxVec3 Corners[8];                                  // 15c

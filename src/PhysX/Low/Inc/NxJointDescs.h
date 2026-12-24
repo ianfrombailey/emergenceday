@@ -26,6 +26,12 @@ enum NxJointType
     NX_JOINT_D6,
 };
 
+enum NxJointFlag
+{
+    NX_JF_COLLISION_ENABLED = 1,
+    NX_JF_VISUALIZATION = 2,
+};
+
 enum NxJointProjectionMode
 {
     NX_JPM_NONE,
@@ -59,6 +65,18 @@ enum NxSphericalJointFlag
     NX_SJF_TWIST_SPRING_ENABLED = 4,
     NX_SJF_SWING_SPRING_ENABLED = 8,
     NX_SJF_JOINT_SPRING_ENABLED = 16,
+};
+
+enum NxD6JointFlag
+{
+    NX_D6JOINT_SLERP_DRIVE = 1,
+    NX_D6JOINT_GEAR_ENABLED = 2,
+};
+
+enum NxD6JointDriveType : u32
+{
+    NX_D6JOINT_DRIVE_POSITION = 1,
+    NX_D6JOINT_DRIVE_VELOCITY = 2,
 };
 
 enum NxD6JointMotion
@@ -124,6 +142,10 @@ public:
     virtual void setToDefault() = 0;
     virtual bool isValid() const = 0;
 
+    // both turn a frame of the world into the ones of the actors.
+    void setGlobalAnchor(const NxVec3& anchor);         // 82956108
+    void setGlobalAxis(const NxVec3& axis);             // 829561f0
+
     NxJointType type;                                   // 04
     NxActor* actor[2] = {};                             // 08
     NxVec3 localNormal[2] = {{1, 0, 0}, {1, 0, 0}};     // 10
@@ -133,10 +155,11 @@ public:
     NxReal maxTorque = NX_MAX_REAL;                     // 5c
     void* userData = nullptr;                           // 60
     const char* name = nullptr;                         // 64
-    u32 jointFlags = 0;                                 // 68
+    u32 jointFlags = NX_JF_VISUALIZATION;                    // 68
 
 protected:
     explicit NxJointDesc(NxJointType inType) : type(inType) {}
+    bool isBaseValid() const;                           // 82413618
 };
 
 class NxPrismaticJointDesc : public NxJointDesc
@@ -172,27 +195,29 @@ protected:
 class NxDistanceJointDesc : public NxJointDesc
 {
 public:
+    NxDistanceJointDesc() : NxJointDesc(NX_JOINT_DISTANCE) {}
+    void setToDefault() override { *this = NxDistanceJointDesc(); }  // 82413598
+    bool isValid() const override;                      // 8295b828
+
     NxReal maxDistance = 0.0f;                          // 6c
     NxReal minDistance = 0.0f;                          // 70
     NxSpringDesc spring;                                // 74
     u32 flags = 0;                                      // 80
-
-protected:
-    NxDistanceJointDesc() : NxJointDesc(NX_JOINT_DISTANCE) {}
 };
 
 class NxPulleyJointDesc : public NxJointDesc
 {
 public:
+    NxPulleyJointDesc() : NxJointDesc(NX_JOINT_PULLEY) {}
+    void setToDefault() override { *this = NxPulleyJointDesc(); }    // 8245dcc8
+    bool isValid() const override;                      // 8245dd78
+
     NxVec3 pulley[2];                                   // 6c
     NxReal distance = 0.0f;                             // 84
     NxReal stiffness = 1.0f;                            // 88
     NxReal ratio = 1.0f;                                // 8c
     u32 flags = 0;                                      // 90
     NxMotorDesc motor;                                  // 94
-
-protected:
-    NxPulleyJointDesc() : NxJointDesc(NX_JOINT_PULLEY) {}
 };
 
 class NxRevoluteJointDesc : public NxJointDesc
@@ -230,6 +255,10 @@ protected:
 class NxD6JointDesc : public NxJointDesc
 {
 public:
+    NxD6JointDesc() : NxJointDesc(NX_JOINT_D6) {}
+    void setToDefault() override { *this = NxD6JointDesc(); }    // 82413788
+    bool isValid() const override;                      // 82413878
+
     NxD6JointMotion xMotion = NX_D6JOINT_MOTION_FREE;   // 6c
     NxD6JointMotion yMotion = NX_D6JOINT_MOTION_FREE;   // 70
     NxD6JointMotion zMotion = NX_D6JOINT_MOTION_FREE;   // 74
@@ -255,7 +284,4 @@ public:
     NxReal projectionAngle = 0.0872f;                   // 170
     NxReal gearRatio = 1.0f;                            // 174
     u32 flags = 0;                                      // 178
-
-protected:
-    NxD6JointDesc() : NxJointDesc(NX_JOINT_D6) {}
 };

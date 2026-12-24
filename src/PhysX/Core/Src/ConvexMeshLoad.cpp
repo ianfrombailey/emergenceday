@@ -4,6 +4,7 @@
 #include "IceCore.h"
 #include "NxStream.h"
 #include "OpcodeModel.h"
+#include "OpcodeTopology.h"
 
 #include <algorithm>
 #include <cmath>
@@ -228,9 +229,13 @@ SimConvexMesh::~SimConvexMesh() { Release(); }
 void SimConvexMesh::Release()
 {
     delete LoadedModel;
+    delete ModelMesh;
+    delete Edges;
     delete LoadedHull;
     delete SupportMap;
     LoadedModel = nullptr;
+    ModelMesh = nullptr;
+    Edges = nullptr;
     LoadedHull = nullptr;
     SupportMap = nullptr;
 }
@@ -239,7 +244,9 @@ void SimConvexMesh::Release()
 void SimConvexMesh::LoadModel(CustomArray& in)
 {
     delete LoadedModel;
-    Opcode::MeshInterface mesh;
+    delete ModelMesh;
+    ModelMesh = new Opcode::MeshInterface;
+    Opcode::MeshInterface& mesh = *ModelMesh;
     mesh.NbTriangles = Hull->TriangleCount;
     mesh.NbVertices = Hull->VertexCount;
     mesh.SetPointers(reinterpret_cast<const Opcode::IndexedTriangle*>(Hull->Triangles), Hull->Vertices);

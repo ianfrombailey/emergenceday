@@ -127,6 +127,7 @@ class TFilterVertexShader final : public FShader {
     DECLARE_SHADER_TYPE(TFilterVertexShader)
     explicit TFilterVertexShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override; // 825b8f40
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment);
     void SetParameters(FCommandContextRHI* context, const FVector2D* offsets);
 
     FShaderParameter SampleOffsets; // 0x50
@@ -137,6 +138,7 @@ class TFilterPixelShader final : public FShader {
     DECLARE_SHADER_TYPE(TFilterPixelShader)
     explicit TFilterPixelShader(const FCompiledShaderInitializer& initializer);
     void Serialize(FArchive& ar) override; // 825b7398
+    static void ModifyCompilationEnvironment(FShaderCompilerEnvironment& environment);
     void SetParameters(FCommandContextRHI* context, const FRHISamplerState* state, const FRHITexture* texture, const FLinearColor* weights);
 
     FShaderParameter FilterTexture; // 0x50

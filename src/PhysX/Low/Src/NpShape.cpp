@@ -4,8 +4,6 @@
 
 namespace
 {
-constexpr NxParameter NX_VISUALIZE_COLLISION_AXES = static_cast<NxParameter>(0x28);
-constexpr NxParameter NX_VISUALIZE_COLLISION_SPHERES = static_cast<NxParameter>(0x2d);
 }
 
 // 829a3430

@@ -50,3 +50,20 @@ u32 NxRayAABBIntersect2(const NxVec3& min, const NxVec3& max, const NxVec3& orig
                         NxReal& t);
 bool NxRayTriIntersect(const NxVec3& orig, const NxVec3& dir, const NxVec3& v0, const NxVec3& v1, const NxVec3& v2,
                        NxReal& t, NxReal& u, NxReal& v, bool cull);
+
+// the smallest sphere around two.
+NxSphere NxMergeSpheres(const NxSphere& a, const NxSphere& b);
+// the bounds of a list of points. nothing is written for an empty list.
+void NxComputeBounds(NxVec3& min, NxVec3& max, u32 count, const NxVec3* points);
+// the rotation that takes one unit vector to another.
+void NxFindRotationMatrix(const NxVec3& from, const NxVec3& to, NxMat33& rotation);
+u32 NxCrc32(const void* buffer, u32 size);
+// the triangle against a box along the axes.
+bool NxTriBoxIntersect(const NxVec3& v0, const NxVec3& v1, const NxVec3& v2, const NxVec3& center, const NxVec3& extents);
+// the axis with the widest gap between two boxes, from 1: three of box 0, three of box 1, nine of edge pairs. 0 when they overlap.
+u32 NxSeparatingAxis(const NxVec3& extents0, const NxVec3& center0, const NxMat33& rotation0, const NxVec3& extents1,
+                     const NxVec3& center1, const NxMat33& rotation1, bool fullTest);
+// the line through both points. the distance is left alone for a line along the plane.
+void NxSegmentPlaneIntersect(const NxVec3& v1, const NxVec3& v2, const NxPlane& plane, NxReal& distance, NxVec3& point);
+// two spheres that move by a velocity in one unit of time.
+bool NxSweptSpheresIntersect(const NxSphere& sphere0, const NxVec3& velocity0, const NxSphere& sphere1, const NxVec3& velocity1);

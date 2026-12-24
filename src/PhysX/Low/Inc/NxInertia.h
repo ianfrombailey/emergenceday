@@ -50,3 +50,10 @@ NxReal NxComputeCylinderMass(NxReal radius, NxReal length, NxReal density);
 NxReal NxComputeCylinderDensity(NxReal radius, NxReal length, NxReal mass);
 NxReal NxComputeConeMass(NxReal radius, NxReal length, NxReal density);
 NxReal NxComputeConeDensity(NxReal radius, NxReal length, NxReal mass);
+// whole sizes for a box, half sizes for an ellipsoid. a flat side counts as one unit.
+NxReal NxComputeBoxMass(const NxVec3& size, NxReal density);
+NxReal NxComputeBoxDensity(const NxVec3& size, NxReal mass);
+NxReal NxComputeEllipsoidMass(const NxVec3& size, NxReal density);
+NxReal NxComputeEllipsoidDensity(const NxVec3& size, NxReal mass);
+void NxComputeBoxInertiaTensor(NxVec3& inertia, NxReal mass, NxReal x, NxReal y, NxReal z);
+void NxComputeSphereInertiaTensor(NxVec3& inertia, NxReal mass, NxReal radius, bool hollow);

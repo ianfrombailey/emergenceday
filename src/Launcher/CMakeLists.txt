@@ -3,6 +3,8 @@ add_executable(emergenceday
     Src/FullScreenMovieBink.cpp
     Src/LaunchEngineLoop.cpp
     Src/Main.cpp
+    Src/SplashScreen.cpp
+    Src/SystemMemory.cpp
 )
 target_include_directories(emergenceday PRIVATE Inc)
 # whole archives, so the game's static objects are kept even though nothing references them

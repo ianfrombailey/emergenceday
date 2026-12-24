@@ -26,12 +26,6 @@ struct Plane
     float At(const PxcVec3& point) const { return PxcDot(Normal, point) + Distance; }
 };
 
-struct Bounds
-{
-    PxcVec3 Min;
-    PxcVec3 Max;
-};
-
 PxcVec3 NormalizeOrZero(const PxcVec3& v)
 {
     const float lengthSq = PxcDot(v, v);
@@ -61,7 +55,7 @@ struct FaceSearch
     std::vector<u32> Facing;  // the faces that look at the other solid
 };
 
-// 82a90cb0. toOther is the direction to the other solid, in the space of this one.
+// 82a90cb0, 82a096c8. toOther is the direction to the other solid, in the space of this one.
 bool TestFaces(const PxcPolyhedron& solid, const PxcPolyhedron& other, const PxcMat34& world, const PxcMat34& otherToSolid, const PxcVec3& toOther, const PxcContactParams& params, FaceSearch& search)
 {
     for (u32 i = 0; i < solid.GetPolygonCount(); ++i)
@@ -87,8 +81,30 @@ bool TestFaces(const PxcPolyhedron& solid, const PxcPolyhedron& other, const Pxc
     return true;
 }
 
-// 82a90aa0: a segment against bounds in the space toBounds leads to.
-bool SegmentTouchesBounds(const PxcVec3& start, const PxcVec3& end, const Bounds& bounds, const PxcMat34& toBounds)
+// 82a09558: for a solid without a face that looks at the other one.
+bool TestAllFaces(const PxcPolyhedron& solid, const PxcPolyhedron& other, const PxcMat34& world, const PxcMat34& otherWorld, const PxcContactParams& params, FaceSearch& search)
+{
+    for (u32 i = 0; i < solid.GetPolygonCount(); ++i)
+    {
+        const PxcVec3 axis = world.Rotate(solid.GetPolygon(i).Normal);
+        float min, max, otherMin, otherMax, depth;
+        solid.Project(axis, world, params, min, max);
+        other.Project(axis, otherWorld, params, otherMin, otherMax);
+        if (!Overlap(min, max, otherMin, otherMax, depth))
+            return false;
+        search.Facing.push_back(i);
+        if (depth < search.Depth)
+        {
+            search.Axis = axis;
+            search.Depth = depth;
+            search.Best = s32(i);
+        }
+    }
+    return true;
+}
+
+// 82a90aa0, 82a09940: a segment against bounds in the space toBounds leads to.
+bool SegmentTouchesBounds(const PxcVec3& start, const PxcVec3& end, const PxcSolidBounds& bounds, const PxcMat34& toBounds)
 {
     // everything at twice the size
     const PxcVec3 size = PxcSub(bounds.Max, bounds.Min);
@@ -101,8 +117,8 @@ bool SegmentTouchesBounds(const PxcVec3& start, const PxcVec3& end, const Bounds
            std::fabs(c.y * d.x - d.y * c.x) <= size.y * reach.x + reach.y * size.x;
 }
 
-// 82a90f30: the edges that are not beyond the best face of the other solid and touch its bounds.
-void CollectEdges(std::vector<PxcVec3>& directions, const FaceSearch& search, const PxcPolyhedron& solid, const PxcMat34& world, const Plane& otherFace, const PxcMat34& toOther, const Bounds& otherBounds)
+// 82a90f30, 82a09b50: the edges that are not beyond the best face of the other solid and touch its bounds.
+void CollectEdges(std::vector<PxcVec3>& directions, const FaceSearch& search, const PxcPolyhedron& solid, const PxcMat34& world, const Plane& otherFace, const PxcMat34& toOther, const PxcSolidBounds& otherBounds)
 {
     std::vector<bool> seen(solid.GetEdgeCount());
     const PxcVec3* const vertices = solid.GetVertices();
@@ -127,17 +143,19 @@ void CollectEdges(std::vector<PxcVec3>& directions, const FaceSearch& search, co
 }
 }
 
-// 82a91210
+// 82a91210, 82a09e38
 bool PxcFindOverlapAxis(const PxcPolyhedron& a, const PxcPolyhedron& b, const PxcMat34& worldA, const PxcMat34& worldB, const PxcMat34& aToB, const PxcMat34& bToA,
-                        const PxcVec3& centerDelta, const PxcContactParams& params, PxcOverlapAxis& result)
+                        const PxcVec3& centerDelta, const PxcContactParams& params, PxcOverlapAxis& result, const PxcSolidBounds* worldBounds)
 {
     FaceSearch facesA, facesB;
-    const bool touchingA = TestFaces(a, b, worldA, bToA, worldA.RotateInverse(centerDelta), params, facesA);
+    const bool touchingA = TestFaces(a, b, worldA, bToA, worldA.RotateInverse(centerDelta), params, facesA)
+        && (facesA.Best != -1 || TestAllFaces(a, b, worldA, worldB, params, facesA));
     result.PolygonA = facesA.Best;
     result.Axis = facesA.Axis;
     if (!touchingA)
         return false;
-    const bool touchingB = TestFaces(b, a, worldB, aToB, worldB.RotateInverse(PxcScale(centerDelta, -1.0f)), params, facesB);
+    const bool touchingB = TestFaces(b, a, worldB, aToB, worldB.RotateInverse(PxcScale(centerDelta, -1.0f)), params, facesB)
+        && (facesB.Best != -1 || TestAllFaces(b, a, worldB, worldA, params, facesB));
     result.PolygonB = facesB.Best;
     if (!touchingB)
     {
@@ -153,15 +171,17 @@ bool PxcFindOverlapAxis(const PxcPolyhedron& a, const PxcPolyhedron& b, const Px
         result.From = PxcOverlapAxis::PolygonOfB;
     }
 
-    Bounds boundsA, boundsB;
+    PxcSolidBounds boundsA, boundsB;
     a.GetBounds(boundsA.Min, boundsA.Max);
     b.GetBounds(boundsB.Min, boundsB.Max);
     std::vector<PxcVec3>& edgesA = params.Cache->EdgesA;
     std::vector<PxcVec3>& edgesB = params.Cache->EdgesB;
     edgesA.clear();
     edgesB.clear();
-    CollectEdges(edgesA, facesA, a, worldA, MovePlane(b.GetPolygon(u32(facesB.Best)), bToA), aToB, boundsB);
-    CollectEdges(edgesB, facesB, b, worldB, MovePlane(a.GetPolygon(u32(facesA.Best)), aToB), bToA, boundsA);
+    CollectEdges(edgesA, facesA, a, worldA, MovePlane(b.GetPolygon(u32(facesB.Best)), bToA), worldBounds ? worldA : aToB,
+                 worldBounds ? worldBounds[1] : boundsB);
+    CollectEdges(edgesB, facesB, b, worldB, MovePlane(a.GetPolygon(u32(facesA.Best)), aToB), worldBounds ? worldB : bToA,
+                 worldBounds ? worldBounds[0] : boundsA);
     for (const PxcVec3& edgeA : edgesA)
     {
         for (const PxcVec3& edgeB : edgesB)

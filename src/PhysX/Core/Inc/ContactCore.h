@@ -3,13 +3,47 @@
 
 #include "IceCore.h"
 #include "ContactPair.h"
+#include "PruningEngine.h"
+#include "PxcContactCache.h"
 #include "TriggerPairs.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace Opcode { class HybridRayCollider; }
+
+// the vertices of a mesh that a contact function has seen.
+class VisitedSet
+{
+public:
+    // 829386e8
+    void Begin(u32 count)
+    {
+        if (count > Stamps.size())
+            Stamps.resize(count, Stamp);
+        if (++Stamp == 0)
+        {
+            std::fill(Stamps.begin(), Stamps.end(), 0);
+            Stamp = 1;
+        }
+    }
+    bool Contains(u32 index) const { return Stamps[index] == Stamp; }
+    // false when it was there already.
+    bool Add(u32 index)
+    {
+        if (Stamps[index] == Stamp)
+            return false;
+        Stamps[index] = Stamp;
+        return true;
+    }
+
+private:
+    std::vector<u32> Stamps;                            // 20
+    u32 Stamp = 0;                                      // 24
+};
 
 // what one thread needs while it makes contacts. the caches of the contact functions belong here too.
 class ContactContext : public CoreObject
@@ -20,8 +54,13 @@ public:
 
     Scene* OwnerScene;                                  // 14
     int UseCount = 0;                                   // 18
+    VisitedSet Visited;                                 // 1c
     IceContainer Touched;                               // 28: triangles of the last question about a height field
+    PxcContactCache Solids;                             // 704: edge directions of two solids
     CoreArray<TriggerPair> Triggers;                    // 40
+    PrunedObjects Found;                                // 6e4: of the last overlap query
+    PrunedObjects Culled;                               // 6f4
+    PruningTemps Pruning;                               // 758
     std::unique_ptr<Opcode::HybridRayCollider> RayCollider;     // 644: inside the context on the console
     std::thread::id Thread;                             // the console has a thread local slot in the core, at 10
 };
@@ -50,24 +89,6 @@ public:
 
 protected:
     ~ContactPointCallback() = default;
-};
-
-class NxUserContactReport
-{
-public:
-    virtual void onContactNotify(NxContactPair& pair, u32 events) = 0;                  // 00
-
-protected:
-    ~NxUserContactReport() = default;
-};
-
-enum NxContactPairFlag : u32
-{
-    NX_IGNORE_PAIR = 0x1,
-    NX_NOTIFY_ON_START_TOUCH = 0x2,
-    NX_NOTIFY_ON_END_TOUCH = 0x4,
-    NX_NOTIFY_ON_TOUCH = 0x8,
-    NX_NOTIFY_ALL = 0xfe,
 };
 
 class ContactCore

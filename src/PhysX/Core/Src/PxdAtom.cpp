@@ -1,5 +1,7 @@
 #include "PxdAtom.h"
 
+#include <algorithm>
+
 static PxdAtom* GetAtom(PxdHandle atom) { return PxdGetContextOf(atom)->GetAtom(atom); }
 
 // 829ab848
@@ -72,4 +74,32 @@ void PxdAtomSetPose(PxdHandle atom, const PxdAtomPose& pose)
     const NxReal values[7] = {pose.position.x,    pose.position.y,    pose.position.z,   pose.orientation.x,
                               pose.orientation.y, pose.orientation.z, pose.orientation.w};
     GetAtom(atom)->SetPose(values);
+}
+
+// 829abb78
+void PxdAtomGetVector(PxdHandle atom, int parameter, NxReal* values)
+{
+    const PxdAtom* object = GetAtom(atom);
+    switch (parameter)
+    {
+    case PXD_ATOM_MASS:
+        object->GetMass(values + 1, values[0]);
+        break;
+    case PXD_ATOM_VELOCITY:
+        std::copy_n(object->GetVelocity(), 6, values);
+        break;
+    case PXD_ATOM_ACCELERATION:
+        std::copy_n(object->GetAcceleration(), 6, values);
+        break;
+    case PXD_ATOM_DAMPING:
+        object->GetDamping(values[0], values[1]);
+        break;
+    case PXD_ATOM_MAX_VELOCITY:
+        object->GetMaxVelocity(values[0], values[1]);
+        break;
+    case PXD_ATOM_STATE:
+        std::copy_n(object->GetPose(), 7, values);
+        std::copy_n(object->GetVelocity(), 6, values + 7);
+        break;
+    }
 }

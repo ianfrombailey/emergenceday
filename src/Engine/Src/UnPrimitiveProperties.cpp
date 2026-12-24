@@ -10,6 +10,9 @@
 #include "UnParticle.h"
 #include "UnParticleRender.h"
 
+// 823ff918
+UPrimitiveComponent::UPrimitiveComponent() : CachedParentToWorld(MatrixIdentity) {}
+
 // 823fe4a8: the rendering thread has let go of it
 UBOOL UPrimitiveComponent::IsReadyForFinishDestroy() { return DetachFence == 0; }
 

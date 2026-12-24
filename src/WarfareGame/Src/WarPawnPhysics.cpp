@@ -78,7 +78,7 @@ void PlayGibEffect(AWarPawn* pawn, const FVector& location, FLOAT velocityChange
 UBOOL WaitsForDeadBodyImpact(AWarPawn* pawn)
 {
     URB_BodyInstance* const torso = pawn->Mesh->FindBodyInstanceNamed(pawn->TorsoBoneName);
-    if (!torso || !torso->IsDynamicBody())
+    if (!torso || !torso->GetNxActor())
         return 0;
     TakeVelocity(torso, torso->GetUnrealWorldVelocity());
     if (GetVelocityChangeSquared(torso) <= pawn->DeadBodyImpactThreshold * pawn->DeadBodyImpactThreshold
@@ -93,7 +93,7 @@ void TickGibs(AWarPawn* pawn)
     const FLOAT thresholdSquared = pawn->GibEffectsSpeedThreshold * pawn->GibEffectsSpeedThreshold;
     for (INT i = 0; i < pawn->Mesh->PhysicsAsset->BodySetup.Num(); i++) {
         URB_BodyInstance* const body = pawn->Mesh->PhysicsAssetInstance->Bodies(i);
-        if (!body || !body->IsDynamicBody())
+        if (!body || !body->GetNxActor())
             continue;
         const FVector velocity = body->GetUnrealWorldVelocity();
         if (body->Velocity != velocity)

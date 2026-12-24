@@ -107,6 +107,7 @@ public:
     void LeaveScene() override;
     u16 GetTriangleMaterial(u32 triangle) const override { return Mesh->Materials ? Mesh->Materials[triangle] : Material; }
     bool HasTriangleMaterials() const override { return Mesh->Materials; }
+    bool IsHeightField() const override { return Mesh->HeightFieldAxis != SimTriangleMesh::NO_AXIS; }
     bool HasPenetrationMap() const override { return Mesh->HasPMap(); }
     u32 GetApiTriangle(u32 triangle) const override { return Mesh->FaceRemap ? Mesh->FaceRemap[triangle] : triangle; }
     void OnLowLevelContactMade(ContactPair& pair) override;

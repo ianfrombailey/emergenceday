@@ -18,6 +18,7 @@ public:
     virtual void Release();                   // 0x14, 8257a460
     virtual FString GetFriendlyName() const;  // 0x18, 823eba70
     void UpdateRHI();                         // 8257a510
+    static void InitAllRHI(); // when the device is there: of all that were made before it
 
     FRenderResource* Next = nullptr;      // 0x08
     FRenderResource** PrevLink = nullptr; // 0x0c

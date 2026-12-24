@@ -499,3 +499,17 @@ void FModelSceneProxy::GetLightRelevance(const FLightSceneInfo* light, UBOOL& bD
 
 // 825c7500
 FPrimitiveSceneProxy* UModelComponent::CreateSceneProxy() { return new FModelSceneProxy(this); }
+
+// 8252f798
+void UModelComponent::AddReferencedObjects(TArray<UObject*>& objects)
+{
+    for (INT i = 0; i < Elements.Num(); i++) {
+        FModelElement* const element = static_cast<FModelElement*>(Elements(i));
+        AddReferencedObject(objects, element->Component);
+        AddReferencedObject(objects, element->Material);
+        for (INT k = 0; k < element->ShadowMaps.Num(); k++)
+            AddReferencedObject(objects, element->ShadowMaps(k));
+        if (element->LightMap)
+            element->LightMap->AddReferencedObjects(objects);
+    }
+}

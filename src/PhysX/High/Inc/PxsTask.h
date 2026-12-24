@@ -1,21 +1,12 @@
 // how the low level library spreads a step over threads, and the clocks it keeps for its profile.
 #pragma once
 
-#include "PxcFoundation.h"
+#include "PxdTaskCallback.h"
 
 class PxsContext;
 class PxsDynamicsContext;
 class PxsBody;
 class PxsContactManager;
-
-enum PxdTaskOp : s32
-{
-    PXD_TASK_RUN = 0,   // call function(data), now or on another thread
-    PXD_TASK_WAIT = 1,  // return when everything that was started is done
-};
-
-using PxdTaskFunction = void (*)(void* data);
-using PxdTaskCallback = void (*)(s32 op, PxdTaskFunction function, void* data, void* user);
 
 // the callback a context starts with. it is recognized, then the step makes no tasks at all.
 void PxdRunTaskNow(s32 op, PxdTaskFunction function, void* data, void* user);

@@ -47,6 +47,7 @@ void AutoInitializeRegistrantsOnlineSubsystemLive(INT& lookup);
 void AutoInitializeRegistrantsWarfareGame(INT& lookup);
 void AutoInitializeRegistrantsXeAudio();
 void AutoInitializeRegistrantsXeDrv();
+void InitXenonSockets();
 void InitGameRBPhys(); // 82482458
 
 FEngineLoop GEngineLoop;
@@ -128,6 +129,7 @@ INT FEngineLoop::PreInit(const TCHAR* commandLine)
     GBiasCompressionForSize = ParseParam(commandLine, TEXT("BIASCOMPRESSIONFORSIZE"));
 
     appInit(commandLine, FileManager, DebugOutput, ErrorOutput, GameWarn);
+    InitXenonSockets();
     GTextureLODSettings.Initialize(GEngineIni, TEXT("TextureLODSettings"));
     GConfig->GetBool(TEXT("Engine.Engine"), TEXT("AllowShadowVolumes"), GAllowShadowVolumes, GEngineIni);
     RegisterClassesAndNames();
@@ -137,7 +139,8 @@ INT FEngineLoop::PreInit(const TCHAR* commandLine)
     textures->AddTextureStreamingHandler(new FStreamingHandlerTextureLevelForced);
     GStreamingManager = new FStreamingManagerCollection;
     GStreamingManager->AddStreamingManager(textures);
-    GAsyncIOSystem = new FAsyncIOSystem;
+    GIOManager = new FIOManager;
+    GIOManager->CachedIOSystems.AddItem(new FAsyncIOSystem);
     InitGameRBPhys();
 
     GIsClient = 1;
@@ -148,7 +151,7 @@ INT FEngineLoop::PreInit(const TCHAR* commandLine)
         GIsServer = 1;
         const FString line(rest);
         std::copy(*line, *line + line.Len() + 1, GCmdLine);
-        NOT_PORTED(0x8249b038); // shows the picture for a server
+        ShowServerSplashScreen();
     }
 
     GIsGame = 1;
@@ -298,8 +301,8 @@ void FEngineLoop::Exit()
     StopRenderingThread();
     delete GStreamingManager;
     GStreamingManager = nullptr;
-    delete GAsyncIOSystem;
-    GAsyncIOSystem = nullptr;
+    delete GIOManager;
+    GIOManager = nullptr;
 }
 
 void GuardedMain(const TCHAR* commandLine)

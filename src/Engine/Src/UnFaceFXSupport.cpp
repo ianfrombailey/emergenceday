@@ -60,7 +60,7 @@ UBOOL USkeletalMeshComponent::PlayFaceFXAnim(UFaceFXAnimSet* animSet, const FStr
     if (!instance)
         return 0;
     if (animSet && SkeletalMesh && SkeletalMesh->FaceFXAsset)
-        MountFaceFXAnimSet(SkeletalMesh->FaceFXAsset, animSet);
+        SkeletalMesh->FaceFXAsset->MountFaceFXAnimSet(animSet);
     if (!instance->Player.Play(MakeFxName(animName), MakeFxName(groupName), false)) {
         StopFaceFXAnim();
         return 0;

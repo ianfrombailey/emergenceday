@@ -10,11 +10,10 @@ AWorldInfo* GetWorldInfo();
 UAudioComponent* CreateAudioComponent(USoundCue* cue, void* scene, AActor* owner, UBOOL bPlay, UBOOL bStopWhenOwnerDestroyed);
 
 // UWorld::RBPhysScene at 0x158
-void* GetWorldPhysScene();
+class FRBPhysScene* GetWorldPhysScene();
 // NxScene::releaseCloth (slot 0x144) of the scene 82579560 finds by index. false when the scene is gone.
 UBOOL ReleaseCloth(void* cloth, INT sceneIndex, UBOOL bHardwareScene);
 // makes the animations of a set known to the face of an asset
-void MountFaceFXAnimSet(UFaceFXAsset* asset, UFaceFXAnimSet* animSet);
 
 // slots 0x08 and 0x0c of the hash of the world
 class FPrimitiveHashBase;

@@ -214,7 +214,7 @@ void UObject::FlushAsyncLoading()
     if (!AsyncPackages.Num())
         return;
     // only what the packages wait for is read meanwhile
-    GAsyncIOSystem->SetMinPriority(AIOP_BelowNormal);
+    GetAsyncIOSystem()->SetMinPriority(AIOP_BelowNormal);
     ProcessAsyncLoading(0, 0.f);
-    GAsyncIOSystem->SetMinPriority(AIOP_MIN);
+    GetAsyncIOSystem()->SetMinPriority(AIOP_MIN);
 }

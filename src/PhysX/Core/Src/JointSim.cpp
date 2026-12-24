@@ -392,7 +392,7 @@ void JointSim::UpdateLimitPlanes(NxReal)
         }
         const NxVec3 pointAxis = LimitPointBody ? RotateInverse(LimitPointBody->MassPose.q, normal) : normal;
         const NxVec3 planePoint = LimitPlaneBody ? LimitPlaneBody->MassPose.TransformInverse(worldPoint) : worldPoint;
-        const NxReal offset = GNxSdkParameters[NX_SKIN_WIDTH] + distance;
+        const NxReal offset = GNxSdkParameters[SDK_SKIN_WIDTH] + distance;
         // the low level wants the bodies in the order of the joint.
         const bool pointFirst = Bodies[0] == LimitPointBody && Bodies[1] == LimitPlaneBody;
         if (!plane->constraint)

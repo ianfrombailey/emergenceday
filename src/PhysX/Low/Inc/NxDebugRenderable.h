@@ -38,6 +38,7 @@ class NxDebugRenderable
 {
 public:
     void Append(const NxDebugRenderableData& data);
+    void AddPoint(const NxVec3& p, NxU32 color) { Points.PushBack({p, color}); }     // 82973b08
     void AddTriangle(const NxVec3& p0, const NxVec3& p1, const NxVec3& p2, NxU32 color);
     // the edges, with the axes from the centre when asked for.
     void AddBox(const NxBox& box, NxU32 color, bool axes);
@@ -49,6 +50,14 @@ public:
 
     // an arrow along each column of the rotation. colors holds three values, null draws in black.
     void AddBasis(const NxVec3& position, const NxMat33& rotation, const NxVec3& lengths, NxReal scale, const NxU32* colors);
+
+    // 82973ab8
+    void Clear()
+    {
+        Points.Truncate(0);
+        Lines.Truncate(0);
+        Triangles.Truncate(0);
+    }
 
     NxArray<NxDebugPoint> Points;
     NxArray<NxDebugLine> Lines;

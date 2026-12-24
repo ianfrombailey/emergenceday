@@ -9,11 +9,11 @@
 #include "UnOutputDevice.h"
 #include "UnStaticMesh.h"
 #include "UnStaticMeshRender.h"
+#include "UnPhysicsScene.h"
 #include "UnWorld.h"
 
 #include <algorithm>
 
-constexpr INT CurrentCachedPhysDataVersion = 0x02050007; // 82bbea40
 
 // 82452270: not for actors that never move
 void UStaticMeshComponent::SetStaticMesh(UStaticMesh* newMesh)

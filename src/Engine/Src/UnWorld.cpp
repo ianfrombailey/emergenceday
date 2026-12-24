@@ -11,6 +11,8 @@
 #include "UnOctree.h"
 #include "UnPaths.h"
 #include "UnScene.h"
+#include "UnScript.h"
+#include "UnPhysicsScene.h"
 #include "UnWorld.h"
 #include "UnStatChart.h"
 
@@ -20,12 +22,10 @@
 void FlushRenderingCommands();                                  // 824453f8
 FPrimitiveHashBase* CreatePrimitiveHash();                      // 8256bb10
 FSceneInterface* AllocateScene(UWorld* world);                  // 82547570
-void* CreateRBPhysScene(const FVector& gravity);                // 82482718
-void DestroyRBPhysScene(void* scene);                           // 82482c58
-UBOOL ExecRBCommands(const TCHAR* cmd, FOutputDevice& ar);      // 82483438
 
 extern FString DefaultTransitionMap; // 82c0cae4
 extern UBOOL GViewportNeedsRedraw;   // 82bfa0d4
+UBOOL GIsInSeamlessTravel = 0;       // 82c0c8f8
 
 namespace {
 
@@ -164,6 +164,15 @@ void UWorld::FinishDestroy()
 
 // 82373c88
 void UWorld::NotifyProgress(const TCHAR* title, const TCHAR* message, FLOAT seconds) { GEngine->SetProgress(title, message, seconds); }
+
+// the level is saved with its components. they are taken out again when they were not there before
+UBOOL UWorld::PreSaveRoot(const TCHAR*)
+{
+    const UBOOL needsCleanup = !PersistentLevel->bAreComponentsUpdated;
+    PersistentLevel->IncrementalUpdateComponents(0);
+    return needsCleanup;
+}
+UBOOL UWorld::IsCurrentWorld() const { return this == GWorld; }
 
 // 82373738: an empty world in place of the one that is there
 void UWorld::CreateNew()
@@ -695,4 +704,27 @@ void TickSeamlessTravel()
     if (info->Game)
         info->Game->ProcessEvent(info->Game->FindFunctionChecked(FName(TEXT("PostSeamlessTravel"))), nullptr);
     GIsInSeamlessTravel = 0;
+}
+
+// 82379cf0: the map the travel goes to, empty when there is none
+FString GetSeamlessTravelMapName() { return GIsInSeamlessTravel ? BaseNameOf(GSeamlessTravel.PendingURL.Map) : FString(TEXT("")); }
+
+// 822996a0
+void AWorldInfo::execIsInSeamlessTravel(FFrame& Stack, RESULT_DECL)
+{
+    P_FINISH;
+    *static_cast<UBOOL*>(Result) = GIsInSeamlessTravel;
+}
+
+// 82298df0
+void AWorldInfo::execSetLevelRBGravity(FFrame& Stack, RESULT_DECL)
+{
+    P_GET_STRUCT(FVector, newGravity);
+    P_FINISH;
+    if (!GWorld->RBPhysScene)
+        return;
+    const NxVec3 gravity = U2NPosition(newGravity);
+    for (INT i = 0; i < PHYS_SCENE_Count; i++)
+        if (NxScene* const scene = FindNxScene(GWorld->RBPhysScene->SceneIndex, i))
+            scene->setGravity(gravity);
 }

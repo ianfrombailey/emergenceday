@@ -28,8 +28,8 @@ static void InitializeTextureValues(UTexture* texture)
 
 void UTextureMovie::InitializeIntrinsicPropertyValues() { InitializeTextureValues(this); }
 void UTextureCube::InitializeIntrinsicPropertyValues() { InitializeTextureValues(this); }
-// 824c8478: goes through slot 0xe4 of the vtable, which is not read yet
-void UTexture2D::InitializeIntrinsicPropertyValues() { NOT_DECOMPILED(0x824c8478); }
+// 824c8478
+void UTexture2D::InitializeIntrinsicPropertyValues() { InitializeTextureValues(this); }
 
 // files older than 0x10a have the data as a lazy array
 static void SerializeBulk(FArchive& ar, FByteBulkData& data, UObject* owner)
@@ -674,7 +674,7 @@ void UTextureMovie::PostLoad()
         SizeY = Decoder->GetSizeY();
         InitDecoder();
         Decoder->GetFrameData(CurrentFrame.GetData(), CurrentFrame.Num());
-        Decoder->GetFrame();
+        Decoder->GetMovieTime();
         Stopped = !AutoPlay;
     }
     ClampAddress();

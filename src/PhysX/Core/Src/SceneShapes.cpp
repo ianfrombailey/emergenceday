@@ -5,6 +5,7 @@
 #include "ConvexShapeSim.h"
 #include "HeightFieldShapeSim.h"
 #include "MeshShapeSim.h"
+#include "ClothManager.h"
 #include "Scene.h"
 #include "SimpleShapes.h"
 #include "ShapeSim.h"
@@ -110,7 +111,7 @@ void Scene::AddActorShape(ShapeSim* shape, bool hasBody)
         ++ShapeCount;
     shape->Prunable.SetType(hasBody ? DynamicPruningType : u8(PRUNING_STATIC));
     shape->Prunable.SetSection(isCompound ? PRUNING_COMPOUND : PRUNING_SINGLE_SHAPE);
-    if (!shape->HasFlags(NX_SF_DISABLE_RAYCASTING))
+    if (!shape->HasFlags(NX_SF_DISABLE_SCENE_QUERIES))
         Pruning.Add(shape->Prunable);
 }
 
@@ -121,7 +122,7 @@ void Scene::AddShape(ShapeSim* shape, bool hasBody)
     ++ShapeCount;
     shape->Prunable.SetType(hasBody ? DynamicPruningType : u8(PRUNING_STATIC));
     shape->Prunable.SetSection(PRUNING_COMPOUND_CHILD);
-    if (!shape->HasFlags(NX_SF_DISABLE_RAYCASTING))
+    if (!shape->HasFlags(NX_SF_DISABLE_SCENE_QUERIES))
         Pruning.Add(shape->Prunable);
     ReserveShapes(GetShapeCount());
 }
@@ -133,7 +134,7 @@ void Scene::RemoveShape(ShapeSim* shape)
     shape->LeaveScene();
     --(shape->OwnerBody ? DynamicShapeStatistic : StaticShapeStatistic).Current;
     --(shape->OwnerBody ? DynamicShapeCount : StaticShapeCount);
-    if (!shape->HasFlags(NX_SF_DISABLE_RAYCASTING))
+    if (!shape->HasFlags(NX_SF_DISABLE_SCENE_QUERIES))
         Pruning.Remove(shape->Prunable);
     if (shape->Type != NX_SHAPE_COMPOUND)
     {
@@ -150,7 +151,7 @@ void Scene::RemoveCompoundChild(ShapeSim* shape)
 {
     const ScopedLock lock(ShapeLock);
     --ShapeCount;
-    if (!shape->HasFlags(NX_SF_DISABLE_RAYCASTING))
+    if (!shape->HasFlags(NX_SF_DISABLE_SCENE_QUERIES))
         Pruning.Remove(shape->Prunable);
 }
 
@@ -173,6 +174,26 @@ Body* Scene::CreateBody(const BodyCoreDesc& desc, BodyShape* shape)
         return body;
     body->Destroy();
     return nullptr;
+}
+
+// 8298cab0
+ClothCore* Scene::CreateCloth(const NxClothDesc& desc)
+{
+    if (!Cloths)
+        Cloths = new ClothManager(this);
+    return Cloths->CreateCloth(desc);
+}
+
+// 8298dbc0
+void Scene::ReleaseCloth(ClothCore* cloth)
+{
+    if (!Cloths)
+        return;
+    Cloths->ReleaseCloth(cloth);
+    if (!Cloths->IsEmpty())
+        return;
+    delete Cloths;
+    Cloths = nullptr;
 }
 
 // 8298ce10
@@ -324,6 +345,42 @@ void Scene::SetFilterConstant1(const NxGroupsMask& constant)
 {
     FilterConstants[1] = constant;
     SceneFlags |= SCENE_FILTERS_CHANGED;
+}
+
+// 8298dca0
+u32 Scene::GetMaterialArray(NxMaterial** materials, u32 capacity, u32& cursor) const
+{
+    u32 count = 0;
+    for (; count < capacity && cursor < Materials.Size(); ++cursor)
+        if (!(Materials[cursor]->Material.flags & MATERIAL_DELETED))
+            materials[count++] = Materials[cursor]->ApiMaterial;
+    return count;
+}
+
+// 8298e498
+void Scene::SetGroupCollisionFlag(u16 group0, u16 group1, bool enable)
+{
+    const auto set = [&](u32 group, u32 other)
+    {
+        const u32 bit = 1u << (other & 31);
+        GroupMasks[group] = enable ? GroupMasks[group] | bit : GroupMasks[group] & ~bit;
+    };
+    set(group0, group1);
+    set(group1, group0);
+    SceneFlags |= SCENE_FILTERS_CHANGED;
+}
+
+// 829b8cb0
+void Scene::GetStatistics(NxSceneStats& stats) const
+{
+    const auto read = [](const SceneStatistic& statistic) { return NxSceneStatistic{statistic.Current, statistic.Maximum}; };
+    stats.contacts = read(StepStatistics[0]);
+    stats.pairs = {PairCount, MaxPairCount};
+    stats.awakeActors = read(StepStatistics[1]);
+    stats.solverStatistics[0] = read(StepStatistics[2]);
+    stats.solverStatistics[1] = read(StepStatistics[3]);
+    stats.staticShapes = read(StaticShapeStatistic);
+    stats.dynamicShapes = read(DynamicShapeStatistic);
 }
 
 // 8298dc38: null for a deleted one.

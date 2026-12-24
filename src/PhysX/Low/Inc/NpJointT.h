@@ -199,22 +199,25 @@ protected:
             ReportLocked("setProjectionMode", line);
     }
 
-    void WriteMotor(const NxMotorDesc& motor)
+    void WriteMotor(const NxMotorDesc& motor, bool create = false)
     {
-        NpWriteJoint(this, "Motor freespin", motor.freeSpin == 1);
-        NpWriteJoint(this, "Motor max force", motor.maxForce);
-        NpWriteJoint(this, "Motor target velocity", motor.velTarget);
+        NpWriteJoint(this, "Motor freespin", motor.freeSpin == 1, create);
+        NpWriteJoint(this, "Motor max force", motor.maxForce, create);
+        NpWriteJoint(this, "Motor target velocity", motor.velTarget, create);
     }
 
-    void WriteSpring(const NxSpringDesc& spring)
+    void WriteSpring(const NxSpringDesc& spring, bool create = false)
     {
-        NpWriteJoint(this, "Spring value", spring.spring);
-        NpWriteJoint(this, "Spring damper", spring.damper);
-        NpWriteJoint(this, "Spring target", spring.targetValue);
+        NpWriteJoint(this, "Spring value", spring.spring, create);
+        NpWriteJoint(this, "Spring damper", spring.damper, create);
+        NpWriteJoint(this, "Spring target", spring.targetValue, create);
     }
 
     // mirrors one bit of the joint's flags.
-    void WriteFlag(const char* name, u32 flag) { NpWriteJoint(this, name, (Core->GetFlags() & flag) != 0); }
+    void WriteFlag(const char* name, u32 flag, bool create = false)
+    {
+        NpWriteJoint(this, name, (Core->GetFlags() & flag) != 0, create);
+    }
 };
 
 #define NP_JOINT_INFO(type, line, descName, loadLine, brokenLine)                             \

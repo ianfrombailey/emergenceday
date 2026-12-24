@@ -11,11 +11,14 @@
 
 enum EAsyncIOPriority { AIOP_MIN, AIOP_Low, AIOP_BelowNormal, AIOP_Normal, AIOP_High, AIOP_MAX };
 
+enum { IOSYSTEM_GenericAsync };
+
 // takes the requests of the highest priority first, and of those the next one on the disc. (8210dd08)
 class FAsyncIOSystem {
 public:
     FAsyncIOSystem();
     virtual ~FAsyncIOSystem();
+    virtual DWORD GetTag() const { return IOSYSTEM_GenericAsync; } // 0x04
 
     // counter goes down by one when the data is there. the number is for CancelRequests.
     QWORD LoadData(const FString& file, INT offset, INT size, void* data, std::atomic<INT>* counter, INT priority);        // 8242b640
@@ -68,7 +71,17 @@ private:
     bool Stopping = false;
     std::thread Thread;              // last, it uses all others
 };
-extern FAsyncIOSystem* GAsyncIOSystem; // from 82bf7aa0
+
+// owns the systems that read, one for each kind (0x14 bytes, 820e4860)
+class FIOManager {
+public:
+    virtual ~FIOManager();                          // 0x00, 823330a8
+    virtual FAsyncIOSystem* GetIOSystem(DWORD tag); // 0x04, 823331e0
+
+    TArray<FAsyncIOSystem*> CachedIOSystems; // 0x04
+};
+extern FIOManager* GIOManager; // 82bf7aa0
+inline FAsyncIOSystem* GetAsyncIOSystem() { return GIOManager->GetIOSystem(IOSYSTEM_GenericAsync); }
 
 // reads a file ahead. it holds the part that is read now and, for a file compressed in parts, the next one. (0xac bytes, 821047a8)
 class FArchiveAsync : public FArchive {
