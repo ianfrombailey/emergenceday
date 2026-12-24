@@ -1,4 +1,5 @@
 #include "UnShader.h"
+#include "EngineXdk.h"
 #include "UnMaterial.h"
 #include "UnLinker.h"
 #include "UnRenderResource.h"
@@ -353,6 +354,7 @@ FRHIShader::FRHIShader(const TArray<BYTE>& code)
     Microcode.AddZeroed(microcodeSize);
     std::memcpy(Microcode.GetData(), code.GetData() + headerSize, microcodeSize);
 }
+FRHIShader::~FRHIShader() { Xdk::ReleaseShader(*this); }
 
 void FShaderType::RegisterShader(FShader* shader)
 {

@@ -340,7 +340,7 @@ void FFullScreenMovieBink::CreateTextures()
     const auto create = [](FTexture2DRHIRef& texture, BINKPLANE& plane, DWORD width, DWORD height) {
         if (!plane.Allocate)
             return;
-        texture = RHICreateTexture2D(width, height, PF_G8, 1, 0);
+        texture = RHICreateTexture2D(width, height, PF_G8, 1, TexCreate_Linear);
         DWORD stride = 0;
         plane.Buffer = RHILockTexture2D(texture, 0, 1, stride);
         plane.BufferPitch = stride;

@@ -19,7 +19,10 @@ struct FRHIShader : FRHIResource {
     TArray<BYTE> Header;    // 0x08, after the header of the device on the console
     TArray<BYTE> Microcode; // 0x0c, in memory the device reads
 
+    mutable void* DeviceShader = nullptr; // made at the first draw
+
     explicit FRHIShader(const TArray<BYTE>& code);
+    ~FRHIShader() override;
 };
 struct FRHIVertexShader final : FRHIShader { using FRHIShader::FRHIShader; }; // 825a4360
 struct FRHIPixelShader final : FRHIShader { using FRHIShader::FRHIShader; };  // 825a44c8
@@ -154,6 +157,7 @@ struct FShaderParameter {
 FArchive& operator<<(FArchive& ar, FShaderParameter& parameter); // 82535cb8
 
 struct FRHIBuffer;
+struct FRHIVertexDeclaration;
 // the state of the device that is set for the next draw. a set bit in a dirty mask is a value the device has not seen yet.
 struct FCommandContextRHI {
     // what the state objects wrote to the registers at 0x2884 to 0x2d3c and 0x400 of each sampler
@@ -170,6 +174,7 @@ struct FCommandContextRHI {
         FRHISamplerState State;
     };
     FSampler Samplers[16];
+    const FRHIVertexDeclaration* Declaration = nullptr;
     const FRHIVertexShader* VertexShader = nullptr;
     const FRHIPixelShader* PixelShader = nullptr;
 

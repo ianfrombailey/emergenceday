@@ -1,5 +1,6 @@
 // the device functions the renderer uses.
 #include "EngineClasses.h"
+#include "EngineXdk.h"
 #include "UnMemory.h"
 #include "UnRHI.h"
 #include "UnSceneRenderTargets.h"
@@ -41,9 +42,11 @@ static DWORD RoundUpToPowerOfTwo(DWORD value)
         power *= 2;
     return power;
 }
-// the first mip with a side of 16 pixels or less, it and all smaller ones share one tile
+// the first mip with a side of 16 pixels or less, it and all smaller ones share one tile. a single mip is never packed.
 static DWORD GetTailMip(const FRHITexture& texture)
 {
+    if (texture.NumMips == 1)
+        return 1;
     DWORD mip = 0;
     for (DWORD size = RoundUpToPowerOfTwo(std::min(texture.SizeX, texture.SizeY)); size > 16; size /= 2)
         mip++;
@@ -82,6 +85,9 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
     DeviceFormat = GPixelFormats[format].PlatformFormat;
     if (flags & TexCreate_SRGB)
         DeviceFormat |= 0x7e00; // the sign of three components says gamma
+    constexpr DWORD formatTiled = 0x100, formatEndian = 0xc0;
+    if (flags & TexCreate_Linear)
+        DeviceFormat &= ~(formatTiled | formatEndian);
     const DWORD size = GetFaceSize(*this) * numFaces;
     if (shared) {
         SharedMemory = shared;
@@ -90,25 +96,32 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
         Memory = shared->Memory;
         return;
     }
-    // the targets lie outside the pool
+    // the targets lie outside the pool. only the device writes them, they get memory when somebody reads them.
     if (flags & TexCreate_ResolveTargetable) {
         MemorySource = TM_Own;
-        Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
-    } else {
-        Memory = AllocateTextureMemory(size, MemorySource);
+        return;
     }
+    Memory = AllocateTextureMemory(size, MemorySource);
     std::memset(Memory, 0, size);
 }
 
-BYTE* FRHITexture::GetMip(DWORD face, DWORD mip, DWORD& stride)
+FRHITexture::~FRHITexture()
+{
+    Xdk::ReleaseTexture(*this);
+    ReleaseTextureMemory(Memory, MemorySource);
+}
+FRHISurface::~FRHISurface() { Xdk::ReleaseSurface(*this); }
+
+FRHITexture::FMip FRHITexture::GetMipTiles(DWORD face, DWORD mip) const
 {
     BYTE* data = Memory + GetFaceSize(*this) * face;
     const DWORD tail = GetTailMip(*this);
     for (DWORD i = 0; i < std::min(mip, tail); i++)
         data += GetMipLayout(*this, i).Size;
-    stride = GetMipLayout(*this, std::min(mip, tail)).Stride;
+    const FPixelFormatInfo& info = GPixelFormats[Format];
+    const DWORD pitch = GetMipLayout(*this, std::min(mip, tail)).Stride / info.BlockBytes;
     if (mip < tail)
-        return data;
+        return {data, pitch, 0, 0};
 
     // inside the tile the first three mips lie beside each other, the smaller ones along the other side
     const DWORD level = mip - tail;
@@ -122,8 +135,14 @@ BYTE* FRHITexture::GetMip(DWORD face, DWORD mip, DWORD& stride)
     else {
         (wide ? y : x) = 16 >> level;
     }
-    const FPixelFormatInfo& info = GPixelFormats[Format];
-    return data + y / info.BlockSizeY * stride + x / info.BlockSizeX * info.BlockBytes;
+    return {data, pitch, x / info.BlockSizeX, y / info.BlockSizeY};
+}
+BYTE* FRHITexture::GetMip(DWORD face, DWORD mip, DWORD& stride)
+{
+    const DWORD blockBytes = GPixelFormats[Format].BlockBytes;
+    const FMip place = GetMipTiles(face, mip);
+    stride = place.Pitch * blockBytes;
+    return place.Tiles + place.BlockY * stride + place.BlockX * blockBytes;
 }
 
 // 8257a9c8
@@ -158,8 +177,15 @@ FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, 
     return texture;
 }
 // the tail is locked as one, from the start of its tile
-static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, DWORD& stride)
+static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride)
 {
+    texture.bIsLockedToRead = !write;
+    if (texture.Flags & TexCreate_ResolveTargetable) {
+        if (!texture.Memory)
+            texture.Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(GetFaceSize(texture), 1));
+        if (!write)
+            Xdk::ReadTexture(texture);
+    }
     if (texture.Flags & TexCreate_ResolveTargetable || mip != GetTailMip(texture))
         return texture.GetMip(face, mip, stride);
     BYTE* data = texture.Memory + GetFaceSize(texture) * face;
@@ -169,14 +195,21 @@ static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, DWORD& stride)
     return data;
 }
 // 8257ac98
-void* RHILockTexture2D(FRHITexture2D* texture, DWORD mip, UBOOL, DWORD& stride) { return LockMip(*texture, 0, mip, stride); }
+void* RHILockTexture2D(FRHITexture2D* texture, DWORD mip, UBOOL write, DWORD& stride) { return LockMip(*texture, 0, mip, write, stride); }
 // 8257b080
-void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UBOOL, DWORD& stride)
+void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride)
 {
-    return LockMip(*texture, face, mip, stride);
+    return LockMip(*texture, face, mip, write, stride);
 }
-void RHIUnlockTexture2D(FRHITexture2D*, DWORD) {}
-void RHIUnlockTextureCubeFace(FRHITextureCube*, DWORD, DWORD) {}
+// the streaming writes without a lock and calls this at its end
+static void UnlockMip(FRHITexture& texture)
+{
+    if (!texture.bIsLockedToRead)
+        texture.Generation++;
+    texture.bIsLockedToRead = 0;
+}
+void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD) { UnlockMip(*texture); }
+void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD, DWORD) { UnlockMip(*texture); }
 void* RHIGetTexture2DMipAddress(FRHITexture2D* texture, DWORD mip)
 {
     DWORD stride;

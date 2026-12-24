@@ -16,7 +16,8 @@ public:
             delete this;
     }
 };
-// a picture with its mips, whole faces one after another. the console tiles it and packs the small mips into one block of 32 by 32.
+// a picture with its mips, whole faces one after another, tiled and big endian as in the files. the small mips are packed into one
+// block of 32 by 32.
 struct FRHITexture;
 // a block that several textures lie in, one at a time has its picture there. it knows them until the block is free. (0x20 bytes)
 struct FRHISharedMemory : FRHIResource {
@@ -27,6 +28,12 @@ struct FRHISharedMemory : FRHIResource {
     ~FRHISharedMemory() override;
 };
 struct FRHITexture : FRHIResource {
+    // a mip in its tiles, or its place in the tile that the small mips share. all in blocks of the format.
+    struct FMip {
+        BYTE* Tiles;
+        DWORD Pitch;
+        DWORD BlockX, BlockY;
+    };
     DWORD SizeX = 0;
     DWORD SizeY = 0;
     DWORD NumMips = 0;
@@ -37,11 +44,18 @@ struct FRHITexture : FRHIResource {
     ETextureMemory MemorySource = TM_Pool;  // in 0x14
     TRefCountPtr<FRHISharedMemory> SharedMemory; // 0x18
 
-    ~FRHITexture() override { ReleaseTextureMemory(Memory, MemorySource); } // 8257b560
+    // what the device made of the memory, and the generation it was made from. a write to the memory starts a new one.
+    mutable void* DeviceTexture = nullptr;
+    mutable DWORD DeviceGeneration = 0;
+    DWORD Generation = 1;
+    UBOOL bIsLockedToRead = 0;
+
+    ~FRHITexture() override; // 8257b560
 
     void Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, DWORD flags, DWORD numFaces, FRHISharedMemory* shared = nullptr);
     // where a mip of a face starts and the bytes of a row of blocks
     BYTE* GetMip(DWORD face, DWORD mip, DWORD& stride);
+    FMip GetMipTiles(DWORD face, DWORD mip) const;
 };
 struct FRHITexture2D : FRHITexture {};
 struct FRHITextureCube : FRHITexture {};
@@ -120,6 +134,9 @@ struct FRHISurface : FRHIResource {
 
     FRHISurface(DWORD sizeX, DWORD sizeY, DWORD deviceFormat, const FSurfaceParameters& parameters)
         : SizeX(sizeX), SizeY(sizeY), DeviceFormat(deviceFormat), Parameters(parameters) {}
+    ~FRHISurface() override;
+
+    void* DeviceTexture = nullptr; // shared by the surfaces that lie in the same place
 };
 // a surface and the texture it is copied to when it is done
 struct FSurfaceRHIRef {
@@ -134,6 +151,7 @@ struct FSurfaceRHIRef {
 enum ETextureCreateFlags : DWORD {
     TexCreate_SRGB = 1,
     TexCreate_ResolveTargetable = 2, // has no mip tail and lies in memory of its own
+    TexCreate_Linear = 4,            // rows of pixels in the byte order of the processor
 };
 enum ESamplerFilter { SF_Point, SF_Bilinear, SF_Trilinear };
 enum ESamplerAddressMode { AM_Wrap, AM_Clamp, AM_Mirror };

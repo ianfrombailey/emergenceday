@@ -2,7 +2,6 @@ add_library(Core STATIC
     Src/CoreClasses.cpp
     Src/CoreNativeStubs.cpp
     Src/CoreRegistrants.cpp
-    Src/SystemPages.cpp
     Src/SystemSettings.cpp
     Src/UnArchive.cpp
     Src/UnClass.cpp
@@ -11,7 +10,6 @@ add_library(Core STATIC
     Src/UnDuplicate.cpp
     Src/UnReloadObject.cpp
     Src/UnReplaceObjectRef.cpp
-    Src/SystemFiles.cpp
     Src/UnAsyncIO.cpp
     Src/UnBulkData.cpp
     Src/LzoCompress.cpp

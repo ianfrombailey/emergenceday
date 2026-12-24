@@ -7,8 +7,7 @@
 FQueuedThreadPool* GThreadPool;
 TMap<FString, const BYTE*> GFileSHAHashes;
 
-// XamShowDirtyDiscErrorUI, and the end of the game. each platform has its own.
-static void appShowDirtyDiscError() { NOT_PORTED(0x827a8870); }
+void appShowDirtyDiscError(); // XamShowDirtyDiscErrorUI and the end of the game, the host has its own
 
 static DWORD Rotate(DWORD value, INT bits) { return value << bits | value >> (32 - bits); }
 

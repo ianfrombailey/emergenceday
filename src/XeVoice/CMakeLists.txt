@@ -9,7 +9,6 @@ add_library(XeVoice STATIC
     Src/VoicePackets.cpp
     Src/VoiceResampler.cpp
     Src/VoiceTalkers.cpp
-    Src/XeVoiceXdkUnported.cpp
 )
 target_include_directories(XeVoice PUBLIC Inc)
 target_include_directories(XeVoice PRIVATE Src)

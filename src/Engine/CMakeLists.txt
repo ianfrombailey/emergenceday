@@ -315,7 +315,6 @@ add_library(Engine STATIC
     Src/UnTerrainShaderParameters.cpp
     Src/UnSocket.cpp
     Src/UnSceneRenderTargets.cpp
-    Src/UnTiledRendering.cpp
     Src/UnDeviceInit.cpp
     Src/UnTextureMemory.cpp
     Src/UnCodecWMV.cpp

@@ -1,0 +1,917 @@
+// the sound calls: voices mixed at 48 khz in blocks of 256 samples, as the console does, and folded to stereo for the
+// output of the host. submixes run their effects and pass on what they took in, a stage at a time.
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "BinkXdk.h"
+#include "I3DL2Reverb.h"
+#include "PortAudio.h"
+#include "XeAudioXdk.h"
+#include "Xma.h"
+
+namespace {
+
+using namespace Xdk;
+using port::XmaDecoder;
+
+constexpr s32 Failed = static_cast<s32>(0x80004005);
+constexpr u32 MixRate = 48000, BlockSize = XAudioFrame::SamplesPerChannel, NumSpeakers = 6, MaxChannels = 9;
+constexpr u8 FirstGameEffect = 0x10;
+using FChannels = float[MaxChannels][BlockSize];
+
+std::recursive_mutex& Lock()
+{
+    static auto& lock = *new std::recursive_mutex;
+    return lock;
+}
+using FGuard = std::lock_guard<std::recursive_mutex>;
+
+u32 ReadBits(const u8* data, size_t bit, u32 count)
+{
+    u32 value = 0;
+    for (u32 i = 0; i < count; i++, bit++)
+        value = value << 1 | (data[bit / 8] >> (7 - bit % 8) & 1);
+    return value;
+}
+
+// where the frames of a stream begin. the packets say only where their first one is, the lengths lead to the others.
+struct FXmaIndex {
+    struct FPacket {
+        u32 Packet;
+        u32 FirstFrame;
+        u32 NumFrames;
+    };
+    std::vector<FPacket> Packets;
+
+    FXmaIndex(const u8* data, u32 size, u32 stream)
+    {
+        u32 frame = 0;
+        for (u32 packet = stream; (packet + 1) * XmaDecoder::PacketSize <= size;) {
+            const u8* const start = data + size_t(packet) * XmaDecoder::PacketSize;
+            u32 count = 0;
+            WalkFrames(start, [&](u32) { count++; });
+            Packets.push_back({packet, frame, count});
+            frame += count;
+            packet += 1 + start[3];
+        }
+    }
+    // the frame that begins at a bit of the wave
+    u32 FrameAt(const u8* data, u32 bit) const
+    {
+        constexpr u32 packetBits = XmaDecoder::PacketSize * 8;
+        for (const FPacket& packet : Packets) {
+            if (packet.Packet != bit / packetBits)
+                continue;
+            u32 before = 0;
+            WalkFrames(data + size_t(packet.Packet) * XmaDecoder::PacketSize, [&](u32 at) { before += at < bit % packetBits; });
+            return packet.FirstFrame + before;
+        }
+        return 0;
+    }
+    // the last packet in which a frame begins that comes before this one, but not the first of the wave
+    const FPacket* PacketBefore(u32 frame) const
+    {
+        const FPacket* found = nullptr;
+        for (const FPacket& packet : Packets)
+            if (packet.NumFrames && packet.FirstFrame >= 1 && packet.FirstFrame <= frame)
+                found = &packet;
+        return found;
+    }
+
+private:
+    template <class F>
+    static void WalkFrames(const u8* packet, F found)
+    {
+        constexpr u32 headerBits = 32, lengthBits = 15, end = XmaDecoder::PacketSize * 8, none = 0x7fff;
+        const u32 first = ReadBits(packet, 6, lengthBits);
+        if (first == none)
+            return;
+        for (u32 at = headerBits + first; at < end;) {
+            found(at);
+            const u32 length = at + lengthBits <= end ? ReadBits(packet, at, lengthBits) : 0;
+            // the last bit of a frame says whether another one follows in this packet
+            if (length <= lengthBits || at + length > end || !ReadBits(packet, at + length - 1, 1))
+                return;
+            at += length;
+        }
+    }
+};
+
+struct FPacketState {
+    const u8* Data = nullptr;
+    u32 Size = 0;
+    u32 Loops = 0;
+    u32 LoopBegin = 0, LoopEnd = 0; // in samples, both ends included. an end of 0 is all of the wave
+    uintptr_t Context = 0;
+    bool Decoded = false;
+    u64 End = 0; // what the voice had made when the last sample of the packet was decoded
+};
+
+// where the decoding of a packet stands
+struct FDecoding {
+    struct FStream {
+        std::unique_ptr<XmaDecoder> Decoder;
+        u32 NextPacket = 0;
+        bool Finished = false;
+        std::vector<float> Samples;
+        u32 Skip = 0; // samples before the first one of the streams that started later
+    };
+    std::vector<FStream> Streams;
+    u32 Position = 0; // of the next decoded sample
+    u32 Discard = 0;  // samples before the one to play from
+};
+
+struct FRoute {
+    u8 Input, Output;
+    float Volume;
+    float Applied; // at the end of the last block
+};
+struct FOutput {
+    XAudioVoice* Target; // null is the speakers
+    std::vector<FRoute> Routes;
+};
+
+float GSpeakers[NumSpeakers][BlockSize];
+
+}
+
+struct Xdk::XAudioVoice {
+    std::atomic<s32> References{1};
+    bool IsSubmix = false;
+    u8 Stage = 0;
+    u32 Channels = 0;
+    std::vector<FOutput> Outputs;
+    std::vector<XAudioCustomEffect*> Effects;
+    std::unique_ptr<FI3DL2Reverb> Reverb;
+    FChannels Mix{}; // what a submix took in
+
+    u32 SampleType = 0;
+    u32 Rate = MixRate;
+    std::vector<u32> StreamChannels;
+    u32 MaxPackets = 1;
+    void (*OnPacketDone)(const XAudioPacketCallback&) = nullptr;
+    void* Context = nullptr;
+    std::deque<FPacketState> Queue;
+    size_t DecodeIndex = 0; // the packet that is decoded
+    FDecoding State;
+    std::vector<float> Samples; // decoded and not played yet
+    size_t ReadPosition = 0;
+    double Fraction = 0.0;
+    u64 Produced = 0, Consumed = 0;
+    bool Running = false;
+    std::atomic<float> Ratio{1.f};
+    std::atomic<float> Volume{1.f};
+
+    ~XAudioVoice()
+    {
+        // their memory belongs to the mixer
+        for (XAudioCustomEffect* effect : Effects) {
+            effect->Release();
+            std::free(dynamic_cast<void*>(effect));
+        }
+    }
+};
+
+namespace {
+
+std::vector<XAudioVoice*>& Voices()
+{
+    static auto& voices = *new std::vector<XAudioVoice*>;
+    return voices;
+}
+std::vector<XAudioEffectRegistration> GEffects;
+
+// new decoders for a packet that play from a sample. a frame needs only itself and the one before, so they start near it.
+FDecoding DecodeFrom(const XAudioVoice& voice, const FPacketState& packet, u32 sample)
+{
+    FDecoding state;
+    const u32 numStreams = static_cast<u32>(voice.StreamChannels.size());
+    for (u32 i = 0; i < numStreams; i++)
+        state.Streams.push_back({std::make_unique<XmaDecoder>(voice.StreamChannels[i], voice.Rate), i, false, {}});
+    state.Discard = sample;
+    const u32 frame = (sample + XmaDecoder::Delay) / XmaDecoder::SamplesPerFrame;
+    if (frame < 2)
+        return state;
+    std::vector<FXmaIndex::FPacket> starts;
+    u32 base = 0;
+    for (u32 i = 0; i < numStreams; i++) {
+        const FXmaIndex index(packet.Data, packet.Size, i);
+        const FXmaIndex::FPacket* const start = index.PacketBefore(frame - 1);
+        if (!start)
+            return state;
+        starts.push_back(*start);
+        // the first frame only fills the overlap, the samples begin with the next one
+        base = std::max(base, (start->FirstFrame + 1) * XmaDecoder::SamplesPerFrame - XmaDecoder::Delay);
+    }
+    if (base > sample)
+        return state;
+    for (u32 i = 0; i < numStreams; i++) {
+        FDecoding::FStream& stream = state.Streams[i];
+        stream.Decoder->ResetMidStream();
+        stream.NextPacket = starts[i].Packet;
+        stream.Skip = base - ((starts[i].FirstFrame + 1) * XmaDecoder::SamplesPerFrame - XmaDecoder::Delay);
+    }
+    state.Position = base;
+    state.Discard = sample - base;
+    return state;
+}
+
+void StartPacket(XAudioVoice& voice, const FPacketState& packet)
+{
+    voice.State = voice.SampleType == XAudioSampleTypeXma ? DecodeFrom(voice, packet, 0) : FDecoding();
+}
+void FinishDecoding(XAudioVoice& voice, FPacketState& packet)
+{
+    packet.Decoded = true;
+    packet.End = voice.Produced;
+    if (++voice.DecodeIndex < voice.Queue.size())
+        StartPacket(voice, voice.Queue[voice.DecodeIndex]);
+}
+
+u32 GetSampleBytes(const XAudioVoice& voice) { return voice.Channels * (voice.SampleType == XAudioSampleTypePcm16 ? 2 : 1); }
+
+// read from the memory of the packet again each time it loops, the owner writes to it while it plays
+void DecodePcm(XAudioVoice& voice, FPacketState& packet)
+{
+    const u32 bytes = GetSampleBytes(voice), total = packet.Size / bytes;
+    const u32 count = std::min(total - voice.State.Position, BlockSize);
+    const u8* const source = packet.Data + size_t(voice.State.Position) * bytes;
+    for (u32 i = 0; i < count * voice.Channels; i++) {
+        if (voice.SampleType == XAudioSampleTypePcm16) {
+            s16 sample;
+            std::memcpy(&sample, source + i * 2, sizeof(sample));
+            voice.Samples.push_back(static_cast<float>(sample) / 32768.f);
+        } else {
+            voice.Samples.push_back((static_cast<float>(source[i]) - 128.f) / 128.f);
+        }
+    }
+    voice.Produced += count;
+    voice.State.Position += count;
+    if (voice.State.Position < total)
+        return;
+    voice.State.Position = 0;
+    if (!packet.Loops || !total)
+        FinishDecoding(voice, packet);
+    else if (packet.Loops != XAudioLoopForever)
+        packet.Loops--;
+}
+
+// one more packet for each stream that ran out, then the samples that all of them have
+void DecodeXma(XAudioVoice& voice, FPacketState& packet)
+{
+    FDecoding& state = voice.State;
+    size_t samples = SIZE_MAX;
+    bool finished = false;
+    for (u32 i = 0; i < state.Streams.size(); i++) {
+        FDecoding::FStream& stream = state.Streams[i];
+        for (;;) {
+            while (stream.Samples.empty() && !stream.Finished) {
+                const size_t at = size_t(stream.NextPacket) * XmaDecoder::PacketSize;
+                if (at + XmaDecoder::PacketSize > packet.Size) {
+                    stream.Decoder->Flush(stream.Samples);
+                    stream.Finished = true;
+                    break;
+                }
+                stream.Decoder->DecodePacket(packet.Data + at, stream.Samples);
+                // the last byte of the header counts the packets of other streams that follow
+                stream.NextPacket += 1 + packet.Data[at + 3];
+            }
+            if (!stream.Skip || stream.Samples.empty())
+                break;
+            const size_t drop = std::min<size_t>(stream.Skip, stream.Samples.size() / voice.StreamChannels[i]);
+            stream.Samples.erase(stream.Samples.begin(), stream.Samples.begin() + static_cast<std::ptrdiff_t>(drop * voice.StreamChannels[i]));
+            stream.Skip -= static_cast<u32>(drop);
+        }
+        const size_t ready = stream.Samples.size() / voice.StreamChannels[i];
+        samples = std::min(samples, ready);
+        finished |= stream.Finished && !ready;
+    }
+    if (samples == SIZE_MAX)
+        samples = 0;
+
+    size_t last = samples;
+    bool atLoopEnd = false;
+    if (packet.Loops && packet.LoopEnd > packet.LoopBegin && state.Position + samples > packet.LoopEnd) {
+        last = packet.LoopEnd + 1 > state.Position ? packet.LoopEnd + 1 - state.Position : 0;
+        atLoopEnd = true;
+    }
+    const size_t first = std::min<size_t>(state.Discard, last), count = last - first, start = voice.Samples.size();
+    voice.Samples.resize(start + count * voice.Channels);
+    u32 channel = 0;
+    for (u32 i = 0; i < state.Streams.size(); i++) {
+        const u32 own = voice.StreamChannels[i];
+        std::vector<float>& from = state.Streams[i].Samples;
+        for (size_t s = 0; s < count; s++)
+            for (u32 c = 0; c < own; c++)
+                voice.Samples[start + s * voice.Channels + channel + c] = from[(first + s) * own + c];
+        from.erase(from.begin(), from.begin() + static_cast<std::ptrdiff_t>(samples * own));
+        channel += own;
+    }
+    voice.Produced += count;
+    state.Discard -= static_cast<u32>(std::min<size_t>(state.Discard, samples));
+    state.Position += static_cast<u32>(samples);
+
+    // a wave without samples would loop forever here
+    if (packet.Loops && (atLoopEnd || (finished && state.Position))) {
+        if (packet.Loops != XAudioLoopForever)
+            packet.Loops--;
+        voice.State = DecodeFrom(voice, packet, packet.LoopBegin);
+    } else if (finished) {
+        FinishDecoding(voice, packet);
+    }
+}
+
+void RetirePackets(XAudioVoice& voice)
+{
+    while (!voice.Queue.empty() && voice.Queue.front().Decoded && voice.Consumed >= voice.Queue.front().End) {
+        const uintptr_t context = voice.Queue.front().Context;
+        voice.Queue.pop_front();
+        voice.DecodeIndex--;
+        if (voice.OnPacketDone)
+            voice.OnPacketDone({voice.Context, context});
+    }
+}
+
+// a block at the rate of the mix, a cubic through the four samples around each place. false when there is nothing to play
+bool Resample(XAudioVoice& voice, FChannels& out)
+{
+    const double step = static_cast<double>(voice.Rate) * voice.Ratio.load(std::memory_order_relaxed) / MixRate;
+    const u32 channels = voice.Channels;
+    bool any = false;
+    for (u32 i = 0; i < BlockSize; i++) {
+        while (voice.Samples.size() / channels < voice.ReadPosition + 3 && voice.DecodeIndex < voice.Queue.size()) {
+            FPacketState& packet = voice.Queue[voice.DecodeIndex];
+            if (voice.SampleType == XAudioSampleTypeXma)
+                DecodeXma(voice, packet);
+            else
+                DecodePcm(voice, packet);
+        }
+        const size_t available = voice.Samples.size() / channels;
+        if (voice.ReadPosition >= available) {
+            for (u32 c = 0; c < channels; c++)
+                std::fill(out[c] + i, out[c] + BlockSize, 0.f);
+            break;
+        }
+        any = true;
+        const float t = static_cast<float>(voice.Fraction);
+        const size_t at = voice.ReadPosition;
+        const float* const samples = voice.Samples.data();
+        for (u32 c = 0; c < channels; c++) {
+            const auto sample = [&](size_t index) { return index < available ? samples[index * channels + c] : 0.f; };
+            const float p1 = sample(at), p0 = at ? sample(at - 1) : p1, p2 = sample(at + 1), p3 = sample(at + 2);
+            out[c][i] = p1 + 0.5f * t * (p2 - p0 + t * (2.f * p0 - 5.f * p1 + 4.f * p2 - p3 + t * (3.f * (p1 - p2) + p3 - p0)));
+        }
+        voice.Fraction += step;
+        const size_t whole = static_cast<size_t>(voice.Fraction);
+        voice.Fraction -= static_cast<double>(whole);
+        voice.ReadPosition += whole;
+        voice.Consumed = std::min(voice.Consumed + whole, voice.Produced);
+    }
+    // played samples leave now and then, the one before the place is still needed
+    if (const size_t played = std::min(voice.ReadPosition, voice.Samples.size() / channels); played >= 4096) {
+        voice.Samples.erase(voice.Samples.begin(), voice.Samples.begin() + static_cast<std::ptrdiff_t>((played - 1) * channels));
+        voice.ReadPosition -= played - 1;
+    }
+    RetirePackets(voice);
+    return any;
+}
+
+void AddToOutputs(XAudioVoice& voice, const FChannels& samples)
+{
+    const float gain = voice.Volume.load(std::memory_order_relaxed);
+    for (FOutput& output : voice.Outputs) {
+        float (*const mix)[BlockSize] = output.Target ? output.Target->Mix : GSpeakers;
+        const u32 numOutputs = output.Target ? output.Target->Channels : NumSpeakers;
+        for (FRoute& route : output.Routes) {
+            // a new volume is reached over the block
+            const float target = route.Volume * gain, step = (target - route.Applied) / BlockSize;
+            float volume = route.Applied;
+            route.Applied = target;
+            if ((volume == 0.f && target == 0.f) || route.Input >= voice.Channels || route.Output >= numOutputs)
+                continue;
+            for (u32 i = 0; i < BlockSize; i++) {
+                volume += step;
+                mix[route.Output][i] += samples[route.Input][i] * volume;
+            }
+        }
+    }
+}
+
+void MixSubmix(XAudioVoice& voice)
+{
+    if (voice.Reverb) {
+        // the reverb gives two channels, they go to the front speakers at the volume of their connections
+        if (!voice.Reverb->IsActive())
+            return;
+        float send[BlockSize * 2], wet[BlockSize * 2] = {};
+        for (u32 i = 0; i < BlockSize; i++)
+            send[i * 2] = send[i * 2 + 1] = voice.Mix[0][i];
+        voice.Reverb->Process(send, wet, BlockSize);
+        FChannels& out = voice.Mix;
+        for (u32 i = 0; i < BlockSize; i++) {
+            out[0][i] = wet[i * 2];
+            out[1][i] = wet[i * 2 + 1];
+        }
+        const u32 channels = voice.Channels;
+        voice.Channels = 2;
+        AddToOutputs(voice, out);
+        voice.Channels = channels;
+        return;
+    }
+    for (XAudioCustomEffect* effect : voice.Effects) {
+        XAudioFrame frame = {static_cast<u8>(voice.Channels), voice.Mix[0]};
+        effect->Process(&frame, &frame);
+    }
+    AddToOutputs(voice, voice.Mix);
+}
+
+// the center and the surrounds go to both sides 3 db down, scaled so that all of them fit
+void FoldToStereo(const float (&mix)[NumSpeakers][BlockSize], float (&out)[BlockSize * 2])
+{
+    constexpr float part = 0.70710678f, scale = 1.f / (1.f + 2.f * part);
+    for (u32 i = 0; i < BlockSize; i++) {
+        const float center = mix[2][i] * part;
+        out[i * 2] = std::clamp((mix[0][i] + center + mix[4][i] * part) * scale, -1.f, 1.f);
+        out[i * 2 + 1] = std::clamp((mix[1][i] + center + mix[5][i] * part) * scale, -1.f, 1.f);
+    }
+}
+
+void MixBlock(float (&out)[BlockSize * 2])
+{
+    const FGuard guard(Lock());
+    std::memset(GSpeakers, 0, sizeof(GSpeakers));
+    u8 lastStage = 0;
+    for (XAudioVoice* voice : Voices()) {
+        if (voice->IsSubmix) {
+            std::memset(voice->Mix, 0, sizeof(voice->Mix));
+            lastStage = std::max(lastStage, voice->Stage);
+        }
+    }
+    // by index: the callback of a finished packet may make or drop voices
+    for (size_t i = 0; i < Voices().size(); i++) {
+        XAudioVoice& voice = *Voices()[i];
+        if (FChannels samples; !voice.IsSubmix && voice.Running && Resample(voice, samples))
+            AddToOutputs(voice, samples);
+    }
+    for (u32 stage = 0; stage <= lastStage; stage++)
+        for (XAudioVoice* voice : Voices())
+            if (voice->IsSubmix && voice->Stage == stage)
+                MixSubmix(*voice);
+    FoldToStereo(GSpeakers, out);
+}
+
+// the host asks for any number of samples
+void Render(float* samples, int frames, void*)
+{
+    static float block[BlockSize * 2];
+    static u32 left = 0;
+    // dev aids: EDAY_AUDIO_DUMP keeps the output as raw stereo floats, EDAY_MUTE plays silence
+    static std::FILE* const dump = std::getenv("EDAY_AUDIO_DUMP") ? std::fopen(std::getenv("EDAY_AUDIO_DUMP"), "wb") : nullptr;
+    static const bool mute = std::getenv("EDAY_MUTE") != nullptr;
+    float* const start = samples;
+    for (u32 wanted = static_cast<u32>(frames); wanted;) {
+        if (!left) {
+            MixBlock(block);
+            left = BlockSize;
+        }
+        const u32 count = std::min(left, wanted);
+        std::memcpy(samples, block + (BlockSize - left) * 2, count * 2 * sizeof(float));
+        samples += count * 2;
+        left -= count;
+        wanted -= count;
+    }
+    if (dump)
+        std::fwrite(start, sizeof(float) * 2, static_cast<size_t>(frames), dump);
+    if (mute)
+        std::memset(start, 0, sizeof(float) * 2 * static_cast<size_t>(frames));
+}
+void StartOutput()
+{
+    static const bool started = port::StartAudio(static_cast<int>(MixRate), Render, nullptr);
+    static_cast<void>(started);
+}
+
+void SetOutputs(XAudioVoice& voice, const XAudioVoiceOutput* outputs, u32 count)
+{
+    voice.Outputs.clear();
+    if (!outputs && !voice.IsSubmix) {
+        // a source without a list goes to the speakers: one channel to both sides, else each channel to its own
+        FOutput speakers = {nullptr, {}};
+        for (u8 i = 0; i < std::max<u32>(voice.Channels, 2) && i < NumSpeakers; i++)
+            speakers.Routes.push_back({voice.Channels == 1 ? u8(0) : i, i, 1.f, 0.f});
+        voice.Outputs.push_back(std::move(speakers));
+        return;
+    }
+    for (u32 i = 0; i < count; i++) {
+        FOutput output = {outputs[i].Voice, {}};
+        for (u32 e = 0; e < outputs[i].EntryCount; e++) {
+            const XAudioChannelMapEntry& entry = outputs[i].Entries[e];
+            output.Routes.push_back({entry.Input, entry.Output, entry.Volume, 0.f});
+        }
+        voice.Outputs.push_back(std::move(output));
+    }
+}
+
+void AddEffect(XAudioVoice& voice, const XAudioEffect& effect)
+{
+    if (effect.Id == XAudioEffectReverb) {
+        voice.Reverb = std::make_unique<FI3DL2Reverb>(static_cast<int>(MixRate));
+        return;
+    }
+    const size_t index = static_cast<size_t>(effect.Id) - FirstGameEffect;
+    if (index >= GEffects.size())
+        return;
+    u32 size = 0;
+    XAudioCustomEffect* made = nullptr;
+    if (GEffects[index].QuerySize(&effect, size) >= 0) {
+        void* const memory = std::malloc(size);
+        if (GEffects[index].Create(&effect, memory, made) >= 0 && made)
+            voice.Effects.push_back(made);
+        else
+            std::free(memory);
+    }
+}
+
+void Enqueue(XAudioVoice& voice, const FPacketState& packet)
+{
+    voice.Queue.push_back(packet);
+    if (voice.DecodeIndex + 1 == voice.Queue.size())
+        StartPacket(voice, voice.Queue.back());
+}
+void AddVoice(XAudioVoice* voice) { Voices().push_back(voice); }
+
+// stops at once and hands every packet back
+void Flush(XAudioVoice& voice)
+{
+    voice.Running = false;
+    std::deque<FPacketState> dropped;
+    dropped.swap(voice.Queue);
+    voice.DecodeIndex = 0;
+    voice.State = FDecoding();
+    voice.Samples.clear();
+    voice.ReadPosition = 0;
+    voice.Fraction = 0.0;
+    voice.Produced = voice.Consumed = 0;
+    if (voice.OnPacketDone)
+        for (const FPacketState& packet : dropped)
+            voice.OnPacketDone({voice.Context, packet.Context});
+}
+
+}
+
+namespace Xdk {
+
+s32 XAudioRegisterEffects(XAudioEffectRegistration* effects, u32 count)
+{
+    StartOutput();
+    const FGuard guard(Lock());
+    for (u32 i = 0; i < count; i++) {
+        effects[i].Id = static_cast<u8>(FirstGameEffect + GEffects.size());
+        GEffects.push_back(effects[i]);
+    }
+    return 0;
+}
+// the game gives numbers it never got, so the list stays as it is
+s32 XAudioUnregisterEffects(const u8*, u32) { return 0; }
+void XAudioShutDown() { port::StopAudio(); }
+
+// the console's own effects are part of the mixer here, nothing makes them one by one
+s32 XAudioQueryEffectSize0(const void*, u32&) { return Failed; }
+s32 XAudioCreateEffect0(const void*, void*, XAudioCustomEffect*&) { return Failed; }
+s32 XAudioQueryEffectSize1(const void*, u32&) { return Failed; }
+s32 XAudioCreateEffect1(const void*, void*, XAudioCustomEffect*&) { return Failed; }
+s32 XAudioQueryEffectSize2(const void*, u32&) { return Failed; }
+s32 XAudioCreateEffect2(const void*, void*, XAudioCustomEffect*&) { return Failed; }
+
+s32 XAudioCreateSourceVoice(const XAudioSourceVoiceInit& init, XAudioVoice*& voice)
+{
+    StartOutput();
+    auto made = std::make_unique<XAudioVoice>();
+    made->SampleType = init.Format.SampleType;
+    made->Rate = init.Format.Streams[0].SampleRate;
+    for (u32 i = 0; i < init.Format.StreamCount; i++) {
+        made->StreamChannels.push_back(init.Format.Streams[i].ChannelCount);
+        made->Channels += init.Format.Streams[i].ChannelCount;
+    }
+    if (!made->Channels || made->Channels > MaxChannels || !made->Rate)
+        return Failed;
+    made->MaxPackets = std::max<u32>(init.MaxPacketCount, 1);
+    made->OnPacketDone = init.OnPacketDone;
+    made->Context = init.Context;
+    const FGuard guard(Lock());
+    SetOutputs(*made, init.Outputs, init.OutputCount);
+    voice = made.release();
+    AddVoice(voice);
+    return 0;
+}
+s32 XAudioCreateSubmixVoice(const XAudioSubmixVoiceInit& init, XAudioVoice*& voice)
+{
+    StartOutput();
+    auto made = std::make_unique<XAudioVoice>();
+    made->IsSubmix = true;
+    made->Channels = std::min<u32>(init.InputChannelCount, MaxChannels);
+    made->Stage = init.ProcessingStage;
+    const FGuard guard(Lock());
+    for (u32 i = 0; i < init.EffectCount; i++)
+        AddEffect(*made, *init.Effects[i]);
+    SetOutputs(*made, init.Outputs, init.OutputCount);
+    voice = made.release();
+    AddVoice(voice);
+    return 0;
+}
+void XAudioAddRefVoice(XAudioVoice* voice) { voice->References++; }
+void XAudioReleaseVoice(XAudioVoice* voice)
+{
+    if (!voice || --voice->References)
+        return;
+    const FGuard guard(Lock());
+    Flush(*voice);
+    Voices().erase(std::remove(Voices().begin(), Voices().end(), voice), Voices().end());
+    for (XAudioVoice* other : Voices())
+        other->Outputs.erase(std::remove_if(other->Outputs.begin(), other->Outputs.end(), [&](const FOutput& output) { return output.Target == voice; }),
+                             other->Outputs.end());
+    delete voice;
+}
+
+// the loop of a wave lies between two frames, given by the bits where they begin and by quarters of them
+s32 XAudioSubmitPacket(XAudioVoice* voice, const XAudioPacket& packet)
+{
+    FPacketState state;
+    state.Data = static_cast<const u8*>(packet.Data);
+    state.Size = packet.Size;
+    state.Loops = packet.LoopCount;
+    state.Context = packet.Context;
+    const XAudioLoopRegion& loop = packet.Loops[0];
+    if (voice->SampleType == XAudioSampleTypeXma && packet.LoopCount && loop.End) {
+        constexpr u32 subframe = XmaDecoder::SamplesPerFrame / 4;
+        const FXmaIndex index(state.Data, state.Size, 0);
+        const u32 begin = index.FrameAt(state.Data, loop.Start) * XmaDecoder::SamplesPerFrame + loop.SubframeSkip * subframe;
+        const u32 end = index.FrameAt(state.Data, loop.End) * XmaDecoder::SamplesPerFrame + (loop.SubframeEnd + 1) * subframe;
+        state.LoopBegin = begin > XmaDecoder::Delay ? begin - XmaDecoder::Delay : 0;
+        state.LoopEnd = end > XmaDecoder::Delay ? end - XmaDecoder::Delay - 1 : 0;
+    }
+    const FGuard guard(Lock());
+    Enqueue(*voice, state);
+    return 0;
+}
+s32 XAudioStartVoice(XAudioVoice* voice)
+{
+    const FGuard guard(Lock());
+    voice->Running = true;
+    return 0;
+}
+s32 XAudioStopVoice(XAudioVoice* voice)
+{
+    const FGuard guard(Lock());
+    voice->Running = false;
+    return 0;
+}
+// each packet starts new decoders here
+s32 XAudioDiscontinuity(XAudioVoice*) { return 0; }
+s32 XAudioGetVoiceState(XAudioVoice* voice, u32& state)
+{
+    const FGuard guard(Lock());
+    state = voice->Running ? XAudioVoicePlaying : 0;
+    if (voice->Running && voice->Queue.empty())
+        state |= XAudioVoiceStarved;
+    state |= voice->Queue.size() < voice->MaxPackets ? XAudioVoiceNeedsPacket : XAudioVoicePacketsFull;
+    return 0;
+}
+s32 XAudioSetPitch(XAudioVoice* voice, float octaves)
+{
+    voice->Ratio.store(std::clamp(std::exp2(octaves), 0.f, 16.f), std::memory_order_relaxed);
+    return 0;
+}
+s32 XAudioSetVoiceOutputs(XAudioVoice* voice, const XAudioVoiceOutput* outputs, u8 count)
+{
+    const FGuard guard(Lock());
+    SetOutputs(*voice, outputs, count);
+    return 0;
+}
+s32 XAudioSetOutputVolumes(XAudioVoice* voice, const XAudioEntryVolume* volumes, u8 count)
+{
+    const FGuard guard(Lock());
+    if (voice->Outputs.empty())
+        return Failed;
+    std::vector<FRoute>& routes = voice->Outputs[0].Routes;
+    for (u32 i = 0; i < count; i++)
+        if (volumes[i].Entry < routes.size())
+            routes[volumes[i].Entry].Volume = volumes[i].Volume;
+    return 0;
+}
+
+s32 XAudioSetEffectParameter(XAudioVoice* voice, u8 effect, u8 id, XAudioParameterType type, const void* value)
+{
+    if (!voice)
+        return Failed;
+    const FGuard guard(Lock());
+    if (!voice->Reverb)
+        return effect < voice->Effects.size() ? voice->Effects[effect]->SetParameter(id, type, value) : Failed;
+    // all settings of the reverb at once
+    struct FSettings {
+        s32 Room, RoomHF;
+        float RoomRolloff, DecayTime, DecayHFRatio;
+        s32 Reflections;
+        float ReflectionsDelay;
+        s32 Reverb;
+        float ReverbDelay, Diffusion, Density, HFReference;
+    } s;
+    const XAudioParameterData& data = *static_cast<const XAudioParameterData*>(value);
+    if (type != XAudioParameterType::Data || data.Size != sizeof(s))
+        return Failed;
+    std::memcpy(&s, data.Data, sizeof(s));
+    FI3DL2Params params;
+    params.Room = s.Room;
+    params.RoomHF = s.RoomHF;
+    params.RoomRolloffFactor = s.RoomRolloff;
+    params.DecayTime = s.DecayTime;
+    params.DecayHFRatio = s.DecayHFRatio;
+    params.Reflections = s.Reflections;
+    params.ReflectionsDelay = s.ReflectionsDelay;
+    params.Reverb = s.Reverb;
+    params.ReverbDelay = s.ReverbDelay;
+    params.Diffusion = s.Diffusion;
+    params.Density = s.Density;
+    params.HFReference = s.HFReference;
+    voice->Reverb->SetParams(params);
+    return 0;
+}
+
+// the host plays no music of its own
+void OverrideUserMusic() {}
+void RestoreUserMusic() {}
+
+namespace {
+
+float Dot(const X3DVector& a, const X3DVector& b) { return a.X * b.X + a.Y * b.Y + a.Z * b.Z; }
+// without a curve the value falls in a straight line to 0 at the distance 1
+float GetCurveValue(const X3DCurvePoint* points, u32 count, float distance)
+{
+    if (!points || !count)
+        return std::clamp(1.f - distance, 0.f, 1.f);
+    if (distance <= points[0].Distance)
+        return points[0].Setting;
+    for (u32 i = 1; i < count; i++) {
+        if (distance > points[i].Distance)
+            continue;
+        const float length = points[i].Distance - points[i - 1].Distance;
+        const float part = length > 0.f ? (distance - points[i - 1].Distance) / length : 1.f;
+        return points[i - 1].Setting + (points[i].Setting - points[i - 1].Setting) * part;
+    }
+    return points[count - 1].Setting;
+}
+
+}
+
+// the sound lies between the two speakers on either side of its direction, at equal power
+void X3DAudioCalculate(const X3DListener& listener, const X3DEmitter& emitter, X3DResult& result)
+{
+    const X3DVector way = {emitter.Position.X - listener.Position.X, emitter.Position.Y - listener.Position.Y, emitter.Position.Z - listener.Position.Z};
+    const float distance = std::sqrt(Dot(way, way));
+    const X3DVector &top = listener.OrientTop, &front = listener.OrientFront;
+    // left handed
+    const X3DVector right = {top.Y * front.Z - top.Z * front.Y, top.Z * front.X - top.X * front.Z, top.X * front.Y - top.Y * front.X};
+    const float side = Dot(way, right), ahead = Dot(way, front);
+
+    // clockwise from the rear left
+    static constexpr u32 order[5] = {4, 0, 2, 1, 5};
+    static constexpr float angles[6] = {-110.f, -30.f, 0.f, 30.f, 110.f, 250.f};
+    float gains[NumSpeakers] = {};
+    if (side * side + ahead * ahead < 1.e-6f) {
+        // at the listener it is the same from every side
+        for (const u32 speaker : order)
+            gains[speaker] = 0.4472136f;
+    } else {
+        float angle = std::atan2(side, ahead) * 57.29578f;
+        if (angle < angles[0])
+            angle += 360.f;
+        for (u32 i = 0; i < 5; i++) {
+            if (angle > angles[i + 1])
+                continue;
+            const float part = (angle - angles[i]) / (angles[i + 1] - angles[i]) * 1.5707964f;
+            gains[order[i]] = std::cos(part);
+            gains[order[(i + 1) % 5]] = std::sin(part);
+            break;
+        }
+    }
+    const float volume = GetCurveValue(emitter.VolumeCurve, emitter.VolumePointCount, distance);
+    for (u32 i = 0; i < NumSpeakers; i++)
+        result.Matrix[i] = gains[i] * volume;
+    result.ReverbLevel = GetCurveValue(emitter.ReverbCurve, emitter.ReverbPointCount, distance);
+}
+
+// the voice of a movie, as bink's library calls it
+namespace {
+
+struct FMovieVoiceParameters {
+    u8 Format; // 1 for 16 bit samples, 2 for 8 bit
+    u8 Channels alignas(4);
+    u32 SampleRate;
+};
+struct FMovieChannelMap {
+    u8 EntryCount;
+    const XAudioChannelMapEntry* Entries;
+};
+struct FMovieOutput {
+    XAudioVoice* Destination;
+    const FMovieChannelMap* Map;
+};
+struct FMovieOutputs {
+    u8 Count;
+    const FMovieOutput* Outputs;
+};
+struct FMoviePacket {
+    const void* Data;
+    u32 Size;
+    s32 LoopCount;
+};
+XAudioVoice& AsVoice(void* voice) { return *static_cast<XAudioVoice*>(voice); }
+
+}
+
+s32 XAudioVoiceCreate825e9088(const void* parameters, void** voice)
+{
+    const FMovieVoiceParameters& from = *static_cast<const FMovieVoiceParameters*>(parameters);
+    XAudioSourceVoiceInit init{};
+    init.Format.SampleType = from.Format == 1 ? XAudioSampleTypePcm16 : XAudioSampleTypePcm8;
+    init.Format.StreamCount = 1;
+    init.Format.Streams[0] = {from.SampleRate, from.Channels};
+    XAudioVoice* made = nullptr;
+    const s32 result = XAudioCreateSourceVoice(init, made);
+    *voice = made;
+    return result;
+}
+s32 XAudioVoiceDestroy825e88b0(void* voice)
+{
+    XAudioReleaseVoice(static_cast<XAudioVoice*>(voice));
+    return 0;
+}
+s32 XAudioVoiceSetMix825e8988(void* voice, const void* output)
+{
+    const FMovieOutputs& from = *static_cast<const FMovieOutputs*>(output);
+    std::vector<XAudioVoiceOutput> outputs;
+    for (u32 i = 0; i < from.Count; i++)
+        outputs.push_back({from.Outputs[i].Destination, from.Outputs[i].Map->EntryCount, from.Outputs[i].Map->Entries});
+    return XAudioSetVoiceOutputs(static_cast<XAudioVoice*>(voice), outputs.data(), from.Count);
+}
+s32 XAudioVoiceIsRunning825e8a38(void* voice, u8* running)
+{
+    const FGuard guard(Lock());
+    *running = AsVoice(voice).Running;
+    return 0;
+}
+s32 XAudioVoiceSubmit825e8b38(void* voice, const void* packet, u32)
+{
+    const FMoviePacket& from = *static_cast<const FMoviePacket*>(packet);
+    FPacketState state;
+    state.Data = static_cast<const u8*>(from.Data);
+    state.Size = from.Size;
+    state.Loops = static_cast<u32>(from.LoopCount);
+    const FGuard guard(Lock());
+    Enqueue(AsVoice(voice), state);
+    return 0;
+}
+s32 XAudioVoice825e8b98(void* voice)
+{
+    const FGuard guard(Lock());
+    Flush(AsVoice(voice));
+    return 0;
+}
+s32 XAudioVoiceStart825e8bf0(void* voice, u32) { return XAudioStartVoice(static_cast<XAudioVoice*>(voice)); }
+s32 XAudioVoiceStop825e8c38(void* voice, u32) { return XAudioStopVoice(static_cast<XAudioVoice*>(voice)); }
+// the byte of the packet that plays
+s32 XAudioVoice825e8cf8(void* handle, u32* position)
+{
+    const FGuard guard(Lock());
+    const XAudioVoice& voice = AsVoice(handle);
+    if (voice.Queue.empty() || !voice.Queue.front().Size)
+        return Failed;
+    *position = static_cast<u32>(voice.Consumed * GetSampleBytes(voice) % voice.Queue.front().Size);
+    return 0;
+}
+s32 XAudioVoice825e8d50(void* voice, u32* position) { return XAudioVoice825e8cf8(voice, position); }
+s32 XAudioVoice825e8da8(void* handle, u32 loops)
+{
+    const FGuard guard(Lock());
+    XAudioVoice& voice = AsVoice(handle);
+    if (voice.Queue.empty())
+        return Failed;
+    voice.Queue.front().Loops = loops;
+    return 0;
+}
+s32 XAudioVoiceSetVolume825e8e00(void* voice, float volume)
+{
+    AsVoice(voice).Volume.store(volume, std::memory_order_relaxed);
+    return 0;
+}
+s32 XAudioVoiceSetPitch825e8e78(void* voice, float octaves) { return XAudioSetPitch(static_cast<XAudioVoice*>(voice), octaves); }
+
+}

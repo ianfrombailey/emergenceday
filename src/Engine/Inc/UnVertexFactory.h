@@ -84,6 +84,9 @@ struct FRHIBuffer : FRHIResource {
     DWORD Size = 0;
     DWORD Stride = 0;         // of an index, 0 for vertices
     UBOOL bExternalData = 0;  // 0x10, the memory belongs to the resource
+    // tells the buffers apart for the device, and a new generation starts when the memory is written
+    QWORD Id;
+    DWORD Generation = 1;
 
     FRHIBuffer(DWORD size, DWORD stride, void* externalData);
     ~FRHIBuffer() override;

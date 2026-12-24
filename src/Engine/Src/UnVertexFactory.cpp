@@ -1,8 +1,10 @@
 // says where the parts of a vertex lie in the vertex buffers, for the shaders of one kind of mesh.
 #include "UnVertexFactory.h"
+#include "EngineXdk.h"
 #include "UnModel.h"
 #include "UnRenderingThread.h"
 #include "UnTerrainRender.h"
+#include <atomic>
 #include <cstring>
 
 UBOOL GAllowShadowVolumes = 1;
@@ -158,20 +160,31 @@ void FLocalShadowVertexFactory::InitRHI()
 FRHIBuffer::FRHIBuffer(DWORD size, DWORD stride, void* externalData)
     : Data(static_cast<BYTE*>(externalData)), Size(size), Stride(stride), bExternalData(externalData != nullptr)
 {
+    static std::atomic<QWORD> lastId;
+    Id = ++lastId;
     if (!Data)
         Data = static_cast<BYTE*>(GMalloc->PhysicalAlloc((size + 3) & ~3u, 1));
 }
 FRHIBuffer::~FRHIBuffer()
 {
+    Xdk::ReleaseBuffer(*this);
     if (!bExternalData)
         GMalloc->PhysicalFree(Data);
 }
 FBufferRHIRef RHICreateVertexBuffer(DWORD size, void* externalData) { return new FRHIBuffer(size, 0, externalData); }
 FBufferRHIRef RHICreateIndexBuffer(DWORD stride, DWORD size, void* externalData) { return new FRHIBuffer(size, stride, externalData); }
 // 825912b8: always from the start, the offset is not used
-void* RHILockVertexBuffer(FRHIBuffer* buffer, DWORD, DWORD) { return buffer->Data; }
+void* RHILockVertexBuffer(FRHIBuffer* buffer, DWORD, DWORD)
+{
+    buffer->Generation++;
+    return buffer->Data;
+}
 // 8259cbd8: no size means all of it, from the start
-void* RHILockIndexBuffer(FRHIBuffer* buffer, DWORD offset, DWORD size) { return buffer->Data + (size ? offset : 0); }
+void* RHILockIndexBuffer(FRHIBuffer* buffer, DWORD offset, DWORD size)
+{
+    buffer->Generation++;
+    return buffer->Data + (size ? offset : 0);
+}
 void SetBufferRHI(void*& member, FRHIBuffer* buffer)
 {
     auto* old = static_cast<FRHIBuffer*>(member);

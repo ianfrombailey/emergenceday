@@ -128,7 +128,6 @@ FString Localize(const TCHAR* section, const TCHAR* key, const TCHAR* package, c
     return comment == -1 ? text : text.Left(comment);
 }
 
-void appSleep(DWORD milliseconds) { NOT_PORTED(0x826128b8); }
 
 INT appMsgf(INT, const TCHAR*, ...) { return 1; }
 

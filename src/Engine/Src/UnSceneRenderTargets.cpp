@@ -1,6 +1,8 @@
 // surfaces the device draws to, the states it is given and copies between surfaces and textures.
 #include "UnSceneRenderTargets.h"
 
+#include "EngineXdk.h"
+
 #include "UnParticle.h"
 #include "UnParticleRender.h"
 
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 extern UBOOL GIsTiledScreenshot; // 82bfa0b8
 
@@ -102,9 +105,11 @@ FSurfaceRHIRef RHICreateTargetableSurface(DWORD sizeX, DWORD sizeY, BYTE format,
     parameters.Base = GetSurfaceBase(usage);
     if (IsDeviceDepthFormat(deviceFormat))
         parameters.HierarchicalZBase = GetHierarchicalZBase(usage);
+    // the shaders scale the colour and the copy to the texture takes it back, the surface itself has no bias
+    FRHISurface* const surface = new FRHISurface(sizeX, sizeY, deviceFormat, parameters);
     if (deviceFormat == FormatFloatRGBA)
         parameters.ColorExpBias = 3;
-    return {resolveTarget, new FRHISurface(sizeX, sizeY, deviceFormat, parameters), parameters};
+    return {resolveTarget, surface, parameters};
 }
 
 void RHISetRenderTarget(FRHISurface* surface)
@@ -117,11 +122,9 @@ void RHISetDepthStencil(FRHISurface* surface) { GRenderTargets.DepthStencil = su
 void RHISetViewport(const FViewportRHI& viewport)
 {
     GRenderTargets.Viewport = viewport;
-    GRenderTargets.ViewportOffsetX = GRenderTargets.ViewportOffsetY = 0.f;
 }
 TRefCountPtr<FRHISurface> GBackBufferSurface;
 FSurfaceRHIRef GSceneColorSurface, GSceneDepthSurface, GVelocitySurface, GShadowDepthSurface, GSceneColorRawSurface, GLightAttenuationSurface;
-void RHIClear(FCommandContextRHI*, DWORD, DWORD, FLOAT, const FLinearColor&) { NOT_PORTED(0x8222cc48); }
 // 8238a598: a channel as it is after the way through eight bits
 static FLOAT QuantizeChannel(FLOAT value)
 {
@@ -172,8 +175,6 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
         sampler.Texture = nullptr;
     GCurrentColorExpBias = color.Parameters.ColorExpBias;
 }
-
-void DeviceResolve(DWORD, const FDeviceRect*, FRHITexture*, const FDeviceRect*, DWORD) { NOT_PORTED(0x82235528); }
 
 // 825a90d0
 void RHICopyToResolveTarget(const FSurfaceRHIRef& source, UBOOL, const FResolveParams& params)
@@ -403,6 +404,7 @@ void SetTextureParameter(FCommandContextRHI* context, FRHIPixelShader* shader, c
 // 8254e948
 void RHISetBoundShaderState(FCommandContextRHI* context, const FBoundShaderStateRHIRef& state)
 {
+    context->Declaration = state->Declaration;
     context->VertexShader = state->VertexShader;
     context->PixelShader = state->PixelShader;
 }
@@ -433,19 +435,15 @@ static INT GetVertexCount(EPrimitiveType type, INT numPrimitives)
     }
 }
 INT GMaxImmediateBytes = 0x64000; // 82bb6b48
-// room in the command buffer, the draw starts when the vertices are there
-static void* DeviceBeginVertices(FCommandContextRHI*, DWORD, INT, INT) { NOT_PORTED(0x8222cff8); }
 // 8254f168
 void RHIDrawPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type, INT numPrimitives, const void* vertices, INT stride)
 {
     const INT count = GetVertexCount(type, numPrimitives);
     if (count * stride > GMaxImmediateBytes)
         return;
-    if (void* dest = DeviceBeginVertices(context, GetDevicePrimitiveType(type), count, stride))
-        std::memcpy(dest, vertices, count * stride);
+    Xdk::DrawImmediateVertices(context, GetDevicePrimitiveType(type), count, vertices, stride);
 }
 INT GMaxImmediateIndexBytes = 0x64000; // 82bb6b4c
-static bool DeviceBeginIndexedVertices(FCommandContextRHI*, DWORD, INT, INT, INT, INT, INT, void*&, void*&) { NOT_PORTED(0x8222d4f8); }
 // 8254f2b0
 void RHIDrawIndexedPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type, INT minVertex, INT numVertices, INT numPrimitives, const void* indices,
                                INT indexStride, const void* vertices, INT vertexStride)
@@ -453,27 +451,22 @@ void RHIDrawIndexedPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type,
     const INT count = GetVertexCount(type, numPrimitives);
     if (count * indexStride > GMaxImmediateIndexBytes || numVertices * vertexStride > GMaxImmediateBytes)
         return;
-    void* vertexDest;
-    void* indexDest;
-    if (!DeviceBeginIndexedVertices(context, GetDevicePrimitiveType(type), -minVertex, numVertices, count, indexStride, vertexStride, vertexDest, indexDest))
-        return;
-    std::memcpy(vertexDest, static_cast<const BYTE*>(vertices) + minVertex * vertexStride, numVertices * vertexStride);
-    std::memcpy(indexDest, indices, count * indexStride);
+    Xdk::DrawImmediateIndexedVertices(context, GetDevicePrimitiveType(type), minVertex, numVertices, count, indices, indexStride,
+                                      static_cast<const BYTE*>(vertices) + minVertex * vertexStride, vertexStride);
 }
 // 8257bd98: the same registers as with a state object
 void RHISetRasterizerStateImmediate(FCommandContextRHI* context, const FRasterizerStateInitializerRHI& initializer)
 {
     RHISetRasterizerState(context, RHICreateRasterizerState(initializer));
 }
-static void DeviceDrawVertices(FCommandContextRHI*, DWORD, INT, INT) { NOT_PORTED(0x8222da48); }
-static void DeviceDrawIndexedVertices(FCommandContextRHI*, const FIndexBuffer*, DWORD, INT, INT, INT) { NOT_PORTED(0x8222de50); }
 void RHIDrawPrimitive(FCommandContextRHI* context, EPrimitiveType type, INT firstVertex, INT numPrimitives)
 {
-    DeviceDrawVertices(context, GetDevicePrimitiveType(type), firstVertex, GetVertexCount(type, numPrimitives));
+    Xdk::DrawVertices(context, GetDevicePrimitiveType(type), firstVertex, GetVertexCount(type, numPrimitives));
 }
 void RHIDrawIndexedPrimitive(FCommandContextRHI* context, const FIndexBuffer* indices, EPrimitiveType type, INT firstIndex, INT numPrimitives)
 {
-    DeviceDrawIndexedVertices(context, indices, GetDevicePrimitiveType(type), 0, firstIndex, GetVertexCount(type, numPrimitives));
+    Xdk::DrawIndexedVertices(context, static_cast<const FRHIBuffer*>(indices->IndexBufferRHI), GetDevicePrimitiveType(type), firstIndex,
+                             GetVertexCount(type, numPrimitives));
 }
 // a part of 825c3f88
 template <class VertexType, class DataType>
@@ -484,8 +477,10 @@ static void DrawSprites(FCommandContextRHI* context, const DataType& data, const
         count = data.MaxDrawCount;
     if (count * 4 * static_cast<INT>(sizeof(VertexType)) > GMaxImmediateBytes)
         return;
-    if (void* dest = DeviceBeginVertices(context, GetDevicePrimitiveType(PT_QuadList), count * 4, sizeof(VertexType)))
-        data.FillVertices(static_cast<VertexType*>(dest), nullptr, order);
+    static std::vector<VertexType> vertices; // only the rendering thread draws
+    vertices.resize(count * 4);
+    data.FillVertices(vertices.data(), nullptr, order);
+    Xdk::DrawImmediateVertices(context, GetDevicePrimitiveType(PT_QuadList), count * 4, vertices.data(), sizeof(VertexType));
 }
 void RHIDrawSprites(FCommandContextRHI* context, const FDynamicSpriteEmitterData& data, const TArray<FParticleOrder>* order)
 {

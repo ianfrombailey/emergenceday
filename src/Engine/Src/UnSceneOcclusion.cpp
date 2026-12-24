@@ -5,11 +5,6 @@
 
 #include <cmath>
 
-DWORD RHIGetOcclusionQueryResult(FRHIResource*) { NOT_PORTED(0x825a4300); }
-FOcclusionQueryRHIRef RHICreateOcclusionQuery() { NOT_PORTED(0x822301f8); }
-void RHIBeginOcclusionQuery(FCommandContextRHI*, FRHIResource*) { NOT_PORTED(0x822304a0); }
-void RHIEndOcclusionQuery(FCommandContextRHI*, FRHIResource*) { NOT_PORTED(0x822304a0); }
-
 INT GUseLastFrameOcclusion;
 FOcclusionQueryPool GOcclusionQueryPool;
 FOcclusionQueryPool GOcclusionQueryPool2;

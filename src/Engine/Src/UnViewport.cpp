@@ -6,7 +6,6 @@
 #include <cstring>
 #include <memory>
 
-#include "Decomp.h"
 #include "UnCanvas.h"
 #include "UnFile.h"
 #include "UnInit.h"
@@ -34,9 +33,6 @@ UBOOL GAreScreenUpdatesEnabled = 1;                  // 82bb700c
 static INT GNumberOfNextTiledScreenshot = -1;        // 82bb7010
 static FRHIViewport* GDrawingViewport;               // 82bfa514
 static TArray<FRHIViewport*> GViewports;             // 82c0cc50
-
-// 824a5170: copies the back buffer to the front and shows it. a frame of a cinematic waits longer for the screen.
-void RHIPresent(UBOOL bLockToVsync) { NOT_PORTED(0x824a5170); }
 
 // 824873d8, 824876d0: the targets that wait for their update get it first
 static void RHIBeginDrawingViewport(FRHIViewport* viewport)

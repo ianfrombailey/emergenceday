@@ -5,33 +5,32 @@
 #include "UnRHI.h"
 
 struct FCommandContextRHI;
+struct FRHIBuffer;
+struct FRHIShader;
 
 namespace Xdk {
 
-struct FPresentParameters {
-    DWORD BackBufferWidth;
-    DWORD BackBufferHeight;
-    DWORD BackBufferCount;
-    UBOOL EnableAutoDepthStencil;
-    // the buffer of the commands for the graphics chip
-    DWORD RingBufferPrimarySize;
-    DWORD RingBufferSecondarySize;
-    DWORD RingBufferSegmentCount;
-};
-FCommandContextRHI* CreateDevice(const FPresentParameters& parameters); // 8223a840, null when it did not work
-void SetRingBufferParameters(DWORD primarySize, DWORD secondarySize, DWORD segmentCount); // 82221ec0
-FRHITexture2D* CreatePicture(const void* file, DWORD size);             // 827abee0, null when it is no picture
+FCommandContextRHI* CreateDevice(); // 8223a840
+FRHITexture2D* CreatePicture(const void* file, DWORD size); // 827abee0, null when it is no picture
 // a small shader made from its text, 82618278
 void CompileShader(const char* source, const char* profile, TArray<BYTE>& code);
 
-struct FTileRect {
-    INT X1, Y1, X2, Y2;
-};
-constexpr DWORD TilingOnePassDepth = 2; // the first pass finds the depth of all tiles
-void BeginTiling(DWORD flags, INT count, const FTileRect* rects, const FLinearColor* clearColor, FLOAT clearZ, DWORD clearStencil); // 822364f8
-void BeginTilingDepthPass();         // sets the mark that the first of the two passes runs
-void SetPredication(DWORD tileMask); // 82236370, 0 for all tiles
-void EndTiling();                    // 822369f0, draws what was recorded once for each tile
+// the type is that of the console: 4 a list of triangles, 5 a fan, 6 a strip, 2 lines, 8 rectangles and 13 quads
+void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count); // 8222da48
+void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count); // 8222de50
+// from memory that is only valid during the call, 8222cff8
+void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, const void* vertices, INT stride);
+// the vertices begin at minVertex, 8222d4f8
+void DrawImmediateIndexedVertices(FCommandContextRHI* context, DWORD type, INT minVertex, INT numVertices, INT count, const void* indices,
+                                  INT indexStride, const void* vertices, INT vertexStride);
+
+// the device's part of a resource that is gone
+void ReleaseTexture(FRHITexture& texture);
+void ReleaseSurface(FRHISurface& surface);
+void ReleaseShader(FRHIShader& shader);
+void ReleaseBuffer(FRHIBuffer& buffer);
+// the picture that was resolved to a texture, into its memory
+void ReadTexture(FRHITexture& texture);
 
 // decodes a movie in the format of windows media, 827d9ef0
 struct FMovieInfo {

@@ -36,11 +36,8 @@ struct FRenderTargetsRHI {
     TRefCountPtr<FRHISurface> RenderTarget; // 0x2f88
     TRefCountPtr<FRHISurface> DepthStencil; // 0x2f98
     FViewportRHI Viewport{};                // 0x3058
-    FLOAT ViewportOffsetX = 0.f;            // in 0x288c, a part of a pixel. a new viewport clears it.
-    FLOAT ViewportOffsetY = 0.f;            // in 0x2894
     INT ScissorRect[4]{};                   // 0x3070, left, top, right and bottom
     UBOOL bScissorEnabled = 0;              // 0x2d40
-    UBOOL bHalfPixelOffset = 0;             // 0x2940, pixels have their centre at a half
 };
 extern FRenderTargetsRHI GRenderTargets;
 void RHISetRenderTarget(FRHISurface* surface); // 8222b068, sets the viewport to all of it
@@ -63,16 +60,6 @@ enum EResolveFlags : DWORD {
 };
 // 82235528: copies from the surface that is set now. a null rectangle is all of it.
 void DeviceResolve(DWORD flags, const FDeviceRect* source, FRHITexture* texture, const FDeviceRect* dest, DWORD face);
-
-// the ways the picture can be split into tiles
-extern INT GTilingMode;        // 82bb6b50
-extern INT GUseTiledRendering; // 82bb6bb8, the world is drawn in tiles with more samples
-// the world is drawn once into the depth and then with all samples, a tile at a time
-void RHIBeginTiledDepthPass();  // 8254f4c0
-void RHIBeginTiledRendering();  // 8254f680
-void RHIEndTiledRendering(const FTexture2DRHIRef& depthTexture, const FTexture2DRHIRef& colorTexture); // 8254f850
-void RHIRestoreTiledDepth(const FTexture2DRHIRef& depthTexture); // 8254f9e0, from the texture to the surface
-void RHIAddSampleOffset(); // moves the picture so that it fits the samples of the surface
 
 extern FCommandContextRHI* GDirect3DDevice; // 82becba0
 // what the scene is drawn into

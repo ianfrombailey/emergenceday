@@ -23,8 +23,8 @@ struct XAudioSourceFormat {
     XAudioStreamFormat Streams[XAudioMaxStreams]; // 0x08
 };
 struct XAudioLoopRegion {
-    u32 Start, End;
-    u8 StartSubframe, EndSubframe;
+    u32 Start, End; // the bits where the frames begin
+    u8 SubframeEnd, SubframeSkip; // the last quarter of the frame at the end, and the quarters to leave out at the start
 };
 struct XAudioPacket { // 0x58 bytes
     void* Data;

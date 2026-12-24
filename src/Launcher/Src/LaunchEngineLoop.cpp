@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "EngineNames.h"
+#include "PortApp.h"
 #include "OnlineSubsystemLiveClasses.h"
 #include "UnAsyncIO.h"
 #include "UnClass.h"
@@ -319,7 +320,10 @@ void GuardedMain(const TCHAR* commandLine)
     GPlayMovieCallback = PlayAttractMovie;
     GEngineLoop.Init();
     GFullScreenMovie->GameThreadStopMovie(0.f);
-    while (!GIsRequestingExit)
+    while (!GIsRequestingExit) {
+        if (port::QuitRequested())
+            GIsRequestingExit = 1;
         GEngineLoop.Tick();
+    }
     GEngineLoop.Exit();
 }

@@ -11,11 +11,6 @@ TRefCountPtr<FRHITexture2D> GFrontBufferTexture; // 82becb98
 extern INT GMaxImmediateBytes;      // 82bb6b48
 extern INT GMaxImmediateIndexBytes; // 82bb6b4c
 
-// the buffer of the commands for the graphics chip
-static INT RingBufferPrimarySize = 0x8000;      // 82bb7000
-static INT RingBufferSecondarySize = 0x300000;  // 82bb7004
-static INT RingBufferSegmentCount = 48;         // 82bb7008
-
 static void SetFormat(INT format, DWORD deviceFormat, DWORD blockBytes = 0, UBOOL isSupported = 0)
 {
     FPixelFormatInfo& info = GPixelFormats[format];
@@ -31,17 +26,7 @@ void RHIInit(UBOOL isHighDefinition)
 {
     GScreenWidth = isHighDefinition ? 1280 : 960;
     GScreenHeight = 720;
-    if (!isHighDefinition)
-        GUseTiledRendering = 0;
-
-    Xdk::FPresentParameters parameters{};
-    parameters.BackBufferWidth = GScreenWidth;
-    parameters.BackBufferHeight = GScreenHeight;
-    parameters.BackBufferCount = 1;
-    parameters.RingBufferPrimarySize = RingBufferPrimarySize;
-    parameters.RingBufferSecondarySize = RingBufferSecondarySize;
-    parameters.RingBufferSegmentCount = RingBufferSegmentCount;
-    GDirect3DDevice = Xdk::CreateDevice(parameters);
+    GDirect3DDevice = Xdk::CreateDevice();
 
     constexpr DWORD formatBackBuffer = 0x18280186;
     constexpr DWORD formatFrontBuffer = 0x28280106;
@@ -50,7 +35,6 @@ void RHIInit(UBOOL isHighDefinition)
     GFrontBufferTexture->DeviceFormat = formatFrontBuffer;
     RHISetRenderTarget(GBackBufferSurface);
     RHISetDepthStencil(nullptr);
-    GRenderTargets.bHalfPixelOffset = 0;
 
     constexpr DWORD formatNone = 0xffffffff;
     SetFormat(PF_Unknown, formatNone);
@@ -79,40 +63,14 @@ void RHIInit(UBOOL isHighDefinition)
     GIsRHIInitialized = 1;
 }
 
-// 824a5208: the sizes the settings ask for
-static void UpdateRingBuffer()
-{
-    if (!GConfig)
-        return;
-    UBOOL isChanged = 0;
-    INT value = 0;
-    if (GConfig->GetInt(TEXT("XeD3D"), TEXT("RBPrimarySize"), value, GEngineIni) == 1 && !((value - 1) & value) && RingBufferPrimarySize != value) {
-        RingBufferPrimarySize = value;
-        isChanged = 1;
-    }
-    if (GConfig->GetInt(TEXT("XeD3D"), TEXT("RBSecondarySize"), value, GEngineIni) == 1 && RingBufferSecondarySize != value) {
-        RingBufferSecondarySize = value;
-        isChanged = 1;
-    }
-    if (GConfig->GetInt(TEXT("XeD3D"), TEXT("RBSegmentCount"), value, GEngineIni) == 1 && RingBufferSegmentCount != value) {
-        RingBufferSegmentCount = value;
-        isChanged = 1;
-    }
-    if (!isChanged || (RingBufferPrimarySize > 0 && ((RingBufferPrimarySize - 1) & RingBufferPrimarySize)))
-        return;
-    RingBufferPrimarySize = (RingBufferPrimarySize + 31) & ~31;
-    RingBufferSecondarySize = (RingBufferSecondarySize + 31) & ~31;
-    Xdk::SetRingBufferParameters(RingBufferPrimarySize, RingBufferSecondarySize, RingBufferSegmentCount);
-}
 // the part of 8245d248 that belongs to the device
 void RHIReadSettings()
 {
-    if (GConfig) {
-        INT value = 0;
-        if (GConfig->GetInt(TEXT("XeD3D"), TEXT("DrawUPVertexCheckCount"), value, GEngineIni) == 1)
-            GMaxImmediateBytes = value;
-        if (GConfig->GetInt(TEXT("XeD3D"), TEXT("DrawUPIndexCheckCount"), value, GEngineIni) == 1)
-            GMaxImmediateIndexBytes = value;
-    }
-    UpdateRingBuffer();
+    if (!GConfig)
+        return;
+    INT value = 0;
+    if (GConfig->GetInt(TEXT("XeD3D"), TEXT("DrawUPVertexCheckCount"), value, GEngineIni) == 1)
+        GMaxImmediateBytes = value;
+    if (GConfig->GetInt(TEXT("XeD3D"), TEXT("DrawUPIndexCheckCount"), value, GEngineIni) == 1)
+        GMaxImmediateIndexBytes = value;
 }

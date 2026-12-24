@@ -6,7 +6,7 @@
 #include "UnFile.h"
 #include "UnMap.h"
 
-// what the system does with files. each platform writes its own (SystemFiles.cpp).
+// what the system does with files. each platform writes its own in its port layer.
 namespace SystemFiles {
 struct FFound {
     FString Name;

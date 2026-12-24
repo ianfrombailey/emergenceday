@@ -39,7 +39,6 @@ add_library(WarfareGame STATIC
     Src/WarSaveGames.cpp
     Src/WarCheckpoint.cpp
     Src/WarUIScenes.cpp
-    Src/WarContent.cpp
     Src/WarEngineHooks.cpp
     Src/WarNetReplication.cpp
     Src/TelemetryNatives.cpp

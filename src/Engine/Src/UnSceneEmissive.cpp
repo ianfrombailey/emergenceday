@@ -40,8 +40,6 @@ UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
         const FViewInfo& view = Views(i);
         const FSceneDepthPriorityGroup& group = Scene->DepthPriorityGroups[depthPriorityGroup];
         SetViewport(view);
-        if (depthPriorityGroup == SDPG_World)
-            RHIAddSampleOffset();
 
         drawn |= group.EmissiveDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
         drawn |= group.EmissiveVertexLightMapDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
@@ -74,8 +72,7 @@ static UBOOL HasOwnVelocity(const FViewInfo& view, const FPrimitiveSceneInfo* pr
 // 82553ea0
 UBOOL FSceneRenderer::RenderDepth(DWORD depthPriorityGroup, UBOOL bDrawOccluders)
 {
-    if (!GUseTiledRendering || depthPriorityGroup != SDPG_World)
-        RHISetRenderTargets(GDirect3DDevice, GVelocitySurface, GSceneDepthSurface);
+    RHISetRenderTargets(GDirect3DDevice, GVelocitySurface, GSceneDepthSurface);
     if (bDrawOccluders && GUseLastFrameOcclusion) {
         for (INT i = 0; i < Views.Num(); i++)
             ReadOcclusionResults(Views(i));
@@ -86,8 +83,6 @@ UBOOL FSceneRenderer::RenderDepth(DWORD depthPriorityGroup, UBOOL bDrawOccluders
     for (INT i = 0; i < Views.Num(); i++) {
         FViewInfo& view = Views(i);
         SetViewport(view);
-        if (depthPriorityGroup == SDPG_World)
-            RHIAddSampleOffset();
         if (bDrawOccluders || depthPriorityGroup == SDPG_World || depthPriorityGroup == SDPG_Foreground)
             RHIClear(Context, 0, {0.f, 0.f, 0.f, 1.f}, 1, 1.f, 1, 0);
         RHISetBlendState(Context, TStaticBlendState<>::GetRHI());
