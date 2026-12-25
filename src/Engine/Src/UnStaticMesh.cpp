@@ -73,6 +73,45 @@ void FStaticMeshVertexArray::Allocate(INT count, INT stride)
     }
 }
 
+void FStaticMeshVertexArray::TakePacked(BYTE* data, INT stride, INT tangentOffset, const BYTE* uvOffsets, BYTE halfPairs)
+{
+    if (Data)
+        GMalloc->PhysicalFree(Data);
+    Data = data;
+    Stride = stride;
+    TangentOffset = static_cast<BYTE>(tangentOffset);
+    std::memcpy(UVOffsets, uvOffsets, sizeof(UVOffsets));
+    HalfPairs = halfPairs;
+    bPacked = 1;
+}
+static FLOAT HalfToFloat(WORD half)
+{
+    const DWORD sign = static_cast<DWORD>(half & 0x8000) << 16, exponent = half >> 10 & 0x1f, mantissa = half & 0x3ff;
+    DWORD bits;
+    if (exponent == 0) {
+        // (a number below the smallest whole one: its value is mantissa * 2^-24)
+        const FLOAT value = static_cast<FLOAT>(mantissa) * (1.f / 16777216.f);
+        return sign ? -value : value;
+    }
+    bits = sign | (exponent == 31 ? 0xffu : exponent + 112) << 23 | mantissa << 13;
+    FLOAT value;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+FVector2D FStaticMeshVertexArray::UV(INT i, INT channel) const
+{
+    const BYTE* const at = Data + i * Stride + UVOffsets[channel];
+    FVector2D pair;
+    if (HalfPairs >> channel & 1) {
+        WORD halves[2];
+        std::memcpy(halves, at, sizeof(halves));
+        pair.X = HalfToFloat(halves[0]);
+        pair.Y = HalfToFloat(halves[1]);
+    } else
+        std::memcpy(&pair, at, sizeof(pair));
+    return pair;
+}
+
 // 824501d0. a file has only the pairs a vertex really has, in one block (82454998).
 void FStaticMeshVertexBuffer::Serialize(FArchive& ar)
 {
@@ -81,6 +120,9 @@ void FStaticMeshVertexBuffer::Serialize(FArchive& ar)
     INT count = Vertices.Num();
     ar << count;
     if (!ar.ArIsLoading) {
+        // (packed vertices are no longer the file's)
+        if (Vertices.IsPacked())
+            return;
         for (INT i = 0; i < count; i++) {
             FStaticMeshVertex& v = Vertices(i);
             ar << v.Position << v.ShadowExtrusion << v.Tangents[0] << v.Tangents[1] << v.Tangents[2];

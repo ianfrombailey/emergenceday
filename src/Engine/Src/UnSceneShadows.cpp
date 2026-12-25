@@ -134,16 +134,21 @@ void FSceneRenderer::GetVisibleShadows(const FLightSceneInfo* light, DWORD depth
     }
 }
 
-// a shadow costs its casters drawn once more and a projection over the scene. the largest on screen stay, the rest are left out
-// of the frame. EDAY_MAX_SHADOWS=n, 0 for all
+// a shadow costs its casters drawn once more and a projection over the scene. the largest on screen stays, the rest are left out
+// of the frame. EDAY_MAX_SHADOWS=n, 0 for all, -1 for none
 static void CutShadows(const TArray<FProjectedShadowInfo*>& all)
 {
 #if defined(__vita__)
-    static const INT most = std::getenv("EDAY_MAX_SHADOWS") ? std::atoi(std::getenv("EDAY_MAX_SHADOWS")) : 3;
+    static const INT most = std::getenv("EDAY_MAX_SHADOWS") ? std::atoi(std::getenv("EDAY_MAX_SHADOWS")) : 1;
 #else
     constexpr INT most = 0;
 #endif
-    if (most <= 0 || all.Num() <= most)
+    if (most < 0) {
+        for (INT i = 0; i < all.Num(); i++)
+            all(i)->bCut = 1;
+        return;
+    }
+    if (most == 0 || all.Num() <= most)
         return;
     TArray<FProjectedShadowInfo*> sorted;
     for (INT i = 0; i < all.Num(); i++)

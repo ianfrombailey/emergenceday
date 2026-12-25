@@ -237,19 +237,19 @@ FDecalRenderData* UStaticMeshComponent::GenerateDecalRenderData(FDecalState* dec
                 data = new FDecalRenderData;
             const INT first = data->Vertices.Num();
             for (INT i = 0; i < poly.Vertices.Num(); i++) {
-                const FStaticMeshVertex& source = meshVertices(poly.Indices(i));
-                const FVector tangentX = UnpackTangent(source.Tangents[0]);
-                const FVector tangentY = UnpackTangent(source.Tangents[1]);
-                const FVector normal = UnpackTangent(source.Tangents[2]);
+                const DWORD* const sourceTangents = meshVertices.Tangents(poly.Indices(i));
+                const FVector tangentX = UnpackTangent(sourceTangents[0]);
+                const FVector tangentY = UnpackTangent(sourceTangents[1]);
+                const FVector normal = UnpackTangent(sourceTangents[2]);
                 // the axes of the decal, laid onto the surface
                 const FVector binormal = SafeNormal(local.HitBinormal - normal * Dot(normal, local.HitBinormal));
                 const FVector tangent = SafeNormal(Cross(binormal, normal));
 
                 FDecalVertex vertex;
                 vertex.Position = poly.Vertices(i);
-                vertex.TangentX = PackedFromWord(source.Tangents[0]);
-                vertex.TangentY = PackedFromWord(source.Tangents[1]);
-                vertex.TangentZ = PackedFromWord(source.Tangents[2]);
+                vertex.TangentX = PackedFromWord(sourceTangents[0]);
+                vertex.TangentY = PackedFromWord(sourceTangents[1]);
+                vertex.TangentZ = PackedFromWord(sourceTangents[2]);
                 vertex.UV = DecalUV(*decal, TransformPoint(LocalToWorld, vertex.Position));
                 vertex.NormalTransform[0] = FVector2D{ Dot(tangent, tangentX), Dot(tangent, tangentY) };
                 vertex.NormalTransform[1] = FVector2D{ Dot(binormal, tangentX), Dot(binormal, tangentY) };

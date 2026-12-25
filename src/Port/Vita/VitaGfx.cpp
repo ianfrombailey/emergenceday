@@ -287,12 +287,13 @@ struct GaugedPass {
     uint32_t Cpu, Gpu;
     uint32_t Others; // clears and copies in it
     uint32_t Indices;
+    uint32_t Skinned; // those of its indices drawn with bone weights
 };
 std::vector<GaugedPass> GGauged;
 bool GGauging;
 unsigned long long GGaugeStart;
 uint32_t GGaugeDraws, GGaugeOthers;
-unsigned long long GGaugeIndices;
+unsigned long long GGaugeIndices, GGaugeSkinned;
 
 #ifdef EDAY_CENSUS
 // a census line whose name is made while running (a pass, a texture's size)
@@ -1430,6 +1431,11 @@ void Open()
         size_t poolSize;
         host::TextureBlock(&pool, &poolSize);
     }
+    // the tiler's memory for a scene's triangles is the sdk's 16 MB unless asked for more: a scene that overflows it is drawn in
+    // parts, each a load and store of its own. EDAY_PARAM_BUFFER_MB=n asks for n MB
+    if (const char* const asked = std::getenv("EDAY_PARAM_BUFFER_MB"); asked && std::atoi(asked) >= 4 && std::atoi(asked) <= 64)
+        vglSetParamBufferSize(static_cast<uint32_t>(std::atoi(asked)) << 20);
+    vita::Log("parameter buffer: %s MB (EDAY_PARAM_BUFFER_MB)", std::getenv("EDAY_PARAM_BUFFER_MB") ? std::getenv("EDAY_PARAM_BUFFER_MB") : "16, the sdk's");
     const SceUInt64 initStart = sceKernelGetProcessTimeWide();
     vglInitExtended(0, ScreenWidth, ScreenHeight, leave, SCE_GXM_MULTISAMPLE_NONE);
     vita::Log("vitaGL: started in %llu ms", (unsigned long long)((sceKernelGetProcessTimeWide() - initStart) / 1000));
@@ -2942,11 +2948,13 @@ void GaugePass(const HostTexture* colour, const HostTexture* depth)
         last.Draws = GDraws - GGaugeDraws;
         last.Others = GOthers - GGaugeOthers;
         last.Indices = uint32_t(GIndicesDrawn - GGaugeIndices);
+        last.Skinned = uint32_t(GSkinnedIndices - GGaugeSkinned);
     }
     GGauged.push_back({of ? of->Desc.Width : 0, of ? of->Desc.Height : 0, colour ? colour->Desc.Format : 1000, 0, depth != nullptr, 0, 0});
     GGaugeDraws = GDraws;
     GGaugeOthers = GOthers;
     GGaugeIndices = GIndicesDrawn;
+    GGaugeSkinned = GSkinnedIndices;
     GGaugeStart = sceKernelGetProcessTimeWide();
 }
 
@@ -3007,9 +3015,9 @@ void GaugeFrame()
             cpu += p.Cpu;
             gpu += p.Gpu;
             draws += p.Draws;
-            char text[136];
-            std::snprintf(text, sizeof(text), " | %ux%u f%u%s %u draws %u indices %u clears or copies %.1f+%.1f", unsigned(p.Width), unsigned(p.Height), unsigned(p.Format), p.Depth ? "d" : "",
-                          unsigned(p.Draws), unsigned(p.Indices), unsigned(p.Others), p.Cpu / 1000., p.Gpu / 1000.);
+            char text[160];
+            std::snprintf(text, sizeof(text), " | %ux%u f%u%s %u draws %u indices (%u skinned) %u clears or copies %.1f+%.1f", unsigned(p.Width), unsigned(p.Height), unsigned(p.Format),
+                          p.Depth ? "d" : "", unsigned(p.Draws), unsigned(p.Indices), unsigned(p.Skinned), unsigned(p.Others), p.Cpu / 1000., p.Gpu / 1000.);
             line += text;
             if (line.size() > 800) {
                 vita::Log("gauged passes (cpu+gpu ms)%s", line.c_str());
@@ -3028,6 +3036,7 @@ void GaugeFrame()
         GGaugeDraws = GDraws;
         GGaugeOthers = GOthers;
         GGaugeIndices = GIndicesDrawn;
+        GGaugeSkinned = GSkinnedIndices;
         GGaugeStart = sceKernelGetProcessTimeWide();
     }
 }

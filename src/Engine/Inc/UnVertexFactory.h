@@ -12,7 +12,8 @@ inline UBOOL NeedsShadowVolumes() { return GAllowShadowVolumes && (GIsGame || GI
 struct FSceneView;
 
 enum EVertexElementType {
-    VET_None, VET_Float1, VET_Float2, VET_Float3, VET_Float4, VET_PackedNormal, VET_UByte4, VET_UByte4N, VET_Color, VET_Short2
+    VET_None, VET_Float1, VET_Float2, VET_Float3, VET_Float4, VET_PackedNormal, VET_UByte4, VET_UByte4N, VET_Color, VET_Short2,
+    VET_Half2 // port: two half floats, for vertices packed after loading
 };
 enum EVertexElementUsage {
     VEU_Position, VEU_TextureCoordinate, VEU_BlendWeight, VEU_BlendIndices, VEU_Normal, VEU_Tangent, VEU_Binormal, VEU_Color

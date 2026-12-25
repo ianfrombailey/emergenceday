@@ -7,7 +7,7 @@
 #include <iterator>
 
 // the formats of the console's vertex fetch, by EVertexElementType
-static constexpr DWORD DeviceTypes[] = {0, 0x2c83a4, 0x2c23a5, 0x2a23b9, 0x1a23a6, 0x1a2286, 0x1a2286, 0x1a2086, 0x182886, 0x2c2359};
+static constexpr DWORD DeviceTypes[] = {0, 0x2c83a4, 0x2c23a5, 0x2a23b9, 0x1a23a6, 0x1a2286, 0x1a2286, 0x1a2086, 0x182886, 0x2c2359, 0x2c235f};
 // and by EVertexElementUsage
 static constexpr BYTE DeviceUsages[] = {0, 5, 1, 2, 3, 6, 7, 10};
 

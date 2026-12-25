@@ -3,9 +3,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 #include <vector>
 #if defined(__vita__)
+#include "PortIndexOrder.h"
 #include "PortSimplify.h"
 #endif
 #include "UnAnim.h"
@@ -98,7 +100,8 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
     constexpr INT LeastTriangles = 96, MostVertices = 16000;
     FStaticMeshVertexArray& vertices = model.VertexBuffer.Vertices;
     const FLOAT radius = owner->Bounds.SphereRadius;
-    if (bOff || !vertices.Num() || !(radius > 0.f) || model.VertexBuffer.NumTexCoords < 1)
+    // (a packed array no longer has the layout read below)
+    if (bOff || !vertices.Num() || !(radius > 0.f) || model.VertexBuffer.NumTexCoords < 1 || vertices.IsPacked())
         return;
     LoadThinKept();
     const auto start = std::chrono::steady_clock::now();
@@ -186,6 +189,132 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
                      static_cast<unsigned>(GThinTotals.Elements), static_cast<unsigned>(GThinTotals.Before), static_cast<unsigned>(GThinTotals.After),
                      static_cast<unsigned>(GThinTotals.Micros / 1000));
 }
+
+// the gpu's vertex stage meets a vertex again for every triangle that names it unless it was named a moment ago. the lists of
+// each element, and of its thinned level, are put in an order that names the same vertices again soon.
+// EDAY_KEEP_INDEX_ORDER=1: the disc's order
+static struct {
+    DWORD Lists, Indices, MissesBefore, MissesAfter, Micros;
+} GOrderTotals;
+static void OrderIndexLists(FStaticMeshRenderData& model)
+{
+    static const UBOOL bOff = std::getenv("EDAY_KEEP_INDEX_ORDER") != nullptr;
+    TArray<WORD>& indices = model.IndexBuffer.Indices;
+    if (bOff || !indices.Num())
+        return;
+    const auto start = std::chrono::steady_clock::now();
+    const auto order = [&](INT firstIndex, INT triangles, INT firstVertex, INT lastVertex) {
+        if (triangles < 8 || firstIndex < 0 || firstIndex + triangles * 3 > indices.Num() || firstVertex < 0 || lastVertex < firstVertex)
+            return;
+        WORD* const list = &indices(firstIndex);
+        const DWORD count = static_cast<DWORD>(triangles) * 3;
+        GOrderTotals.MissesBefore += port::VertexCacheMisses(list, count);
+        port::OrderForVertexCache(list, count, static_cast<DWORD>(firstVertex), static_cast<DWORD>(lastVertex - firstVertex + 1));
+        GOrderTotals.MissesAfter += port::VertexCacheMisses(list, count);
+        GOrderTotals.Lists++;
+        GOrderTotals.Indices += count;
+    };
+    for (INT e = 0; e < model.Elements.Num(); e++) {
+        const FStaticMeshElement& element = model.Elements(e);
+        order(element.FirstIndex, element.NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
+        if (const FThinLevel* const thin = FindThinLevel(&element))
+            order(thin->FirstIndex, thin->NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
+    }
+    GOrderTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+    static DWORD meshes;
+    if (++meshes % 50 == 0)
+        std::fprintf(stderr, "index order so far: %u lists, %u indices, vertices brought in %u before and %u after (16 remembered), %u ms\n",
+                     static_cast<unsigned>(GOrderTotals.Lists), static_cast<unsigned>(GOrderTotals.Indices), static_cast<unsigned>(GOrderTotals.MissesBefore),
+                     static_cast<unsigned>(GOrderTotals.MissesAfter), static_cast<unsigned>(GOrderTotals.Micros / 1000));
+}
+
+// a vertex on the disc is 36 bytes with one pair of texture coordinates and 44 with two: a float for shadow volumes the game
+// does not make, and two floats for every pair. packed here once after loading: the float goes, and a pair whose values all lie
+// within the range becomes two half floats (a step of 1/1024 at most below 2, 1/512 below 4). a pair with larger values (a
+// surface tiled many times) stays as floats. EDAY_VERTEX_FLOATS=1: as on the disc, EDAY_PACK_UV_RANGE=n: the range (4)
+static struct {
+    DWORD Meshes, BytesBefore, BytesAfter, HalfPairs, FloatPairs, Kept;
+} GPackTotals;
+static WORD HalfFromFloat(FLOAT value)
+{
+    DWORD bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const DWORD sign = bits >> 16 & 0x8000;
+    const INT exponent = static_cast<INT>(bits >> 23 & 0xff) - 112;
+    DWORD mantissa = (bits & 0x7fffff) | 0x800000;
+    if (exponent >= 31)
+        return static_cast<WORD>(sign | 0x7bff);
+    if (exponent <= 0) {
+        if (exponent < -10)
+            return static_cast<WORD>(sign);
+        // (below the smallest whole number: rounded to the nearest step)
+        const INT shift = 14 - exponent;
+        return static_cast<WORD>(sign | ((mantissa + (1u << (shift - 1))) >> shift));
+    }
+    // rounded to the nearest; a carry out of the mantissa runs into the exponent, which is the next number up
+    return static_cast<WORD>(sign | ((static_cast<DWORD>(exponent) << 10 | (mantissa >> 13 & 0x3ff)) + (mantissa >> 12 & 1)));
+}
+static void PackVertices(FStaticMeshVertexBuffer& buffer)
+{
+    static const UBOOL bOff = std::getenv("EDAY_VERTEX_FLOATS") != nullptr;
+    static const FLOAT range = std::getenv("EDAY_PACK_UV_RANGE") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_PACK_UV_RANGE"))) : 4.f;
+    FStaticMeshVertexArray& vertices = buffer.Vertices;
+    const INT count = vertices.Num(), pairs = buffer.NumTexCoords, oldStride = buffer.Stride;
+    constexpr INT oldTangents = 0x10, oldPairs = 0x1c, newTangents = 0xc, newPairs = 0x18;
+    // (the float is needed where shadow volumes are made, and a layout that is not the disc's is left alone)
+    if (bOff || NeedsShadowVolumes() || vertices.IsPacked() || !count || pairs < 0 || pairs > MAX_TEXCOORDS || oldStride != oldPairs + pairs * 8
+        || vertices.GetStride() != oldStride) {
+        GPackTotals.Kept += !bOff && count > 0;
+        return;
+    }
+    const BYTE* const from = vertices.GetData();
+    BYTE halfPairs = 0, offsets[MAX_TEXCOORDS] = {};
+    INT newStride = newPairs;
+    for (INT pair = 0; pair < pairs; pair++) {
+        UBOOL bWithin = 1;
+        for (INT i = 0; i < count && bWithin; i++) {
+            FLOAT uv[2];
+            std::memcpy(uv, from + i * oldStride + oldPairs + pair * 8, sizeof(uv));
+            // (written so that a value that is not a number fails)
+            bWithin = std::fabs(uv[0]) <= range && std::fabs(uv[1]) <= range;
+        }
+        offsets[pair] = static_cast<BYTE>(newStride);
+        if (bWithin)
+            halfPairs |= static_cast<BYTE>(1 << pair);
+        newStride += bWithin ? 4 : 8;
+        (bWithin ? GPackTotals.HalfPairs : GPackTotals.FloatPairs)++;
+    }
+    BYTE* const packed = static_cast<BYTE*>(GMalloc->PhysicalAlloc(count * newStride, 1));
+    if (!packed) {
+        GPackTotals.Kept++;
+        return;
+    }
+    for (INT i = 0; i < count; i++) {
+        const BYTE* const in = from + i * oldStride;
+        BYTE* const out = packed + i * newStride;
+        std::memcpy(out, in, 12);
+        std::memcpy(out + newTangents, in + oldTangents, 12);
+        for (INT pair = 0; pair < pairs; pair++) {
+            const BYTE* const uvIn = in + oldPairs + pair * 8;
+            if (halfPairs >> pair & 1) {
+                FLOAT uv[2];
+                std::memcpy(uv, uvIn, sizeof(uv));
+                const WORD halves[2] = {HalfFromFloat(uv[0]), HalfFromFloat(uv[1])};
+                std::memcpy(out + offsets[pair], halves, sizeof(halves));
+            } else
+                std::memcpy(out + offsets[pair], uvIn, 8);
+        }
+    }
+    vertices.TakePacked(packed, newStride, newTangents, offsets, halfPairs);
+    buffer.Stride = newStride;
+    GPackTotals.BytesBefore += static_cast<DWORD>(count * oldStride);
+    GPackTotals.BytesAfter += static_cast<DWORD>(count * newStride);
+    if (++GPackTotals.Meshes % 50 == 0)
+        std::fprintf(stderr, "packed vertices so far: %u meshes, %u KB to %u KB, pairs as halves %u, as floats %u (past %.1f), meshes left as they were %u\n",
+                     static_cast<unsigned>(GPackTotals.Meshes), static_cast<unsigned>(GPackTotals.BytesBefore / 1024), static_cast<unsigned>(GPackTotals.BytesAfter / 1024),
+                     static_cast<unsigned>(GPackTotals.HalfPairs), static_cast<unsigned>(GPackTotals.FloatPairs), static_cast<double>(range),
+                     static_cast<unsigned>(GPackTotals.Kept));
+}
 #else
 const FThinLevel* FindThinLevel(const FStaticMeshElement*) { return nullptr; }
 #endif
@@ -193,7 +322,10 @@ const FThinLevel* FindThinLevel(const FStaticMeshElement*) { return nullptr; }
 void FStaticMeshRenderData::InitResources(const UStaticMesh* owner)
 {
 #if defined(__vita__)
+    // (the thinning reads the vertices as the disc has them, so the packing comes after it)
     MakeThinLevels(*this, owner);
+    OrderIndexLists(*this);
+    PackVertices(VertexBuffer);
 #endif
     BeginInitResource(&IndexBuffer);
     if (WireframeIndexBuffer.Indices.Num())
@@ -201,11 +333,12 @@ void FStaticMeshRenderData::InitResources(const UStaticMesh* owner)
     BeginInitResource(&VertexBuffer);
 
     const INT stride = VertexBuffer.Stride;
+    const FStaticMeshVertexArray& layout = VertexBuffer.Vertices;
     FLocalVertexFactory::FDataType data;
     data.Position = Component(VertexBuffer, 0, stride, VET_Float3);
     for (INT i = 0; i < 3; i++)
-        data.TangentBasis[i] = Component(VertexBuffer, 0x10 + i * 4, stride, VET_PackedNormal);
-    const auto texCoord = [&](INT i) { return Component(VertexBuffer, 0x1c + i * 8, stride, VET_Float2); };
+        data.TangentBasis[i] = Component(VertexBuffer, layout.GetTangentOffset() + i * 4, stride, VET_PackedNormal);
+    const auto texCoord = [&](INT i) { return Component(VertexBuffer, layout.GetUVOffset(i), stride, layout.IsHalfPair(i) ? VET_Half2 : VET_Float2); };
     for (INT i = 0; i < VertexBuffer.NumTexCoords; i++)
         data.TextureCoordinates[data.NumTextureCoordinates++] = texCoord(i);
     if (owner->LightMapCoordinateIndex >= 0 && owner->LightMapCoordinateIndex < VertexBuffer.NumTexCoords)

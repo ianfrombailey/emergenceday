@@ -29,14 +29,29 @@ public:
     INT Num() const { return Count; }
     INT GetStride() const { return Stride; }
     BYTE* GetData() { return Data; }
-    // no more than its pairs may be read
+    // no more than its pairs may be read, and of a packed array only the position: the rest through Tangents and UV
     const FStaticMeshVertex& operator()(INT i) const { return *reinterpret_cast<const FStaticMeshVertex*>(Data + i * Stride); }
     FStaticMeshVertex& operator()(INT i) { return *reinterpret_cast<FStaticMeshVertex*>(Data + i * Stride); }
+    // the three packed axes of a vertex
+    const DWORD* Tangents(INT i) const { return reinterpret_cast<const DWORD*>(Data + i * Stride + TangentOffset); }
+    FVector2D UV(INT i, INT channel) const;
+
+    // port: the layout after packing. a pair is two floats, or two half floats where its bit is set in HalfPairs
+    UBOOL IsPacked() const { return bPacked; }
+    INT GetTangentOffset() const { return TangentOffset; }
+    INT GetUVOffset(INT channel) const { return UVOffsets[channel]; }
+    UBOOL IsHalfPair(INT channel) const { return HalfPairs >> channel & 1; }
+    // takes a block from PhysicalAlloc holding count vertices in the layout given, in place of its own
+    void TakePacked(BYTE* data, INT stride, INT tangentOffset, const BYTE* uvOffsets, BYTE halfPairs);
 
 private:
     BYTE* Data = nullptr;
     INT Count = 0;
     INT Stride = 0;
+    BYTE TangentOffset = 0x10;
+    BYTE UVOffsets[MAX_TEXCOORDS] = {0x1c, 0x24, 0x2c, 0x34};
+    BYTE HalfPairs = 0;
+    UBOOL bPacked = 0;
 };
 
 class FStaticMeshVertexBuffer : public FVertexBuffer {

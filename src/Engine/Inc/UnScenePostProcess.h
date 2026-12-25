@@ -35,7 +35,7 @@ public:
     UBOOL Render(FCommandContextRHI* context, DWORD depthPriorityGroup, FViewInfo& view, const FMatrix& canvasTransform) override; // 825205f8
 
 protected:
-    void Gather(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY) const;
+    void Gather(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY, UBOOL bEmpty = 0) const;
     // what both pixel shaders and the one of the uber effect take
     void SetFocusParameters(FCommandContextRHI* context, FShader* shader, const FDOFAndBloomShaderParameters& parameters) const;
 

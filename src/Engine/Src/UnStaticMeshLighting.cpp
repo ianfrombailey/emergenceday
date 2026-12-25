@@ -257,11 +257,11 @@ void CacheTextureLight(UStaticMeshComponent* component, ULightComponent* light, 
             FVector2D points[3];
             for (INT k = 0; k < 3; k++) {
                 const FStaticMeshVertex& vertex = mesh.VertexBuffer.Vertices(triangle.Indices[k]);
-                const auto* const tangents = reinterpret_cast<const FPackedNormal*>(vertex.Tangents);
+                const auto* const tangents = reinterpret_cast<const FPackedNormal*>(mesh.VertexBuffer.Vertices.Tangents(triangle.Indices[k]));
                 const FVector lightVector = GetLightVector(localLight, vertex.Position);
                 vertices[k] = {triangle.Vertices[k],
                     MakeVector(Dot(tangents[0].Unpack(), lightVector), Dot(tangents[1].Unpack(), lightVector), Dot(tangents[2].Unpack(), lightVector))};
-                const FVector2D& coordinates = vertex.UVs[component->StaticMesh->LightMapCoordinateIndex];
+                const FVector2D coordinates = mesh.VertexBuffer.Vertices.UV(triangle.Indices[k], component->StaticMesh->LightMapCoordinateIndex);
                 points[k].X = coordinates.X * static_cast<FLOAT>(sizeX) - 0.5f;
                 points[k].Y = coordinates.Y * static_cast<FLOAT>(sizeY) - 0.5f;
             }
@@ -393,7 +393,7 @@ void CacheVertexLight(UStaticMeshComponent* component, ULightComponent* light, F
             if (!(weights(i) > 0.f))
                 continue;
             const FStaticMeshVertex& vertex = mesh.VertexBuffer.Vertices(i);
-            const auto* const tangents = reinterpret_cast<const FPackedNormal*>(vertex.Tangents);
+            const auto* const tangents = reinterpret_cast<const FPackedNormal*>(mesh.VertexBuffer.Vertices.Tangents(i));
             const FVector lightVector = GetLightVector(localLight, vertex.Position);
             const FVector direction = SafeNormal(MakeVector(
                 Dot(tangents[0].Unpack(), lightVector), Dot(tangents[1].Unpack(), lightVector), Dot(tangents[2].Unpack(), lightVector)));

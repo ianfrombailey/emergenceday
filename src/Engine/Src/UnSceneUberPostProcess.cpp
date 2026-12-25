@@ -18,6 +18,11 @@ FDOFAndBloomSceneProxy::FDOFAndBloomSceneProxy(const UDOFAndBloomEffect& effect,
         MaxNearBlurAmount = MaxFarBlurAmount = 0.f;
     if (settings && !settings->bEnableBloom)
         BloomScale = 0.f;
+    // (cut effects: with these at nothing the blend takes the scene alone, and the small blurred picture is not drawn)
+    if (!KeepsEffect("dof"))
+        MaxNearBlurAmount = MaxFarBlurAmount = 0.f;
+    if (!KeepsEffect("bloom"))
+        BloomScale = 0.f;
 }
 // 825202a0
 void FDOFAndBloomSceneProxy::SetFocusParameters(FCommandContextRHI* context, FShader* shader, const FDOFAndBloomShaderParameters& parameters) const
@@ -28,7 +33,7 @@ void FDOFAndBloomSceneProxy::SetFocusParameters(FCommandContextRHI* context, FSh
     SetPixelShaderValue(context, shader, parameters.MinMaxBlurClamp, clamp);
 }
 // the first part of 825205f8 and 82544148: the scene in the small picture, blurred
-void FDOFAndBloomSceneProxy::Gather(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY) const
+void FDOFAndBloomSceneProxy::Gather(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY, UBOOL bEmpty) const
 {
     const DWORD factor = GSceneRenderTargets.FilterDownsampleFactor;
     const DWORD bufferSizeX = GSceneRenderTargets.BufferSizeX, bufferSizeY = GSceneRenderTargets.BufferSizeY;
@@ -49,11 +54,15 @@ void FDOFAndBloomSceneProxy::Gather(FCommandContextRHI* context, const FViewInfo
     SetPixelShaderValue(context, pixelShader->BloomScale, BloomScale);
     static FBoundShaderStateRHIRef boundState; // 82c0d584
     SetPostProcessShaders(context, boundState, vertexShader, pixelShader);
-    DrawDenormalizedQuad(context, 1.f, 1.f, static_cast<FLOAT>(smallSizeX), static_cast<FLOAT>(smallSizeY), static_cast<FLOAT>(view.RenderTargetX),
+    // (a frame that blurs nothing: the picture is cleared and nothing is drawn into it. the draw of no size is there because a
+    // clear waits for the scene's first draw, and the picture does not last from one frame to the next)
+    const FLOAT drawnX = bEmpty ? 0.f : static_cast<FLOAT>(smallSizeX), drawnY = bEmpty ? 0.f : static_cast<FLOAT>(smallSizeY);
+    DrawDenormalizedQuad(context, 1.f, 1.f, drawnX, drawnY, static_cast<FLOAT>(view.RenderTargetX),
                          static_cast<FLOAT>(view.RenderTargetY), static_cast<FLOAT>(static_cast<INT>(view.SizeX)), static_cast<FLOAT>(static_cast<INT>(view.SizeY)),
                          GSceneRenderTargets.FilterBufferSizeX, GSceneRenderTargets.FilterBufferSizeY, bufferSizeX, bufferSizeY);
     RHICopyToResolveTarget(GFilterColorSurface, 0, FResolveParams());
-    GaussianBlurSmallPicture(context, smallSizeX, smallSizeY, BlurKernelSize);
+    if (!bEmpty)
+        GaussianBlurSmallPicture(context, smallSizeX, smallSizeY, BlurKernelSize);
 }
 // from the corners of the rectangle to the texels of the scene, for a rectangle at the same place in both
 static void SetSceneCoordinates(FCommandContextRHI* context, FDOFAndBloomBlendVertexShader* shader)
@@ -137,7 +146,9 @@ void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelS
 UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
 {
     const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
-    if (GathersThisFrame())
+    if (MaxNearBlurAmount <= 0.f && MaxFarBlurAmount <= 0.f && BloomScale <= 0.f && DrawsInFewScenes())
+        Gather(context, view, smallSizeX, smallSizeY, 1);
+    else if (GathersThisFrame())
         Gather(context, view, smallSizeX, smallSizeY);
 
     const FRenderTarget& target = *view.Family->RenderTarget;
