@@ -1,4 +1,5 @@
 // what each view of a frame sees: the primitives in its frustum, their meshes and lights, the fog and the movement since the last frame.
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
 #include "UnDrawingPolicy.h"
 
@@ -157,6 +158,7 @@ void FSceneRenderer::InitPreviousMatrices(FViewInfo& view) const
 // 82551d40
 void FSceneRenderer::InitViews()
 {
+    CENSUS_SCOPE("render/visibility", "views set up");
     for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++) {
         FViewInfo& view = Views(viewIndex);
         for (INT i = 0; i < view.DynamicResources.Num(); i++)
@@ -167,7 +169,7 @@ void FSceneRenderer::InitViews()
         view.StaticMeshVisibilityMap.Init(0, Scene->StaticMeshes.Num());
         view.StaticMeshOccluderMap.Init(0, Scene->StaticMeshes.Num());
         view.StaticMeshVelocityMap.Init(0, Scene->StaticMeshes.Num());
-        view.VisibleLightInfos.Empty();
+        view.VisibleLightInfos.Empty(Scene->Lights.Num());
         for (INT i = 0; i < Scene->Lights.Num(); i++)
             view.VisibleLightInfos.AddItem(FVisibleLightInfo());
         view.PrimitiveViewRelevanceMap.Empty(Scene->Primitives.Num());
@@ -177,20 +179,29 @@ void FSceneRenderer::InitViews()
             view.PrimitiveVisibilityMap.Clear(view.HiddenPrimitives(i)->Id);
     }
 
-    for (FSetBitIterator it = Scene->Primitives.Iterate(); it; ++it) {
-        const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
-        for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++) {
-            FViewInfo& view = Views(viewIndex);
-            if (view.PrimitiveVisibilityMap.IsSet(*it) && view.ViewFrustum.IntersectBox(primitive->Bounds.Origin, primitive->Bounds.BoxExtent) &&
-                AddVisiblePrimitive(view, primitive, viewIndex == 0)) {
-                view.PrimitiveVisibilityMap.Set(*it);
-                view.PrimitiveFrustumMap.Set(*it);
-            } else {
-                view.PrimitiveVisibilityMap.Clear(*it);
-                view.PrimitiveFrustumMap.Clear(*it);
+    {
+        CENSUS_SCOPE("render/visibility", "primitives held against the frustum");
+        for (FSetBitIterator it = Scene->Primitives.Iterate(); it; ++it) {
+            const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
+            for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++) {
+                FViewInfo& view = Views(viewIndex);
+                if (view.PrimitiveVisibilityMap.IsSet(*it) && view.ViewFrustum.IntersectBox(primitive->Bounds.Origin, primitive->Bounds.BoxExtent) &&
+                    AddVisiblePrimitive(view, primitive, viewIndex == 0)) {
+                    view.PrimitiveVisibilityMap.Set(*it);
+                    view.PrimitiveFrustumMap.Set(*it);
+                } else {
+                    view.PrimitiveVisibilityMap.Clear(*it);
+                    view.PrimitiveFrustumMap.Clear(*it);
+                }
             }
         }
     }
+
+#if defined(__vita__)
+    // (before the shadows, which need less for a thing that is not seen)
+    for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++)
+        HideOccluded(Views(viewIndex));
+#endif
 
     for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {
         const FLightSceneInfo* const light = Scene->Lights(*it);
@@ -209,8 +220,13 @@ void FSceneRenderer::InitViews()
         for (FTranslucentPrimitiveSet& set : Views(viewIndex).TranslucentPrimitives)
             SortPrimitives(set.Primitives);
 
-    if (ViewFamily.ShowFlags & SHOW_DynamicShadows)
+    if (ViewFamily.ShowFlags & SHOW_DynamicShadows) {
+        CENSUS_SCOPE("render/visibility", "shadows set up");
         InitDynamicShadows();
+    }
+#if defined(__vita__)
+    HideOccludedShadows();
+#endif
     InitFog();
     for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++)
         InitPreviousMatrices(Views(viewIndex));

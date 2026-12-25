@@ -319,6 +319,15 @@ gfx::Texture GetDeviceTexture(const FRHITexture* texture)
         texture->DeviceGeneration = texture->Generation;
         if (texture->Memory)
             Upload(*texture);
+#if defined(__vita__)
+        // the upload made a copy, and nobody reads or writes a cube again once it is made
+        if (texture->Memory && !IsResolveTarget(*texture) && texture->MemorySource == TM_Own && dynamic_cast<const FRHITextureCube*>(texture)) {
+            CENSUS_ADD("memory/textures", "cubes let go of after their upload", 1);
+            FRHITexture* const cube = const_cast<FRHITexture*>(texture);
+            ReleaseTextureMemory(cube->Memory, TM_Own);
+            cube->Memory = nullptr;
+        }
+#endif
     }
     return texture->DeviceTexture;
 }

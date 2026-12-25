@@ -216,7 +216,7 @@ FDecalRenderData* UStaticMeshComponent::GenerateDecalRenderData(FDecalState* dec
         return nullptr;
 
     const FDecalLocalSpace local(*decal, WorldToLocal);
-    const TArray<FStaticMeshVertex>& meshVertices = StaticMesh->LODModels(0).VertexBuffer.Vertices;
+    const FStaticMeshVertexArray& meshVertices = StaticMesh->LODModels(0).VertexBuffer.Vertices;
     FDecalRenderData* data = nullptr;
     FDecalPoly poly;
     for (INT leaf = 0; leaf < leaves.Num(); leaf++) {

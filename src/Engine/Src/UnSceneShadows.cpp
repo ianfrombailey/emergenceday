@@ -1,4 +1,5 @@
 // shadows of a light: the depth pictures of projected shadows and the volumes that count in the stencil.
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
 #include "UnShadowVolume.h"
 
@@ -121,6 +122,7 @@ static void FinishRenderingShadowDepth(const FResolveParams& params)
 // 825bd9e8: as many shadows as the depth picture has room for are drawn into it and put over the scene, then the next ones
 UBOOL FSceneRenderer::RenderProjectedShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "projected shadows");
     TArray<FProjectedShadowInfo*> shadows;
     for (INT i = 0; i < ProjectedShadows.Num(); i++) {
         FProjectedShadowInfo* shadow = ProjectedShadows(i);
@@ -281,6 +283,7 @@ void FShadowVolumeDrawInterface::DrawShadowVolume(const FIndexBuffer* indices, c
 // 825c0468
 UBOOL FSceneRenderer::RenderShadowVolumes(const FLightSceneInfo* light, DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "shadow volumes");
     if (!::NeedsShadowVolumes())
         return 0;
     FShadowVolumeDrawInterface drawer(Context, light, depthPriorityGroup);

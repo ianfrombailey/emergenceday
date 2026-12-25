@@ -1,4 +1,5 @@
 // the physics of pawns: the frame, velocity, walls, steps, landing and walking.
+#include "PortCensus.h"
 #include "UnMatrix.h"
 #include "UnNavigation.h"
 
@@ -91,6 +92,7 @@ void AActor::eventFalling()
 // 823beab0
 void APawn::performPhysics(FLOAT deltaSeconds)
 {
+    CENSUS_SCOPE("game/physics", "pawns moved");
     CheckStillInWorld();
     if (bDeleteMe)
         return;

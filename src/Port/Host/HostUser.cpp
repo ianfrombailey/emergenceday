@@ -74,14 +74,14 @@ bool ReadWhole(const std::string& path, std::vector<BYTE>& data)
     if (!file)
         return false;
     std::fseek(file, 0, SEEK_END);
-    data.resize(static_cast<size_t>(std::ftell(file)));
+    data.resize(static_cast<size_t>(std::max(std::ftell(file), 0l)));
     std::rewind(file);
     const bool worked = std::fread(data.data(), 1, data.size(), file) == data.size();
     std::fclose(file);
     return worked;
 }
 // written beside the old one first, so a crash leaves one of them whole
-bool WriteWhole(const std::string& path, const void* data, size_t size)
+bool WriteOnce(const std::string& path, const void* data, size_t size)
 {
     const std::string part = path + ".part";
     std::FILE* const file = std::fopen(part.c_str(), "wb");
@@ -89,6 +89,19 @@ bool WriteWhole(const std::string& path, const void* data, size_t size)
         return false;
     const bool worked = std::fwrite(data, 1, size, file) == size;
     return std::fclose(file) == 0 && worked && std::rename(part.c_str(), path.c_str()) == 0;
+}
+bool WriteWhole(const std::string& path, const void* data, size_t size)
+{
+    if (WriteOnce(path, data, size))
+        return true;
+    // a suspend in the middle takes the open file, and the game has already deleted the save this one replaces: written again
+    for (int attempt = 0; attempt < 5; attempt++) {
+        Xdk::Sleep(200);
+        if (WriteOnce(path, data, size))
+            return true;
+    }
+    std::fprintf(stderr, "%s could not be written (%u bytes)\n", path.c_str(), static_cast<unsigned>(size));
+    return false;
 }
 
 // a list that is handed over in parts
@@ -400,7 +413,7 @@ DWORD XContentCreateEnumerator(DWORD user, DWORD device, DWORD type, DWORD, DWOR
 {
     ContentList* const list = new ContentList;
     const std::string folder = ProfileFolder(user) + "/content/";
-    if (DIR* const directory = opendir(folder.c_str())) {
+    if (DIR* const directory = opendir((ProfileFolder(user) + "/content").c_str())) {
         while (const dirent* const entry = readdir(directory)) {
             const std::string name = entry->d_name;
             std::vector<BYTE> info;
@@ -454,7 +467,7 @@ DWORD XContentGetDeviceData(DWORD deviceId, FContentDeviceData& data)
     constexpr unsigned getSpace = 0x3001;
     SceIoDevInfo info{};
     if (sceIoDevctl("ux0:", getSpace, nullptr, 0, &info, sizeof(info)) < 0)
-        return ErrorPathNotFound;
+        info.max_size = info.free_size = 1024 * 1024 * 1024; // the card is there, the game runs from it: a save still tries
     data = {deviceId, 1, static_cast<QWORD>(info.max_size), static_cast<QWORD>(info.free_size), {}};
 #else
     struct statvfs info;

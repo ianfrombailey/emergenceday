@@ -1,4 +1,5 @@
 // actors in the world: spawning, moving, placing and destroying them.
+#include "PortCensus.h"
 #include <algorithm>
 #include <new>
 
@@ -277,6 +278,7 @@ UBOOL UWorld::FarMoveActor(AActor* actor, const FVector& dest, UBOOL bTest, UBOO
 // 8239e3f8
 UBOOL UWorld::MoveActor(AActor* actor, const FVector& delta, const FRotator& newRotation, DWORD moveFlags, FCheckResult& hit)
 {
+    CENSUS_SCOPE("game/collision", "MoveActor");
     if (actor->bDeleteMe)
         return 0;
     if ((actor->bStatic || !actor->bMovable) && PersistentLevel->Actors.Num() && GetWorldInfo()->bBegunPlay)
@@ -632,6 +634,7 @@ static UBOOL FindStaticMeshPhysMaterial(const FCheckResult& test, FCheckResult& 
 UBOOL UWorld::SingleLineCheck(FCheckResult& hit, AActor* source, const FVector& end, const FVector& start, DWORD traceFlags, const FVector& extent,
     ULightComponent* light)
 {
+    CENSUS_SCOPE("game/collision", "SingleLineCheck");
     FMemMark mark(GMem);
     const FCheckResult* const first = MultiLineCheck(GMem, end, start, extent, traceFlags | TRACE_StopAtFirst, source, light);
     if (first) {

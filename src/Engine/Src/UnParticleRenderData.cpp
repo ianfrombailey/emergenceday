@@ -58,8 +58,11 @@ void FEmitterInstance::FillDynamicData(FDynamicSpriteEmitterDataBase& data, cons
         data.LockAxisFlag = ModuleAxisLock->LockAxisFlags;
         data.bLockAxis = 1;
     }
-    std::memcpy(data.ParticleData, ParticleData, MaxActiveParticles * ParticleStride);
-    std::memcpy(data.ParticleIndices, ParticleIndices, MaxActiveParticles * sizeof(WORD));
+    // only the live ones, in the order they are drawn in
+    for (INT i = 0; i < ActiveParticles; i++) {
+        std::memcpy(data.ParticleData + i * ParticleStride, ParticleData + ParticleIndices[i] * ParticleStride, ParticleStride);
+        data.ParticleIndices[i] = static_cast<WORD>(i);
+    }
 }
 
 // 82464428

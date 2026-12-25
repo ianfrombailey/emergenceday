@@ -2,6 +2,7 @@
 #pragma once
 
 #include "NpThread.h"
+#include "PortLock.h"
 #include "NxScene.h"
 
 #include <deque>
@@ -49,7 +50,7 @@ private:
     void WaitBackgroundTasksComplete();
     static NpPollResult Execute(Queue& queue, NxUserTask* task);
 
-    std::recursive_mutex Mutex;                         // 04
+    port::RecursiveLock Mutex;                         // 04
     bool Finished = true;                               // 10
     bool ShutDown = false;                              // 11
     Queue Simulation;                                   // 14, 3c

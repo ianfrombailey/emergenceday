@@ -1,4 +1,5 @@
 // the life of USkeletalMeshComponent in a scene: attach, tick, pose and place.
+#include "PortCensus.h"
 #include <algorithm>
 
 #include "Decomp.h"
@@ -126,6 +127,7 @@ void USkeletalMeshComponent::SetTransformedToWorld()
 // 823ebf78
 void USkeletalMeshComponent::UpdateTransform()
 {
+    CENSUS_SCOPE("game/animation", "bones sent to the renderer");
     if (ParentAnimComponent && bTransformFromAnimParent) {
         CachedParentToWorld = ParentAnimComponent->LocalToWorld;
         SetTransformedToWorld();
@@ -185,6 +187,7 @@ void USkeletalMeshComponent::UpdateTransform()
 // 823ec728
 void USkeletalMeshComponent::TickAnimNodes(FLOAT deltaTime)
 {
+    CENSUS_SCOPE("game/animation", "animation nodes ticked");
     TickTag++;
     Animations->TotalWeightAccumulator = 1.f;
     for (INT i = 0; i < AnimTickArray.Num(); i++) {
@@ -214,6 +217,7 @@ void USkeletalMeshComponent::TickAnimNodes(FLOAT deltaTime)
 // 823ec880
 void USkeletalMeshComponent::Tick(FLOAT deltaTime)
 {
+    CENSUS_SCOPE("game/animation", "skeletal meshes ticked");
     const UBOOL bBegunPlay = HasBegunPlay();
     if (MeshObject && Animations && bBegunPlay) {
         TickAnimNodes(deltaTime);
@@ -387,6 +391,7 @@ void USkeletalMeshComponent::ApplyRootMotion(FBoneAtom& motion, UBOOL bHasRootMo
 // 823f0520
 void USkeletalMeshComponent::UpdateSkelPose(FLOAT deltaTime, UBOOL bTickFaceFX)
 {
+    CENSUS_SCOPE("game/animation", "poses made");
     if (!SkeletalMesh)
         return;
     const INT bOldIgnoreControllers = bIgnoreControllers;

@@ -312,7 +312,7 @@ UBOOL FFileManagerGeneric::IsDrive(const TCHAR* path)
 // 824846f8: the table of contents has a line "size uncompressed-size sector name" for each file
 void FFileManagerXenon::Init(UBOOL)
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     void* file = SystemFiles::OpenRead(*ConvertToXenonPath(*(appGameDir() + TEXT("Xbox360TOC.txt"))));
     if (!file)
         ShowDirtyDisc();
@@ -367,7 +367,7 @@ FArchive* FFileManagerXenon::CreateFileWriter(const TCHAR* name, DWORD flags, FO
 
 INT FFileManagerXenon::Look(const TCHAR* name, INT FTocEntry::*member, UBOOL zeroIsMissing)
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     const FTocEntry* entry = Toc.Find(name);
     return !entry || (zeroIsMissing && !(entry->*member)) ? -1 : entry->*member;
 }
@@ -436,7 +436,7 @@ UBOOL FFileManagerXenon::DeleteDirectory(const TCHAR* path, UBOOL requireExists,
 void FFileManagerXenon::FindFiles(TArray<FString>& found, const TCHAR* wildcard, UBOOL files, UBOOL directories)
 {
     const FString text(wildcard);
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     const FString folder = FolderOf(text) + TEXT("\\");
     if (IsDownloaded(wildcard)) {
         TArray<SystemFiles::FFound> listed;

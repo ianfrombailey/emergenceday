@@ -1,5 +1,6 @@
 #include <cfloat>
 
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
 
 const FSceneViewFog GNoFog = {{}, {}, {}, {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX}, {{0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}}, {}};
@@ -129,6 +130,7 @@ UBOOL FTranslucentPrimitiveSet::Draw(FCommandContextRHI* context, const FViewInf
 // 825d4868
 UBOOL FSceneRenderer::RenderTranslucency(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "translucency");
     UBOOL needed = 0;
     for (INT i = 0; i < Views.Num() && !needed; i++) {
         const FTranslucentPrimitiveSet& set = Views(i).TranslucentPrimitives[depthPriorityGroup];

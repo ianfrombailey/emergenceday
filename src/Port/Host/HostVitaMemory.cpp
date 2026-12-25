@@ -1,5 +1,5 @@
 // the vita's memory: one block of main memory, taken at the start, which the gpu reads in place. the game's allocator, the
-// graphics and what does not fit in newlib's heap all take 64 KB pages of it.
+// graphics and what does not fit in newlib's heap all take pages of it.
 #if defined(__vita__)
 
 #include <malloc.h>
@@ -36,27 +36,32 @@ bool InBlock(const void* memory)
     return at >= GStart.load(std::memory_order_relaxed) && at < GEnd.load(std::memory_order_relaxed);
 }
 
+// how much the block may be: what the system has free, less what vitaGL, the threads' stacks and the system's own objects take
+// after it. a vita has some 35 MB less than the emulator shows, so the size is worked out and not fixed.
+constexpr size_t LeftForOthers = 55 * Megabyte;
+constexpr size_t LargestBlock = 260 * Megabyte;
+
 class FPageRange {
 public:
-    static constexpr size_t PageSize = 0x10000;
+    static constexpr size_t PageSize = 0x1000;
 
     FPageRange()
     {
+        // dev aid: EDAY_AS_VITA=1 takes what the emulator has and a vita has not
+        if (std::getenv("EDAY_AS_VITA"))
+            sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 42 * Megabyte, nullptr);
+        SceKernelFreeMemorySizeInfo free = {};
+        free.size = sizeof(free);
+        sceKernelGetFreeMemorySize(&free);
+        FreeAtStart = static_cast<size_t>(free.size_user);
         const char* const megabytes = std::getenv("EDAY_ARENA_MB");
-        Bytes = static_cast<size_t>(megabytes ? std::atoi(megabytes) : 260) * Megabyte;
-        SceUID block = Take(Bytes);
-        // the console has less than the emulator: the largest block there is, less what vitaGL and the system still need
-        if (block < 0) {
-            constexpr size_t step = 8 * Megabyte, leftOver = 24 * Megabyte, smallest = 96 * Megabyte;
-            while (block < 0 && Bytes > smallest) {
-                Bytes -= step;
-                block = Take(Bytes);
-            }
-            if (block >= 0) {
-                sceKernelFreeMemBlock(block);
-                Bytes -= leftOver;
-                block = Take(Bytes);
-            }
+        Bytes = megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte
+                          : std::min(LargestBlock, FreeAtStart > LeftForOthers ? (FreeAtStart - LeftForOthers) & ~(Megabyte - 1) : 0);
+        SceUID block = Bytes ? Take(Bytes) : -1;
+        // (one that is refused all the same: the next smaller)
+        for (constexpr size_t step = 4 * Megabyte, smallest = 96 * Megabyte; block < 0 && Bytes > smallest;) {
+            Bytes -= step;
+            block = Take(Bytes);
         }
         // (nothing is printed here: the log's thread frees memory, which asks this object while it is being made)
         void* memory = nullptr;
@@ -65,120 +70,252 @@ public:
             return;
         }
         Start = static_cast<BYTE*>(memory);
-        // the first page starts at or after the block. page 0 lies before it and is never given out: an offset of 0 means none
+        // page 0 lies before the first one and is never given out: an offset of 0 means none
         BYTE* const first = reinterpret_cast<BYTE*>((reinterpret_cast<uintptr_t>(Start) + PageSize - 1) & ~(PageSize - 1));
         SystemPages::Base = first - PageSize;
-        EndPage = static_cast<DWORD>((Start + Bytes - first) / PageSize) + 1;
+        EndPage = static_cast<DWORD>(std::min<size_t>((Start + Bytes - first) / PageSize + 1, MaxPages));
+        PutFree(1, EndPage - 1);
         GEnd = reinterpret_cast<uintptr_t>(Start) + Bytes;
         GStart = reinterpret_cast<uintptr_t>(Start);
     }
 
-    // single pages (the small blocks' pools) come from the top and larger blocks from the bottom, so the small ones do not
-    // cut up the room of the large. keep: bytes that stay free, or the request is refused
-    void* Allocate(size_t bytes, EOwner owner, size_t keep = 0)
+    // the pages of the small blocks come from the top and larger blocks from the bottom, so the small ones do not cut up the room
+    // of the large. the piece that fits best is taken. keep: bytes that stay free, or the request is refused
+    void* Allocate(size_t bytes, EOwner owner, size_t keep = 0, size_t alignment = PageSize)
     {
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
         const DWORD count = static_cast<DWORD>((std::max<size_t>(bytes, 1) + PageSize - 1) / PageSize);
-        DWORD first = 0;
-        {
-            const std::lock_guard<port::Lock> lock(Lock);
-            if (Used + count + keep / PageSize > EndPage - 1)
-                return nullptr;
-            if (count == 1) {
-                for (DWORD page = EndPage - 1; page > 0 && !first; page -= Blocks[page] ? Blocks[page] : 1)
-                    if (!Blocks[page])
-                        first = page;
-            } else {
-                DWORD run = 0;
-                for (DWORD page = 1; page < EndPage && !first;) {
-                    if (Blocks[page]) {
-                        page += Blocks[page];
-                        run = 0;
-                    } else if (++run == count) {
-                        first = page + 1 - count;
-                    } else {
-                        page++;
-                    }
-                }
-            }
-            if (!first)
-                return nullptr;
-            // a block's length stands at both its ends, for the walks from either side
-            Blocks[first] = Blocks[first + count - 1] = static_cast<u16>(count);
-            Heads[first] = static_cast<BYTE>(owner + 1);
-            Used += count;
-            Peak = std::max(Peak, Used);
-            OwnedPages[owner] += count;
-        }
-        CENSUS_ADD("system/memory", "page range: bytes taken", count * PageSize);
+        const DWORD page = TakePages(count, owner, keep, static_cast<DWORD>(std::max(alignment, PageSize) / PageSize), false);
+        if (!page)
+            return nullptr;
         // the system's memory is zero, as the console's
-        void* const memory = SystemPages::Base + first * PageSize;
-        std::memset(memory, 0, count * PageSize);
-        return memory;
+        return std::memset(AddressOf(page), 0, count * PageSize);
     }
 
     // false for memory that is not the start of a block
     bool Free(void* memory)
     {
-        const std::lock_guard<port::Lock> lock(Lock);
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
         const DWORD count = CountAt(memory);
         if (!count)
             return false;
-        const DWORD page = PageOf(memory);
-        OwnedPages[Heads[page] - 1] -= count;
-        Heads[page] = 0;
-        Blocks[page] = Blocks[page + count - 1] = 0;
-        Used -= count;
+        GivePages(PageOf(memory), count);
         return true;
     }
     size_t SizeOf(const void* memory)
     {
-        const std::lock_guard<port::Lock> lock(Lock);
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
         return CountAt(memory) * PageSize;
     }
+    // makes a block shorter or longer where it is. false when what lies behind it is taken
+    bool Resize(void* memory, size_t bytes)
+    {
+        const DWORD count = CountAt(memory), wanted = static_cast<DWORD>((bytes + PageSize - 1) / PageSize);
+        if (!count || !wanted)
+            return false;
+        const DWORD page = PageOf(memory);
+        const BYTE head = Heads[page];
+        if (wanted < count) {
+            SetTaken(page, wanted, head);
+            SetTaken(page + wanted, count - wanted, head);
+            GivePages(page + wanted, count - wanted);
+        } else if (wanted > count) {
+            const DWORD next = page + count, more = wanted - count;
+            if (next >= EndPage || (Info[next] & KindMask) != KIND_Free || (Info[next] & ~KindMask) < more)
+                return false;
+            const DWORD room = Info[next] & ~KindMask;
+            TakeOff(next, room);
+            if (room > more)
+                PutFree(next + more, room - more);
+            SetTaken(page, wanted, head);
+            Used += more;
+            Peak = std::max(Peak, Used);
+            OwnedPages[head - 1] += more;
+            std::memset(AddressOf(next), 0, more * PageSize);
+        }
+        return true;
+    }
+
+    // the pages of a pool of small blocks: each knows the way back to the first
+    BYTE* AllocateSpan(DWORD count)
+    {
+        const DWORD page = TakePages(count, OWNER_Game, 0, 1, true);
+        if (!page)
+            return nullptr;
+        for (DWORD i = 0; i < count; i++)
+            Info[page + i] = KIND_Span | count << 8 | i;
+        return static_cast<BYTE*>(std::memset(AddressOf(page), 0, count * PageSize));
+    }
+    void FreeSpan(BYTE* span, DWORD count)
+    {
+        const DWORD page = PageOf(span);
+        SetTaken(page, count, Heads[page]);
+        GivePages(page, count);
+    }
+    // the start of the pool a small block lies in, null for any other memory
+    BYTE* SpanOf(const void* memory) const
+    {
+        const DWORD page = PageOf(memory);
+        return (Info[page] & KindMask) == KIND_Span ? AddressOf(page - (Info[page] & 0xff)) : nullptr;
+    }
+    size_t SpanBytes(const BYTE* span) const { return ((Info[PageOf(span)] & ~KindMask) >> 8) * PageSize; }
+
     void Report(const char* when)
     {
-        DWORD owned[OWNER_Max], used, peak, largest = 0;
+        DWORD owned[OWNER_Max], used, peak, largest = 0, pieces = 0;
         {
-            const std::lock_guard<port::Lock> lock(Lock);
+            const std::lock_guard<port::RecursiveLock> lock(Lock);
             std::copy(std::begin(OwnedPages), std::end(OwnedPages), owned);
             used = Used;
             peak = Peak;
-            DWORD run = 0;
-            for (DWORD page = 1; page < EndPage;) {
-                run = Blocks[page] ? 0 : run + 1;
-                largest = std::max(largest, run);
-                page += Blocks[page] ? Blocks[page] : 1;
-            }
+            for (const DWORD first : FirstFree)
+                for (DWORD page = first; page; page = LinksOf(page).Next) {
+                    largest = std::max(largest, Info[page] & ~KindMask);
+                    pieces++;
+                }
         }
-        char line[320];
-        int at = std::snprintf(line, sizeof(line), "memory (%s): page range %u of %u KB used, peak %u KB, largest free piece %u KB;", when, used * 64,
-                               (EndPage - 1) * 64, peak * 64, largest * 64);
+        constexpr DWORD kilobytes = PageSize / 1024;
+        char line[400];
+        int at = std::snprintf(line, sizeof(line), "memory (%s): page range %u of %u KB used, peak %u KB, largest free piece %u KB of %u; %u KB were free at the start;",
+                               when, unsigned(used * kilobytes), unsigned((EndPage - 1) * kilobytes), unsigned(peak * kilobytes), unsigned(largest * kilobytes),
+                               unsigned(pieces), unsigned(FreeAtStart / 1024));
         for (int i = 0; i < OWNER_Max && at < static_cast<int>(sizeof(line)); i++)
-            at += std::snprintf(line + at, sizeof(line) - at, " %s %u KB%s", OwnerNames[i], owned[i] * 64, i + 1 < OWNER_Max ? "," : "");
+            at += std::snprintf(line + at, sizeof(line) - at, " %s %u KB%s", OwnerNames[i], unsigned(owned[i] * kilobytes), i + 1 < OWNER_Max ? "," : "");
         std::fprintf(stderr, "%s\n", line);
     }
+    DWORD GetOwned(EOwner owner) const { return OwnedPages[owner] * PageSize; }
 
+    port::RecursiveLock Lock; // the game's allocator holds it too
     BYTE* Start = nullptr;
     size_t Bytes = 0;
 
 private:
-    static constexpr DWORD MaxPages = 0x2000;
+    static constexpr DWORD MaxPages = LargestBlock / PageSize + 2;
+    // what a page is: an end of a free piece or of a block, with its length, or a page of a pool, with the way back to its start.
+    // the pages between two ends say nothing
+    static constexpr DWORD KindMask = 0xc0000000, KIND_Free = 0x40000000, KIND_Taken = 0x80000000, KIND_Span = 0xc0000000;
+    static constexpr DWORD ExactBins = 64, NumBins = ExactBins + 48;
+
+    struct FLinks {
+        DWORD Next, Previous; // pages, 0 for none
+    };
 
     static SceUID Take(size_t bytes) { return sceKernelAllocMemBlock("game memory", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, bytes, nullptr); }
     static DWORD PageOf(const void* memory) { return static_cast<DWORD>((static_cast<const BYTE*>(memory) - SystemPages::Base) / PageSize); }
+    static BYTE* AddressOf(DWORD page) { return SystemPages::Base + page * PageSize; }
+    static FLinks& LinksOf(DWORD page) { return *reinterpret_cast<FLinks*>(AddressOf(page)); }
     DWORD CountAt(const void* memory) const
     {
         if (!InBlock(memory) || (static_cast<const BYTE*>(memory) - SystemPages::Base) % PageSize)
             return 0;
         const DWORD page = PageOf(memory);
-        return page < EndPage && Heads[page] ? Blocks[page] : 0;
+        return page < EndPage && Heads[page] && (Info[page] & KindMask) == KIND_Taken ? Info[page] & ~KindMask : 0;
+    }
+    // one list for each length up to 64 pages, then four for each doubling
+    static DWORD BinOf(DWORD count)
+    {
+        if (count <= ExactBins)
+            return count - 1;
+        const DWORD top = 31 - __builtin_clz(count);
+        return std::min(ExactBins + (top - 6) * 4 + (count >> (top - 2) & 3), NumBins - 1);
+    }
+    void SetTaken(DWORD page, DWORD count, BYTE head)
+    {
+        Info[page] = Info[page + count - 1] = KIND_Taken | count;
+        Heads[page] = head;
+    }
+    void PutFree(DWORD page, DWORD count)
+    {
+        Info[page] = Info[page + count - 1] = KIND_Free | count;
+        Heads[page] = 0;
+        const DWORD bin = BinOf(count);
+        LinksOf(page) = {FirstFree[bin], 0};
+        if (FirstFree[bin])
+            LinksOf(FirstFree[bin]).Previous = page;
+        FirstFree[bin] = page;
+        BinsUsed[bin / 32] |= 1u << bin % 32;
+    }
+    void TakeOff(DWORD page, DWORD count)
+    {
+        const DWORD bin = BinOf(count);
+        const FLinks links = LinksOf(page);
+        if (links.Next)
+            LinksOf(links.Next).Previous = links.Previous;
+        if (links.Previous)
+            LinksOf(links.Previous).Next = links.Next;
+        else if (!(FirstFree[bin] = links.Next))
+            BinsUsed[bin / 32] &= ~(1u << bin % 32);
+    }
+    DWORD TakePages(DWORD count, EOwner owner, size_t keep, DWORD alignment, bool fromTop)
+    {
+        if (!Bytes || Used + count + keep / PageSize > EndPage - 1)
+            return 0;
+        // where the block would start in a free piece, 0 when it does not fit
+        const auto place = [&](DWORD page, DWORD length) -> DWORD {
+            if (length < count)
+                return 0;
+            if (fromTop)
+                return page + length - count;
+            const uintptr_t address = reinterpret_cast<uintptr_t>(AddressOf(page)) / PageSize;
+            const DWORD skip = static_cast<DWORD>((alignment - address % alignment) % alignment);
+            return skip + count <= length ? page + skip : 0;
+        };
+        DWORD from = 0, start = 0;
+        for (DWORD bin = BinOf(count); bin < NumBins && !from; bin++) {
+            const DWORD left = BinsUsed[bin / 32] >> bin % 32;
+            if (!left) {
+                bin |= 31;
+                continue;
+            }
+            bin += __builtin_ctz(left);
+            // of those of one length the lowest, or for the pools the highest
+            DWORD looks = 0;
+            for (DWORD page = FirstFree[bin]; page && looks < 64; page = LinksOf(page).Next, looks++)
+                if (const DWORD at = place(page, Info[page] & ~KindMask); at && (!from || (fromTop ? page > from : page < from))) {
+                    from = page;
+                    start = at;
+                }
+        }
+        if (!from)
+            return 0;
+        const DWORD length = Info[from] & ~KindMask;
+        TakeOff(from, length);
+        if (start > from)
+            PutFree(from, start - from);
+        if (start + count < from + length)
+            PutFree(start + count, from + length - start - count);
+        SetTaken(start, count, static_cast<BYTE>(owner + 1));
+        Used += count;
+        Peak = std::max(Peak, Used);
+        OwnedPages[owner] += count;
+        return start;
+    }
+    void GivePages(DWORD page, DWORD count)
+    {
+        OwnedPages[Heads[page] - 1] -= count;
+        Heads[page] = 0;
+        Used -= count;
+        if (const DWORD next = page + count; next < EndPage && (Info[next] & KindMask) == KIND_Free) {
+            const DWORD more = Info[next] & ~KindMask;
+            TakeOff(next, more);
+            count += more;
+        }
+        if (page > 1 && (Info[page - 1] & KindMask) == KIND_Free) {
+            const DWORD more = Info[page - 1] & ~KindMask;
+            TakeOff(page - more, more);
+            page -= more;
+            count += more;
+        }
+        PutFree(page, count);
     }
 
-    port::Lock Lock;
+    size_t FreeAtStart = 0;
     DWORD EndPage = 1;
     DWORD Used = 0, Peak = 0; // pages
     DWORD OwnedPages[OWNER_Max] = {};
-    u16 Blocks[MaxPages] = {};
+    DWORD FirstFree[NumBins] = {};
+    DWORD BinsUsed[(NumBins + 31) / 32] = {};
+    DWORD Info[MaxPages] = {};
     BYTE Heads[MaxPages] = {}; // the owner + 1 at a block's first page
 };
 
@@ -188,6 +325,287 @@ FPageRange& PageRange()
     return range;
 }
 
+}
+
+namespace {
+
+#ifdef EDAY_CENSUS
+constexpr DWORD TagBytes = 8; // behind each block: who asked for it, and how much
+#else
+constexpr DWORD TagBytes = 0;
+#endif
+
+// the game's allocator on the vita. small blocks of one size share a pool of a few pages, larger ones have pages of their own.
+// memory for the gpu is memory like any other here, as the whole block is mapped for it.
+class FMallocVita final : public FMalloc {
+public:
+    FMallocVita() : Range(PageRange())
+    {
+        // steps of 8 up to 64, then eight sizes to a doubling at most, each a multiple of 16
+        DWORD count = 0;
+        for (DWORD size = sizeof(FFreeRun); size <= MaxPooled; size += size < 64 ? 8 : std::max(16u, 1u << (31 - __builtin_clz(size)) >> 3))
+            Sizes[count++] = static_cast<u16>(size);
+        NumSizes = count;
+        DWORD index = 0;
+        for (DWORD size = 0; size <= MaxPooled; size += 8) {
+            while (Sizes[index] < size)
+                index++;
+            SizeToIndex[size / 8] = static_cast<BYTE>(index);
+        }
+    }
+
+    UBOOL IsInternallyThreadSafe() const override { return 1; }
+    void* Malloc(DWORD count, DWORD alignment) override
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        return Get(count, alignment, false);
+    }
+    void Free(void* original) override
+    {
+        if (!original)
+            return;
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        Give(original);
+    }
+    void* Realloc(void* original, DWORD count, DWORD alignment) override
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        if (!original)
+            return Get(count, alignment, false);
+        if (!count) {
+            Give(original);
+            return nullptr;
+        }
+        const DWORD held = Held(original);
+        if (BYTE* const pool = Range.SpanOf(original)) {
+            if (count + TagBytes <= held && Sizes[IndexOf(count + TagBytes)] == held)
+                return Retag(original, held, count);
+        } else if (count + TagBytes > MaxPooled) {
+            Untag(original, held);
+            if (Range.Resize(original, count + TagBytes))
+                return Tag(original, Held(original), count);
+            Tag(original, held, held - TagBytes);
+        }
+        void* const moved = Get(count, alignment, false);
+        std::memcpy(moved, original, std::min(count, held - TagBytes));
+        Give(original);
+        return moved;
+    }
+    void* PhysicalAlloc(DWORD count, DWORD) override
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        // (the gpu wants some of what it reads on 16 bytes)
+        return Get((count + TagBytes + 15 & ~15u) - TagBytes, 16, true);
+    }
+    void PhysicalFree(void* original) override { Free(original); }
+    void OutOfMemory(DWORD size, DWORD alignment) override
+    {
+        std::fprintf(stderr, "out of memory: %u bytes, alignment %u\n", unsigned(size), unsigned(alignment));
+        ReportPools();
+        std::abort();
+    }
+    void GetAllocationInfo(DWORD& virtualBytes, DWORD& physicalBytes) override
+    {
+        virtualBytes = Range.GetOwned(OWNER_Game);
+        physicalBytes = Range.GetOwned(OWNER_Physical);
+    }
+    void ReportPools()
+    {
+        DWORD pools = 0, taken = 0;
+        {
+            const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+            for (DWORD i = 0; i < NumSizes; i++) {
+                pools += PoolCounts[i] * PoolBytes(i);
+                taken += TakenCounts[i] * Sizes[i];
+            }
+        }
+        std::fprintf(stderr, "memory: small blocks %u KB in pools of %u KB\n", unsigned(taken / 1024), unsigned(pools / 1024));
+#ifdef EDAY_CENSUS
+        ReportTags();
+#endif
+    }
+
+private:
+    static constexpr DWORD MaxPooled = 0x2000;
+
+    // a run of free blocks, kept in the first of them: 8 bytes, the size of the smallest block
+    struct FFreeRun {
+        FFreeRun* Next;
+        DWORD Blocks;
+    };
+    // stands behind the last block of a pool
+    struct FPool {
+        FFreeRun* Free;
+        FPool *Next, *Previous; // of the pools with room
+        BYTE* Start;
+        u16 Taken, Index;
+        DWORD Unused[3]; // to a multiple of 16
+    };
+
+    DWORD IndexOf(DWORD bytes) const { return SizeToIndex[(bytes + 7) / 8]; }
+    static DWORD PoolPages(DWORD size) { return size <= 1024 ? 4 : 16; }
+    DWORD PoolBytes(DWORD index) const { return PoolPages(Sizes[index]) * FPageRange::PageSize; }
+
+    void* Get(DWORD count, DWORD alignment, bool forGpu)
+    {
+        DWORD bytes = count + TagBytes;
+        // (sizes that are a multiple of 16 lie on 16 bytes)
+        if (alignment > 8)
+            bytes = bytes + 15 & ~15u;
+        if (bytes > MaxPooled || alignment > 16) {
+            void* const memory = Range.Allocate(bytes, forGpu ? OWNER_Physical : OWNER_Game, 0, alignment);
+            if (!memory)
+                OutOfMemory(count, alignment);
+            return Tag(memory, Held(memory), count);
+        }
+        const DWORD index = IndexOf(bytes);
+        FPool* pool = WithRoom[index];
+        if (!pool)
+            pool = MakePool(index);
+        // blocks are taken from the end of a run
+        FFreeRun* const run = pool->Free;
+        BYTE* const memory = reinterpret_cast<BYTE*>(run) + --run->Blocks * Sizes[index];
+        if (!run->Blocks && !(pool->Free = run->Next))
+            Unlink(pool);
+        pool->Taken++;
+        TakenCounts[index]++;
+        return Tag(memory, Sizes[index], count);
+    }
+    void Give(void* original)
+    {
+        BYTE* const start = Range.SpanOf(original);
+        Untag(original, Held(original));
+        if (!start) {
+            if (!Range.Free(original))
+                std::fprintf(stderr, "a free of %p that is not taken, from %p\n", original, __builtin_return_address(0));
+            return;
+        }
+        FPool* const pool = PoolAt(start);
+        const DWORD index = pool->Index;
+        TakenCounts[index]--;
+        // (the last pool of a small size stays, or a block that comes and goes would make it anew each time)
+        if (!--pool->Taken && !(Sizes[index] <= 1024 && pool->Free && WithRoom[index] == pool && !pool->Next)) {
+            if (pool->Free)
+                Unlink(pool);
+            PoolCounts[index]--;
+            Range.FreeSpan(start, PoolPages(Sizes[index]));
+            return;
+        }
+        FFreeRun* const run = static_cast<FFreeRun*>(original);
+        const bool wasFull = !pool->Free;
+        *run = {pool->Free, 1};
+        pool->Free = run;
+        if (wasFull)
+            Link(pool);
+    }
+    // bytes of a block, the tag's with them
+    DWORD Held(const void* memory)
+    {
+        if (BYTE* const start = Range.SpanOf(memory))
+            return Sizes[PoolAt(start)->Index];
+        return static_cast<DWORD>(Range.SizeOf(memory));
+    }
+    FPool* PoolAt(BYTE* start) const { return reinterpret_cast<FPool*>(start + Range.SpanBytes(start)) - 1; }
+    FPool* MakePool(DWORD index)
+    {
+        const DWORD pages = PoolPages(Sizes[index]);
+        BYTE* const start = Range.AllocateSpan(pages);
+        if (!start)
+            OutOfMemory(Sizes[index], 8);
+        FPool* const pool = reinterpret_cast<FPool*>(start + pages * FPageRange::PageSize) - 1;
+        *pool = {reinterpret_cast<FFreeRun*>(start), nullptr, nullptr, start, 0, static_cast<u16>(index), {}};
+        *pool->Free = {nullptr, static_cast<DWORD>((pages * FPageRange::PageSize - sizeof(FPool)) / Sizes[index])};
+        PoolCounts[index]++;
+        Link(pool);
+        return pool;
+    }
+    void Link(FPool* pool)
+    {
+        FPool*& first = WithRoom[pool->Index];
+        pool->Previous = nullptr;
+        pool->Next = first;
+        if (first)
+            first->Previous = pool;
+        first = pool;
+    }
+    void Unlink(FPool* pool)
+    {
+        if (pool->Next)
+            pool->Next->Previous = pool->Previous;
+        if (pool->Previous)
+            pool->Previous->Next = pool->Next;
+        else
+            WithRoom[pool->Index] = pool->Next;
+        pool->Next = pool->Previous = nullptr;
+    }
+
+#ifdef EDAY_CENSUS
+    struct FTag {
+        const char* Name;
+        DWORD Bytes, Blocks;
+    };
+    void* Tag(void* memory, DWORD held, DWORD count)
+    {
+        const char* const name = host::GMemoryTag ? host::GMemoryTag : "no tag";
+        DWORD slot = (static_cast<DWORD>(reinterpret_cast<uintptr_t>(name)) * 2654435761u) >> 20;
+        // (a name that finds no place near its own shares the last one looked at, so the search ends when the table is full)
+        for (DWORD looks = 0; looks < 64 && Tags[slot].Name && Tags[slot].Name != name; looks++)
+            slot = (slot + 1) % NumTags;
+        if (!Tags[slot].Name)
+            Tags[slot].Name = name;
+        Tags[slot].Bytes += held;
+        Tags[slot].Blocks++;
+        DWORD* const end = reinterpret_cast<DWORD*>(static_cast<BYTE*>(memory) + held) - 2;
+        end[0] = slot;
+        end[1] = count;
+        return memory;
+    }
+    void Untag(void* memory, DWORD held)
+    {
+        FTag& tag = Tags[reinterpret_cast<DWORD*>(static_cast<BYTE*>(memory) + held)[-2] % NumTags];
+        tag.Bytes -= held;
+        tag.Blocks--;
+    }
+    void* Retag(void* memory, DWORD held, DWORD count)
+    {
+        reinterpret_cast<DWORD*>(static_cast<BYTE*>(memory) + held)[-1] = count;
+        return memory;
+    }
+    void ReportTags()
+    {
+        static FTag sorted[NumTags];
+        {
+            const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+            std::copy(std::begin(Tags), std::end(Tags), sorted);
+        }
+        std::sort(std::begin(sorted), std::end(sorted), [](const FTag& a, const FTag& b) { return a.Bytes > b.Bytes; });
+        for (int i = 0; i < 60 && sorted[i].Bytes >= 64 * 1024; i++)
+            std::fprintf(stderr, "memory by owner: %6u KB in %6u blocks: %s\n", unsigned(sorted[i].Bytes / 1024), unsigned(sorted[i].Blocks), sorted[i].Name);
+    }
+    static constexpr DWORD NumTags = 4096; // classes have a name each
+    FTag Tags[NumTags] = {};
+#else
+    static void* Tag(void* memory, DWORD, DWORD) { return memory; }
+    static void Untag(void*, DWORD) {}
+    static void* Retag(void* memory, DWORD, DWORD) { return memory; }
+#endif
+
+    FPageRange& Range;
+    u16 Sizes[96] = {};
+    BYTE SizeToIndex[MaxPooled / 8 + 1] = {};
+    DWORD NumSizes = 0;
+    FPool* WithRoom[96] = {};
+    DWORD PoolCounts[96] = {}, TakenCounts[96] = {};
+};
+FMallocVita* GVitaMalloc;
+
+}
+
+FMalloc* MakeHostMalloc()
+{
+    if (!GVitaMalloc)
+        GVitaMalloc = new (std::calloc(1, sizeof(FMallocVita))) FMallocVita;
+    return GVitaMalloc;
 }
 
 void* SystemPages::Allocate(DWORD bytes) { return PageRange().Allocate(bytes, OWNER_Game); }
@@ -228,7 +646,15 @@ void TextureBlock(void** base, size_t* size)
     *base = block.Base;
     *size = block.Bytes;
 }
-void ReportMemory(const char* when) { PageRange().Report(when); }
+#ifdef EDAY_CENSUS
+thread_local const char* GMemoryTag;
+#endif
+void ReportMemory(const char* when)
+{
+    PageRange().Report(when);
+    if (GVitaMalloc)
+        GVitaMalloc->ReportPools();
+}
 
 // the graphics may borrow what the game does not use, never its last 24 MB
 void* LendBlock(size_t size) { return PageRange().Allocate(size, OWNER_Graphics, 24 * Megabyte); }
@@ -236,7 +662,7 @@ void FreeLentBlock(void* block) { PageRange().Free(block); }
 // for vitaGL when its own pools are full: a failed allocation there is a scene that never begins
 void* OverflowBlock(size_t size, size_t alignment)
 {
-    return alignment <= FPageRange::PageSize ? PageRange().Allocate(size, OWNER_Overflow, 8 * Megabyte) : nullptr;
+    return PageRange().Allocate(size, OWNER_Overflow, 8 * Megabyte, alignment);
 }
 
 // what newlib's heap could not give (VitaApp.cpp)

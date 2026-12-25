@@ -11,6 +11,7 @@
 #include <psp2/io/dirent.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/message_dialog.h>
 
 #include <algorithm>
@@ -198,19 +199,25 @@ bool Read(uint64_t offset, void* data, uint32_t size)
 {
     CENSUS_SCOPE("files/disc", "reads from the image");
     CENSUS_ADD("files/disc", "bytes read from the image", size);
-    const SceUID file = GFile;
-    if (ReadAll(file, offset, data, size))
-        return true;
-    // an open file does not outlive the vita's sleep. the first thread that sees it opens it again
-    {
+    // an open file does not outlive the vita's sleep, and the card needs a moment after it. the first thread that sees it opens
+    // it again. a read that fails here ends the game, so it has ten seconds
+    constexpr int tries = 50;
+    for (int i = 0; i < tries; i++) {
+        const SceUID file = GFile;
+        if (file >= 0 && ReadAll(file, offset, data, size))
+            return true;
+        if (i > 1)
+            sceKernelDelayThread(200 * 1000);
         const std::lock_guard<port::Lock> lock(GOpenLock);
         if (GFile == file) {
-            sceIoClose(file);
+            if (file >= 0)
+                sceIoClose(file);
             GFile = sceIoOpen(GImage.c_str(), SCE_O_RDONLY, 0);
             port::vita::Log("disc: opened again (0x%08x)", static_cast<unsigned>(GFile.load()));
         }
     }
-    return ReadAll(GFile, offset, data, size);
+    port::vita::Log("disc: %u bytes at 0x%llx could not be read", static_cast<unsigned>(size), static_cast<unsigned long long>(offset));
+    return false;
 }
 
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Decomp.h"
+#include "PortLock.h"
 
 #include <atomic>
 #include <mutex>
@@ -16,7 +17,7 @@ public:
     void Unlock();
 
 private:
-    std::recursive_mutex Mutex;
+    port::RecursiveLock Mutex;
     std::atomic<u32> Acquired{0};
     std::atomic<std::thread::id> Owner{};
 };

@@ -1,4 +1,5 @@
 // the garbage collector.
+#include "PortCensus.h"
 #include "UnClass.h"
 #include "UnMisc.h"
 #include "UnLinker.h"
@@ -152,6 +153,7 @@ static void RunCallbacks(void (*const (&callbacks)[10])())
 
 void UObject::CollectGarbage(QWORD keepFlags, UBOOL fullPurge)
 {
+    CENSUS_SCOPE("game/loading", "garbage collected");
     RunCallbacks(GPreGarbageCollectionCallbacks);
     GIsGarbageCollecting = 1;
     // the last one has to be done

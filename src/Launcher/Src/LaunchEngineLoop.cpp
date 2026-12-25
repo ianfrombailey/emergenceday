@@ -1,4 +1,5 @@
 // starting, running and ending the game.
+#include "PortCensus.h"
 #include "LaunchEngineLoop.h"
 
 #include <algorithm>
@@ -226,6 +227,7 @@ INT FEngineLoop::Init()
 
 void FEngineLoop::Tick()
 {
+    CENSUS_SCOPE("game/frame", "whole frame of the game thread");
     // another thread shows the message, this one stops
     while (GIsCriticalError)
         appSleep(1000);
@@ -244,7 +246,9 @@ void FEngineLoop::Tick()
         deltaTime = BenchmarkDeltaTime;
     }
 #if defined(__vita__)
-    port::BeginTick(!GWorld || GWorld->IsPaused());
+    // (the main menu does not pause the game)
+    const UUIInteraction* const interface = GEngine->GameViewport ? GEngine->GameViewport->UIController : nullptr;
+    port::BeginTick(!GWorld || GWorld->IsPaused() || (interface && interface->bProcessInput));
 #endif
     GEngine->Tick(deltaTime);
     FrameCounter++;

@@ -410,6 +410,15 @@ struct FDecalInteraction {
 };
 
 // what a primitive draws, owned by the rendering thread
+#if defined(__vita__)
+struct FOccluderTriangles {
+    const BYTE* Vertices; // each starts with its position
+    INT Stride, NumVertices;
+    const void* Indices;
+    INT NumIndices;
+    UBOOL b32Bit;
+};
+#endif
 struct FPrimitiveSceneProxy {
     explicit FPrimitiveSceneProxy(const UPrimitiveComponent* component); // 823fca80
     virtual ~FPrimitiveSceneProxy();                                      // 0x00, 823fd0b8
@@ -437,6 +446,10 @@ struct FPrimitiveSceneProxy {
     virtual DWORD GetMemoryFootprint() const = 0;              // 0x30
     virtual void GetTransforms(const FSceneView* view, FMatrix& localToWorld, FMatrix& worldToLocal) const {} // 0x34
     virtual UBOOL ReleaseRenderThreadResources() { return 1; } // 0x38
+#if defined(__vita__)
+    // the triangles of one of its static meshes in memory the cpu can read. 0 when there are none
+    virtual UBOOL GetOccluder(const FMeshElement& mesh, struct FOccluderTriangles& triangles) const { return 0; }
+#endif
     BYTE GetDepthPriorityGroup(const FSceneView* view) const;  // 82402bf0
     UBOOL IsShown(const FSceneView* view) const;               // 823fd7a8
 

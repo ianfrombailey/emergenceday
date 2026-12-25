@@ -42,6 +42,23 @@ struct FStaticMeshSceneProxy final : FPrimitiveSceneProxy {
     void DrawShadowVolumes(FShadowVolumeDrawInterface* svdi, const FSceneView* view, const FLightSceneInfo* light,
                            BYTE depthPriorityGroup) override;                 // 82597548
     FPrimitiveViewRelevance GetViewRelevance(const FSceneView* view) override; // 82597b60
+#if defined(__vita__)
+    UBOOL GetOccluder(const FMeshElement& mesh, FOccluderTriangles& triangles) const override
+    {
+        for (INT lod = 0; lod < StaticMesh->LODModels.Num(); lod++) {
+            auto& model = const_cast<FStaticMeshRenderData&>(StaticMesh->LODModels(lod));
+            if (&model.IndexBuffer != mesh.IndexBuffer)
+                continue;
+            FStaticMeshVertexArray& vertices = model.VertexBuffer.Vertices;
+            const TArray<WORD>& indices = model.IndexBuffer.Indices;
+            if (!vertices.Num() || !indices.Num())
+                return 0;
+            triangles = {vertices.GetData(), vertices.GetStride(), vertices.Num(), &indices(0), indices.Num(), 0};
+            return 1;
+        }
+        return 0;
+    }
+#endif
     void GetLightRelevance(const FLightSceneInfo* light, UBOOL& bDynamic, UBOOL& bRelevant, UBOOL& bLightMapped) override; // 82597c98
     void OnDetachLight(const FLightSceneInfo* light) override { ShadowVolumeCache.Remove(light); }                         // 82597540
     DWORD GetMemoryStatType() const override { return 0x3f0; } // 82597d68

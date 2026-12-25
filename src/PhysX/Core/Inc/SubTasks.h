@@ -3,6 +3,7 @@
 
 #include "CoreArray.h"
 #include "NxScene.h"
+#include "PortLock.h"
 #include "PxsTask.h"
 
 #include <mutex>
@@ -38,7 +39,7 @@ private:
     SubTask* Grow();                                    // 829effa8
 
     NxUserScheduler* Scheduler;                         // 00
-    std::mutex Mutex;                                   // 08
+    port::Lock Mutex;                                   // 08
     std::vector<SubTask*> Blocks;                       // 0c
     PxcSList Free;                                      // 20
 };

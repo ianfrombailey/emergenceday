@@ -1,5 +1,6 @@
 #include <cmath>
 
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
 #include "UnWorld.h"
 #include "UnParticleRender.h"
@@ -240,6 +241,7 @@ static UBOOL IsInDPG(const FPrimitiveViewRelevance& relevance, DWORD depthPriori
 // 825cfd58
 void FSceneRenderer::RenderVelocities(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "velocities");
     RHISetRenderTargets(GDirect3DDevice, GVelocitySurface, GSceneDepthSurface);
     UBOOL drawn = 0;
     for (INT i = 0; i < Views.Num(); i++) {

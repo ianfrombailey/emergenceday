@@ -1,6 +1,7 @@
 // threads and what they wait on, over the kernel of the console. the game's own code uses the types of the standard library.
 #pragma once
 
+#include "PortLock.h"
 #include "UnThreadPool.h"
 
 #include <atomic>
@@ -13,7 +14,7 @@ public:
     void Unlock() { Section.unlock(); }
 
 private:
-    std::recursive_mutex Section; // 0x04
+    port::RecursiveLock Section; // 0x04. the standard one leaves a kernel semaphore behind on the vita each time it goes
 };
 
 // 821061d0

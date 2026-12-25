@@ -1,5 +1,6 @@
 // levels that come and go while the game runs: loading them, taking them into the world and out again,
 // and the change from one set of levels to the next.
+#include "PortCensus.h"
 #include <algorithm>
 #include <cmath>
 #include "CoreEnums.h"
@@ -542,6 +543,7 @@ UBOOL UWorld::AllowLevelLoadRequests() const
 // 82375258: loads, shows, hides and unloads the levels as their streaming objects ask for it
 void UWorld::UpdateLevelStreaming(const TArray<FSceneView*>* views)
 {
+    CENSUS_SCOPE("game/loading", "level streaming updated");
     AWorldInfo* const info = GWorld->GetWorldInfo();
     UBOOL isAnyLoading = 0;
     for (INT i = 0; i < info->StreamingLevels.Num(); i++) {
@@ -684,6 +686,17 @@ UBOOL UGameEngine::CommitMapChange(UBOOL bShouldSkipLevelStartupEvent, UBOOL bSh
     }
     if (LevelsToLoadForPendingMapChange.Num() != LoadedLevelsForPendingMapChange.Num()) {
         PendingMapChangeFailureDescription = TEXT("Map change is not ready yet");
+        return 0;
+    }
+
+    // a level that could not be loaded is an empty entry, without the first one there is no map
+    UBOOL bHasPersistent = 0;
+    for (INT i = 0; i < LoadedLevelsForPendingMapChange.Num(); i++)
+        bHasPersistent = bHasPersistent || (LoadedLevelsForPendingMapChange(i)
+            && PackageNameOf(LoadedLevelsForPendingMapChange(i)) == LevelsToLoadForPendingMapChange(0));
+    if (!bHasPersistent) {
+        std::fprintf(stderr, "map change: the level could not be loaded\n");
+        CancelPendingMapChange();
         return 0;
     }
 

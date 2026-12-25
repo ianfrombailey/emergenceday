@@ -18,7 +18,7 @@ SubTask* SubTasks::Grow()
     SubTask* const block = new SubTask[BLOCK_SIZE];
     for (u32 i = 1; i < BLOCK_SIZE; ++i)
         Free.Push(&block[i]);
-    const std::lock_guard<std::mutex> lock(Mutex);
+    const std::lock_guard<port::Lock> lock(Mutex);
     Blocks.push_back(block);
     return block;
 }

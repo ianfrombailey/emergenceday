@@ -2,6 +2,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cstring>
+#include <type_traits>
 
 #include "UnNames.h"
 
@@ -115,6 +117,29 @@ inline FArchive& operator<<(FArchive& ar, FLOAT& value) { return SerializeNumber
 
 FArchive& operator<<(FArchive& ar, FString& text); // 8232b548
 
+// loads numbers of four bytes in one piece
+inline void SerializeWords(FArchive& ar, void* data, INT count)
+{
+    ar.Serialize(data, count * 4);
+    if (!ar.ArForceByteSwapping)
+        return;
+    BYTE* const bytes = static_cast<BYTE*>(data);
+    for (INT i = 0; i < count; i++) {
+        DWORD value;
+        std::memcpy(&value, bytes + i * 4, 4);
+        value = __builtin_bswap32(value);
+        std::memcpy(bytes + i * 4, &value, 4);
+    }
+}
+
+// goes past an array that is not needed
+inline void SkipArray(FArchive& ar, INT elementSize)
+{
+    INT count = 0;
+    ar << count;
+    ar.Seek(ar.Tell() + count * elementSize);
+}
+
 template <class T>
 FArchive& operator<<(FArchive& ar, TArray<T>& array)
 {
@@ -122,6 +147,22 @@ FArchive& operator<<(FArchive& ar, TArray<T>& array)
     INT count = array.ArrayNum;
     ar << count;
     if (ar.ArIsLoading) {
+        // bytes, words and floats come in one piece
+        if constexpr (std::is_same_v<T, BYTE> || std::is_same_v<T, WORD> || std::is_same_v<T, INT> || std::is_same_v<T, DWORD> || std::is_same_v<T, FLOAT>) {
+            array.Empty(count);
+            if (count <= 0)
+                return ar;
+            array.AddZeroed(count);
+            if constexpr (sizeof(T) == 4) {
+                SerializeWords(ar, array.GetData(), count);
+            } else {
+                ar.Serialize(array.GetData(), count * sizeof(T));
+                if constexpr (sizeof(T) == 2)
+                    for (INT i = 0; ar.ArForceByteSwapping && i < count; i++)
+                        array(i) = __builtin_bswap16(array(i));
+            }
+            return ar;
+        }
         array.Empty(count);
         for (INT i = 0; i < count; i++)
             ar << array(array.AddZeroed());

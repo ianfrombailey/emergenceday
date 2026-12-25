@@ -132,6 +132,18 @@ static void LogCalls(const NotedThread& noted, const SceKernelThreadInfo& info)
     std::fprintf(stderr, "%s\n", line);
 }
 
+// the calling thread's calls, from here outwards: an abort's address alone names only the check that failed
+void LogOwnCalls(const char* why)
+{
+    SceKernelThreadInfo info;
+    static NotedThread self;
+    if (!GetInfo(sceKernelGetThreadId(), info))
+        return;
+    self.Stack = __builtin_frame_address(0);
+    std::snprintf(self.Name, sizeof(self.Name), "%s", why);
+    LogCalls(self, info);
+}
+
 void LogThreadTimes()
 {
     static unsigned long long last;

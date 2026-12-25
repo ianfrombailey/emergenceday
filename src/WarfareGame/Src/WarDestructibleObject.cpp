@@ -198,7 +198,8 @@ void ApplyModifier(AWarDestructibleObject* object, FDestructibleSubobject& part,
     struct {
         FDestructibleSubobject SubObj;
         FObjectDamageModifier DamageMod;
-    } parms = { part, change };
+        UBOOL ReturnValue;
+    } parms = { part, change, 0 };
     SendEvent(object, FName(TEXT("TriggerDamageModAppliedEvent")), &parms);
     change.bApplied = 1;
 }

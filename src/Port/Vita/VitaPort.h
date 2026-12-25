@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 
 namespace port::vita {
 
@@ -11,6 +12,10 @@ extern const char* const Root;
 __attribute__((format(printf, 1, 2))) void Log(const char* format, ...);
 // the shader compiler had an internal error
 inline std::atomic<bool> GCompilerBroken{false};
+// whether shaders may be compiled in this run (EDAY_COMPILE)
+bool IsCompilerOpen();
+// logs a shader the package does not have and writes its text to data/emergenceday/missing, so that it can be shipped
+void KeepMissingShader(const char* text, size_t size, bool isVertex);
 // waits (two seconds at most) until the log is on the card
 void FlushLog();
 void LogMemory(const char* when);

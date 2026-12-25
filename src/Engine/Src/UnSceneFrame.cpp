@@ -1,4 +1,5 @@
 // the order in which the parts of a frame are drawn.
+#include "PortCensus.h"
 #include "UnRenderTarget.h"
 #include "UnSceneCapture.h"
 #include "UnScenePrivate.h"
@@ -53,6 +54,7 @@ void FSceneRenderer::ClearBorders()
 // 82554b68: the console gives the pixel shaders more registers here
 void FSceneRenderer::RenderPostProcess(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "post process");
     for (INT i = 0; i < Views.Num(); i++) {
         FViewInfo& view = Views(i);
         for (INT j = 0; j < view.PostProcessSceneProxies.Num(); j++) {
@@ -66,17 +68,25 @@ void FSceneRenderer::RenderPostProcess(DWORD depthPriorityGroup)
 // 82554c68
 void FSceneRenderer::FinishViews()
 {
+    CENSUS_SCOPE("render/pass", "views finished");
     for (INT i = 0; i < Views.Num(); i++) {
         const FViewInfo& view = Views(i);
+#if defined(__vita__)
+        FActorVisibilityHistory* const history = view.ActorVisibilityHistory ? new FActorVisibilityHistory(256) : nullptr;
+#else
         auto* const history = new FActorVisibilityHistory;
-        for (INT j = 0; j < Scene->Primitives.Num(); j++) {
-            const FPrimitiveSceneInfo* primitive = Scene->Primitives(j);
-            if (!primitive || !view.PrimitiveVisibilityMap.IsSet(j))
+#endif
+        const FLOAT time = ViewFamily.CurrentTime;
+        for (FSetBitIterator it(view.PrimitiveVisibilityMap); it; ++it) {
+            const FPrimitiveSceneInfo* primitive = *it < Scene->Primitives.Num() ? Scene->Primitives(*it) : nullptr;
+            if (!primitive)
                 continue;
-            const_cast<UPrimitiveComponent*>(primitive->Component)->LastRenderTime = ViewFamily.CurrentTime;
+            CENSUS_ADD("render/pass", "primitives seen, their time noted", 1);
+            const_cast<UPrimitiveComponent*>(primitive->Component)->LastRenderTime = time;
             if (primitive->Owner) {
-                history->AddActor(primitive->Owner);
-                const_cast<AActor*>(primitive->Owner)->LastRenderTime = ViewFamily.CurrentTime;
+                if (history)
+                    history->AddActor(primitive->Owner);
+                const_cast<AActor*>(primitive->Owner)->LastRenderTime = time;
             }
         }
         if (!view.ActorVisibilityHistory) {
@@ -92,6 +102,7 @@ void FSceneRenderer::FinishViews()
 // 82553258
 void FSceneRenderer::Render()
 {
+    CENSUS_SCOPE("render/pass", "whole frame of the scene renderer");
     const FRenderTarget& target = *ViewFamily.RenderTarget;
     GSceneRenderTargets.Allocate(target.GetSizeX(), target.GetSizeY());
     InitViews();
@@ -111,9 +122,11 @@ void FSceneRenderer::Render()
         if (bWorld)
             RHIBeginMultiSampledDepthPass(GSceneColorSurface.Surface->SizeX, GSceneColorSurface.Surface->SizeY);
         RenderDepth(group, bDrawOccluders);
+#if !defined(__vita__)
         if (bDrawOccluders && !GUseLastFrameOcclusion)
             for (INT i = 0; i < Views.Num(); i++)
                 ReadOcclusionResults(Views(i));
+#endif
 
         if (bWorld)
             RHIBeginMultiSampledRendering();
@@ -128,7 +141,8 @@ void FSceneRenderer::Render()
             RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
             RHIRestoreDepth(GSceneDepthTexture);
             RenderVelocities(group);
-            RHICopyFromResolveTarget(GSceneColorSurface);
+            if (!DrawsIntoSceneColor())
+                RHICopyFromResolveTarget(GSceneColorSurface);
             RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
         } else if (bDrawn) {
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
@@ -145,8 +159,10 @@ void FSceneRenderer::Render()
             bChanged |= RenderFog();
         if (showFlags & SHOW_Translucency)
             bChanged |= RenderDistortion(group);
-        if (bChanged)
+        if (bChanged || (bWorld && DrawsIntoSceneColor())) {
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
+            NoteSceneColorResolved();
+        }
         if ((showFlags & SHOW_Translucency) && RenderTranslucency(group)) {
             if (showFlags & SHOW_Decals)
                 RenderDecals(group, 1, 0);

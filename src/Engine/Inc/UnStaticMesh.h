@@ -16,12 +16,35 @@ struct FStaticMeshVertex {
     FVector2D UVs[MAX_TEXCOORDS];
 };
 
+// the vertices of a mesh, each as long as the pairs it has. the device reads them where they are.
+class FStaticMeshVertexArray {
+public:
+    FStaticMeshVertexArray() = default;
+    FStaticMeshVertexArray(const FStaticMeshVertexArray&) = delete;
+    FStaticMeshVertexArray& operator=(const FStaticMeshVertexArray&) = delete;
+    ~FStaticMeshVertexArray() { Empty(); }
+
+    void Empty(); // gives the memory back
+    void Allocate(INT count, INT stride);
+    INT Num() const { return Count; }
+    INT GetStride() const { return Stride; }
+    BYTE* GetData() { return Data; }
+    // no more than its pairs may be read
+    const FStaticMeshVertex& operator()(INT i) const { return *reinterpret_cast<const FStaticMeshVertex*>(Data + i * Stride); }
+    FStaticMeshVertex& operator()(INT i) { return *reinterpret_cast<FStaticMeshVertex*>(Data + i * Stride); }
+
+private:
+    BYTE* Data = nullptr;
+    INT Count = 0;
+    INT Stride = 0;
+};
+
 class FStaticMeshVertexBuffer : public FVertexBuffer {
 public:
-    TArray<FStaticMeshVertex> Vertices; // 0x18, one of four classes on the console, by the number of pairs
+    FStaticMeshVertexArray Vertices;    // 0x18, one of four classes on the console, by the number of pairs
     INT NumTexCoords = 0;               // 0x1c
     INT Stride = 0;                     // 0x24
-    INT NumVertices = 0;                // 0x28, both halves
+    INT NumVertices = 0;                // 0x28, both halves. without shadow volumes only the first is kept
 
     void Serialize(FArchive& ar); // 824501d0
     void InitRHI() override;      // 824502a0

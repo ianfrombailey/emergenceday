@@ -48,7 +48,7 @@ FOutputDeviceRedirector* GLog = &MainLog;
 
 void FOutputDeviceRedirector::Serialize(const TCHAR* text, DWORD event)
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     if (std::this_thread::get_id() != MasterThread) {
         BufferedLines.AddItem({ text, event });
         return;
@@ -72,7 +72,7 @@ void FOutputDeviceRedirector::Flush()
 {
     if (std::this_thread::get_id() != MasterThread)
         return;
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     PassOnBufferedLines();
     for (INT i = 0; i < OutputDevices.Num(); i++)
         OutputDevices(i)->Flush();
@@ -81,7 +81,7 @@ void FOutputDeviceRedirector::Flush()
 // 824865a8
 void FOutputDeviceRedirector::TearDown()
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     PassOnBufferedLines();
     for (INT i = 0; i < OutputDevices.Num(); i++)
         OutputDevices(i)->TearDown();
@@ -91,7 +91,7 @@ void FOutputDeviceRedirector::TearDown()
 // 82486120
 void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* device)
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     if (device)
         OutputDevices.AddUniqueItem(device);
 }
@@ -99,7 +99,7 @@ void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* device)
 // 824861f0
 void FOutputDeviceRedirector::RemoveOutputDevice(FOutputDevice* device)
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     for (INT i = OutputDevices.Num() - 1; i >= 0; i--)
         if (OutputDevices(i) == device)
             OutputDevices.Remove(i);
@@ -108,7 +108,7 @@ void FOutputDeviceRedirector::RemoveOutputDevice(FOutputDevice* device)
 // 82486280
 UBOOL FOutputDeviceRedirector::IsRedirectingTo(const FOutputDevice* device)
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     for (INT i = 0; i < OutputDevices.Num(); i++)
         if (OutputDevices(i) == device)
             return 1;
@@ -118,7 +118,7 @@ UBOOL FOutputDeviceRedirector::IsRedirectingTo(const FOutputDevice* device)
 // 824863a8
 void FOutputDeviceRedirector::FlushThreadedLogs()
 {
-    std::lock_guard<std::recursive_mutex> lock(Mutex);
+    std::lock_guard<port::RecursiveLock> lock(Mutex);
     PassOnBufferedLines();
 }
 

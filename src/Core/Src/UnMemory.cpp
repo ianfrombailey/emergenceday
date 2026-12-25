@@ -9,6 +9,10 @@
 FMalloc* GMalloc;
 static UBOOL GIsOutOfMemory;           // 82c0e8c0
 
+#if defined(__vita__)
+FMalloc* MakeHostMalloc(); // HostVitaMemory.cpp
+void appCreateMalloc() { GMalloc = MakeHostMalloc(); }
+#else
 void appCreateMalloc()
 {
     // the allocator itself comes from the c library
@@ -18,6 +22,7 @@ void appCreateMalloc()
         GMalloc = new (std::malloc(sizeof(FMallocThreadSafeProxy))) FMallocThreadSafeProxy(made);
     GMalloc->Init();
 }
+#endif
 
 static FMalloc* GetMalloc()
 {

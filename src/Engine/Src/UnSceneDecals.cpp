@@ -1,4 +1,5 @@
 // the decals of a frame. they lie on what is drawn already, so the depth is only read.
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
 
 // 825d99f0
@@ -25,6 +26,7 @@ static UBOOL DrawDecals(const TArray<const FPrimitiveSceneInfo*>& primitives, FC
 // 825d9b50
 UBOOL FSceneRenderer::RenderDecals(DWORD depthPriorityGroup, UBOOL bTranslucentReceiverPass, UBOOL bPreFog)
 {
+    CENSUS_SCOPE("render/pass", "decals");
     UBOOL bHasDecals = 0;
     for (INT i = 0; i < Views.Num(); i++)
         bHasDecals |= Views(i).VisibleDecalPrimitives[depthPriorityGroup].Num() > 0;

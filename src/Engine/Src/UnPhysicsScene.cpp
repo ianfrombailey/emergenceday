@@ -1,5 +1,7 @@
 // the scenes of the physics sdk that belong to a world, the thread that runs them, and what they report.
+#include "PortCensus.h"
 #include "UnPhysicsScene.h"
+#include "PortThread.h"
 
 #include "NxContactReport.h"
 #include "FoundationSDK.h"
@@ -113,7 +115,11 @@ public:
     void free(void* memory) override;
 };
 
-void* FNxAllocator::malloc(size_t size) { return appMalloc(static_cast<DWORD>(size)); }
+void* FNxAllocator::malloc(size_t size)
+{
+    CENSUS_OWNER("physics sdk");
+    return appMalloc(static_cast<DWORD>(size));
+}
 // 82481cc0
 void* FNxAllocator::realloc(void* memory, size_t size) { return appRealloc(memory, static_cast<DWORD>(size)); }
 // 82481d30
@@ -260,6 +266,9 @@ void FPhysicsThread::Wait()
 // 82482390
 void FPhysicsThread::Run()
 {
+#if defined(__vita__)
+    port::SetThread("physics", port::PhysicsPriority);
+#endif
     std::unique_lock<std::mutex> lock(Mutex);
     for (;;) {
         Changed.wait(lock, [this] { return bHasWork; });
@@ -470,6 +479,7 @@ void StartRBPhysScene(FRBPhysScene* scene, FLOAT deltaSeconds, FLOAT maxTimeStep
 // 82482f10
 void WaitRBPhysScene(FRBPhysScene* scene)
 {
+    CENSUS_SCOPE("game/physics", "physics thread waited for");
     GPhysicsThread->Wait();
     bool bIsDone[PHYS_SCENE_Count] = {};
     while (!bIsDone[PHYS_SCENE_Software] || !bIsDone[PHYS_SCENE_Hardware])

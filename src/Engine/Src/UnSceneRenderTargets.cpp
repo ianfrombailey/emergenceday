@@ -8,9 +8,11 @@
 
 #include "UnBatchedElements.h"
 #include "UnMisc.h"
+#include "UnOutputDevices.h"
 #include "UnTerrainRender.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -186,9 +188,41 @@ void RHISetRenderTargets(FCommandContextRHI* context, const FSurfaceRHIRef& colo
 static TRefCountPtr<FRHISurface> GMultiSampledDepth; // 82bfa9e0
 static TRefCountPtr<FRHISurface> GMultiSampledColor; // 82bfa9f4
 
+static UBOOL GDrawsIntoSceneColor;
+static UBOOL GIsSceneColorTextureOld;
+static UBOOL GIsSceneColorReadEarly;
+
+UBOOL TargetsShareMemory()
+{
+#if defined(__vita__)
+    static const UBOOL bShare = std::getenv("EDAY_CONSOLE_COPIES") != nullptr;
+    return bShare;
+#else
+    return 1;
+#endif
+}
+UBOOL DrawsIntoSceneColor() { return GDrawsIntoSceneColor; }
+void NoteSceneColorRead()
+{
+    if (!GIsSceneColorTextureOld || GIsSceneColorReadEarly)
+        return;
+    // it needs the picture without lights: from the next frame on it is made again
+    GIsSceneColorReadEarly = 1;
+    GLog->Logf(TEXT("scene colour read before the lights are done: copied after the first pass from now on"));
+}
+void NoteSceneColorResolved() { GIsSceneColorTextureOld = 0; }
+
 void RHIBeginMultiSampledDepthPass(DWORD sizeX, DWORD sizeY)
 {
-    if (!GMultiSampledColor || GMultiSampledColor->SizeX != sizeX || GMultiSampledColor->SizeY != sizeY) {
+    GDrawsIntoSceneColor = !TargetsShareMemory() && !GIsSceneColorReadEarly;
+    if (GDrawsIntoSceneColor) {
+        GMultiSampledColor = GSceneColorSurface.Surface;
+        if (!GMultiSampledDepth || GMultiSampledDepth->SizeX != sizeX || GMultiSampledDepth->SizeY != sizeY) {
+            constexpr DWORD FormatDepthFloat = 0x1a220197;
+            GMultiSampledDepth = new FRHISurface(sizeX, sizeY, FormatDepthFloat, FSurfaceParameters());
+            GMultiSampledDepth->MultiSampleType = 1;
+        }
+    } else if (!GMultiSampledColor || GMultiSampledColor == GSceneColorSurface.Surface || GMultiSampledColor->SizeX != sizeX || GMultiSampledColor->SizeY != sizeY) {
         constexpr DWORD FormatDepthFloat = 0x1a220197, twoSamples = 1;
         GMultiSampledDepth = new FRHISurface(sizeX, sizeY, FormatDepthFloat, FSurfaceParameters());
         GMultiSampledColor = new FRHISurface(sizeX, sizeY, FormatFloatRGBA, FSurfaceParameters());
@@ -216,7 +250,10 @@ void RHIAddSampleOffset()
 void RHIEndMultiSampledRendering(const FTexture2DRHIRef& depthTexture, const FTexture2DRHIRef& colorTexture)
 {
     constexpr DWORD minusThree = 0x3d; // the exponent bias of the colour, in 6 bits
-    DeviceResolve(Resolve_RenderTarget0 | minusThree << Resolve_ExponentBiasShift, nullptr, colorTexture, nullptr, 0);
+    if (GDrawsIntoSceneColor)
+        GIsSceneColorTextureOld = 1;
+    else
+        DeviceResolve(Resolve_RenderTarget0 | minusThree << Resolve_ExponentBiasShift, nullptr, colorTexture, nullptr, 0);
     DeviceResolve(Resolve_DepthStencil | Resolve_Fragment0, nullptr, depthTexture, nullptr, 0);
 }
 void RHIRestoreDepth(const FTexture2DRHIRef& depthTexture)
@@ -544,9 +581,9 @@ void SetPixelShaderValue(FCommandContextRHI* context, const FShaderParameter& pa
 {
     if (!parameter.IsBound())
         return;
-    std::fill_n(context->PixelShaderConstants[parameter.BaseIndex], 4, value);
+    const FLOAT values[4] = {value, value, value, value};
+    FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, parameter.BaseIndex, values, 1);
     context->DirtyPixelConstants |= 0x8000000000000000ull >> (parameter.BaseIndex >> 2);
-    FCommandContextRHI::MarkChanged(context->ChangedPixelConstants, parameter.BaseIndex, 1);
 }
 
 // the states the renderer names. each has a getter and an InitRHI of its own.

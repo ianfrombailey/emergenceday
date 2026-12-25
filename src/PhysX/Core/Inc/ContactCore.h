@@ -5,6 +5,7 @@
 #include "OpcodeCollider.h"
 #include "ContactPair.h"
 #include "PruningEngine.h"
+#include "PortLock.h"
 #include "PxcContactCache.h"
 #include "TriggerPairs.h"
 
@@ -136,7 +137,7 @@ private:
     void UpdateContacts(ContactPair& pair, ContactContext& context);
 
     CoreArray<ContactContext*> Contexts;                // 00: only the free ones
-    std::mutex ContextLock;
+    port::Lock ContextLock;
 };
 
 // 829b2400: the events of a pair in this step, a NxContactPairFlag. hasStream is false for a pair that did not touch.

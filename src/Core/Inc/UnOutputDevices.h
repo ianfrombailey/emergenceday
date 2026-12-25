@@ -1,6 +1,7 @@
 // the devices that log lines and errors end up in.
 #pragma once
 
+#include "PortLock.h"
 #include <mutex>
 #include <thread>
 
@@ -34,7 +35,7 @@ private:
     TArray<FBufferedLine> BufferedLines;                      // 0x04
     TArray<FOutputDevice*> OutputDevices;                     // 0x10
     std::thread::id MasterThread = std::this_thread::get_id(); // 0x1c
-    std::recursive_mutex Mutex;                               // 0x20
+    port::RecursiveLock Mutex;                               // 0x20
 };
 
 extern FOutputDeviceRedirector* GLog; // 82bb81b4

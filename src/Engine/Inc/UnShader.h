@@ -197,6 +197,24 @@ struct FCommandContextRHI {
         for (INT i = first; i < first + count; i++)
             changed[i / 64] |= 1ull << i % 64;
     }
+    // values put into registers of a stage. a port that sends only the changed ones is told of those that got another value
+    static void WriteRegisters(FLOAT (*registers)[4], FChangedRegisters& changed, INT first, const FLOAT* values, INT count)
+    {
+#if defined(__vita__)
+        for (INT i = first; i < first + count; i++, values += 4) {
+            DWORD now[4], then[4];
+            std::memcpy(now, values, sizeof(now));
+            std::memcpy(then, registers[i], sizeof(then));
+            if (!((now[0] ^ then[0]) | (now[1] ^ then[1]) | (now[2] ^ then[2]) | (now[3] ^ then[3])))
+                continue;
+            std::memcpy(registers[i], now, sizeof(now));
+            changed[i / 64] |= 1ull << i % 64;
+        }
+#else
+        std::memcpy(registers[first], values, count * sizeof(registers[0]));
+        MarkChanged(changed, first, count);
+#endif
+    }
     FLOAT VertexShaderConstants[NumShaderConstants][4]{}; // 0x700
     FLOAT PixelShaderConstants[NumShaderConstants][4]{};  // 0x1700
     FStream Streams[NumStreams];

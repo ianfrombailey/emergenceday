@@ -16509,6 +16509,10 @@ class UUIDataProvider_OnlineClanMates : public UUIDataProvider_OnlinePlayerDataB
 
     UObject* GetUObjectInterface() override { return this; }
     void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bac58
+    // these lists have no cells
+    void GetElementCellTags(TArray<FName>&) override {} // 82482408
+    UBOOL GetCellFieldType(FName, BYTE&) override { return 0; } // 82790788
+    UBOOL GetCellFieldValue(FName, INT, FUIProviderFieldValue&, INT) override { return 0; } // 82790788
 };
 
 template <> inline constexpr size_t SuperAlignment<UUIDataProvider_OnlinePlayerDataBase, UUIDataProvider_OnlineFriends> = alignof(void*);
@@ -16532,6 +16536,10 @@ class UUIDataProvider_OnlinePlayers : public UUIDataProvider_OnlinePlayerDataBas
 
     UObject* GetUObjectInterface() override { return this; }
     void GetSupportedDataFields(TArray<FUIDataProviderField>& fields) override; // 0xd8, 822bb148
+    // these lists have no cells
+    void GetElementCellTags(TArray<FName>&) override {} // 82482408
+    UBOOL GetCellFieldType(FName, BYTE&) override { return 0; } // 82790788
+    UBOOL GetCellFieldValue(FName, INT, FUIProviderFieldValue&, INT) override { return 0; } // 82790788
 };
 
 class UUIDataProvider_OnlineProfileSettings : public UUIDataProvider_OnlinePlayerDataBase

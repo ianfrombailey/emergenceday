@@ -55,36 +55,56 @@ void FStaticMeshTriangleBulkData::SerializeElement(FArchive& ar, void* data, INT
     ar << t.Colors[0] << t.Colors[1] << t.Colors[2] << t.MaterialIndex << t.SmoothingMask << t.NumUVs;
 }
 
+void FStaticMeshVertexArray::Empty()
+{
+    if (Data)
+        GMalloc->PhysicalFree(Data);
+    Data = nullptr;
+    Count = 0;
+}
+void FStaticMeshVertexArray::Allocate(INT count, INT stride)
+{
+    Empty();
+    Stride = stride;
+    if (count > 0) {
+        Data = static_cast<BYTE*>(GMalloc->PhysicalAlloc(count * stride, 1));
+        std::memset(Data, 0, count * stride);
+        Count = count;
+    }
+}
+
 // 824501d0. a file has only the pairs a vertex really has, in one block (82454998).
 void FStaticMeshVertexBuffer::Serialize(FArchive& ar)
 {
     ar << NumTexCoords << Stride << NumVertices;
-    ar.CountBytes(Vertices.ArrayNum * Stride, Vertices.ArrayMax * Stride);
+    ar.CountBytes(Vertices.Num() * Stride, Vertices.Num() * Stride);
     INT count = Vertices.Num();
     ar << count;
-    if (ar.ArIsLoading) {
-        Vertices.Empty(count);
-        Vertices.AddZeroed(count);
+    if (!ar.ArIsLoading) {
+        for (INT i = 0; i < count; i++) {
+            FStaticMeshVertex& v = Vertices(i);
+            ar << v.Position << v.ShadowExtrusion << v.Tangents[0] << v.Tangents[1] << v.Tangents[2];
+            for (INT uv = 0; uv < NumTexCoords && uv < MAX_TEXCOORDS; uv++)
+                ar << v.UVs[uv];
+        }
+        return;
     }
-    for (INT i = 0; i < count; i++) {
-        FStaticMeshVertex& v = Vertices(i);
-        ar << v.Position << v.ShadowExtrusion << v.Tangents[0] << v.Tangents[1] << v.Tangents[2];
-        for (INT uv = 0; uv < NumTexCoords && uv < MAX_TEXCOORDS; uv++)
-            ar << v.UVs[uv];
+    // every member is a number of four bytes, so a vertex is Stride / 4 of them. the second half is there for shadow volumes alone
+    const INT kept = NeedsShadowVolumes() || count != NumVertices ? count : count / 2;
+    Vertices.Allocate(kept, Stride);
+    if (kept)
+        SerializeWords(ar, Vertices.GetData(), kept * (Stride / 4));
+    if (kept != count) {
+        ar.Seek(ar.Tell() + (count - kept) * Stride);
+        NumVertices = kept;
     }
 }
 
-// 824502a0: the array keeps room for every pair, the device gets only the pairs a vertex has
+// 824502a0
 void FStaticMeshVertexBuffer::InitRHI()
 {
-    const DWORD size = Vertices.Num() * Stride;
-    if (!size)
-        return;
-    FBufferRHIRef buffer = RHICreateVertexBuffer(size);
-    BYTE* const data = static_cast<BYTE*>(RHILockVertexBuffer(buffer, 0, size));
-    for (INT i = 0; i < Vertices.Num(); i++)
-        std::memcpy(data + i * Stride, &Vertices(i), Stride);
-    SetBufferRHI(VertexBufferRHI, buffer);
+    if (Vertices.Num())
+        SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(Vertices.Num() * Stride, Vertices.GetData()));
 }
 
 // 82456a38: the device reads the indices where they are
@@ -100,11 +120,11 @@ void FStaticMeshVertexBuffer::Init(const TArray<FStaticMeshVertex>& vertices, IN
     const INT count = vertices.Num();
     NumTexCoords = numTexCoords;
     Stride = offsetof(FStaticMeshVertex, UVs) + numTexCoords * sizeof(FVector2D);
-    NumVertices = count * 2;
-    Vertices.Empty(NumVertices);
-    Vertices.AddZeroed(NumVertices);
+    const INT halves = NeedsShadowVolumes() ? 2 : 1;
+    NumVertices = count * halves;
+    Vertices.Allocate(NumVertices, Stride);
     for (INT i = 0; i < count; i++)
-        for (INT half = 0; half < 2; half++) {
+        for (INT half = 0; half < halves; half++) {
             FStaticMeshVertex& vertex = Vertices(i + half * count);
             vertex.Position = vertices(i).Position;
             vertex.ShadowExtrusion = half ? 1.f : 0.f;
@@ -193,10 +213,21 @@ void FStaticMeshRenderData::Serialize(FArchive& ar, UObject* owner)
     ar << IndexBuffer.Indices;
     if (ar.ArVer < 0x129)
         ar << unused;
-    ar << WireframeIndexBuffer.Indices;
+#if defined(__vita__)
+    // the lines are for a view of the editor
+    if (ar.ArIsLoading)
+        SkipArray(ar, sizeof(WORD));
+    else
+#endif
+        ar << WireframeIndexBuffer.Indices;
     if (ar.ArVer < 0x129)
         ar << unused;
-    ar << Edges << ShadowTriangleDoubleSided;
+    if (ar.ArIsLoading && !NeedsShadowVolumes()) {
+        SkipArray(ar, sizeof(FMeshEdge));
+        SkipArray(ar, sizeof(BYTE));
+    } else {
+        ar << Edges << ShadowTriangleDoubleSided;
+    }
 }
 
 void UStaticMesh::StaticConstructor()

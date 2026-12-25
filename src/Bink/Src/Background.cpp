@@ -1,3 +1,4 @@
+#include "PortThread.h"
 #include "BinkBackground.h"
 
 #include "RadMemory.h"
@@ -101,6 +102,9 @@ void RunPass(BINKTHREAD* thread)
 // 82aeb398
 u32 ThreadMain(void* parameter)
 {
+#if defined(__vita__)
+    port::SetThread("movie files", port::MoviePriority);
+#endif
     BINKTHREAD* thread = static_cast<BINKTHREAD*>(parameter);
     while (WaitForSingleObject(thread->ExitEvent, thread->Interval) != 0)
     {

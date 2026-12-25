@@ -1,6 +1,7 @@
 // how the low level library spreads a step over threads, and the clocks it keeps for its profile.
 #pragma once
 
+#include "PortLock.h"
 #include "PxdTaskCallback.h"
 
 class PxsContext;
@@ -81,14 +82,14 @@ private:
         Slab* slab = new (PXC_ALLOC(sizeof(Slab))) Slab;
         for (u32 i = 32; --i != 0;)
             Free.Push(&slab->Tasks[i]);
-        std::lock_guard<std::mutex> lock(Mutex);
+        std::lock_guard<port::Lock> lock(Mutex);
         slab->Next = Slabs;
         Slabs = slab;
         return &slab->Tasks[0];
     }
 
     PxcSList Free;          // 0
-    std::mutex Mutex;       // 4
+    port::Lock Mutex;       // 4
     Slab* Slabs = nullptr;  // 20, an array on the console
 };
 

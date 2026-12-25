@@ -539,6 +539,16 @@ void LoadCheckpoint(AWarCheckpointManager* manager, UBOOL bIsFirstLoad)
     }
 }
 
+// a saved game that is missing or damaged names no level to go to
+void ReturnToMenu()
+{
+    std::fprintf(stderr, "checkpoint: no level to start, back to the menu\n");
+    bStreamNextChapter = 0;
+    GWorld->bDelaySequenceStart = 0;
+    GFullScreenMovie->GameThreadStopMovie(0.f);
+    static_cast<UGameEngine*>(GEngine)->SetClientTravel(TEXT("?closed"), TRAVEL_Absolute);
+}
+
 // 821b4620: starts at the chapter or the saved game that the address asks for
 void StartGameFromOptions()
 {
@@ -568,16 +578,25 @@ void StartGameFromOptions()
         for (AController* controller = info->ControllerList; controller && !manager; controller = controller->NextController)
             if (const AWarPC* const player = Cast<AWarPC>(controller))
                 manager = player->WCM;
+        if (!manager)
+            return ReturnToMenu();
         if (!manager->LoadCheckpointData(fileName))
             manager->CheckpointData = LastCheckpointData;
+        if (!manager->CheckpointData.Num())
+            return ReturnToMenu();
         if (hasChapter)
             manager->SaveCheckpointData(FString());
         LastCheckpointData = manager->CheckpointData;
         FCheckpointHeader header;
         ReadHeader(manager->CheckpointData, header);
+        if (!header.PersistentLevelName.Len())
+            return ReturnToMenu();
         levelNames.AddItem(FName(*header.PersistentLevelName));
         GWorld->bDelaySequenceStart = 1;
     }
+
+    if (!levelNames.Num())
+        return ReturnToMenu();
 
     // the events of the level start wait until the checkpoint is in place
     const UBOOL isLoading = levelNames.Num() > 0;
@@ -591,8 +610,11 @@ void StartGameFromOptions()
             }
         }
     }
-    while (!engine->CommitMapChange(isLoading, isLoading))
+    while (!engine->CommitMapChange(isLoading, isLoading)) {
+        if (engine->LevelsToLoadForPendingMapChange.Num() < 1)
+            return ReturnToMenu();
         UObject::FlushAsyncLoading();
+    }
     bStreamNextChapter = 0;
     GWorld->StreamingVolumeUpdateDelay = 0;
     if (isLoading) {

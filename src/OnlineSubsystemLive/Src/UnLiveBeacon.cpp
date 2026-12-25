@@ -24,7 +24,8 @@ UBOOL FLiveBeacon::Init(INT port)
 UBOOL FLiveBeacon::Send(const BYTE* data, INT count)
 {
     INT sent = 0;
-    return Socket->SendTo(data, count, sent, BroadcastAddress) && sent == count;
+    // (no socket where there is no network)
+    return Socket && Socket->SendTo(data, count, sent, BroadcastAddress) && sent == count;
 }
 
 INT FLiveBeacon::Receive(BYTE* data, INT size)

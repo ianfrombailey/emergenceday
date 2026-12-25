@@ -108,8 +108,28 @@ namespace {
 struct File final : HandleObject {
     int Descriptor = -1;
 #if defined(__vita__)
-    port::disc::Place Image{}; // used while there is no descriptor
+    port::disc::Place Image{}; // for a file in the disc's image, which has no descriptor
     off_t Position = 0;
+    std::string Path; // a file on the card, and how it is opened again
+    int Flags = 0;
+
+    // a suspend takes the descriptor of a file on the card: it is opened again where it was. the card can refuse for a moment
+    bool OpenAgain()
+    {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            if (attempt)
+                usleep(100 * 1000);
+            const int again = open(Path.c_str(), Flags);
+            if (again < 0)
+                continue;
+            if (Descriptor >= 0)
+                close(Descriptor);
+            Descriptor = again;
+            std::fprintf(stderr, "file: %s opened again at %d\n", Path.c_str(), static_cast<int>(Position));
+            return lseek(Descriptor, Position, SEEK_SET) == Position;
+        }
+        return false;
+    }
 #endif
     ~File() override
     {
@@ -139,6 +159,10 @@ void* OpenFile(const std::string& path, int flags)
     }
     File* const file = new File;
     file->Descriptor = descriptor;
+#if defined(__vita__)
+    file->Path = path;
+    file->Flags = flags & ~(O_CREAT | O_EXCL | O_TRUNC);
+#endif
     return static_cast<HandleObject*>(file);
 }
 DWORD ReadFrom(void* handle, void* data, DWORD bytes)
@@ -146,7 +170,7 @@ DWORD ReadFrom(void* handle, void* data, DWORD bytes)
     File* const file = As<File>(handle);
     DWORD done = 0;
 #if defined(__vita__)
-    if (file && file->Descriptor < 0) {
+    if (file && file->Path.empty()) {
         const off_t left = static_cast<off_t>(file->Image.Size) - file->Position;
         done = left > 0 ? static_cast<DWORD>(std::min<off_t>(left, bytes)) : 0;
         if (done && !port::disc::Read(file->Image.Offset + static_cast<uint64_t>(file->Position), data, done))
@@ -155,8 +179,18 @@ DWORD ReadFrom(void* handle, void* data, DWORD bytes)
         return done;
     }
 #endif
+    [[maybe_unused]] bool triedAgain = false;
     while (file && done < bytes) {
         const ssize_t part = read(file->Descriptor, static_cast<char*>(data) + done, bytes - done);
+#if defined(__vita__)
+        if (part < 0 && !triedAgain) {
+            triedAgain = true;
+            if (file->OpenAgain())
+                continue;
+        }
+        if (part > 0)
+            file->Position += part;
+#endif
         if (part <= 0)
             break;
         done += static_cast<DWORD>(part);
@@ -167,9 +201,15 @@ off_t SeekTo(void* handle, off_t position, int from)
 {
     File* const file = As<File>(handle);
 #if defined(__vita__)
-    if (file && file->Descriptor < 0) {
+    if (file && file->Path.empty()) {
         const off_t start = from == SEEK_SET ? 0 : from == SEEK_CUR ? file->Position : static_cast<off_t>(file->Image.Size);
         return start + position < 0 ? -1 : file->Position = start + position;
+    }
+    if (file) {
+        off_t place = lseek(file->Descriptor, position, from);
+        if (place < 0 && file->OpenAgain())
+            place = lseek(file->Descriptor, position, from);
+        return place < 0 ? -1 : file->Position = place;
     }
 #endif
     return file ? lseek(file->Descriptor, position, from) : -1;
@@ -231,19 +271,32 @@ void* SystemFiles::OpenWrite(const TCHAR* path, ECreate how, UBOOL allowRead)
 DWORD SystemFiles::Read(void* file, void* data, DWORD bytes) { return ReadFrom(file, data, bytes); }
 UBOOL SystemFiles::Write(void* handle, const void* data, DWORD bytes)
 {
-    const File* const file = As<File>(handle);
+    File* const file = As<File>(handle);
+#if defined(__vita__)
+    if (!file || file->Path.empty())
+        return 0;
+    ssize_t written = write(file->Descriptor, data, bytes);
+    if (written < 0 && file->OpenAgain())
+        written = write(file->Descriptor, data, bytes);
+    if (written > 0)
+        file->Position += written;
+    return written == static_cast<ssize_t>(bytes);
+#else
     return file && write(file->Descriptor, data, bytes) == static_cast<ssize_t>(bytes);
+#endif
 }
 UBOOL SystemFiles::Seek(void* file, INT position) { return SeekTo(file, position, SEEK_SET) >= 0; }
 INT SystemFiles::SeekEnd(void* file) { return static_cast<INT>(SeekTo(file, 0, SEEK_END)); }
 INT SystemFiles::Size(void* handle)
 {
     const File* const file = As<File>(handle);
-#if defined(__vita__)
-    if (file && file->Descriptor < 0)
-        return static_cast<INT>(file->Image.Size);
-#endif
     struct stat info;
+#if defined(__vita__)
+    if (file && file->Path.empty())
+        return static_cast<INT>(file->Image.Size);
+    if (file && fstat(file->Descriptor, &info) != 0)
+        return stat(file->Path.c_str(), &info) == 0 ? static_cast<INT>(info.st_size) : -1;
+#endif
     return file && fstat(file->Descriptor, &info) == 0 ? static_cast<INT>(info.st_size) : -1;
 }
 UBOOL SystemFiles::Close(void* file) { return Xdk::CloseHandle(file) != 0; }
@@ -346,7 +399,7 @@ u32 ReadFile(void* file, void* buffer, u32 size, u32* read, void*)
 }
 u32 SetFilePointer(void* file, s32 distance, s32* distanceHigh, u32 method)
 {
-    const off_t offset = distanceHigh ? static_cast<off_t>(*distanceHigh) << 32 | static_cast<u32>(distance) : distance;
+    const off_t offset = distanceHigh ? static_cast<off_t>(static_cast<s64>(*distanceHigh) << 32 | static_cast<u32>(distance)) : distance;
     return static_cast<u32>(SeekTo(file, offset, method == 0 ? SEEK_SET : method == 1 ? SEEK_CUR : SEEK_END));
 }
 void OutputDebugStringA(const char* text) { std::fputs(text, stderr); }

@@ -1,5 +1,7 @@
 // the height fog: one rectangle over each view, the pixel shader takes the depth of the scene and up to four layers.
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
+#include "UnSceneRenderTargets.h"
 #include "UnShaderGlobal.h"
 #include "UnShaderShadow.h"
 
@@ -19,6 +21,8 @@ void FHeightFogVertexShader::SetParameters(FCommandContextRHI* context, const FV
 // 825d8f10
 void FHeightFogPixelShader::SetParameters(FCommandContextRHI* context, const FViewInfo& view)
 {
+    if (SceneColorTexture.IsBound())
+        NoteSceneColorRead();
     SetTextureParameter(context, this, SceneColorTexture, TStaticSamplerState<>::GetRHI(), GSceneColorTexture);
     SetTextureParameter(context, this, SceneDepthTexture, TStaticSamplerState<>::GetRHI(), GSceneDepthTexture);
     SetPixelShaderValue(context, this, MinZ_MaxZRatio, view.InvDeviceZToWorldZ);
@@ -33,6 +37,7 @@ void FHeightFogPixelShader::SetParameters(FCommandContextRHI* context, const FVi
 // 825d94a0
 UBOOL FSceneRenderer::RenderFog()
 {
+    CENSUS_SCOPE("render/pass", "fog");
     if (Scene->HeightFogs.Num() == 0)
         return 0;
     const FShaderMap& shaders = *GetGlobalShaderMap(SP_XBOXD3D);

@@ -27,6 +27,7 @@
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
 
+#include <cxxabi.h>
 #include <pthread.h>
 
 #include <reent.h>
@@ -43,6 +44,7 @@ constexpr size_t WriteAtBytes = 256 * 1024;
 
 struct LogState {
     std::mutex Lock;
+    std::atomic<uintptr_t> Holder{0}; // the thread register of the one that has the lock
     std::condition_variable Changed;
     std::string Partial; // text written without its newline yet
     std::string Pending; // whole lines for the writer
@@ -81,7 +83,10 @@ void WriterThread()
             while (state.Pending.empty() ||
                    (!state.Flush && state.Pending.size() < WriteAtBytes && std::chrono::steady_clock::now() - wrote < WriteEvery))
                 state.Changed.wait_for(lock, std::chrono::milliseconds(500));
+            // (freed by swap under the lock: the memory layer's own lines come back in through Nested)
+            state.Holder = port::ThreadRegister();
             lines.swap(state.Pending);
+            state.Holder = 0;
             state.Flush = false;
             state.Writing = true;
         }
@@ -134,11 +139,40 @@ void Line(LogState& state, const std::string& text)
     Queue(state, text);
 }
 
+// what the thread that has the log's lock logs itself: a string of the log that grows can find the heap full, and the
+// allocator then tells so. kept here and written with the next line
+char GNested[2048];
+size_t GNestedSize;
+
 void Text(const char* text, size_t length)
 {
     LogState& state = State();
+    const uintptr_t me = port::ThreadRegister();
+    if (state.Holder.load(std::memory_order_relaxed) == me) {
+        sceClibPrintf("%.*s", static_cast<int>(length), text);
+        const size_t fits = std::min(length, sizeof(GNested) - GNestedSize);
+        std::memcpy(GNested + GNestedSize, text, fits);
+        GNestedSize += fits;
+        return;
+    }
     std::lock_guard<std::mutex> guard(state.Lock);
+    struct Hold {
+        LogState& State;
+        Hold(LogState& state, uintptr_t me) : State(state) { State.Holder = me; }
+        ~Hold() { State.Holder = 0; }
+    } const hold(state, me);
     state.Partial.append(text, length);
+    if (GNestedSize) {
+        // (taken out first: this append may add to it again)
+        char nested[sizeof(GNested)];
+        const size_t size = GNestedSize;
+        std::memcpy(nested, GNested, size);
+        GNestedSize = 0;
+        if (state.Partial.empty() || state.Partial.back() == '\n')
+            state.Partial.append(nested, size);
+        else
+            state.Partial.insert(0, nested, size);
+    }
     size_t end;
     while ((end = state.Partial.find('\n')) != std::string::npos) {
         const std::string line = state.Partial.substr(0, end);
@@ -160,13 +194,22 @@ extern "C" _ssize_t __wrap__write_r(struct _reent* reent, int fd, const void* da
 }
 
 // an abort (NOT_PORTED, NOT_DECOMPILED) leaves its message on the card first
-extern "C" [[noreturn]] void __real_abort();
 extern "C" [[noreturn]] void __wrap_abort()
 {
-    port::vita::Log("abort from %p", __builtin_return_address(0));
-    host::ReportMemory("abort");
-    port::vita::FlushLog();
-    __real_abort();
+    static std::atomic<uintptr_t> aborting{0};
+    uintptr_t nobody = 0;
+    if (!aborting.compare_exchange_strong(nobody, port::ThreadRegister())) {
+        // (the first one ends the game, once its lines are on the card. an abort inside its own report ends at once)
+        if (nobody != port::ThreadRegister())
+            sceKernelDelayThread(5 * 1000 * 1000);
+    } else {
+        port::vita::Log("abort from %p", __builtin_return_address(0));
+        host::LogOwnCalls("abort");
+        host::ReportMemory("abort");
+        port::vita::FlushLog();
+    }
+    // the c library's abort closes the game without a trace. an undefined instruction leaves the console's crash dump
+    __builtin_trap();
 }
 
 // a c++ exception is a fault in this game (its code throws none). the library's mutexes, threads and condition variables
@@ -246,12 +289,19 @@ extern "C" int __wrap_pte_osSemaphorePost(SceUID semaphore, int count)
 
 // every pthread mutex, condition variable and semaphore is kernel semaphores underneath, made here: counted for the memory
 // line (alive ones that only ever grow are objects ending without their destroy call)
-std::atomic<unsigned> GPthreadMade{0}, GPthreadGone{0};
+std::atomic<unsigned> GPthreadMade{0}, GPthreadGone{0}, GPthreadRefused{0};
 extern "C" int __real_pte_osSemaphoreCreate(int initial, SceUID* handle);
 extern "C" int __wrap_pte_osSemaphoreCreate(int initial, SceUID* handle)
 {
     GPthreadMade.fetch_add(1, std::memory_order_relaxed);
-    return __real_pte_osSemaphoreCreate(initial, handle);
+    const int result = __real_pte_osSemaphoreCreate(initial, handle);
+    if (result) {
+        // (a mutex or condition made without one fails at its first wait. straight to the console: the log has a mutex too)
+        GPthreadMade.fetch_sub(1, std::memory_order_relaxed);
+        GPthreadRefused.fetch_add(1, std::memory_order_relaxed);
+        sceClibPrintf("pthread semaphore refused (%d)\n", result);
+    }
+    return result;
 }
 extern "C" int __real_pte_osSemaphoreDelete(SceUID handle);
 extern "C" int __wrap_pte_osSemaphoreDelete(SceUID handle)
@@ -377,6 +427,35 @@ extern "C" __attribute__((used)) void* __emutls_get_address(void* control)
     return MakeTls(object);
 }
 
+// the first use of a function's static object. the library's own waits for a thread that makes it with the c library's condition
+// variable, which can lose the wake: the second thread then sleeps for good. the guard's first byte says made (the compiler reads
+// it), the second is ours: somebody makes it now
+extern "C" __attribute__((used)) int __cxa_guard_acquire(__cxxabiv1::__guard* guard)
+{
+    auto* const bytes = reinterpret_cast<std::atomic<uint8_t>*>(guard);
+    for (;;) {
+        if (bytes[0].load(std::memory_order_acquire))
+            return 0;
+        if (!bytes[1].exchange(1, std::memory_order_acquire)) {
+            if (!bytes[0].load(std::memory_order_acquire))
+                return 1;
+            bytes[1].store(0, std::memory_order_release);
+            return 0;
+        }
+        sceKernelDelayThread(200);
+    }
+}
+extern "C" __attribute__((used)) void __cxa_guard_release(__cxxabiv1::__guard* guard)
+{
+    auto* const bytes = reinterpret_cast<std::atomic<uint8_t>*>(guard);
+    bytes[0].store(1, std::memory_order_release);
+    bytes[1].store(0, std::memory_order_release);
+}
+extern "C" __attribute__((used)) void __cxa_guard_abort(__cxxabiv1::__guard* guard)
+{
+    reinterpret_cast<std::atomic<uint8_t>*>(guard)[1].store(0, std::memory_order_release);
+}
+
 #ifdef EDAY_TLS_COUNT
 // dev aid: the emulated thread_local lookups, counted without a lock (an estimate) and taken by the present line
 extern "C" void* __real___emutls_get_address(void* object);
@@ -460,8 +539,8 @@ void LogMemory(const char* when)
         static_cast<unsigned>(heap.uordblks) / 1024, static_cast<unsigned>(heap.arena) / 1024, info.size_user / 1024,
         info.size_cdram / 1024, info.size_phycont / 1024);
     host::ReportMemory(when);
-    Log("memory (%s): lock sleepers: %u semaphores made, %u refused, %u sleeps; pthread semaphores alive: %u", when, park::GMade.load(), park::GRefused.load(),
-        park::GSleeps.load(), GPthreadMade.load() - GPthreadGone.load());
+    Log("memory (%s): lock sleepers: %u semaphores made, %u refused, %u sleeps; pthread semaphores alive: %u, refused: %u", when, park::GMade.load(), park::GRefused.load(),
+        park::GSleeps.load(), GPthreadMade.load() - GPthreadGone.load(), GPthreadRefused.load());
 }
 
 }

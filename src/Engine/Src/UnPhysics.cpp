@@ -1,4 +1,5 @@
 // the physics modes of actors: changing them, turning, and what an actor stands on.
+#include "PortCensus.h"
 #include "UnMatrix.h"
 #include "UnNavigation.h"
 
@@ -61,6 +62,7 @@ void AActor::FindBase()
 // 823be8c8
 void AActor::performPhysics(FLOAT deltaSeconds)
 {
+    CENSUS_SCOPE("game/physics", "actors moved");
     if (!PhysicsVolume)
         SetZone(0, 0);
     switch (Physics) {

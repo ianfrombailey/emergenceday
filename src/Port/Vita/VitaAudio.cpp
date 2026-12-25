@@ -18,6 +18,7 @@ constexpr int Grain = 512; // frames per output
 
 SceUID GThread = -1;
 int GPort = -1;
+unsigned GRate = 48000;
 port::AudioRender GRender;
 void* GUser;
 std::atomic<bool> GRunning{false};
@@ -43,10 +44,14 @@ int AudioThread(SceSize, void*)
             sceIoWrite(dump, out[buffer], sizeof(out[buffer]));
         // blocks until the port can take more, which paces the thread
         CENSUS_SCOPE("audio/output", "thread: idle, waiting for the port");
-        sceAudioOutOutput(GPort, out[buffer]);
+        // (with no port, or one that takes nothing, the time passes as if it played: movies follow the sound's clock, and a loop
+        // that never waits would keep a core from the game)
+        if (GPort < 0 || sceAudioOutOutput(GPort, out[buffer]) < 0)
+            sceKernelDelayThread(Grain * 1000000u / GRate);
         buffer ^= 1;
     }
-    sceAudioOutOutput(GPort, nullptr);
+    if (GPort >= 0)
+        sceAudioOutOutput(GPort, nullptr);
     return 0;
 }
 
@@ -58,9 +63,14 @@ bool StartAudio(int sampleRate, AudioRender render, void* user)
 {
     GPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, Grain, sampleRate, SCE_AUDIO_OUT_MODE_STEREO);
     if (GPort < 0) {
-        vita::Log("audio: no port at %d Hz (0x%08x)", sampleRate, GPort);
-        return false;
+        // (the other kind of port, which knows this rate only)
+        const int refused = GPort;
+        if (sampleRate == 48000)
+            GPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN, Grain, sampleRate, SCE_AUDIO_OUT_MODE_STEREO);
+        vita::Log("audio: no music port at %d Hz (0x%08x), main port 0x%08x%s", sampleRate, static_cast<unsigned>(refused), static_cast<unsigned>(GPort),
+                  GPort < 0 ? ": the game is silent" : "");
     }
+    GRate = static_cast<unsigned>(sampleRate);
     GRender = render;
     GUser = user;
     GRunning.store(true);
@@ -69,7 +79,8 @@ bool StartAudio(int sampleRate, AudioRender render, void* user)
     if (GThread < 0 || sceKernelStartThread(GThread, 0, nullptr) < 0) {
         vita::Log("audio: no thread (0x%08x)", GThread);
         GRunning.store(false);
-        sceAudioOutReleasePort(GPort);
+        if (GPort >= 0)
+            sceAudioOutReleasePort(GPort);
         GPort = -1;
         return false;
     }
@@ -79,13 +90,14 @@ bool StartAudio(int sampleRate, AudioRender render, void* user)
 
 void StopAudio()
 {
-    if (GPort < 0)
+    if (GThread < 0)
         return;
     GRunning.store(false);
     sceKernelWaitThreadEnd(GThread, nullptr, nullptr);
     sceKernelDeleteThread(GThread);
     GThread = -1;
-    sceAudioOutReleasePort(GPort);
+    if (GPort >= 0)
+        sceAudioOutReleasePort(GPort);
     GPort = -1;
 }
 

@@ -1,4 +1,10 @@
 // the loader: reads the tables of a package file step by step, then makes objects from it.
+#include "PortCensus.h"
+#if defined(EDAY_CENSUS) && defined(__vita__)
+#include <map>
+#include <mutex>
+#include <string>
+#endif
 #include <algorithm>
 #include <iterator>
 
@@ -529,6 +535,21 @@ UObject* ULinkerLoad::CreateExport(INT index)
 }
 
 // reads an object that is only made so far. a struct needs its super first.
+#if defined(EDAY_CENSUS) && defined(__vita__)
+// the class' name as text that stays
+static const char* GetClassText(const UClass* c)
+{
+    static std::mutex mutex;
+    static std::map<const UClass*, std::string> texts;
+    const std::lock_guard<std::mutex> lock(mutex);
+    std::string& text = texts[c];
+    if (text.empty())
+        for (const TCHAR* at = *c->GetName(); *at; at++)
+            text += static_cast<char>(*at);
+    return text.c_str();
+}
+#endif
+
 void ULinkerLoad::Preload(UObject* object)
 {
     if (!object->HasAnyFlags(RF_NeedLoad))
@@ -548,6 +569,7 @@ void ULinkerLoad::Preload(UObject* object)
         return;
 
     const FObjectExport& entry = ExportMap(object->LinkerIndex);
+    CENSUS_OWNER(GetClassText(object->Class));
     const INT position = Loader->Tell();
     Loader->Seek(entry.SerialOffset);
     Loader->Precache(entry.SerialOffset, entry.SerialSize);

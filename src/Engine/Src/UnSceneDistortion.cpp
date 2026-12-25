@@ -1,6 +1,8 @@
 // what bends the picture behind it: the offsets of the meshes are added up in one target, then the scene is drawn through them.
+#include "PortCensus.h"
 #include "UnBatchedElements.h"
 #include "UnScenePrivate.h"
+#include "UnSceneRenderTargets.h"
 #include "UnShaderGlobal.h"
 #include "UnShaderShadow.h"
 
@@ -132,6 +134,7 @@ static void DrawBentScene(FCommandContextRHI* context, const FViewInfo& view)
 // 825d7438
 UBOOL FSceneRenderer::RenderDistortion(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "distortion");
     UBOOL needed = 0;
     for (INT i = 0; i < Views.Num() && !needed; i++)
         needed = Views(i).DistortionPrimitives[depthPriorityGroup].Num() > 0 || (Views(i).DistortionMeshGroups >> depthPriorityGroup & 1);
@@ -153,7 +156,8 @@ UBOOL FSceneRenderer::RenderDistortion(DWORD depthPriorityGroup)
     RHICopyToResolveTarget(GLightAttenuationSurface, 0, FResolveParams());
 
     if (!drawn) {
-        RHICopyFromResolveTargetFast(GSceneColorRawSurface);
+        if (TargetsShareMemory())
+            RHICopyFromResolveTargetFast(GSceneColorRawSurface);
         RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
         return 1;
     }

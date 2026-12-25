@@ -382,6 +382,10 @@ void* operator new(size_t size)
     std::abort();
 }
 
+// (the library's calls the one above, which ends the game: a caller of this one can do without)
+void* operator new(size_t size, const std::nothrow_t&) noexcept { return std::malloc(size ? size : 1); }
+void* operator new[](size_t size, const std::nothrow_t&) noexcept { return std::malloc(size ? size : 1); }
+
 namespace port {
 
 int RunApp(int (*game)(int, char**), int, char**)
@@ -402,8 +406,9 @@ int RunApp(int (*game)(int, char**), int, char**)
               scePowerGetGpuXbarClockFrequency());
     vita::Log("shader compiler: %s", sceIoGetstat("ur0:data/libshacccg.suprx", &info) >= 0 ? "there" : "NOT there");
     host::NoteThread("main");
-    vita::LogMemory("start");
+    // (the memory line makes the game's block, whose size the dev file may set)
     ReadDevFile();
+    vita::LogMemory("start");
     // dev aid: EDAY_HARDWARE_MEMORY=1 takes what vita3k gives a program beyond a vita
     if (std::getenv("EDAY_HARDWARE_MEMORY")) {
         sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 42 * 1024 * 1024, nullptr);

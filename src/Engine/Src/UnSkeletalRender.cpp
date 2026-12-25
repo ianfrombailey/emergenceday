@@ -1,4 +1,7 @@
 // skins the vertices of skeletal meshes, on the cpu or with matrices for the vertex shader.
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include "UnSkeletalRender.h"
 
 #include <algorithm>
@@ -310,6 +313,31 @@ static FPackedNormal PackSkinned(const FVector& v)
     return normal;
 }
 
+#if defined(__ARM_NEON)
+// the matrices of a vertex over its place and its three tangents, four numbers at a time: the sums in the order of the plain code, so
+// the results are the same
+static void SkinVertex(const FMatrix* const* bones, const FLOAT* weights, INT count, const FVector& from, const FVector (&tangents)[3], FVector& position,
+                       FVector (&skinned)[3])
+{
+    float32x4_t place = vdupq_n_f32(0.f), sums[3] = {place, place, place};
+    for (INT b = 0; b < count; b++) {
+        const FMatrix& bone = *bones[b];
+        const float32x4_t x = vld1q_f32(&bone.XPlane.X), y = vld1q_f32(&bone.YPlane.X), z = vld1q_f32(&bone.ZPlane.X), w = vld1q_f32(&bone.WPlane.X);
+        const auto turn = [&](const FVector& v) { return vaddq_f32(vaddq_f32(vmulq_n_f32(x, v.X), vmulq_n_f32(y, v.Y)), vmulq_n_f32(z, v.Z)); };
+        place = vaddq_f32(place, vmulq_n_f32(vaddq_f32(turn(from), w), weights[b]));
+        for (INT t = 0; t < 3; t++)
+            sums[t] = vaddq_f32(sums[t], vmulq_n_f32(turn(tangents[t]), weights[b]));
+    }
+    const auto store = [](FVector& to, float32x4_t v) {
+        vst1_f32(&to.X, vget_low_f32(v));
+        to.Z = vgetq_lane_f32(v, 2);
+    };
+    store(position, place);
+    for (INT t = 0; t < 3; t++)
+        store(skinned[t], sums[t]);
+}
+#endif
+
 void FSkeletalMeshObjectCPUSkin::CacheVertices(INT lodIndex, UBOOL bForce, UBOOL bUpdateShadowVertices)
 {
     FLOD& lod = LODs(lodIndex);
@@ -336,6 +364,16 @@ void FSkeletalMeshObjectCPUSkin::CacheVertices(INT lodIndex, UBOOL bForce, UBOOL
 
                 FVector position{}, skinned[3]{};
                 const INT numInfluences = i < chunk.NumRigidVertices ? 1 : 4;
+#if defined(__ARM_NEON)
+                const FMatrix* bones[4];
+                FLOAT weights[4] = {1.f};
+                for (INT b = 0; b < numInfluences; b++) {
+                    bones[b] = &DynamicData->ReferenceToLocal(chunk.BoneMap(vertex.InfluenceBones[b]));
+                    if (numInfluences > 1)
+                        weights[b] = vertex.InfluenceWeights[b] * (1.f / 255.f);
+                }
+                SkinVertex(bones, weights, numInfluences, vertex.Position, tangents, position, skinned);
+#else
                 for (INT b = 0; b < numInfluences; b++) {
                     const FMatrix& bone = DynamicData->ReferenceToLocal(chunk.BoneMap(vertex.InfluenceBones[b]));
                     const FLOAT weight = numInfluences == 1 ? 1.f : vertex.InfluenceWeights[b] * (1.f / 255.f);
@@ -343,6 +381,7 @@ void FSkeletalMeshObjectCPUSkin::CacheVertices(INT lodIndex, UBOOL bForce, UBOOL
                     for (INT t = 0; t < 3; t++)
                         skinned[t] = skinned[t] + TransformNormal(bone, tangents[t]) * weight;
                 }
+#endif
                 out->Position = position;
                 for (INT t = 0; t < 3; t++)
                     out->Tangents[t] = PackSkinned(skinned[t]);

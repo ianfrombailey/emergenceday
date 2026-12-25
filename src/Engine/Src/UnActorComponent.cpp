@@ -1,4 +1,5 @@
 // attaching components to actors, skeletal meshes and scenes.
+#include "PortCensus.h"
 #include "Decomp.h"
 #include "UnAnim.h"
 #include "UnClass.h"
@@ -233,16 +234,26 @@ void AActor::ClearComponents()
 // 823b5f18
 void AActor::UpdateComponents(UBOOL bCollisionUpdate)
 {
-    const FMatrix actorToWorld = LocalToWorld();
     if (bCollisionUpdate) {
         if (!CollisionComponent)
             return;
+        const FMatrix actorToWorld = LocalToWorld();
         if (CollisionComponent->bAttached)
             CollisionComponent->ConditionalUpdateTransform(actorToWorld);
         else
             CollisionComponent->ConditionalAttach(GWorld->Scene, this, actorToWorld);
         return;
     }
+    // most actors have nothing to update in a frame
+    UBOOL bAnything = 0;
+    for (INT i = 0; i < Components.Num() && !bAnything; i++)
+        bAnything = Components(i) && (!Components(i)->bAttached || Components(i)->bDirty);
+    for (INT i = 0; i < AllComponents.Num() && !bAnything; i++)
+        bAnything = AllComponents(i) && AllComponents(i)->bDirty;
+    if (!bAnything)
+        return;
+    CENSUS_SCOPE("game/actors", "components of an actor updated");
+    const FMatrix actorToWorld = LocalToWorld();
     for (INT i = 0; i < Components.Num(); i++) {
         UActorComponent* const component = Components(i);
         if (!component)

@@ -1,8 +1,10 @@
 // the first passes of a depth group: the depth of what hides a lot, then every opaque mesh with what it shows without a light.
+#include "PortCensus.h"
 #include "UnScenePrivate.h"
 #include "UnSceneRenderTargets.h"
 
 #include <cmath>
+#include <cstdlib>
 
 // 82557338
 UBOOL DrawViewElementsEmissive(FCommandContextRHI* context, const FViewInfo& view, BYTE depthPriorityGroup)
@@ -32,6 +34,7 @@ static UBOOL DrawDynamicPrimitives(FEmissiveDrawer& drawer, const FViewInfo& vie
 // 82554588
 UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "emissive and light maps");
     RHISetBlendState(Context, TStaticBlendState<>::GetRHI());
     RHISetDepthState(Context, TStaticDepthState<1, CF_LessEqual>::GetRHI());
 
@@ -71,16 +74,38 @@ static UBOOL HasOwnVelocity(const FViewInfo& view, const FPrimitiveSceneInfo* pr
     return view.bNeedsVelocities && !primitive->bStatic &&
            (std::fabs(component->MotionBlurScale - 1.f) > 0.0001f || !IsSameMatrix(component->LocalToWorld, component->PreviousLocalToWorld));
 }
+#if defined(__vita__)
+// the vita's gpu finds the nearest solid surface of a tile before it shades one, and occlusion is tested on the cpu, so depth is not
+// drawn ahead. distorted materials stay: the pass after this one leaves them out. dev aid: EDAY_DEPTH_PASS=1 draws all as the console
+static UBOOL DrawsAllDepth()
+{
+    static const UBOOL bAll = std::getenv("EDAY_DEPTH_PASS") != nullptr;
+    return bAll;
+}
+static UBOOL NeedsDepthAhead(const FStaticMesh* mesh)
+{
+    return DrawsAllDepth() || (mesh->MaterialInstance && mesh->MaterialInstance->GetMaterial()->IsDistorted());
+}
+static UBOOL NeedsDepthAhead(const FViewInfo& view, const FPrimitiveSceneInfo* primitive)
+{
+    return DrawsAllDepth() || view.PrimitiveViewRelevanceMap(primitive->Id).bDistortionRelevance;
+}
+#else
+static UBOOL NeedsDepthAhead(const FStaticMesh*) { return 1; }
+static UBOOL NeedsDepthAhead(const FViewInfo&, const FPrimitiveSceneInfo*) { return 1; }
+#endif
 // 82553ea0
 UBOOL FSceneRenderer::RenderDepth(DWORD depthPriorityGroup, UBOOL bDrawOccluders)
 {
     if (depthPriorityGroup != SDPG_World)
         RHISetRenderTargets(GDirect3DDevice, GVelocitySurface, GSceneDepthSurface);
+#if !defined(__vita__)
     if (bDrawOccluders && GUseLastFrameOcclusion) {
         for (INT i = 0; i < Views.Num(); i++)
             ReadOcclusionResults(Views(i));
         GOcclusionQueryPool.NumUsed = 0;
     }
+#endif
 
     UBOOL drawn = 0;
     for (INT i = 0; i < Views.Num(); i++) {
@@ -95,25 +120,32 @@ UBOOL FSceneRenderer::RenderDepth(DWORD depthPriorityGroup, UBOOL bDrawOccluders
         if (!bDrawOccluders)
             continue;
 
-        for (INT j = 0; j < Scene->StaticMeshes.Num(); j++) {
-            const FStaticMesh* mesh = Scene->StaticMeshes(j);
-            if (mesh && view.StaticMeshVisibilityMap.IsSet(j) && mesh->PrimitiveSceneInfo->bUseAsOccluder && !view.IsOccluded(mesh->PrimitiveSceneInfo))
-                view.StaticMeshOccluderMap.Set(j);
+        CENSUS_SCOPE("render/pass", "depth of occluders");
+        UBOOL bAny = 0;
+        for (FSetBitIterator it(view.StaticMeshVisibilityMap); it; ++it) {
+            const FStaticMesh* mesh = Scene->StaticMeshes(*it);
+            if (mesh && mesh->PrimitiveSceneInfo->bUseAsOccluder && NeedsDepthAhead(mesh) && !view.IsOccluded(mesh->PrimitiveSceneInfo)) {
+                view.StaticMeshOccluderMap.Set(*it);
+                bAny = 1;
+            }
         }
-        drawn |= Scene->DepthPriorityGroups[depthPriorityGroup].DepthDrawList.DrawVisible(Context, view, view.StaticMeshOccluderMap);
+        if (bAny)
+            drawn |= Scene->DepthPriorityGroups[depthPriorityGroup].DepthDrawList.DrawVisible(Context, view, view.StaticMeshOccluderMap);
         {
             TDynamicPrimitiveDrawer<FDepthDrawingPolicyFactory> drawer(Context, view, depthPriorityGroup, {}, 1);
             for (INT j = 0; j < view.VisibleDynamicPrimitives.Num(); j++) {
                 const FPrimitiveSceneInfo* primitive = view.VisibleDynamicPrimitives(j);
                 if (!HasOwnVelocity(view, primitive) && view.PrimitiveViewRelevanceMap(primitive->Id).GetDPG(depthPriorityGroup) && primitive->bUseAsOccluder &&
-                    !view.IsOccluded(primitive)) {
+                    NeedsDepthAhead(view, primitive) && !view.IsOccluded(primitive)) {
                     drawer.SetPrimitive(primitive);
                     primitive->Proxy->DrawDynamicElements(&drawer, &view, depthPriorityGroup);
                 }
             }
             drawn |= drawer.HasDrawn();
         }
+#if !defined(__vita__)
         BeginOcclusionTests(view);
+#endif
     }
     return drawn;
 }

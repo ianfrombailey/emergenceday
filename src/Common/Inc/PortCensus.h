@@ -51,6 +51,20 @@ struct Scope {
         port::census::Hold(censusNode, static_cast<int64_t>(change)); \
     } while (0)
 #define CENSUS_FRAME() port::census::Frame()
+#ifdef __vita__
+namespace host { extern thread_local const char* GMemoryTag; } // HostVita.h
+namespace port::census {
+struct Owner {
+    const char* const Before = host::GMemoryTag;
+    explicit Owner(const char* name) { host::GMemoryTag = name; }
+    ~Owner() { host::GMemoryTag = Before; }
+};
+}
+// who the memory taken from here to the end of the block is for. the name has to stay
+#define CENSUS_OWNER(name) port::census::Owner CENSUS_JOIN(censusOwner, __LINE__)(name)
+#else
+#define CENSUS_OWNER(name) static_assert(true, "")
+#endif
 
 #else
 
@@ -58,5 +72,6 @@ struct Scope {
 #define CENSUS_ADD(area, name, amount) static_cast<void>(0)
 #define CENSUS_HOLD(area, name, change) static_cast<void>(0)
 #define CENSUS_FRAME() static_cast<void>(0)
+#define CENSUS_OWNER(name) static_assert(true, "")
 
 #endif

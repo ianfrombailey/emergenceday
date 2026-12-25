@@ -1,6 +1,7 @@
 // PortGfx.h on the vita: the game's threads write what they draw into a ring, and the gpu thread reads it and gives it to
 // vitaGL (VitaGpu.h). memory the gpu thread reads later (buffers that keep their contents) is named, the rest is copied.
 #include "PortStages.h"
+#include "PortThread.h"
 #include "HostVita.h"
 #include "PortLock.h"
 #include "VitaGpu.h"
@@ -262,6 +263,8 @@ void DrawWidened(const DrawState& state, const BufferCommand& command)
 {
     CENSUS_SCOPE("gpu/draw", "kept draws done again with widened indices and copied vertices");
     GPU_TALLY("gpu/draw", "indices widened for them", command.Draw.Count);
+    if (command.Source.Bytes == 4)
+        return gpu::DrawIndexed(state, command.Draw.Primitive, static_cast<const uint32_t*>(command.Source.Data) + command.Draw.Start, 4, command.Draw.Count);
     static std::vector<uint32_t> wide;
     wide.resize(command.Draw.Count);
     const uint16_t* indices = static_cast<const uint16_t*>(command.Source.Data) + command.Draw.Start;
@@ -458,7 +461,9 @@ int GpuThread(SceSize, void*)
             }
             const unsigned long long start = sceKernelGetProcessTimeWide();
             CENSUS_SCOPE("gpu/thread", "asleep, nothing to do");
-            sceKernelWaitSema(GWork, 1, nullptr);
+            // (a wait the kernel refuses is a look every half millisecond)
+            if (sceKernelWaitSema(GWork, 1, nullptr) < 0)
+                sceKernelDelayThread(500);
             const uint32_t slept = static_cast<uint32_t>(sceKernelGetProcessTimeWide() - start);
             GIdleTotal += slept;
             if (GTimed)
@@ -488,17 +493,23 @@ int GpuThread(SceSize, void*)
 
 void Start()
 {
-    if (GWork >= 0)
+    static bool started;
+    if (started)
         return;
+    started = true;
     GTimed = std::getenv("EDAY_THREAD_TIME") != nullptr;
     GWork = sceKernelCreateSema("gpu work", 0, 0, 1, nullptr);
     GRoom = sceKernelCreateSema("gpu room", 0, 0, 1, nullptr);
     // (the shader compiler goes deep on long programs)
     if (std::getenv("EDAY_COMPILE"))
         StackBytes = 8 * 1024 * 1024;
-    const SceUID thread = sceKernelCreateThread("gpu", GpuThread, 0x10000100, StackBytes, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
-    if (thread < 0 || sceKernelStartThread(thread, 0, nullptr) < 0)
-        vita::Log("no gpu thread (0x%08x)", static_cast<unsigned>(thread));
+    // (above the threads that feed it: the last step to the screen goes first)
+    const SceUID thread = sceKernelCreateThread("gpu", GpuThread, port::GpuPriority, StackBytes, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
+    if (thread < 0 || sceKernelStartThread(thread, 0, nullptr) < 0) {
+        vita::Log("no gpu thread (0x%08x): nothing can be drawn", static_cast<unsigned>(thread));
+        vita::LogMemory("no gpu thread");
+        std::abort();
+    }
 }
 
 void Kick()
@@ -559,7 +570,8 @@ void WaitUntil(uint64_t place)
         // (either side that clears it has seen the other)
         if (Done() >= place && GWaiting.exchange(false))
             break;
-        sceKernelWaitSema(GRoom, 1, nullptr);
+        if (sceKernelWaitSema(GRoom, 1, nullptr) < 0)
+            sceKernelDelayThread(500);
     }
     if (GTimed) {
         const uint64_t waited = sceKernelGetProcessTimeWide() - start;
@@ -666,25 +678,27 @@ bool Keeps(const BufferUse& use)
 
 namespace {
 
-// the game's declarations can go before they are drawn with, so each set of elements has a layout that stays
-const VertexLayout* LayoutOf(const VertexLayout* layout)
+// one layout for all declarations with the same elements. a declaration and its elements stay for good (GfxDraw.cpp), so its address
+// names it
+const gpu::KeptLayout* LayoutOf(const VertexLayout* layout)
 {
-    static const VertexLayout* last = nullptr;
+    static const VertexLayout* lastOf;
+    static const gpu::KeptLayout* last;
+    if (layout == lastOf)
+        return last;
+    lastOf = layout;
+    if (!layout)
+        return last = nullptr;
+    static struct {
+        const VertexLayout* Of;
+        const gpu::KeptLayout* Made;
+    } held[64];
+    auto& mine = held[reinterpret_cast<uintptr_t>(layout) / 8 % 64];
+    if (mine.Of == layout)
+        return last = mine.Made;
     const auto same = [layout](const VertexLayout* o) {
         return o->Count == layout->Count && std::memcmp(o->Elements, layout->Elements, layout->Count * sizeof(VertexElement)) == 0;
     };
-    if (!layout || (last && same(last)))
-        return layout ? last : nullptr;
-    // the made layout each declaration had lately, checked by its elements as the address may now be another's
-    // (EDAY_NO_HELD_RECORDS: hashed every time)
-    static const bool off = std::getenv("EDAY_NO_HELD_RECORDS") != nullptr;
-    static struct {
-        const VertexLayout* Of;
-        const VertexLayout* Made;
-    } held[64];
-    auto& mine = held[reinterpret_cast<uintptr_t>(layout) / 8 % 64];
-    if (mine.Of == layout && same(mine.Made) && !off)
-        return last = mine.Made;
     WRITER_TALLY("gpu/writer", "vertex layouts looked up the long way (hash)", 1);
     uint32_t hash = 2166136261u;
     for (uint32_t i = 0; i < layout->Count; i++) {
@@ -692,10 +706,10 @@ const VertexLayout* LayoutOf(const VertexLayout* layout)
         for (uint32_t value : {e.Stream, e.Offset, e.Type, e.Usage << 8 | e.UsageIndex})
             hash = (hash ^ value) * 16777619u;
     }
-    static std::unordered_multimap<uint32_t, const VertexLayout*>* madeMap;
+    static std::unordered_multimap<uint32_t, const gpu::KeptLayout*>* madeMap;
     if (!madeMap)
-        madeMap = new std::unordered_multimap<uint32_t, const VertexLayout*>;
-    std::unordered_multimap<uint32_t, const VertexLayout*>& made = *madeMap;
+        madeMap = new std::unordered_multimap<uint32_t, const gpu::KeptLayout*>;
+    std::unordered_multimap<uint32_t, const gpu::KeptLayout*>& made = *madeMap;
     for (auto found = made.equal_range(hash); found.first != found.second; ++found.first)
         if (same(found.first->second)) {
             mine = {layout, found.first->second};
@@ -703,7 +717,13 @@ const VertexLayout* LayoutOf(const VertexLayout* layout)
         }
     VertexElement* elements = new VertexElement[layout->Count];
     std::memcpy(elements, layout->Elements, layout->Count * sizeof(VertexElement));
-    last = new VertexLayout{elements, layout->Count};
+    auto* const kept = new gpu::KeptLayout;
+    kept->Elements = elements;
+    kept->Count = layout->Count;
+    for (uint32_t i = 0; i < layout->Count; i++)
+        if (elements[i].Stream < MaxStreams)
+            kept->Streams |= 1u << elements[i].Stream;
+    last = kept;
     made.emplace(hash, last);
     mine = {layout, last};
     CENSUS_HOLD("gpu/writer", "vertex layouts", 1);
@@ -725,7 +745,8 @@ bool ReadInPlace()
 // the streams of a draw as the gpu thread gets them: those that stay are named, those read in place go as bare memory (no
 // id, so the gpu thread converts the vertices it uses from there), of the others the vertices it uses copied
 struct DrawStreams {
-    Stream Streams[MaxStreams];
+    const gpu::KeptLayout* const Layout;
+    Stream Streams[MaxStreams]; // those the layout reads
     BufferUse* Kept[MaxStreams];
     uint32_t KeptCount = 0;
     BufferUse* Read[MaxStreams];
@@ -733,15 +754,14 @@ struct DrawStreams {
     uint32_t Copied = 0, InPlace = 0; // a bit for each
     size_t From[MaxStreams], Bytes[MaxStreams], Total = 0;
 
-    explicit DrawStreams(const DrawState& state)
+    explicit DrawStreams(const DrawState& state) : Layout(LayoutOf(state.Layout))
     {
-        std::memcpy(static_cast<void*>(Streams), state.Streams, sizeof(Streams));
-        uint32_t seen = 0;
-        for (uint32_t i = 0; state.Layout && i < state.Layout->Count; i++) {
-            const uint32_t n = state.Layout->Elements[i].Stream;
-            if (n >= MaxStreams || seen >> n & 1 || !Streams[n].Data)
+        for (uint32_t left = Layout ? Layout->Streams : 0; left; left &= left - 1) {
+            const uint32_t n = static_cast<uint32_t>(__builtin_ctz(left));
+            // (the bytes between its members too, it is compared whole)
+            std::memcpy(static_cast<void*>(&Streams[n]), &state.Streams[n], sizeof(Stream));
+            if (!Streams[n].Data)
                 continue;
-            seen |= 1u << n;
             if (Streams[n].Id) {
                 BufferUse& use = UseOf(Streams[n].Id, Streams[n].Generation);
                 if (Keeps(use)) {
@@ -843,7 +863,7 @@ struct HeapBlock {
     }
 };
 
-// the slots of mask only (those set since the last draw), as WriteSlots writes them
+// the slots of mask that differ from the last draw's: a bit for each, then the slots
 template <class T, size_t N>
 bool WriteSetSlots(Writer& to, const T (&now)[N], T (&last)[N], uint32_t mask)
 {
@@ -860,22 +880,6 @@ bool WriteSetSlots(Writer& to, const T (&now)[N], T (&last)[N], uint32_t mask)
         const uint32_t i = __builtin_ctz(m);
         std::memcpy(static_cast<void*>(&last[i]), &now[i], sizeof(T));
         to.Put(now[i]);
-    }
-    return true;
-}
-
-template <class T, size_t N>
-bool WriteSlots(Writer& to, const T (&now)[N], T (&last)[N])
-{
-    if (std::memcmp(now, last, sizeof(now)) == 0)
-        return false;
-    uint32_t& mask = to.Put(uint32_t(0));
-    for (uint32_t i = 0; i < N; i++) {
-        if (std::memcmp(&now[i], &last[i], sizeof(T)) == 0)
-            continue;
-        std::memcpy(static_cast<void*>(&last[i]), &now[i], sizeof(T));
-        to.Put(now[i]);
-        mask |= 1u << i;
     }
     return true;
 }
@@ -916,7 +920,7 @@ bool WriteConstants(Writer& to, const float* constants, uint64_t* changed)
     return any;
 }
 
-void WriteState(Writer& to, const DrawState& state, const Stream* streams)
+void WriteState(Writer& to, const DrawState& state, const DrawStreams& streams)
 {
     uint16_t parts = 0;
     const bool stateKnown = state.StateAt && state.StateAt == GLast.StateAt && &state == GLast.Of;
@@ -942,7 +946,8 @@ void WriteState(Writer& to, const DrawState& state, const Stream* streams)
     if (WriteSetSlots(to, state.Samplers, GLast.Samplers, changing.SamplersSet))
         parts |= PartSamplers;
     changing.TexturesSet = changing.SamplersSet = 0;
-    if (WriteSlots(to, *reinterpret_cast<const Stream (*)[MaxStreams]>(streams), GLast.Streams))
+    // (what lies in the streams the layout does not read is nobody's)
+    if (streams.Layout && WriteSetSlots(to, streams.Streams, GLast.Streams, streams.Layout->Streams))
         parts |= PartStreams;
     if (WriteConstants(to, state.VertexConstants, state.VertexChanged))
         parts |= PartVertex;
@@ -1065,8 +1070,11 @@ void ForgetBuffer(uint64_t id)
     if (!id)
         return;
     const std::lock_guard<port::RecursiveLock> guard(Lock());
-    if (const auto found = GBuffers.find(id); found != GBuffers.end())
+    if (const auto found = GBuffers.find(id); found != GBuffers.end()) {
         WaitForGpu(found->second);
+        // (one changed too often to be kept is still read by the gpu thread, from memory that goes after this)
+        WaitUntil(found->second.End);
+    }
     Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
 }
 
@@ -1185,11 +1193,11 @@ void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t c
     const bool inside = streams.Total <= MostInline;
     {
         Writer to(Op::Draw, sizeof(DrawCommand) + MostState + (inside ? streams.Total : 0));
-        to.Put(DrawCommand{state.VertexShader, state.PixelShader, LayoutOf(state.Layout), primitive, start, count, 0, nullptr,
+        to.Put(DrawCommand{state.VertexShader, state.PixelShader, streams.Layout, primitive, start, count, 0, nullptr,
                            inside ? static_cast<uint32_t>(streams.Total) : 0});
         if (inside)
             streams.Write(to);
-        WriteState(to, state, streams.Streams);
+        WriteState(to, state, streams);
     }
     streams.Mark();
     if (!inside)
@@ -1220,7 +1228,7 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
     HeapBlock heap(inside ? 0 : all);
     {
         Writer to(Op::DrawIndexed, sizeof(DrawCommand) + sizeof(gpu::IndexRange) + MostState + (inside ? all : 0));
-        DrawCommand& put = to.Put(DrawCommand{state.VertexShader, state.PixelShader, LayoutOf(state.Layout), primitive, 0, count, indexBytes, indices,
+        DrawCommand& put = to.Put(DrawCommand{state.VertexShader, state.PixelShader, streams.Layout, primitive, 0, count, indexBytes, indices,
                                                   inside ? static_cast<uint32_t>(all) : 0});
         to.Put(gpu::IndexRange{});
         if (inside) {
@@ -1230,7 +1238,7 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
             put.Indices = std::memcpy(heap.Take(indexSize), indices, indexSize);
             streams.Write(heap);
         }
-        WriteState(to, state, streams.Streams);
+        WriteState(to, state, streams);
     }
     streams.Mark();
     if (heap.Block)
@@ -1281,7 +1289,7 @@ bool WriteWidened(const DrawState& state, uint32_t primitive, const IndexSource&
     static std::vector<uint32_t> outside;
     {
         Writer to(Op::DrawIndexed, sizeof(DrawCommand) + sizeof(gpu::IndexRange) + MostState + (inside ? all : 0));
-        DrawCommand& put = to.Put(DrawCommand{state.VertexShader, state.PixelShader, LayoutOf(state.Layout), primitive, 0, count, indexBytes, nullptr,
+        DrawCommand& put = to.Put(DrawCommand{state.VertexShader, state.PixelShader, streams.Layout, primitive, 0, count, indexBytes, nullptr,
                                               inside ? static_cast<uint32_t>(all) : 0});
         to.Put(wideOnly ? gpu::IndexRange{} : gpu::IndexRange{least, most});
         void* at;
@@ -1308,7 +1316,7 @@ bool WriteWidened(const DrawState& state, uint32_t primitive, const IndexSource&
             streams.Write(to);
         else if (heap.Block)
             streams.Write(heap);
-        WriteState(to, state, streams.Streams);
+        WriteState(to, state, streams);
     }
     streams.Mark();
     if (heap.Block)
@@ -1324,7 +1332,10 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
                        int32_t baseVertex)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
-    if (!source.Id || !source.Data || source.Bytes != 2 || baseVertex < 0 || size_t(startIndex + count) * 2 > source.Size)
+    // 32 bit indices are read where they are, or drawn as copied ones (EDAY_NO_INDEX32: always copied)
+    static const bool noWide = std::getenv("EDAY_NO_INDEX32") != nullptr;
+    const bool wide = source.Bytes == 4 && !noWide && !source.BigEndian && !baseVertex;
+    if (!source.Id || !source.Data || (source.Bytes != 2 && !wide) || baseVertex < 0 || size_t(startIndex + count) * source.Bytes > source.Size)
         return false;
     CENSUS_SCOPE_FEW("gpu/writer", "draw written (kept buffers)");
     if (!count || SkipDraws())
@@ -1337,6 +1348,8 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
 #endif
     BufferUse& indices = UseOf(source.Id, source.Generation);
     if (!Keeps(indices)) {
+        if (wide)
+            return false;
         WRITER_TALLY("gpu/writer", "draws copied: index buffer changed over 8 times", 1);
         WRITER_TALLY("gpu/writer", "draws copied: of them skinned (over 36 vertex registers set)", skinned);
         if (WidenInRing())
@@ -1345,6 +1358,8 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
     }
     DrawStreams streams(state);
     if (streams.Copied || streams.InPlace) {
+        if (wide)
+            return false;
         WRITER_TALLY("gpu/writer", "draws copied: vertices changed over 8 times or in no buffer", 1);
         WRITER_TALLY("gpu/writer", "draws copied: of them skinned (over 36 vertex registers set)", skinned);
         if (WidenInRing())
@@ -1353,8 +1368,27 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
     }
     {
         Writer to(Op::DrawBuffer, sizeof(BufferCommand) + MostState);
-        to.Put(BufferCommand{{state.VertexShader, state.PixelShader, LayoutOf(state.Layout), primitive, startIndex, count, 2, nullptr, 0}, source, baseVertex});
-        WriteState(to, state, streams.Streams);
+        const uint64_t place = GWritten;
+        BufferCommand& put = to.Put(BufferCommand{{state.VertexShader, state.PixelShader, streams.Layout, primitive, startIndex, count, source.Bytes, nullptr, 0}, source, baseVertex});
+        WriteState(to, state, streams);
+        // the triangles behind those of the draw before, with nothing else new: that draw takes them too, while the gpu thread was
+        // not told of it yet (EDAY_NO_JOIN: each its own draw)
+        static const bool noJoin = std::getenv("EDAY_NO_JOIN") != nullptr;
+        constexpr uint32_t triangleList = 4, mostJoined = 60000;
+        static BufferCommand* last;
+        static uint64_t lastPlace, lastEnd;
+        if (last && !noJoin && !to.Head().Parts && lastEnd == place && int32_t(static_cast<uint32_t>(lastPlace) - GKicked.load(std::memory_order_relaxed)) >= 0 &&
+            primitive == triangleList && last->Draw.Primitive == triangleList && last->Draw.Vertex == put.Draw.Vertex && last->Draw.Pixel == put.Draw.Pixel &&
+            last->Draw.Layout == put.Draw.Layout && last->Source.Id == source.Id && last->Source.Generation == source.Generation && last->Source.Data == source.Data &&
+            last->BaseVertex == baseVertex && last->Draw.Start + last->Draw.Count == startIndex && last->Draw.Count + count <= mostJoined) {
+            last->Draw.Count += count;
+            to.At = to.First;
+            WRITER_TALLY("gpu/writer", "draws joined to the one before (the next triangles of the same buffer)", 1);
+        } else {
+            last = &put;
+            lastPlace = place;
+            lastEnd = place + static_cast<uint32_t>(to.At - to.First);
+        }
     }
     streams.Mark();
     indices.End = GWritten;

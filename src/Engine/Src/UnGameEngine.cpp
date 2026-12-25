@@ -1,4 +1,5 @@
 // the engine of the game: start and end, the way from one map to the next, the frame and the console commands.
+#include "PortCensus.h"
 #include "EngineXdk.h"
 #include "UnMemStack.h"
 #include <algorithm>
@@ -828,6 +829,7 @@ void UpdateTransition(UGameEngine* engine)
 // 82428238
 void UGameEngine::Tick(FLOAT deltaTime)
 {
+    CENSUS_SCOPE("game/frame", "engine tick");
     constexpr FLOAT SecondsForLoading = 0.005f;
     constexpr FLOAT AggressiveRateDrop = 5.f;
     if (Client)

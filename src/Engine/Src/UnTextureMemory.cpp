@@ -1,5 +1,7 @@
 #include "UnTextureMemory.h"
 
+#include "PortCensus.h"
+
 #include "EngineXdk.h"
 #include "UnConfig.h"
 #include "UnMemory.h"
@@ -86,6 +88,7 @@ void* FBestFitAllocator::Allocate(INT size)
     }
     AllocatedSize += best->Size;
     AvailableSize -= best->Size;
+    CENSUS_HOLD("memory/textures", "bytes of the texture pool in use", best->Size);
     PointerToChunk[best->Base] = best;
     return best->Base;
 }
@@ -96,6 +99,7 @@ void FBestFitAllocator::Free(void* memory)
     PointerToChunk.erase(found);
     AllocatedSize -= chunk->Size;
     AvailableSize += chunk->Size;
+    CENSUS_HOLD("memory/textures", "bytes of the texture pool in use", -chunk->Size);
     FreeChunk(chunk);
 }
 void FBestFitAllocator::FreeChunk(FMemoryChunk* chunk)
@@ -158,7 +162,13 @@ BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDevice
         if (void* const memory = GTexturePool.Allocate(size))
             return static_cast<BYTE*>(memory);
         GIsTexturePoolFull = 1;
+        CENSUS_ADD("memory/textures", "bytes the pool refused", size);
+        CENSUS_ADD("memory/textures", "bytes the pool refused with as much free in pieces", static_cast<INT>(size) <= GTexturePool.GetAvailableSize() ? size : 0);
+        CENSUS_OWNER("textures the pool had no room for");
+        source = TM_Own;
+        return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
     }
+    CENSUS_OWNER("textures without the gpu's layout");
     source = TM_Own;
     return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
 }

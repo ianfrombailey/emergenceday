@@ -1,4 +1,5 @@
 // how a world is made, started and taken down, and the change to another world with the players kept.
+#include "PortCensus.h"
 #include "EngineNames.h"
 #include "UnClass.h"
 #include "UnClient.h"
@@ -207,6 +208,7 @@ void UWorld::CreateNew()
 // 82373ca0
 void UWorld::UpdateComponents(UBOOL bCurrentLevelOnly)
 {
+    CENSUS_SCOPE("game/actors", "components of the world updated");
     for (ULineBatchComponent** batcher : {&LineBatcher, &PersistentLineBatcher}) {
         if (!*batcher)
             *batcher = static_cast<ULineBatchComponent*>(StaticConstructObject(ULineBatchComponent::StaticClass(), GObjTransientPkg));

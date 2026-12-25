@@ -8,6 +8,8 @@
 #include <mutex>
 #include <new>
 
+#include "PortLock.h"
+
 // the sdk's allocator hooks at 82bd314c and 82bd3150. file and line are for its leak reports.
 extern void* (*PxcAllocHook)(size_t size, const char* file, int line);
 extern void (*PxcFreeHook)(void* memory, const char* file, int line);
@@ -48,13 +50,13 @@ class PxcSList
 public:
     void Push(PxcSListEntry* entry)
     {
-        std::lock_guard<std::mutex> lock(Mutex);
+        std::lock_guard<port::Lock> lock(Mutex);
         entry->Next = Head;
         Head = entry;
     }
     PxcSListEntry* Pop()
     {
-        std::lock_guard<std::mutex> lock(Mutex);
+        std::lock_guard<port::Lock> lock(Mutex);
         PxcSListEntry* entry = Head;
         if (entry)
             Head = entry->Next;
@@ -62,14 +64,14 @@ public:
     }
     PxcSListEntry* Flush()
     {
-        std::lock_guard<std::mutex> lock(Mutex);
+        std::lock_guard<port::Lock> lock(Mutex);
         PxcSListEntry* entry = Head;
         Head = nullptr;
         return entry;
     }
 
 private:
-    std::mutex Mutex;
+    port::Lock Mutex;
     PxcSListEntry* Head = nullptr;
 };
 

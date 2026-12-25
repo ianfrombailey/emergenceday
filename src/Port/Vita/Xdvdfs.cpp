@@ -12,7 +12,7 @@ constexpr size_t MagicSize = sizeof(Magic) - 1;
 constexpr uint64_t DescriptorAt = 32 * SectorSize;
 // plain xiso, xgd2, xgd3, xgd1
 const uint64_t PartitionOffsets[] = {0, 0xFD90000, 0x2080000, 0x18300000};
-constexpr uint32_t MaxTable = 64 * 1024 * 1024;
+constexpr uint32_t MaxTable = 2 * 1024 * 1024; // a folder of 30,000 files: more is a damaged image, not a request for memory
 constexpr int MaxDepth = 64;
 constexpr uint8_t FolderBit = 0x10;
 

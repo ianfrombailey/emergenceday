@@ -1,6 +1,7 @@
 // the file manager of the game: files on the disc by its table of contents, and downloaded content.
 #pragma once
 
+#include "PortLock.h"
 #include <mutex>
 
 #include "UnFile.h"
@@ -131,5 +132,5 @@ private:
     INT Look(const TCHAR* name, INT FTocEntry::*member, UBOOL zeroIsMissing);
 
     TMap<FString, FTocEntry> Toc; // 0x04
-    std::recursive_mutex Mutex;   // 0x18
+    port::RecursiveLock Mutex;   // 0x18
 };

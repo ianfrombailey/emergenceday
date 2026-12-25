@@ -1,4 +1,5 @@
 // the actors of a world by tick groups, the levels that streaming volumes ask for and the regular garbage collection.
+#include "PortCensus.h"
 #include "UnActorIterator.h"
 #include "UnMap.h"
 #include "UnMemStack.h"
@@ -112,6 +113,7 @@ static void TickOrDefer(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferr
 // 823cfec0
 void UWorld::TickActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred)
 {
+    CENSUS_SCOPE("game/actors", "actors ticked");
     SpawnedThisTick.Empty();
     for (FDynamicActorIterator it; it; ++it)
         TickOrDefer(*it, deltaSeconds, tickType, deferred);
@@ -125,6 +127,7 @@ void UWorld::TickActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferr
 // 823d0040 for the group during the physics, 823d01b8 for the one after it
 void UWorld::TickDeferredActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred, TArray<AActor*>& list)
 {
+    CENSUS_SCOPE("game/actors", "actors ticked after those they wait for");
     SpawnedThisTick.Empty();
     for (INT i = 0; i < list.Num(); i++)
         TickOrDefer(list(i), deltaSeconds, tickType, deferred);
@@ -384,6 +387,7 @@ static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
 // 823ceab8. the kind of tick that is asked for does not count, the world info decides
 void UWorld::Tick(INT, FLOAT deltaTime)
 {
+    CENSUS_SCOPE("game/frame", "world tick");
     UWorld* const world = GWorld;
     FMemMark mark(GMem), engineMark(GEngineMem);
     AWorldInfo* const worldInfo = world->GetWorldInfo();
@@ -423,9 +427,12 @@ void UWorld::Tick(INT, FLOAT deltaTime)
         TickPaused(world, deltaSeconds, tickType);
     TickTickables(deltaSeconds, world->IsPaused());
 
-    for (FDynamicActorIterator it; it; ++it)
-        if (!IsGoingAway(*it) && !(it->ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
-            it->UpdateComponents(0);
+    {
+        CENSUS_SCOPE("game/actors", "all actors looked at for components to update");
+        for (FDynamicActorIterator it; it; ++it)
+            if (!IsGoingAway(*it) && !(it->ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
+                it->UpdateComponents(0);
+    }
 
     if (!world->IsPaused()) {
         if (GIsGame && GWorld->GetWorldInfo()->NetMode != NM_Client)

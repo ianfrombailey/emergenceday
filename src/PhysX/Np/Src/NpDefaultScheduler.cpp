@@ -7,7 +7,7 @@ void NpDefaultScheduler::addTask(NxUserTask* task)
 {
     bool wasEmpty;
     {
-        const std::lock_guard<std::recursive_mutex> guard(Mutex);
+        const std::lock_guard<port::RecursiveLock> guard(Mutex);
         wasEmpty = Simulation.Tasks.empty();
         Simulation.Tasks.push_back(task);
     }
@@ -23,7 +23,7 @@ void NpDefaultScheduler::addBackgroundTask(NxUserTask* task)
 {
     bool wasEmpty;
     {
-        const std::lock_guard<std::recursive_mutex> guard(Mutex);
+        const std::lock_guard<port::RecursiveLock> guard(Mutex);
         wasEmpty = Background.Tasks.empty();
         Background.Tasks.push_back(task);
     }
@@ -35,7 +35,7 @@ void NpDefaultScheduler::addBackgroundTask(NxUserTask* task)
 NxUserTask* NpDefaultScheduler::TakeTask()
 {
     {
-        const std::lock_guard<std::recursive_mutex> guard(Mutex);
+        const std::lock_guard<port::RecursiveLock> guard(Mutex);
         if (Finished || ShutDown)
             return nullptr;
         if (!Simulation.Tasks.empty())
@@ -49,7 +49,7 @@ NxUserTask* NpDefaultScheduler::TakeTask()
     PollersWake.Reset();
     WorkersWake.Reset();
     // a task can come in just before the reset.
-    const std::lock_guard<std::recursive_mutex> guard(Mutex);
+    const std::lock_guard<port::RecursiveLock> guard(Mutex);
     if (!Simulation.Tasks.empty())
     {
         PollersWake.Set();
@@ -62,7 +62,7 @@ NxUserTask* NpDefaultScheduler::TakeTask()
 NxUserTask* NpDefaultScheduler::TakeBackgroundTask()
 {
     {
-        const std::lock_guard<std::recursive_mutex> guard(Mutex);
+        const std::lock_guard<port::RecursiveLock> guard(Mutex);
         if (ShutDown)
             return nullptr;
         if (!Background.Tasks.empty())
@@ -74,7 +74,7 @@ NxUserTask* NpDefaultScheduler::TakeBackgroundTask()
         }
     }
     BackgroundWake.Reset();
-    const std::lock_guard<std::recursive_mutex> guard(Mutex);
+    const std::lock_guard<port::RecursiveLock> guard(Mutex);
     if (!Background.Tasks.empty())
         BackgroundWake.Set();
     return nullptr;
@@ -102,7 +102,7 @@ NpPollResult NpDefaultScheduler::PollForWork(u32 waitType)
         if (waitType == NP_WAIT_NONE)
             return NP_NO_WORK;
         {
-            const std::lock_guard<std::recursive_mutex> guard(Mutex);
+            const std::lock_guard<port::RecursiveLock> guard(Mutex);
             if (ShutDown)
                 return NP_SHUT_DOWN;
             if (Finished && waitType == NP_WAIT_SIMULATION)
@@ -127,7 +127,7 @@ NpPollResult NpDefaultScheduler::PollForBackgroundWork(u32 waitType)
         if (waitType == NP_WAIT_NONE)
             return NP_NO_WORK;
         {
-            const std::lock_guard<std::recursive_mutex> guard(Mutex);
+            const std::lock_guard<port::RecursiveLock> guard(Mutex);
             if (ShutDown)
                 return NP_SHUT_DOWN;
         }
@@ -154,7 +154,7 @@ void NpDefaultScheduler::WaitBackgroundTasksComplete()
 // 82973298
 void NpDefaultScheduler::Reset()
 {
-    const std::lock_guard<std::recursive_mutex> guard(Mutex);
+    const std::lock_guard<port::RecursiveLock> guard(Mutex);
     if (ShutDown)
         return;
     Finished = false;
@@ -166,7 +166,7 @@ void NpDefaultScheduler::Reset()
 void NpDefaultScheduler::Finish()
 {
     waitTasksComplete();
-    const std::lock_guard<std::recursive_mutex> guard(Mutex);
+    const std::lock_guard<port::RecursiveLock> guard(Mutex);
     if (ShutDown)
         return;
     Finished = true;
@@ -178,7 +178,7 @@ void NpDefaultScheduler::Shutdown()
 {
     waitTasksComplete();
     WaitBackgroundTasksComplete();
-    const std::lock_guard<std::recursive_mutex> guard(Mutex);
+    const std::lock_guard<port::RecursiveLock> guard(Mutex);
     Finished = true;
     ShutDown = true;
     WorkersWake.Set();

@@ -3,7 +3,14 @@
 #include "UnShaderGlobal.h"
 #include "UnTerrainRender.h"
 
+#include <algorithm>
 #include <cmath>
+
+#if defined(__vita__)
+#include "PortCensus.h"
+#include "PortOcclusion.h"
+#include "UnMaterial.h"
+#endif
 
 INT GUseLastFrameOcclusion;
 FOcclusionQueryPool GOcclusionQueryPool;
@@ -263,3 +270,118 @@ void FSceneRenderer::ReadOcclusionResults(FViewInfo& view)
             HidePrimitive(view, i, 0);
     }
 }
+
+#if defined(__vita__)
+// the meshes that are large in the view, the largest first, as far as the picture has room
+static void AddOccluders(const FViewInfo& view, const FScene& scene)
+{
+    constexpr FLOAT LeastSize = 0.05f;                       // radius to distance
+    constexpr DWORD MostTriangles = 4000, AllTriangles = 14000; // of one mesh, of a view
+    struct FCandidate {
+        FLOAT Size;
+        const FStaticMesh* Mesh;
+    };
+    static TArray<FCandidate> candidates;
+    candidates.Empty(candidates.Num());
+    for (FSetBitIterator it(view.StaticMeshVisibilityMap); it; ++it) {
+        const FStaticMesh* const mesh = scene.StaticMeshes(*it);
+        if (!mesh || !mesh->PrimitiveSceneInfo->bUseAsOccluder || mesh->DepthPriorityGroup != SDPG_World || mesh->Type != PT_TriangleList || mesh->UseDynamicData
+            || mesh->bWireframe || !mesh->IndexBuffer || mesh->NumPrimitives > MostTriangles)
+            continue;
+        const FMaterial* const material = mesh->MaterialInstance->GetMaterial();
+        if (material->IsMasked() || material->GetBlendMode() != BLEND_Opaque)
+            continue;
+        const FBoxSphereBounds& bounds = mesh->PrimitiveSceneInfo->Bounds;
+        const FVector way = bounds.Origin - view.ViewOrigin;
+        const FLOAT size = bounds.SphereRadius / std::max(std::sqrt(way.X * way.X + way.Y * way.Y + way.Z * way.Z), 1.f);
+        if (size >= LeastSize)
+            candidates.AddItem({size, mesh});
+    }
+    if (candidates.Num() > 1)
+        std::sort(&candidates(0), &candidates(0) + candidates.Num(), [](const FCandidate& a, const FCandidate& b) { return a.Size > b.Size; });
+    DWORD left = AllTriangles;
+    for (INT i = 0; i < candidates.Num() && left; i++) {
+        const FStaticMesh& mesh = *candidates(i).Mesh;
+        FOccluderTriangles from;
+        if (mesh.NumPrimitives > left || !mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from)
+            || mesh.MaxVertexIndex >= static_cast<DWORD>(from.NumVertices) || mesh.FirstIndex + mesh.NumPrimitives * 3 > static_cast<DWORD>(from.NumIndices))
+            continue;
+        const BYTE* const indices = static_cast<const BYTE*>(from.Indices) + mesh.FirstIndex * (from.b32Bit ? 4 : 2);
+        const INT drops = mesh.MaterialInstance->GetMaterial()->IsTwoSided() ? 0 : mesh.ReverseCulling ? -1 : 1;
+        if (port::occlusion::Add({from.Vertices, static_cast<DWORD>(from.Stride), mesh.MinVertexIndex, mesh.MaxVertexIndex, indices, from.b32Bit != 0,
+                                  mesh.NumPrimitives, &mesh.LocalToWorld.XPlane.X, drops}))
+            left -= mesh.NumPrimitives;
+    }
+}
+
+static UBOOL IsHidden(const FVector (&corners)[8])
+{
+    static_assert(sizeof(FVector) == 12);
+    return port::occlusion::Hidden(reinterpret_cast<const FLOAT(&)[8][3]>(corners));
+}
+
+// 0 when the view has no picture to test against
+static UBOOL DrawOccluders(const FViewInfo& view, const FScene& scene)
+{
+    if (!view.State || !port::occlusion::On() || view.ViewOriginW <= 0.f || (view.Family->ShowFlags & SHOW_Wireframe))
+        return 0;
+    port::occlusion::Begin(&view.ViewProjectionMatrix.XPlane.X);
+    AddOccluders(view, scene);
+    return port::occlusion::Make();
+}
+
+void FSceneRenderer::HideOccludedShadows()
+{
+    CENSUS_SCOPE("render/occlusion", "shadows, whole");
+    for (INT viewIndex = 0; viewIndex < Views.Num() && ProjectedShadows.Num(); viewIndex++) {
+        FViewInfo& view = Views(viewIndex);
+        // (the picture of a single view is still there)
+        if (Views.Num() > 1)
+            bHasOccluders = DrawOccluders(view, *Scene);
+        if (!bHasOccluders)
+            continue;
+        for (INT i = 0; i < ProjectedShadows.Num(); i++) {
+            const FProjectedShadowInfo& shadow = *ProjectedShadows(i);
+            if (IntersectSphere(shadow.ReceiverFrustum, view.ViewOrigin, std::sqrt(3.f) * NearClippingPlane))
+                continue;
+            FVector corners[8];
+            GetShadowBox(shadow.InvReceiverMatrix, corners);
+            CENSUS_ADD("render/occlusion", "shadows tested", 1);
+            if (IsHidden(corners)) {
+                SetShadowVisible(view, i, 0);
+                CENSUS_ADD("render/occlusion", "shadows hidden", 1);
+            }
+        }
+    }
+}
+
+void FSceneRenderer::HideOccluded(FViewInfo& view)
+{
+    CENSUS_SCOPE("render/occlusion", "primitives, whole");
+    if (view.State)
+        static_cast<FSceneRenderViewState*>(const_cast<FSceneViewState*>(view.State))->OccludedPrimitives.Empty();
+    bHasOccluders = DrawOccluders(view, *Scene);
+    if (!bHasOccluders)
+        return;
+    // (HidePrimitive clears the bit the iterator stands on)
+    for (FSetBitIterator it(view.PrimitiveFrustumMap); it; ++it) {
+        const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
+        // (the groups after the world's are drawn over it)
+        if (!primitive || !view.PrimitiveVisibilityMap.IsSet(*it) || primitive->Proxy->GetDepthPriorityGroup(&view) != SDPG_World)
+            continue;
+        const FBoxSphereBounds bounds = ExpandBounds(primitive->Bounds);
+        if (!CanTestBounds(view, bounds))
+            continue;
+        FVector corners[8];
+        for (INT i = 0; i < 8; i++)
+            corners[i] = {i & 4 ? bounds.Origin.X + bounds.BoxExtent.X : bounds.Origin.X - bounds.BoxExtent.X,
+                          i & 2 ? bounds.Origin.Y + bounds.BoxExtent.Y : bounds.Origin.Y - bounds.BoxExtent.Y,
+                          i & 1 ? bounds.Origin.Z + bounds.BoxExtent.Z : bounds.Origin.Z - bounds.BoxExtent.Z};
+        CENSUS_ADD("render/occlusion", "primitives tested", 1);
+        if (IsHidden(corners)) {
+            HidePrimitive(view, *it, 1);
+            CENSUS_ADD("render/occlusion", "primitives hidden", 1);
+        }
+    }
+}
+#endif

@@ -46,6 +46,10 @@ void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const fl
 void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int32_t toX, int32_t toY, float scale);
 void WriteDepth(Texture depthTarget, Texture from, float offset);
 void Present(Texture frontBuffer, uint32_t width, uint32_t height);
+// the layouts the writer hands over: they stay, and know the streams they read
+struct KeptLayout : VertexLayout {
+    uint32_t Streams = 0; // a bit for each
+};
 // what the next DrawIndexedBuffer shares with the one before it, when nothing else ran between them (VitaSubmit fills it in from
 // what the draw's command carries)
 struct DrawShares {

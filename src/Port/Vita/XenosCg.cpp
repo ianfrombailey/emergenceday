@@ -899,7 +899,7 @@ private:
                 case 1: value = "float4(" + name + ".x, 0.0, 0.0, 1.0)"; break;
                 case 2: value = "float4(" + name + ".xy, 0.0, 1.0)"; break;
                 case 3: value = "float4(" + name + ".xyz, 1.0)"; break;
-                default: value = V.Reversed >> attribute & 1 ? name + ".wzyx" : name; break;
+                default: value = V.Reversed >> attribute & 1 ? name + ".wzyx" : V.Swapped >> attribute & 1 ? name + ".zyxw" : name; break;
                 }
             }
         } else if (opcode == 1) {

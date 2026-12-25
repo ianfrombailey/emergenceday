@@ -84,7 +84,7 @@ void ContactContext::Reserve(u32 count)
 // 829b22a0
 ContactContext* ContactCore::AcquireContext()
 {
-    const std::lock_guard<std::mutex> lock(ContextLock);
+    const std::lock_guard<port::Lock> lock(ContextLock);
     const std::thread::id thread = std::this_thread::get_id();
     ContactContext* found = nullptr;
     for (ContactContext* context : Contexts)
@@ -111,7 +111,7 @@ ContactContext* ContactCore::AcquireContext()
 // 829b2380
 void ContactCore::ReleaseContext(ContactContext* context)
 {
-    const std::lock_guard<std::mutex> lock(ContextLock);
+    const std::lock_guard<port::Lock> lock(ContextLock);
     --context->UseCount;
 }
 

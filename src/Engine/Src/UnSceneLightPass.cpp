@@ -1,4 +1,5 @@
 // the light passes of a depth group: the shadows of each light go into the light attenuation, then what it reaches is drawn once more.
+#include "PortCensus.h"
 #include "UnSceneRenderTargets.h"
 #include "UnScenePrivate.h"
 #include "UnShaderShadow.h"
@@ -82,6 +83,7 @@ UBOOL FSceneRenderer::NeedsLightFunction(const FLightSceneInfo* light, DWORD dep
 // 825c2458
 UBOOL FSceneRenderer::RenderLight(const FLightSceneInfo* light, DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "one light: its meshes");
     UBOOL drawn = 0;
     for (INT i = 0; i < Views.Num(); i++) {
         const FViewInfo& view = Views(i);
@@ -118,6 +120,7 @@ UBOOL FSceneRenderer::RenderLight(const FLightSceneInfo* light, DWORD depthPrior
 // 825c2138
 UBOOL FSceneRenderer::RenderLights(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "all lights");
     UBOOL drawn = 0;
     UBOOL bStencilDirty = 0;
     for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {
@@ -135,7 +138,7 @@ UBOOL FSceneRenderer::RenderLights(DWORD depthPriorityGroup)
         const UBOOL bShadows = (ViewFamily.ShowFlags & SHOW_DynamicShadows) && light->LightShadowMode != LightShadow_Modulate;
         const UBOOL bShadowVolumes = bShadows && NeedsShadowVolumes(light, depthPriorityGroup);
         const UBOOL bAttenuation = NeedsLightFunction(light, depthPriorityGroup) || (bShadows && NeedsProjectedShadows(light, depthPriorityGroup));
-        const UBOOL bSaveSceneColor = bAttenuation && drawn;
+        const UBOOL bSaveSceneColor = bAttenuation && drawn && TargetsShareMemory();
         if (bAttenuation) {
             if (bSaveSceneColor)
                 SaveSceneColorRaw();
@@ -154,7 +157,7 @@ UBOOL FSceneRenderer::RenderLights(DWORD depthPriorityGroup)
 
         if (bSaveSceneColor)
             RestoreSceneColorRaw();
-        BeginRenderingSceneColor(bAttenuation && !bSaveSceneColor);
+        BeginRenderingSceneColor(bAttenuation && !bSaveSceneColor && TargetsShareMemory());
         drawn |= RenderLight(light, depthPriorityGroup);
     }
     GLightAttenuationIsValid = 1;
@@ -164,6 +167,7 @@ UBOOL FSceneRenderer::RenderLights(DWORD depthPriorityGroup)
 // 825c28b0: lights that only darken what their shadows reach
 UBOOL FSceneRenderer::RenderModulatedShadows(DWORD depthPriorityGroup)
 {
+    CENSUS_SCOPE("render/pass", "modulated shadows");
     UBOOL drawn = 0;
     UBOOL bStencilDirty = 1;
     for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {

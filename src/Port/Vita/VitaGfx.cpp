@@ -56,6 +56,8 @@ extern std::atomic<uint64_t> GMovieFrameAt;
 extern "C" {
 extern SceGxmContext* gxm_context;
 extern GLboolean dirty_scissor_state, is_rendering_display;
+extern GLuint cur_program;
+uint64_t VITAGL_XXH3_64bits(const void* data, size_t size); // the cache name of a cg text
 extern GLboolean dirty_shader_frag_unifs, dirty_shader_vert_unifs;
 extern float x_port, x_scale, y_port, y_scale, z_port, z_scale;
 extern GLuint cur_program;
@@ -130,6 +132,14 @@ bool IsReversed(const VertexElement& element)
 {
     constexpr uint32_t bytes = 6, reversed = 0x53;
     return (element.Type & 0x3f) == bytes && (element.Type >> 10 & 0xfff) == reversed;
+}
+// a colour held blue first, turned by the vertex shader too: the light of each vertex of a placed mesh is made of these.
+// EDAY_NO_COLOUR_TURN=1 converts them into a kept copy instead
+bool IsSwapped(const VertexElement& element)
+{
+    static const bool off = std::getenv("EDAY_NO_COLOUR_TURN") != nullptr;
+    constexpr uint32_t bytes = 6, swapped = 0x60a;
+    return (element.Type & 0x3f) == bytes && (element.Type >> 10 & 0xfff) == swapped && !off;
 }
 
 // all the gpu was given done, before memory it may still use is let go of: vitaGL's copies are a queue of their own, which
@@ -477,12 +487,12 @@ struct ProgramKey {
     const HostShader* Pixel;
     uint32_t Flags;
     uint64_t Components;
-    uint32_t Reversed;
+    uint32_t Reversed, Swapped;
     uint64_t Bools; // a hash of those it reads
     uint32_t Views; // dynamic resolution: the samplers reading screen sized pictures, bit 31 drawing into one
     bool operator<(const ProgramKey& o) const
     {
-        return std::tie(Vertex, Pixel, Flags, Components, Reversed, Bools, Views) < std::tie(o.Vertex, o.Pixel, o.Flags, o.Components, o.Reversed, o.Bools, o.Views);
+        return std::tie(Vertex, Pixel, Flags, Components, Reversed, Swapped, Bools, Views) < std::tie(o.Vertex, o.Pixel, o.Flags, o.Components, o.Reversed, o.Swapped, o.Bools, o.Views);
     }
 };
 
@@ -679,6 +689,8 @@ bool GCompileMarked;
 
 std::map<GLuint, uint64_t> GCacheNames; // of the shaders compiled in this run (ProgramRecord::Texts)
 
+GLuint LoadCompiled(GLenum kind, uint64_t name);
+
 GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
 {
     CENSUS_SCOPE("gpu/program", "shaders compiled from cg (on the gpu thread)");
@@ -739,6 +751,17 @@ GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
     GLuint& kept = made[{kind, std::hash<std::string>()(text)}];
     if (kept && !GCompileNow)
         return kept;
+    // with the compiler shut the text only names its compiled shader. vitaGL is not asked: it would load the compiler's module first,
+    // which a console need not have, and the shader wants none of the compiler's memory
+    if (!vita::IsCompilerOpen()) {
+        const uint64_t cacheName = VITAGL_XXH3_64bits(text.data(), text.size());
+        const GLuint shader = LoadCompiled(kind, cacheName);
+        if (shader)
+            GCacheNames[shader] = cacheName;
+        else
+            vita::KeepMissingShader(text.data(), text.size(), kind == GL_CG_VERTEX_SHADER_EXT);
+        return shader;
+    }
     // (after an internal error it refuses every shader until the next start)
     if (vita::GCompilerBroken)
         return 0;
@@ -751,6 +774,8 @@ GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
         return 0;
     }
     const GLuint shader = glCreateShader(kind);
+    if (!shader)
+        return 0;
     if (std::getenv("EDAY_SHADER_TEXT")) { // dev aid: the text about to be compiled, so that one the compiler dies on is kept
         vita::Log("compiling %s, %u bytes", name, unsigned(text.size()));
         if (FILE* f = std::fopen("ux0:data/emergenceday/compiling.cg", "wb")) {
@@ -786,6 +811,7 @@ GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
                 std::fclose(file);
             }
         }
+        glDeleteShader(shader);
         return 0;
     }
     if (!GCompileNow)
@@ -839,7 +865,7 @@ struct ProgramIndex {
 
 constexpr uint32_t IndexProgram = 0x47505250, IndexBools = 0x4c4f4f42;
 
-void OpenIndex(const std::string& folder)
+void OpenIndex(const std::string& folder, bool isFromPack)
 {
     const std::string path = folder + "/programs.idx";
     const uint64_t stamp = xenos::TranslatorStamp();
@@ -887,7 +913,10 @@ void OpenIndex(const std::string& folder)
         else
             sceIoWrite(GIndex.File, &stamp, 8);
     }
-    vita::Log("program index: %u programs, %u shaders%s", unsigned(GIndex.Programs.size()), unsigned(GIndex.Bools.size()), good ? "" : " (new: the translator is another)");
+    vita::Log("program index: %u programs, %u shaders%s", unsigned(GIndex.Programs.size()), unsigned(GIndex.Bools.size()),
+              good                ? ""
+              : isFromPack        ? " (THE PACK'S INDEX IS OF ANOTHER TRANSLATOR: every program is made from its text)"
+                                   : " (new)");
 }
 
 void AppendIndex(uint32_t kind, uint64_t key, const std::vector<uint32_t>& rest)
@@ -896,7 +925,14 @@ void AppendIndex(uint32_t kind, uint64_t key, const std::vector<uint32_t>& rest)
         return;
     std::vector<uint32_t> words = {kind, uint32_t(rest.size() + 4), uint32_t(key), uint32_t(key >> 32)};
     words.insert(words.end(), rest.begin(), rest.end());
-    sceIoWrite(GIndex.File, words.data(), SceSize(words.size() * 4));
+    const SceSize bytes = SceSize(words.size() * 4);
+    if (sceIoWrite(GIndex.File, words.data(), bytes) == int(bytes))
+        return;
+    // a suspend takes the handle. a record that is half there ends the index at the next start, which goes on from its place
+    sceIoClose(GIndex.File);
+    GIndex.File = sceIoOpen((std::string(ShaderCache) + "/programs.idx").c_str(), SCE_O_WRONLY | SCE_O_APPEND, 0777);
+    if (GIndex.File >= 0)
+        sceIoWrite(GIndex.File, words.data(), bytes);
 }
 
 void KeepProgram(uint64_t key, const ProgramRecord& r)
@@ -956,12 +992,31 @@ void OpenPack()
     vita::Log("shader pack: %u shaders, %u files", unsigned(GPack.Entries.size()), unsigned(GPack.Files.size()));
 }
 
+// the card can refuse for a moment after a suspend, which also takes the handle: the pack is opened again, for two seconds at most
+bool ReadPack(void* data, uint32_t size, uint32_t place)
+{
+    for (int attempt = 0;; attempt++) {
+        if (GPack.Handle >= 0 && sceIoPread(GPack.Handle, data, size, place) == int(size))
+            return true;
+        if (attempt == 20)
+            break;
+        if (attempt)
+            sceKernelDelayThread(100 * 1000);
+        if (GPack.Handle >= 0)
+            sceIoClose(GPack.Handle);
+        GPack.Handle = sceIoOpen("app0:shaders.pack", SCE_O_RDONLY, 0);
+        vita::Log("shader pack: opened again (0x%08x)", unsigned(GPack.Handle));
+    }
+    vita::Log("shader pack: %u bytes at %u cannot be read", unsigned(size), unsigned(place));
+    return false;
+}
+
 bool ReadPackFile(const std::string& path, std::vector<uint8_t>& data)
 {
     for (const ShaderPack::File& file : GPack.Files)
         if (path == file.Path) {
             data.resize(file.Size);
-            return sceIoPread(GPack.Handle, data.data(), file.Size, file.Place) == int(file.Size);
+            return ReadPack(data.data(), file.Size, file.Place);
         }
     return false;
 }
@@ -975,7 +1030,7 @@ const void* FindPacked(int vertex, uint64_t name, size_t* size)
             continue;
         static std::vector<uint8_t> data;
         data.resize(at->Size);
-        if (sceIoPread(GPack.Handle, data.data(), at->Size, at->Place) != int(at->Size))
+        if (!ReadPack(data.data(), at->Size, at->Place))
             return nullptr;
         *size = at->Size;
         return data.data();
@@ -1016,11 +1071,15 @@ GLuint LoadCompiled(GLenum kind, uint64_t name)
     }
     const unsigned long long read = sceKernelGetProcessTimeWide();
     const GLuint shader = glCreateShader(kind);
+    if (!shader)
+        return 0;
     glShaderBinary(1, &shader, 0, code, GLsizei(size));
     GLint good = 0;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &good);
     GProgramTimes.Read += read - start;
     GProgramTimes.Make += sceKernelGetProcessTimeWide() - read;
+    if (!good)
+        glDeleteShader(shader);
     return kept = good ? shader : 0;
 }
 
@@ -1210,6 +1269,22 @@ void TakePackIndex()
         write(marker, &GPack.Check, sizeof(GPack.Check));
 }
 
+// a program of the port's own, drawn with DrawCorners; 0 when one of its shaders is missing (DrawCorners then draws nothing)
+GLuint LinkCorners(GLuint vertex, GLuint pixel)
+{
+    const GLuint program = vertex && pixel ? glCreateProgram() : 0;
+    if (!program) {
+        vita::Log("a program of the port itself is missing (vertex shader %u, pixel shader %u): what it draws is left out", unsigned(vertex), unsigned(pixel));
+        return 0;
+    }
+    glAttachShader(program, vertex);
+    glAttachShader(program, pixel);
+    glBindAttribLocation(program, 0, "a_at");
+    glLinkProgram(program);
+    return program;
+}
+GLint PlaceIn(GLuint program, const char* uniform) { return program ? glGetUniformLocation(program, uniform) : -1; }
+
 // (below DrawCorners)
 void SelfTest();
 void ReserveTargetBlocks();
@@ -1236,7 +1311,7 @@ void Open()
     DropEmptyShaders();
     TakePackIndex();
     vglSetShaderCachePath(ShaderCache);
-    OpenIndex(ShaderCache);
+    OpenIndex(ShaderCache, !GPack.Files.empty());
     // a frame's uniforms and copied vertices, a third for each display buffer
     vglSetCircularPoolSize(11 * 1024 * 1024);
     // the main memory vitaGL leaves for render targets and thread stacks (with 12 MB a vita ran out at the title's 35th target); the
@@ -1276,9 +1351,13 @@ void Open()
     void* textures;
     size_t texturesSize;
     host::TextureBlock(&textures, &texturesSize);
-    if (textures)
-        vita::Log("texture pool: %u KB of video memory at %p, mapped %x", static_cast<unsigned>(texturesSize / 1024), textures,
-                  static_cast<unsigned>(sceGxmMapMemory(textures, texturesSize, SCE_GXM_MEMORY_ATTRIB_READ)));
+    if (textures) {
+        const int result = sceGxmMapMemory(textures, texturesSize, SCE_GXM_MEMORY_ATTRIB_READ);
+        vita::Log("texture pool: %u KB of video memory at %p, mapped %x", static_cast<unsigned>(texturesSize / 1024), textures, static_cast<unsigned>(result));
+        // (the gpu would stop at the first texture, with nothing in the log)
+        if (result < 0)
+            std::abort();
+    }
     const int mapped = block ? sceGxmMapMemory(block, blockSize, SCE_GXM_MEMORY_ATTRIB_RW) : -1;
     vita::Log("game memory: %u KB at %p, mapped %x", static_cast<unsigned>(blockSize / 1024), block, static_cast<unsigned>(mapped));
     if (mapped >= 0)
@@ -1295,30 +1374,18 @@ void Open()
     // (=2 only lists: a boot for each level, then one to compile)
     if (const char* list = std::getenv("EDAY_SHADER_LIST"); list && std::atoi(list) != 2)
         CompileList();
-    GBlitProgram = glCreateProgram();
-    glAttachShader(GBlitProgram, vertex);
-    glAttachShader(GBlitProgram, pixel);
-    glBindAttribLocation(GBlitProgram, 0, "a_at");
-    glLinkProgram(GBlitProgram);
-    GBlitRect = glGetUniformLocation(GBlitProgram, "u_rect");
-    GBlitScale = glGetUniformLocation(GBlitProgram, "u_scale");
-    GScaleProgram = glCreateProgram();
-    glAttachShader(GScaleProgram, vertex);
-    glAttachShader(GScaleProgram, pixel);
-    glBindAttribLocation(GScaleProgram, 0, "a_at");
-    glLinkProgram(GScaleProgram);
-    GScaleRect = glGetUniformLocation(GScaleProgram, "u_rect");
-    GScaleScale = glGetUniformLocation(GScaleProgram, "u_scale");
-    GMapProgram = glCreateProgram();
-    glAttachShader(GMapProgram, vertex);
-    glAttachShader(GMapProgram, map);
-    glBindAttribLocation(GMapProgram, 0, "a_at");
-    glLinkProgram(GMapProgram);
-    GMapRect = glGetUniformLocation(GMapProgram, "u_rect");
+    GBlitProgram = LinkCorners(vertex, pixel);
+    GBlitRect = PlaceIn(GBlitProgram, "u_rect");
+    GBlitScale = PlaceIn(GBlitProgram, "u_scale");
+    GScaleProgram = LinkCorners(vertex, pixel);
+    GScaleRect = PlaceIn(GScaleProgram, "u_rect");
+    GScaleScale = PlaceIn(GScaleProgram, "u_scale");
+    GMapProgram = LinkCorners(vertex, map);
+    GMapRect = PlaceIn(GMapProgram, "u_rect");
     const char* const rows[4] = {"u_r", "u_g", "u_b", "u_a"};
     for (int i = 0; i < 4; i++)
-        GMapRows[i] = glGetUniformLocation(GMapProgram, rows[i]);
-    GMapAdd = glGetUniformLocation(GMapProgram, "u_add");
+        GMapRows[i] = PlaceIn(GMapProgram, rows[i]);
+    GMapAdd = PlaceIn(GMapProgram, "u_add");
     SelfTest();
     ReserveTargetBlocks();
 }
@@ -2462,6 +2529,16 @@ void SceneDepth(bool tests, bool writes)
         GDepthLoaded = tests || GDepthStored || GFrame < use.LoadUntil;
         vglSetNextSceneDepthMode(GDepthLoaded ? GL_TRUE : GL_FALSE, GDepthStored ? GL_TRUE : GL_FALSE);
         GDepthScene = active_write_fb;
+        GPU_TALLY("gpu/scene", "scenes that load their depth", GDepthLoaded);
+        GPU_TALLY("gpu/scene", "scenes that load their depth and whose first draw does not test", GDepthLoaded && !tests);
+        GPU_TALLY("gpu/scene", "scenes that store their depth", GDepthStored);
+        GPU_TALLY("gpu/scene", "scenes that store their depth and whose first draw does not write it", GDepthStored && !writes);
+#ifdef EDAY_CENSUS
+        if (GDepthLoaded && GDepthStored && GBoundColour)
+            port::census::Add(NamedNode("gpu/scene", "depth loaded and stored: " + std::to_string(GBoundColour->Desc.Width) + "x" +
+                                  std::to_string(GBoundColour->Desc.Height) + " f" + std::to_string(GBoundColour->Desc.Format) +
+                                  (writes ? ", first draw writes it" : tests ? ", first draw only tests it" : ", first draw does neither")), 1);
+#endif
     } else if (GDepthScene == active_write_fb && ((tests && !GDepthLoaded) || (writes && !GDepthStored))) {
         // (its memory is as it was: a scene that does not store it has not written it)
         DepthUse& use = GDepthUses[active_write_fb];
@@ -3054,9 +3131,12 @@ Program* ProgramForFull(const DrawState& state)
     variant.ScreenSpace = !state.State.ViewportTransform;
     variant.DepthBias = state.State.DepthBias != 0.f;
     variant.ClipPlanes = variant.ScreenSpace ? 0u : state.State.ClipEnable & 0x3f;
-    for (uint32_t i = 0; i < 16; i++)
+    // (a slot the shader does not read may name a texture that is gone)
+    for (uint32_t left = pixel->Textures & 0xffff; left; left &= left - 1) {
+        const int i = __builtin_ctz(left);
         if (const HostTexture* bound = static_cast<const HostTexture*>(state.Textures[i]); bound && bound->View)
             variant.ViewSamplers |= 1u << i;
+    }
     if (const HostTexture* drawn = static_cast<const HostTexture*>(state.Targets[0] ? state.Targets[0] : state.DepthTarget); drawn && drawn->View)
         variant.ViewTarget = true;
     const uint32_t views = variant.ViewSamplers | (variant.ViewTarget ? 1u << 31 : 0u);
@@ -3070,6 +3150,8 @@ Program* ProgramForFull(const DrawState& state)
             variant.Components |= given << (slot * 2);
         if (slot < xenos::SemanticSlots && IsReversed(element))
             variant.Reversed |= 1u << slot;
+        if (slot < xenos::SemanticSlots && IsSwapped(element))
+            variant.Swapped |= 1u << slot;
     }
     // (the clip planes in the bits left: 6, 7, 12, 13, 22, 23)
     const uint32_t clipBits = (variant.ClipPlanes & 3u) << 6 | (variant.ClipPlanes >> 2 & 3u) << 12 | (variant.ClipPlanes >> 4 & 3u) << 22;
@@ -3083,11 +3165,11 @@ Program* ProgramForFull(const DrawState& state)
         const HostShader* Pixel = nullptr;
         uint32_t Flags = 0;
         uint64_t Components = 0;
-        uint32_t Reversed = 0;
+        uint32_t Reversed = 0, Swapped = 0;
         uint32_t Bools[8] = {};
         Program* Found = nullptr;
     } last;
-    if (last.Found && vertex == last.Vertex && pixel == last.Pixel && flags == last.Flags && variant.Components == last.Components && variant.Reversed == last.Reversed) {
+    if (last.Found && vertex == last.Vertex && pixel == last.Pixel && flags == last.Flags && variant.Components == last.Components && variant.Reversed == last.Reversed && variant.Swapped == last.Swapped) {
         bool same = true;
         for (uint32_t i = 0; i < 8 && same; i++)
             same = (boolValues[i] & ReadMask(vertex, pixel, i)) == last.Bools[i];
@@ -3115,7 +3197,7 @@ Program* ProgramForFull(const DrawState& state)
             boolHash = (boolHash ^ (state.BoolConstants[i] & ~BoolsOff(i) & known->BoolsRead[i])) * 0x100000001b3ull;
     }
     variant.BoolValues = boolValues;
-    const ProgramKey key = {vertex, pixel, flags, variant.Components, variant.Reversed, boolHash, views};
+    const ProgramKey key = {vertex, pixel, flags, variant.Components, variant.Reversed, variant.Swapped, boolHash, views};
     auto found = GPrograms.find(key);
     if (found != GPrograms.end()) {
         last.Vertex = vertex;
@@ -3123,6 +3205,7 @@ Program* ProgramForFull(const DrawState& state)
         last.Flags = flags;
         last.Components = variant.Components;
         last.Reversed = variant.Reversed;
+        last.Swapped = variant.Swapped;
         for (uint32_t i = 0; i < 8; i++)
             last.Bools[i] = boolValues[i] & ReadMask(vertex, pixel, i);
         last.Found = &found->second;
@@ -3141,6 +3224,8 @@ Program* ProgramForFull(const DrawState& state)
     inputs = Mix(inputs, &flags, 4);
     inputs = Mix(inputs, &variant.Components, 8);
     inputs = Mix(inputs, &variant.Reversed, 4);
+    if (variant.Swapped)
+        inputs = Mix(inputs, &variant.Swapped, 4);
     inputs = Mix(inputs, &boolHash, 8);
     inputs = Mix(inputs, &views, 4);
     const uint8_t drawn = state.PixelShader != nullptr;
@@ -3254,6 +3339,8 @@ Program* ProgramForFull(const DrawState& state)
     }
     const unsigned long long linkStart = sceKernelGetProcessTimeWide();
     const GLuint id = glCreateProgram();
+    if (!id) // (vitaGL has a fixed number of them and has logged it)
+        return nullptr;
     glAttachShader(id, vertexObject);
     glAttachShader(id, pixelObject);
     for (uint32_t slot = 0; slot < xenos::SemanticSlots; slot++) {
@@ -3458,7 +3545,7 @@ bool FormOf(const VertexElement& element, AttributeForm* form)
         form->Normalized = element.Type & 0x200 ? GL_FALSE : GL_TRUE;
         // where x, y, z and w come from, three bits each from bit 10 (4 is 0 and 5 is 1)
         for (int i = 0; i < 4; i++)
-            form->Order[i] = static_cast<uint8_t>(IsReversed(element) ? i : element.Type >> (10 + i * 3) & 7);
+            form->Order[i] = static_cast<uint8_t>(IsReversed(element) || IsSwapped(element) ? i : element.Type >> (10 + i * 3) & 7);
         return true;
     case 0x19: form->Size = 2; form->Type = GL_SHORT; form->Bytes = 4; form->Swap = 2; return true;
     case 0x1a: form->Size = 4; form->Type = GL_SHORT; form->Bytes = 8; form->Swap = 2; return true;
@@ -3469,10 +3556,22 @@ bool FormOf(const VertexElement& element, AttributeForm* form)
 }
 
 // the attributes of a draw, interleaved
+constexpr uint32_t GpuStreams = 4; // the most of the game's streams a draw reads
+
+// what GiveVertices takes of a mesh whose vertices stay where they are
+struct MeshPlaces {
+    const SceGxmVertexProgram* Vertex;
+    const uint8_t* Bases[GpuStreams];
+    uint32_t Strides[GpuStreams];
+    int8_t Slots[GpuStreams + 1];
+};
+
 struct VertexForm {
     std::vector<AttributeForm> Attributes; // one a location; Size 0 for one the layout does not give
     uint32_t Stride = 0;
     uint32_t Streams = 0; // a bit for each it reads
+    // for 16 and 32 bit indices: what every mesh read whole from the game's memory at these strides shares; Bases are the last one's
+    mutable MeshPlaces InPlace[2] = {};
 };
 
 VertexForm MakeForm(const Program& program, const DrawState& state)
@@ -3509,8 +3608,9 @@ VertexForm MakeForm(const Program& program, const DrawState& state)
 const VertexForm& FormFor(const Program& program, const DrawState& state)
 {
     uint32_t given = 0;
-    for (uint32_t i = 0; i < MaxStreams; i++)
-        given |= state.Streams[i].Data ? 1u << i : 0u;
+    for (uint32_t left = state.Layout ? static_cast<const KeptLayout*>(state.Layout)->Streams : 0; left; left &= left - 1)
+        if (const int i = __builtin_ctz(left); state.Streams[i].Data)
+            given |= 1u << i;
     if (program.Form && program.FormLayout == state.Layout && program.FormGiven == given)
         return *program.Form;
     struct Key {
@@ -3692,8 +3792,6 @@ struct KeptVertices {
 using VertexKey = std::tuple<uint64_t, const void*, uint32_t, uint32_t, uint32_t>;
 std::map<VertexKey, KeptVertices> GVertices;
 
-constexpr uint32_t GpuStreams = 4; // the most of the game's streams a draw reads
-
 struct KeptIndices {
     GLuint Buffer = 0;
     uint32_t Generation = 0;
@@ -3701,6 +3799,7 @@ struct KeptIndices {
     uint32_t Changes = 0;
 };
 std::unordered_map<uint64_t, KeptIndices> GIndices;
+size_t GIndexCopies; // bytes of index buffers that have a copy of vitaGL's now
 
 // sets everything of a draw but its vertices; null when it is not drawn
 // the chain of plain DrawIndexedBuffer draws: the last one's program, whose textures are in the units and whose vertices are
@@ -3711,8 +3810,10 @@ struct DrawChain {
     const VertexForm* Form = nullptr;
     int32_t Base = 0;
     bool Plain = false; // the draw now in Prepare is one of the chain
+    bool Wide = false;       // Form was set for 32 bit indices
     bool FormDirect = false; // Form was set by a direct draw
     bool Direct = false; // the last draw set its textures and vertices in the gxm alone: vitaGL's units and arrays are older
+    const SceGxmFragmentProgram* Fragment = nullptr; // of a direct draw
 } GChain;
 
 // draws given to the gxm without vitaGL: it compares and sets everything of a draw again, 54 to 91 us of the console's cpu each. the
@@ -3723,6 +3824,7 @@ constexpr uint32_t OwnCopy = 3;
 struct GxmVertices {
     const VertexForm* Form = nullptr;
     uint32_t Where = 0; // two bits a stream: 1 where the game's buffer is, 2 a kept copy; OwnCopy for the draw's own
+    bool Wide = false; // for 32 bit indices
     uint32_t Strides[GpuStreams] = {};
     int8_t Slots[GpuStreams + 1] = {-1, -1, -1, -1, -1}; // the gxm's streams of them and of the attributes nobody gives
     SceGxmVertexProgram* Program = nullptr;
@@ -3889,6 +3991,10 @@ SceGxmTexture* GxmTextureOf(GLenum target, GLuint id)
 struct NotKept {
     uint32_t NoId, NoRoom, Changed, NoMemory;
 } GNotKept;
+// bytes of vertices converted into kept copies since the start, by why their buffer is not read where it is
+struct CopiedFor {
+    size_t Order, Place, Stride;
+} GCopiedFor;
 
 // bytes taken from the frame's memory since the last present line, by what for
 struct PoolUse {
@@ -3927,17 +4033,18 @@ void SendDirectConstants(const Program& program, bool current)
 }
 
 // the vertex program for a form read from these places; null when the gxm makes none
-const GxmVertices* DirectForm(const Program& program, const VertexForm& form, const StreamPlaces& places)
+const GxmVertices* DirectForm(const Program& program, const VertexForm& form, const StreamPlaces& places, bool wide = false)
 {
     GxmProgram& g = *program.Gxm;
     for (const GxmVertices& v : g.Forms)
-        if (v.Form == &form && v.Where == places.Where && std::equal(v.Strides, v.Strides + GpuStreams, places.Strides))
+        if (v.Form == &form && v.Where == places.Where && v.Wide == wide && std::equal(v.Strides, v.Strides + GpuStreams, places.Strides))
             return v.Program ? &v : nullptr;
     if (!places.Read)
         return nullptr;
     GxmVertices made;
     made.Form = &form;
     made.Where = places.Where;
+    made.Wide = wide;
     SceGxmVertexAttribute attributes[16];
     SceGxmVertexStream streams[GpuStreams + 1];
     std::memset(attributes, 0, sizeof(attributes));
@@ -3953,7 +4060,7 @@ const GxmVertices* DirectForm(const Program& program, const VertexForm& form, co
         const uint32_t from = own ? 0 : a.Stream == MaxStreams ? GpuStreams : a.Stream;
         if (made.Slots[from] < 0) {
             streams[used].stride = static_cast<uint16_t>(from == GpuStreams ? 0 : places.Strides[from]);
-            streams[used].indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
+            streams[used].indexSource = wide ? SCE_GXM_INDEX_SOURCE_INDEX_32BIT : SCE_GXM_INDEX_SOURCE_INDEX_16BIT;
             made.Slots[from] = static_cast<int8_t>(used++);
         }
         SceGxmVertexAttribute& to = attributes[count++];
@@ -4308,6 +4415,7 @@ Program* Prepare(const DrawState& state)
     const bool wasDirect = GChain.Direct;
     const bool current = GUsedProgram == program->Id;
     GDirect.Taken = GChain.Direct = fragment != nullptr;
+    GChain.Fragment = fragment;
     if (fragment) {
         // (what another program left marked is not this one's)
         if (!current)
@@ -4819,10 +4927,10 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
                 GNotKept.Changed++;
                 return false;
             }
-            if (kept.Data && kept.Bytes != bytes) {
-                CENSUS_ADD("gpu/vertex", "kept vertex copies of a new size: whole gpu waited for to free the old", 1);
-                FinishAll();
-                vglFree(kept.Data);
+            // the gpu may still draw from the old copy: it goes some frames later, and the new contents get memory of their own
+            if (kept.Data) {
+                CENSUS_ADD("gpu/vertex", "kept vertex copies made again", 1);
+                vglLazyFree(kept.Data);
                 GKeptEpoch++;
                 GBufferBytes -= kept.Bytes;
                 kept.Data = nullptr;
@@ -4839,6 +4947,7 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
                 GBufferBytes += bytes;
             }
             ConvertVertices(whole, state, 0, count, kept.Data);
+            (!asIs ? GCopiedFor.Order : !InGpuPools(stream.Data) ? GCopiedFor.Place : GCopiedFor.Stride) += bytes;
             kept.Bytes = bytes;
             kept.Generation = stream.Generation;
         }
@@ -4854,17 +4963,9 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
     return true;
 }
 
-// what GiveVertices takes of a mesh whose vertices stay where they are
-struct MeshPlaces {
-    const SceGxmVertexProgram* Vertex;
-    const uint8_t* Bases[GpuStreams];
-    uint32_t Strides[GpuStreams];
-    int8_t Slots[GpuStreams + 1];
-};
-
 // a direct draw's vertices from buffers that keep their contents; null when a stream keeps none. what each mesh of a program needs is
 // kept in a table, good until the next call
-const MeshPlaces* FindMesh(const Program& program, const VertexForm& form, const DrawState& state)
+const MeshPlaces* FindMesh(const Program& program, const VertexForm& form, const DrawState& state, bool wide = false)
 {
     constexpr uint32_t KeyWords = 32;
     struct Mesh {
@@ -4878,8 +4979,24 @@ const MeshPlaces* FindMesh(const Program& program, const VertexForm& form, const
     static uint8_t next[Places];
     if (form.Streams >> GpuStreams)
         return nullptr;
-    alignas(16) uint32_t key[KeyWords] = {static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&form)), GKeptEpoch};
-    uint32_t hash = (key[0] >> 3) * 2654435761u;
+    // a mesh the gpu reads where it is needs no record of its own: only its addresses differ from the last one's
+    static const bool noShared = std::getenv("EDAY_NO_AGAIN") != nullptr;
+    MeshPlaces& shared = form.InPlace[wide];
+    if (shared.Vertex) {
+        bool all = true;
+        for (uint32_t left = form.Streams; left && all; left &= left - 1) {
+            const uint32_t n = static_cast<uint32_t>(__builtin_ctz(left));
+            const Stream& stream = state.Streams[n];
+            all = stream.Id && stream.Stride == shared.Strides[n] && !stream.BigEndian && InGpuPools(stream.Data);
+            shared.Bases[n] = static_cast<const uint8_t*>(stream.Data);
+        }
+        if (all) {
+            GPU_TALLY("gpu/direct", "meshes read in place, no look up", 1);
+            return &shared;
+        }
+    }
+    alignas(16) uint32_t key[KeyWords] = {static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&form)) | (wide ? 1u : 0u), GKeptEpoch};
+    uint32_t hash = (key[0] >> 3 ^ key[0] << 31) * 2654435761u;
     for (uint32_t n = 0; n < GpuStreams; n++) {
         if (!(form.Streams >> n & 1))
             continue;
@@ -4897,8 +5014,6 @@ const MeshPlaces* FindMesh(const Program& program, const VertexForm& form, const
         hash = (hash ^ to[0] ^ to[4] << 7) * 16777619u;
         hash = (hash ^ hash >> 15 ^ to[2]) * 16777619u;
     }
-    if (!meshes)
-        meshes = new Mesh[Places * Ways];
     const uint32_t tag = hash | 1, place = (hash >> 16 ^ hash >> 7) % Places;
     for (uint32_t way = 0; way < Ways; way++) {
         if (tags[place][way] != tag)
@@ -4916,9 +5031,21 @@ const MeshPlaces* FindMesh(const Program& program, const VertexForm& form, const
     // (making room for a copy may have waited for the gpu, which ends the scene: vitaGL begins the next)
     if (!ResolveKept(form, state, &places) || !GxmInScene())
         return nullptr;
-    const GxmVertices* const made = DirectForm(program, form, places);
+    const GxmVertices* const made = DirectForm(program, form, places, wide);
     if (!made)
         return nullptr;
+    uint32_t inPlace = 0;
+    for (uint32_t n = 0; n < GpuStreams; n++)
+        inPlace |= (form.Streams >> n & 1) << n * 2;
+    if (!noShared && !shared.Vertex && form.Streams && places.Where == inPlace) {
+        std::copy_n(places.Bases, GpuStreams, shared.Bases);
+        std::copy_n(places.Strides, GpuStreams, shared.Strides);
+        std::copy_n(made->Slots, GpuStreams + 1, shared.Slots);
+        shared.Vertex = made->Program;
+        return &shared;
+    }
+    if (!meshes)
+        meshes = new Mesh[Places * Ways];
     // (finding them may have let go of copies)
     key[1] = GKeptEpoch;
     const uint32_t way = next[place]++ % Ways;
@@ -5028,6 +5155,9 @@ const uint16_t* InOrder(uint32_t count)
 void DrawCorners()
 {
     GJustBound = false;
+    // without a program vitaGL would make one of its own, which needs the compiler
+    if (!cur_program)
+        return;
     static const float corners[] = {0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 1.f};
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     VertexForm form;
@@ -5640,22 +5770,14 @@ void ForgetBuffer(uint64_t id)
     const auto indices = GIndices.find(id);
     if (indices != GIndices.end() && indices->second.Buffer) {
         glDeleteBuffers(1, &indices->second.Buffer);
+        GIndexCopies -= indices->second.Size;
         indices->second = KeptIndices();
     }
-    bool waited = false;
-    CENSUS_ADD("gpu/memory", "kept vertex copies looked through for a freed buffer", GVertices.size());
-    for (auto at = GVertices.begin(); at != GVertices.end();) {
-        if (std::get<0>(at->first) != id) {
-            ++at;
-            continue;
-        }
+    // (the copies are in the order of their buffers)
+    for (auto at = GVertices.lower_bound(VertexKey{id, {}, 0, 0, 0}); at != GVertices.end() && std::get<0>(at->first) == id;) {
         if (at->second.Data) {
-            if (!waited) {
-                CENSUS_ADD("gpu/memory", "freed buffers whose vertex copies made the whole gpu be waited for", 1);
-                FinishAll();
-                waited = true;
-            }
-            vglFree(at->second.Data);
+            CENSUS_ADD("gpu/memory", "vertex copies of freed buffers let go of", 1);
+            vglLazyFree(at->second.Data);
             GKeptEpoch++;
             GBufferBytes -= at->second.Bytes;
         }
@@ -6726,6 +6848,88 @@ void TellDraw(const char* kind, const DrawState& state, uint32_t start, uint32_t
     vita::Log("tell v%s", text.c_str());
 }
 
+// the dev aids that Prepare looks at for each draw
+bool DrawAids()
+{
+    static int state = -1;
+    if (__builtin_expect(state < 0, 0)) {
+        state = 0;
+        for (const char* name : {"EDAY_NO_AGAIN", "EDAY_STEPS", "EDAY_STEPS_AT", "EDAY_TRACE", "EDAY_TRACE_AT", "EDAY_SKIP_PS", "EDAY_SKIP_WIDTH", "EDAY_SHOW_SIZE", "EDAY_RAMP"})
+            if (std::getenv(name))
+                state = 1;
+    }
+    return state;
+}
+
+// a draw with the shaders, state and targets of the direct draw just before it: only its constants, and the textures and vertices that
+// are others, are given to the gxm. false when anything has to be looked at again, with nothing changed that Prepare would miss
+bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, bool wide, uint32_t count, int32_t baseVertex)
+{
+    Program* const program = GChain.Set;
+    if (!GShares.Program || !program || program != GChain.Of || !GChain.Direct || !GChain.Fragment || GUsedProgram != program->Id || !GSet.Known || GSet.At != GStateAt ||
+        GGaugingDraws || GHeldCount || dirty_scissor_state || in_use_framebuffer != active_write_fb || dirty_framebuffer || dirty_query || !GxmInScene() || DrawAids())
+        return false;
+    // other textures: only those given before with this sampler, for a program that needs none of their sizes
+    const SceGxmTexture* textures[16];
+    if (!GShares.Textures) {
+        if (!program->ViewSizes.empty() || !program->Sizes.empty())
+            return false;
+        for (uint32_t left = program->Textures; left; left &= left - 1) {
+            const uint32_t i = static_cast<uint32_t>(__builtin_ctz(left));
+            HostTexture* const bound = static_cast<HostTexture*>(state.Textures[i]);
+            // (a picture that was scaled as it went is drawn back first)
+            if (!bound || (bound->Owes && bound->OwesScale != 1.f))
+                return false;
+            const HostTexture* const texture = Read(bound);
+            const SamplerState& sampler = state.Samplers[i];
+            if (!texture || texture->QuickAt != GTexturesAt ||
+                texture->QuickSampler != (uint32_t(sampler.AddressU) | uint32_t(sampler.AddressV) << 8 | uint32_t(sampler.MagFilter) << 16 | uint32_t(sampler.MinFilter) << 24))
+                return false;
+            textures[i] = texture->QuickTexture;
+        }
+    }
+    const VertexForm* const form = GShares.Streams && GChain.Form ? GChain.Form : &FormFor(*program, state);
+    if (!GShares.Streams || GChain.Form != form || GChain.Base != baseVertex || !GChain.FormDirect || GChain.Wide != wide) {
+        GChain.Form = nullptr;
+        const MeshPlaces* const places = FindMesh(*program, *form, state, wide);
+        if (!places || !GiveVertices(places->Vertex, places->Slots, places->Bases, places->Strides, baseVertex))
+            return false;
+        GChain.Form = form;
+        GChain.Base = baseVertex;
+        GChain.FormDirect = true;
+        GChain.Wide = wide;
+    } else {
+        GPU_TALLY("gpu/direct", "draws with the vertices of the one before", 1);
+    }
+    // (the emulator pairs the programs wrongly when this one is not given with each draw)
+    sceGxmSetFragmentProgram(gxm_context, GChain.Fragment);
+    if (!GShares.Textures)
+        for (uint32_t left = program->Textures; left; left &= left - 1) {
+            const uint32_t i = static_cast<uint32_t>(__builtin_ctz(left));
+            static_cast<HostTexture*>(state.Textures[i])->Sampled = true;
+            if (program->Gxm->Units[i] >= 0)
+                sceGxmSetFragmentTexture(gxm_context, static_cast<unsigned>(program->Gxm->Units[i]), textures[i]);
+        }
+    if (program->VertexConstants != -1)
+        SendStage(program->VertexConstants, state.VertexConstants, program->VertexCount, program->VertexMap, 0, &program->Sent[0]);
+    if (program->PixelConstants != -1)
+        SendStage(program->PixelConstants, state.PixelConstants, program->PixelCount, program->PixelMap, 1, &program->Sent[1]);
+    if (program->LentConstants != -1)
+        SendStage(program->LentConstants, state.PixelConstants, uint32_t(program->LentMap.size()), program->LentMap, 1, &program->Sent[2]);
+    SendDirectConstants(*program, true);
+    sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices, count);
+    GSameState++;
+    GDraws++;
+    GJustBound = false;
+    GPU_TALLY("gpu/draw", "draws with the state of the one before", 1);
+    GPU_TALLY("gpu/draw", "vertices or indices", count);
+    GPU_TALLY("gpu/direct", "draws from kept buffers", 1);
+    GPU_TALLY("gpu/direct", "of them with programs, state and targets of the one before (short way)", 1);
+    GPU_TALLY("gpu/direct", "draws with indices read in place", 1);
+    GPU_TALLY("gpu/direct", "of them with 32 bit indices", wide);
+    return true;
+}
+
 bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const IndexSource& source, uint32_t startIndex, uint32_t count,
                           int32_t baseVertex)
 {
@@ -6734,15 +6938,25 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
     GPU_TALLY("gpu/draw", "draws from kept buffers", 1);
     Timed all(0);
     PassTimed pass(state);
+    // indices in the game's block are read where they are: its writes wait for the gpu (VitaSubmit), so there is no copy
+    static const bool copies = std::getenv("EDAY_COPY_INDICES") != nullptr;
+    const bool wide = source.Bytes == 4;
+    const bool inPlace = (!copies || wide) && !source.BigEndian && InGpuPools(source.Data) && !(reinterpret_cast<uintptr_t>(source.Data) & (source.Bytes - 1));
+    if (wide && !inPlace)
+        return false;
+    if (inPlace && count && DirectPrimitive(primitive) &&
+        DrawAgain(state, primitive, static_cast<const uint8_t*>(source.Data) + size_t(startIndex) * source.Bytes, wide, count, baseVertex))
+        return true;
     // the last draw's entry when it is the same buffer (entries are never erased and their nodes do not move)
     static uint64_t lastId;
     static KeptIndices* lastKept;
-    if (!lastKept || lastId != source.Id) {
+    static KeptIndices none;
+    if (!inPlace && (!lastKept || lastId != source.Id)) {
         lastKept = &GIndices[source.Id];
         lastId = source.Id;
     }
-    KeptIndices& kept = *lastKept;
-    const bool fresh = !kept.Buffer || kept.Generation != source.Generation || kept.Size != source.Size;
+    KeptIndices& kept = inPlace ? none : *lastKept;
+    const bool fresh = !inPlace && (!kept.Buffer || kept.Generation != source.Generation || kept.Size != source.Size);
     if (fresh && kept.Buffer && ++kept.Changes > 8)
         return false;
     GDirect.Wanted = !fresh && DirectPrimitive(primitive);
@@ -6757,13 +6971,14 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
     const VertexForm& form = FormFor(*program, state);
     last.To(10);
     if (GDirect.Taken) {
-        bool set = GChain.Plain && GShares.Streams && GChain.Form == &form && GChain.Base == baseVertex && GChain.FormDirect;
+        bool set = GChain.Plain && GShares.Streams && GChain.Form == &form && GChain.Base == baseVertex && GChain.FormDirect && GChain.Wide == wide;
         if (!set) {
-            const MeshPlaces* const places = FindMesh(*program, form, state);
+            const MeshPlaces* const places = FindMesh(*program, form, state, wide);
             set = places && GiveVertices(places->Vertex, places->Slots, places->Bases, places->Strides, baseVertex);
             GChain.Form = set && GChain.Plain ? &form : nullptr;
             GChain.Base = baseVertex;
             GChain.FormDirect = true;
+            GChain.Wide = wide;
         }
         if (set) {
             last.To(11);
@@ -6775,17 +6990,34 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
                 void* Take;
                 uint32_t LastFrame;
             };
-            VglBuffer* const buffer = reinterpret_cast<VglBuffer*>(uintptr_t(kept.Buffer));
-            buffer->LastFrame = vgl_framecount;
+            const uint8_t* indices = static_cast<const uint8_t*>(source.Data);
+            if (!inPlace) {
+                VglBuffer* const buffer = reinterpret_cast<VglBuffer*>(uintptr_t(kept.Buffer));
+                buffer->LastFrame = vgl_framecount;
+                indices = reinterpret_cast<const uint8_t*>(buffer->Data);
+            }
+            GPU_TALLY("gpu/direct", "draws with indices read in place", inPlace);
+            GPU_TALLY("gpu/direct", "of them with 32 bit indices", wide);
             SendDirectConstants(*program, GDirect.Current);
-            sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), SCE_GXM_INDEX_FORMAT_U16, buffer->Data + startIndex, count);
+            sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices + size_t(startIndex) * source.Bytes, count);
             return true;
         }
         GUsedProgram = 0;
         GDraws--;
+        if (wide) {
+            GChain.Set = nullptr;
+            return false;
+        }
         program = Prepare(state);
         if (!program)
             return true;
+    }
+    // (a program's first draw goes through vitaGL, with indices of 16 bits)
+    if (wide) {
+        GChain.Set = nullptr;
+        GChain.Form = nullptr;
+        GDraws--;
+        return false;
     }
     // (another part of the same mesh: its vertices are bound still)
     if (!GChain.Plain || !GShares.Streams || GChain.Form != &form || GChain.Base != baseVertex || GChain.FormDirect) {
@@ -6805,8 +7037,18 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
         GDraws--;
         return false;
     }
+    if (inPlace) {
+        // (vitaGL takes a copy of this draw's indices for the frame)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        last.To(11);
+        glDrawElements(PrimitiveOf(primitive), static_cast<GLsizei>(count), GL_UNSIGNED_SHORT, static_cast<const uint16_t*>(source.Data) + startIndex);
+        LearnProgram(program);
+        return true;
+    }
     if (!kept.Buffer)
         glGenBuffers(1, &kept.Buffer);
+    else if (fresh)
+        GIndexCopies -= kept.Size;
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, kept.Buffer);
     if (fresh) {
         static std::vector<uint16_t> swapped;
@@ -6820,6 +7062,7 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(swapped.size() * 2), swapped.data(), GL_STATIC_DRAW);
         kept.Generation = source.Generation;
         kept.Size = source.Size;
+        GIndexCopies += kept.Size;
     }
     last.To(11);
     glDrawElements(PrimitiveOf(primitive), static_cast<GLsizei>(count), GL_UNSIGNED_SHORT,
@@ -7681,13 +7924,9 @@ void WriteDepth(Texture depthHandle, Texture fromHandle, float offset)
         const GLuint pixel = Compile(GL_CG_FRAGMENT_SHADER_EXT, DepthPixel, "depth_f");
         if (!vertex || !pixel)
             return;
-        program = glCreateProgram();
-        glAttachShader(program, vertex);
-        glAttachShader(program, pixel);
-        glBindAttribLocation(program, 0, "a_at");
-        glLinkProgram(program);
-        rectAt = glGetUniformLocation(program, "u_rect");
-        scaleAt = glGetUniformLocation(program, "u_scale");
+        program = LinkCorners(vertex, pixel);
+        rectAt = PlaceIn(program, "u_rect");
+        scaleAt = PlaceIn(program, "u_scale");
     }
     if (!program)
         return;
@@ -8113,6 +8352,8 @@ void Present(Texture handle, uint32_t width, uint32_t height)
         vita::Log("vertices not kept in 120 frames: %u in no buffer, %u no room (%u KB kept), %u changed too often, %u no memory", unsigned(GNotKept.NoId), unsigned(GNotKept.NoRoom),
                   unsigned(GBufferBytes / 1024), unsigned(GNotKept.Changed), unsigned(GNotKept.NoMemory));
         GNotKept = {};
+        vita::Log("vertices converted into kept copies since the start: %u KB for their byte order, %u KB outside the game's block, %u KB for their stride; index buffers copied and kept: %u KB",
+                  unsigned(GCopiedFor.Order / 1024), unsigned(GCopiedFor.Place / 1024), unsigned(GCopiedFor.Stride / 1024), unsigned(GIndexCopies / 1024));
         // (a picture read at another part than it was drawn at shows a cutout in the top left; the front's own part and the frame's)
         vita::Log("present: front %ux%u view %d filled %d, part %.3f x %.3f, drawn at %.3f, frame part %.3f; %u reads of pictures drawn at another part in 120 frames",
                   front ? unsigned(front->Desc.Width) : 0u, front ? unsigned(front->Desc.Height) : 0u, front ? int(front->View) : -1, front ? int(front->Filled) : -1,

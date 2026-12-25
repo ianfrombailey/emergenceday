@@ -1,4 +1,5 @@
 // the life of a particle system component: making and resetting its emitter instances, activation, ticks and bounds.
+#include "PortCensus.h"
 #include "UnParticle.h"
 #include "UnParticleRender.h"
 #include "EngineNames.h"
@@ -31,6 +32,7 @@ void FParticleDataManager::Remove(UParticleSystemComponent* component)
 // 824e87d8
 void FParticleDataManager::Update()
 {
+    CENSUS_SCOPE("game/particles", "effects handed to the renderer");
     for (INT i = 0; i < Pending.Num(); i++)
         if (UParticleSystemComponent* component = Pending.Pairs(i).Key)
             component->UpdateDynamicData();
@@ -420,6 +422,7 @@ void UParticleSystemComponent::FinishTick(FLOAT deltaTime, UBOOL bDetachPooled)
 // 8244d070
 void UParticleSystemComponent::Tick(FLOAT deltaTime)
 {
+    CENSUS_SCOPE("game/particles", "particle systems ticked");
     if ((!bIsActive && !bAutoActivate) || !Template || EmitterInstances.Num() == 0)
         return;
     const AWorldInfo* worldInfo = GWorld->GetWorldInfo();

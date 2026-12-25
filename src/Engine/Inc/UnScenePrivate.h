@@ -122,11 +122,32 @@ struct FCaptureSceneInfo {
 class FActorVisibilityHistory {
 public:
     virtual ~FActorVisibilityHistory() = default; // 0x00, 82554f30
+#if defined(__vita__)
+    // a list, filled once for each primitive seen and asked a few times a frame at most
+    explicit FActorVisibilityHistory(INT room = 0) { Actors.Empty(room); }
+    virtual UBOOL WasActorVisible(const AActor* actor) const
+    {
+        for (INT i = 0; i < Actors.Num(); i++)
+            if (Actors(i) == actor)
+                return 1;
+        return 0;
+    }
+    void AddActor(const AActor* actor)
+    {
+        // the parts of an actor mostly stand behind one another
+        if (!Actors.Num() || Actors(Actors.Num() - 1) != actor)
+            Actors.AddItem(actor);
+    }
+
+private:
+    TArray<const AActor*> Actors;
+#else
     virtual UBOOL WasActorVisible(const AActor* actor) const { return Actors.Find(actor) != nullptr; } // 0x04, 82554ec8
     void AddActor(const AActor* actor) { Actors.Set(actor, 1); }
 
 private:
     TMap<const AActor*, INT> Actors; // 0x04, only the keys count
+#endif
 };
 extern std::mutex GActorVisibilityMutex; // held while a history is changed or asked
 
@@ -573,6 +594,11 @@ private:
     UBOOL RenderDistortion(DWORD depthPriorityGroup); // 825d7438
     void FinishView(FViewInfo& view);                // 825d9f78, brings the picture to the target when no effect has
     void HidePrimitive(FViewInfo& view, INT primitiveId, UBOOL bSkipFirstLightType);
+#if defined(__vita__)
+    void HideOccluded(FViewInfo& view); // in place of the queries: found on the cpu in the same frame
+    void HideOccludedShadows();         // the same for the shadows, once they are known
+    UBOOL bHasOccluders = 0;
+#endif
     void ReadOcclusionResults(FViewInfo& view); // 82492610, what the queries of the last frame counted
     void BeginOcclusionTests(FViewInfo& view);  // 82491dd8, a query for the box of each primitive and shadow
     UBOOL RenderLight(const FLightSceneInfo* light, DWORD depthPriorityGroup); // 825c2458

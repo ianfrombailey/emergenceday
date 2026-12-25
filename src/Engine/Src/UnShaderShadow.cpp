@@ -1,4 +1,5 @@
 #include "UnScenePrivate.h"
+#include "UnSceneRenderTargets.h"
 
 #include <cmath>
 
@@ -57,9 +58,8 @@ void SetPixelShaderValue(FCommandContextRHI* context, FShader* shader, const FSh
     if (!parameter.IsBound())
         return;
     const INT index = parameter.BaseIndex + offset;
-    std::copy_n(values, 4, context->PixelShaderConstants[index]);
+    FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, index, values, 1);
     context->DirtyPixelConstants |= 0x8000000000000000ull >> (index >> 2);
-    FCommandContextRHI::MarkChanged(context->ChangedPixelConstants, index, 1);
 }
 void SetPixelShaderValue(FCommandContextRHI* context, FShader* shader, const FShaderParameter& parameter, const FMatrix& value)
 {
@@ -95,6 +95,8 @@ void SetScreenPositionScaleBias(FCommandContextRHI* context, FShader* shader, co
 void FSceneTextureShaderParameters::Set(FCommandContextRHI* context, const FSceneView& view, FShader* shader, UBOOL bilinearFilter, UBOOL rawSceneColor) const
 {
     if (SceneColorTexture.IsBound()) {
+        if (!rawSceneColor)
+            NoteSceneColorRead();
         const FRHISamplerState* state =
             bilinearFilter == 1 ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<>::GetRHI();
         SetTextureParameter(context, shader, SceneColorTexture, state, rawSceneColor ? GLightAttenuationTexture : GSceneColorTexture);

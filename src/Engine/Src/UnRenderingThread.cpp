@@ -1,5 +1,6 @@
 // the thread that draws. it takes its commands from the ring buffer.
 #include "UnRenderingThread.h"
+#include "PortThread.h"
 
 #include <thread>
 
@@ -39,6 +40,9 @@ static void TickRenderingTickables()
 // 82444ef0
 static void RenderingThreadMain()
 {
+#if defined(__vita__)
+    port::SetThread("render", port::RenderPriority);
+#endif
     while (GIsThreadedRendering) {
         while (FRenderCommand* const command = GRenderCommandBuffer.BeginRead()) {
             const INT size = command->Execute();

@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "PortCondition.h"
+#include "PortLock.h"
 #include "VoiceTalkers.h"
 #include "XeVoiceEngine.h"
 
@@ -58,7 +59,7 @@ public:
     u32 RemoteQueued[MaxRemote][Stage::NumKinds] = {};   // 0x728
 
 private:
-    using FScopedLock = std::lock_guard<std::recursive_mutex>;
+    using FScopedLock = std::lock_guard<port::RecursiveLock>;
 
     static constexpr u32 SilenceSize = 0x400;
 
@@ -78,7 +79,7 @@ private:
     std::atomic<bool> bSilencePlaying{false};            // 0x444
     std::unique_ptr<LocalTalker> FreeLocals[MaxLocal];   // 0x448
     std::thread Thread;                                  // 0x4f0
-    std::recursive_mutex Mutex;                          // 0x4f8
+    port::RecursiveLock Mutex;                          // 0x4f8
     std::mutex StartMutex;                               // 0x518
     port::Condition Started;
     bool bStarted = false;

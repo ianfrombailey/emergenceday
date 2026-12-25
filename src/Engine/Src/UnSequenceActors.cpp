@@ -375,7 +375,7 @@ void USeqCond_SwitchClass::UpdateDynamicLinks()
         }
     while (OutputLinks.Num() < ClassArray.Num()) {
         const INT index = OutputLinks.Num() > 0 ? OutputLinks.Num() - 1 : 0;
-        FSeqOpOutputLink link;
+        FSeqOpOutputLink link{};
         OutputLinks.InsertItem(link, index);
     }
     if (!OutputLinks.Num() || appStricmp(*OutputLinks(OutputLinks.Num() - 1).LinkDesc, TEXT("Default")) != 0) {

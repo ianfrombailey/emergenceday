@@ -1,4 +1,5 @@
 #include "UnAsyncIO.h"
+#include "PortThread.h"
 
 #include <algorithm>
 
@@ -131,6 +132,9 @@ INT FAsyncIOSystem::GetNextRequestIndex()
 
 void FAsyncIOSystem::Run()
 {
+#if defined(__vita__)
+    port::SetThread("files", port::FilePriority);
+#endif
     std::unique_lock<std::mutex> lock(Mutex);
     while (!Stopping) {
         const INT index = GetNextRequestIndex();

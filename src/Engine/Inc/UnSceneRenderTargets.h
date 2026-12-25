@@ -26,6 +26,13 @@ void RHICopyToResolveTarget(const FSurfaceRHIRef& surface, UBOOL keepOriginalSur
 void RHIReadSurfaceData(FSurfaceRHIRef& surface, DWORD minX, DWORD minY, DWORD maxX, DWORD maxY, TArray<BYTE>& data); // 825a8da0
 void RHICopyFromResolveTargetFast(const FSurfaceRHIRef& surface); // 825a94c0
 void RHICopyFromResolveTarget(const FSurfaceRHIRef& surface);     // 825a9818
+// whether targets share memory as on the console, where drawing the light mask destroys the scene colour
+UBOOL TargetsShareMemory();
+// whether this frame's first pass draws into the scene colour itself, whose texture is then made after the lights
+UBOOL DrawsIntoSceneColor();
+// a shader is about to read the scene colour texture
+void NoteSceneColorRead();
+void NoteSceneColorResolved();
 
 struct FViewportRHI {
     DWORD X, Y, Width, Height;

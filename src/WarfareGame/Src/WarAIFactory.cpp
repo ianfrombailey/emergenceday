@@ -265,8 +265,7 @@ void GiveController(USeqAct_AIFactory* factory, const FAISpawnInfo& set, AWarPaw
         return;
     INT team = factory->SpawnInfo(set.AIType).TeamIdx;
     SendEvent(controller, TEXT("SetTeam"), &team);
-    APawn* possessed = pawn;
-    SendEvent(controller, TEXT("Possess"), &possessed);
+    controller->eventPossess(pawn, 0);
     if (AWarAI_Drone* const drone = Cast<AWarAI_Drone>(controller)) {
         SetSquadName(drone, set);
         AssignCover(factory, drone);
@@ -298,8 +297,9 @@ void GiveWeapons(const FAISpawnInfo& set, AWarPawn* pawn)
             continue;
         struct {
             UClass* NewInvClass;
+            UBOOL bDoNotActivate;
             AInventory* ReturnValue;
-        } create = { set.LoadoutClasses(i), nullptr };
+        } create = { set.LoadoutClasses(i), 0, nullptr };
         SendEvent(pawn, TEXT("CreateInventory"), &create);
     }
 }
@@ -419,7 +419,8 @@ void BringUniquePawn(USeqAct_AIFactory* factory, const FAISpawnInfo& set)
             struct {
                 FVector Location;
                 FRotator Rotation;
-            } parms = { location, rotation };
+                UBOOL ReturnValue;
+            } parms = { location, rotation, 0 };
             SendEvent(drone, TEXT("TeleportToLocation"), &parms);
         } else if (factory->bForceMoveToSpawnLocation) {
             SetTether(drone, point, 0);
@@ -462,8 +463,9 @@ void KillAll(USeqAct_AIFactory* factory)
                 AController* Killer;
                 UClass* DamageType;
                 FVector HitLocation;
-                BITFIELD ReturnValue;
-            } parms = { nullptr, UWarDamageType::StaticClass(), pawn->Location, 0 };
+                BYTE DeathType;
+                UBOOL ReturnValue;
+            } parms = { nullptr, UWarDamageType::StaticClass(), pawn->Location, 0, 0 };
             SendEvent(pawn, TEXT("WarDied"), &parms);
             GWorld->DestroyActor(pawn);
             if (controller)

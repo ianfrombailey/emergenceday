@@ -208,7 +208,12 @@ static void CreateIndexBuffer(void*& member, const void* indices, INT count, DWO
     RHIUnlockBuffer(buffer);
 }
 void FRawIndexBuffer::InitRHI() { CreateIndexBuffer(IndexBufferRHI, Indices.GetData(), Indices.Num(), sizeof(WORD)); }
-void FRawIndexBuffer32::InitRHI() { CreateIndexBuffer(IndexBufferRHI, Indices.GetData(), Indices.Num(), sizeof(INT)); } // 825921e0
+// 825921e0. the console copies them, here the device reads them where they are: they do not change any more
+void FRawIndexBuffer32::InitRHI()
+{
+    if (Indices.Num())
+        SetBufferRHI(IndexBufferRHI, RHICreateIndexBuffer(sizeof(INT), Indices.Num() * sizeof(INT), Indices.GetData()));
+}
 
 // 825e1688
 static UBOOL ShouldCacheTerrain(DWORD, const FMaterial* material, const FShaderType*)

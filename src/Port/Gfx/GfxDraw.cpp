@@ -30,8 +30,14 @@ struct FLayout {
 const FLayout& GetLayout(const FRHIVertexDeclaration* declaration)
 {
     static std::unordered_map<const FRHIVertexDeclaration*, FLayout> layouts; // a declaration is never freed
+    static const FRHIVertexDeclaration* lastOf = nullptr;
+    static const FLayout* last = nullptr;
+    if (declaration == lastOf && last)
+        return *last;
     const auto [found, isNew] = layouts.try_emplace(declaration);
     FLayout& layout = found->second;
+    lastOf = declaration;
+    last = &layout;
     if (!isNew)
         return layout;
     // the elements are sorted by stream, the last one is the end mark
@@ -208,6 +214,45 @@ void SetSampler(const FRHISamplerState& from, gfx::SamplerState& to)
     to.MipMax = lastLevel;
 }
 
+// the state of the draw under way. it stays from draw to draw, so only what changed is made again: just its streams start empty
+gfx::DrawState& NewDraw()
+{
+    static gfx::DrawState state = {};
+    std::fill(std::begin(state.Streams), std::end(state.Streams), gfx::Stream{});
+    return state;
+}
+
+// whether what SetRenderState reads differs from the last draw's
+bool HasOtherState(const FCommandContextRHI& context)
+{
+    const FRHISurface* const target = GRenderTargets.RenderTarget;
+    struct FInputs {
+        BYTE Blend[sizeof(FRHIBlendState)], Depth[sizeof(FRHIDepthState)], Rasterizer[sizeof(FRHIRasterizerState)], Stencil[sizeof(FRHIStencilState)];
+        BYTE Viewport[sizeof(FViewportRHI)], Scissor[sizeof(GRenderTargets.ScissorRect)];
+        float OffsetX, OffsetY;
+        DWORD Mask, Format, HasScissor;
+    } now;
+    std::memcpy(now.Blend, &context.BlendState, sizeof(now.Blend));
+    std::memcpy(now.Depth, &context.DepthState, sizeof(now.Depth));
+    std::memcpy(now.Rasterizer, &context.RasterizerState, sizeof(now.Rasterizer));
+    std::memcpy(now.Stencil, &context.StencilState, sizeof(now.Stencil));
+    std::memcpy(now.Viewport, &GRenderTargets.Viewport, sizeof(now.Viewport));
+    std::memcpy(now.Scissor, &GRenderTargets.ScissorRect, sizeof(now.Scissor));
+    now.OffsetX = static_cast<float>(GRenderTargets.ViewportOffsetX);
+    now.OffsetY = static_cast<float>(GRenderTargets.ViewportOffsetY);
+    now.Mask = context.ColorWriteMask;
+    now.Format = target ? target->DeviceFormat : ~0u;
+    now.HasScissor = GRenderTargets.bScissorEnabled != 0;
+    static FInputs last;
+    static bool isKnown = false;
+    // (bytes between the members may count as a difference, that only makes the state again)
+    if (isKnown && !std::memcmp(&now, &last, sizeof(now)))
+        return false;
+    std::memcpy(&last, &now, sizeof(now));
+    isKnown = true;
+    return true;
+}
+
 // everything but the streams. false when there is nothing to draw with or to.
 bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
 {
@@ -223,17 +268,30 @@ bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
     for (uint32_t i = 0; i < std::size(context.Samplers); i++) {
         const FCommandContextRHI::FSampler& sampler = context.Samplers[i];
         state.Textures[i] = textures >> i & 1 ? GetDeviceTexture(sampler.Texture) : nullptr;
+#if defined(__vita__)
+        if (!(textures >> i & 1))
+            continue;
+#endif
         SetSampler(sampler.State, state.Samplers[i]);
     }
     state.VertexConstants = context.VertexShaderConstants[0];
     state.PixelConstants = context.PixelShaderConstants[0];
     state.BoolConstants = noBools;
-    SetRenderState(context, state.State);
 #if defined(__vita__)
+    if (HasOtherState(context)) {
+        SetRenderState(context, state.State);
+        // (0 means not counted)
+        static uint32_t counted = 0;
+        state.StateAt = ++counted ? counted : ++counted;
+    }
     static_assert(sizeof(uint64_t) == sizeof(QWORD));
     state.VertexChanged = reinterpret_cast<uint64_t*>(context.ChangedVertexConstants);
     state.PixelChanged = reinterpret_cast<uint64_t*>(context.ChangedPixelConstants);
-    state.TexturesSet = state.SamplersSet = (1u << gfx::MaxSamplers) - 1;
+    state.TexturesSet = (1u << gfx::MaxSamplers) - 1;
+    // (the samplers of slots the shader does not read are nobody's)
+    state.SamplersSet = textures;
+#else
+    SetRenderState(context, state.State);
 #endif
     return true;
 }
@@ -432,7 +490,7 @@ void EndLevelLoad()
 // 8222da48
 void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count)
 {
-    gfx::DrawState state = {};
+    gfx::DrawState& state = NewDraw();
     if (count <= 0 || !SetDrawState(*context, state))
         return;
     const FLayout& layout = GetLayout(context->Declaration);
@@ -455,7 +513,7 @@ void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT 
 // 8222de50
 void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count)
 {
-    gfx::DrawState state = {};
+    gfx::DrawState& state = NewDraw();
     if (count <= 0 || !indices || !SetDrawState(*context, state) || !SetStreams(*context, GetLayout(context->Declaration), state))
         return;
     if (type == Prim_RectList)
@@ -467,14 +525,20 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
         return gfx::DrawIndexed(state, Prim_TriangleList, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(TriangleIndices.size()));
     }
     const gfx::IndexSource source = {indices->Data, indices->Size, indices->Stride, false, indices->Id, indices->Generation};
-    if (!gfx::DrawIndexedBuffer(state, type, source, static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(count), 0))
+#if defined(__vita__)
+    // the 32 bit ones made new each frame are copied: letting go of one that the gpu reads would wait for it
+    const bool stays = indices->Stride == sizeof(WORD) || indices->bExternalData;
+#else
+    constexpr bool stays = true;
+#endif
+    if (!stays || !gfx::DrawIndexedBuffer(state, type, source, static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(count), 0))
         gfx::DrawIndexed(state, type, first, indices->Stride, static_cast<uint32_t>(count));
 }
 
 // 8222cff8
 void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, const void* vertices, INT stride)
 {
-    gfx::DrawState state = {};
+    gfx::DrawState& state = NewDraw();
     if (count <= 0 || !SetDrawState(*context, state))
         return;
     const FLayout& layout = GetLayout(context->Declaration);
@@ -492,7 +556,7 @@ void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, c
 void DrawImmediateIndexedVertices(FCommandContextRHI* context, DWORD type, INT minVertex, INT numVertices, INT count, const void* indices,
                                   INT indexStride, const void* vertices, INT vertexStride)
 {
-    gfx::DrawState state = {};
+    gfx::DrawState& state = NewDraw();
     if (count <= 0 || !SetDrawState(*context, state))
         return;
     if (type == Prim_RectList)

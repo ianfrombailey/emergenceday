@@ -63,6 +63,8 @@ struct CgVariant {
     uint64_t Components = 0;
     // a vertex shader: the attributes whose four bytes its vertices hold last first, a bit a slot
     uint32_t Reversed = 0;
+    // the same for a colour held blue first (its red and blue change places)
+    uint32_t Swapped = 0;
     // a vertex shader: positions come in pixels
     bool ScreenSpace = false;
     // a vertex shader: the console's user clip planes in use (a bit each, six), against u_clip[plane] in clip space

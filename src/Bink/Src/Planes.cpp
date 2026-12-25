@@ -8,6 +8,7 @@
 #include "BinkBundles.h"
 #include "BinkDecode.h"
 #include "BinkTables.h"
+#include "PortThread.h"
 #include "RadMemory.h"
 #include "PortStages.h"
 #include "BinkXdk.h"
@@ -258,6 +259,9 @@ u8* RowSlot(u32 row)
 
 u32 BuilderThread(void*)
 {
+#if defined(__vita__)
+    port::SetThread("movie builder", port::MoviePriority);
+#endif
     BUILDER& b = gBuilder;
     for (;;)
     {
@@ -614,6 +618,9 @@ PIPE gPipe;
 
 u32 ReaderThread(void* argument)
 {
+#if defined(__vita__)
+    port::SetThread("movie reader", port::MoviePriority);
+#endif
     FRAMEJOB& job = *static_cast<FRAMEJOB*>(argument);
     for (;;)
     {
@@ -678,6 +685,9 @@ void BuildRows(FRAMEJOB& job, u32 first, u32 step, std::atomic<bool>& sleeps, vo
 
 u32 PipeHelperThread(void*)
 {
+#if defined(__vita__)
+    port::SetThread("movie helper", port::MoviePriority);
+#endif
     PIPE& p = gPipe;
     for (;;)
     {
@@ -702,6 +712,9 @@ u32 PipeHelperThread(void*)
 
 u32 PipeBuilderThread(void*)
 {
+#if defined(__vita__)
+    port::SetThread("movie builder", port::MoviePriority);
+#endif
     PIPE& p = gPipe;
     for (;;)
     {
@@ -790,8 +803,17 @@ s32 BinkPipeStart(const void* owner, BINKFRAMEBUFFERS* buffers, u32 frame, u32 l
     static const bool off = std::getenv("EDAY_BINK_NO_PIPE") != nullptr || std::getenv("EDAY_BINK_ONE_THREAD") != nullptr;
     if (off || !buffers || !buffers->Frames[0].YPlane.Buffer || !buffers->Frames[1].YPlane.Buffer || (p.Owner && p.Owner != owner))
         return -1;
+    // (threads that were refused once are not asked for again at each frame)
+    static bool refused;
+    // (nor is memory: a movie whose frame jobs found none is decoded the old way to its end)
+    static const void* poorOwner;
+    static u32 poorFrame;
+    if (refused || (owner == poorOwner && frame > poorFrame))
+        return -1;
+    poorOwner = nullptr;
     if (!p.Threads)
     {
+        refused = true;
         gPipeBuilderWake = Xdk::CreateEventA(nullptr, 0, 0, nullptr);
         p.MainWake = Xdk::CreateEventA(nullptr, 0, 0, nullptr);
         u32 id;
@@ -808,6 +830,7 @@ s32 BinkPipeStart(const void* owner, BINKFRAMEBUFFERS* buffers, u32 frame, u32 l
         }
         if (!good)
             return -1;
+        refused = false;
         p.Threads = true;
     }
     // the memory for this movie's frames
@@ -844,6 +867,8 @@ s32 BinkPipeStart(const void* owner, BINKFRAMEBUFFERS* buffers, u32 frame, u32 l
         {
             FreeJobs();
             p.Owner = nullptr;
+            poorOwner = owner;
+            poorFrame = frame;
             return -1;
         }
         p.Bytes = commands;

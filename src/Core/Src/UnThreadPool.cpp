@@ -1,5 +1,6 @@
 // threads that wait for work.
 #include "UnThreadPool.h"
+#include "PortThread.h"
 
 FQueuedThreadPoolThreads::~FQueuedThreadPoolThreads() { Destroy(); }
 
@@ -38,6 +39,9 @@ void FQueuedThreadPoolThreads::AddQueuedWork(FQueuedWork* work)
 // 8243a718, with the pool's 82588830 that hands out the next work
 void FQueuedThreadPoolThreads::Run()
 {
+#if defined(__vita__)
+    port::SetThread("pool", port::WorkPriority);
+#endif
     std::unique_lock<std::mutex> lock(Mutex);
     for (;;) {
         WorkAdded.wait(lock, [this] { return bTimeToDie || QueuedWork.Num(); });

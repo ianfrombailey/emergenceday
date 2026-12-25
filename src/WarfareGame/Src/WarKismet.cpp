@@ -874,9 +874,11 @@ void USeqAct_WarChoosePath::Activated()
     ForEachTargetPlayer(this, [&](AWarPC* player) {
         SendEvent(player, TEXT("ChooseAPath"));
         struct {
-            UUIScene* SceneToOpen;
-            FLOAT Delay;
-        } parms = { ChoosePathUIScene, 0.f };
+            UUIScene* Scene;
+            FLOAT YOffset;
+            UBOOL bFadeScreen;
+            UUIScene* ReturnValue;
+        } parms = { ChoosePathUIScene, 0.f, 0, nullptr };
         SendEvent(player, TEXT("OpenScene"), &parms);
         InputLinks(0).bHasImpulse = 0;
     });
@@ -912,8 +914,11 @@ void USeqAct_WarChoosePath::DeActivated()
     else if (bChooseRightPath)
         OutputLinks(1).bHasImpulse = 1;
     ForEachTargetPlayer(this, [&](AWarPC* player) {
-        UUIScene* scene = ChoosePathUIScene;
-        SendEvent(player, TEXT("CloseScene"), &scene);
+        struct {
+            UUIScene* Scene;
+            UBOOL bFadeScreen;
+        } parms = { ChoosePathUIScene, 0 };
+        SendEvent(player, TEXT("CloseScene"), &parms);
     });
 }
 

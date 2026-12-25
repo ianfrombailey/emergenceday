@@ -96,7 +96,23 @@ void FStaticLODModel::Serialize(FArchive& ar, UObject* owner)
         INT unused = 0;
         ar << unused;
     }
-    ar << ShadowIndices << ActiveBoneIndices << ShadowTriangleDoubleSided << Chunks << Size << NumVertices << Edges << RequiredBones;
+    // three of these are for shadow volumes alone
+    const UBOOL bSkipShadows = ar.ArIsLoading && !NeedsShadowVolumes();
+    if (bSkipShadows)
+        SkipArray(ar, sizeof(WORD));
+    else
+        ar << ShadowIndices;
+    ar << ActiveBoneIndices;
+    if (bSkipShadows)
+        SkipArray(ar, sizeof(BYTE));
+    else
+        ar << ShadowTriangleDoubleSided;
+    ar << Chunks << Size << NumVertices;
+    if (bSkipShadows)
+        SkipArray(ar, sizeof(FMeshEdge));
+    else
+        ar << Edges;
+    ar << RequiredBones;
     if (ar.ArVer < 0x10a)
         RawPointIndices.SerializeLazyArray(ar, owner);
     else

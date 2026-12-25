@@ -1,6 +1,8 @@
 // how a mesh is drawn in a pass: its vertices, its material and the shaders for both. meshes that never change are kept in lists by policy.
 #pragma once
 
+#include "PortCensus.h"
+
 #include <algorithm>
 #include <memory>
 #include <unordered_map>
@@ -164,6 +166,7 @@ private:
         TArray<INT> FreeElements;                 // 0x2c
         FBitArray UsedElements;                   // 0x38
         FBoundShaderStateRHIRef BoundShaderState; // 0x44
+        TArray<INT> MeshIds;                      // of Elements, -1 for a free one: what is gone through to find the visible ones
 
         FPolicyLink(TStaticMeshDrawList* list, const Policy& policy) : List(list), DrawingPolicy(policy), BoundShaderState(policy.CreateBoundShaderState(0)) {}
     };
@@ -213,8 +216,10 @@ void TStaticMeshDrawList<Policy>::AddMesh(FStaticMesh* mesh, const ElementDataTy
         index = link->FreeElements(link->FreeElements.Num() - 1);
         link->FreeElements.Remove(link->FreeElements.Num() - 1);
         link->UsedElements.Set(index);
+        link->MeshIds(index) = mesh->Id;
     } else {
         index = link->Elements.AddItem(FElement());
+        link->MeshIds.AddItem(mesh->Id);
         link->UsedElements.AddSetBit();
     }
     FElement& element = link->Elements(index);
@@ -235,6 +240,7 @@ void TStaticMeshDrawList<Policy>::FElementLink::Remove()
     element.Mesh->UnlinkDrawList(this);
     element.Mesh = nullptr;
     element = FElement();
+    link->MeshIds(ElementIndex) = -1;
     link->UsedElements.Clear(ElementIndex);
     link->FreeElements.AddItem(ElementIndex);
     if (link->Elements.Num() == link->FreeElements.Num()) {
@@ -254,21 +260,26 @@ UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, cons
         const FPolicyLink& link = *OrderedPolicies(i);
         const Policy& policy = link.DrawingPolicy;
         UBOOL shared = 0;
-        for (INT j = 0; j < link.Elements.Num(); j++) {
-            if (!link.UsedElements.IsSet(j))
+        CENSUS_ADD("render/lists", "policies gone through", 1);
+        CENSUS_ADD("render/lists", "elements visited", link.Elements.Num());
+        // (the id of a free element is -1)
+        const FElement* const elements = link.Elements.GetData();
+        const INT* const ids = link.MeshIds.GetData();
+        for (INT j = 0, num = link.Elements.Num(); j < num; j++) {
+            if (ids[j] < 0 || !visibilityMap.IsSet(ids[j]))
                 continue;
-            const FElement& element = link.Elements(j);
-            if (!visibilityMap.IsSet(element.MeshId))
-                continue;
+            const FElement& element = elements[j];
             if (!shared) {
                 policy.DrawShared(context, view, link.BoundShaderState);
                 shared = 1;
+                CENSUS_ADD("render/lists", "policies that drew (their shared state set)", 1);
             }
             for (INT backFace = 0; backFace < (policy.bIsTwoSided ? 2 : 1); backFace++) {
                 policy.SetMeshRenderState(context, view, element.Mesh->PrimitiveSceneInfo, *element.Mesh, backFace, element.ElementData);
                 policy.DrawMesh(context, *element.Mesh);
             }
             drawn = 1;
+            CENSUS_ADD("render/lists", "elements drawn", 1);
         }
     }
     return drawn;

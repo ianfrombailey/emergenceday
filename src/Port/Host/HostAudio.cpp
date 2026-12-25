@@ -14,6 +14,7 @@
 #include "BinkXdk.h"
 #include "I3DL2Reverb.h"
 #include "PortAudio.h"
+#include "PortLock.h"
 #include "XeAudioXdk.h"
 #include "Xma.h"
 
@@ -27,12 +28,12 @@ constexpr u32 MixRate = 48000, BlockSize = XAudioFrame::SamplesPerChannel, NumSp
 constexpr u8 FirstGameEffect = 0x10;
 using FChannels = float[MaxChannels][BlockSize];
 
-std::recursive_mutex& Lock()
+port::RecursiveLock& Lock()
 {
-    static auto& lock = *new std::recursive_mutex;
+    static port::RecursiveLock lock; // (nothing in it is made or freed on the vita)
     return lock;
 }
-using FGuard = std::lock_guard<std::recursive_mutex>;
+using FGuard = std::lock_guard<port::RecursiveLock>;
 
 u32 ReadBits(const u8* data, size_t bit, u32 count)
 {

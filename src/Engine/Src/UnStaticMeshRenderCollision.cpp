@@ -33,7 +33,7 @@ static FkDOPSource GetSource(const UStaticMeshComponent* component, INT level)
 {
     const UStaticMesh* const mesh = component->StaticMesh;
     const auto& vertices = mesh->LODModels(level).VertexBuffer.Vertices;
-    return {mesh->CollisionNodes, mesh->CollisionTriangles, &vertices(0).Position, static_cast<INT>(sizeof(vertices(0))),
+    return {mesh->CollisionNodes, mesh->CollisionTriangles, &vertices(0).Position, vertices.GetStride(),
             component->LocalToWorld, component->WorldToLocal, component->LocalToWorldDeterminant, component};
 }
 

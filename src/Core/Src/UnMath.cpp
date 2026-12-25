@@ -1,6 +1,8 @@
 // vector, rotator and matrix math.
 #include "UnMath.h"
 
+#include <cstdlib>
+
 FGlobalMath GMath;
 
 // 82ab3218: the initializer of GMath
@@ -245,11 +247,34 @@ static void SlerpWeights(FLOAT angle, FLOAT alpha, FLOAT& weightA, FLOAT& weight
     weightB = static_cast<FLOAT>(std::sin(static_cast<DOUBLE>(angle * alpha))) * inverse;
 }
 
+#if defined(__vita__)
+// the same without the library's double precision arc cosine and sines, which cost more than the rest of a bone: a root and two
+// short polynomials, right to about seven digits. the cosine is 0 to 0.9999.
+static void FastSlerpWeights(FLOAT cosine, FLOAT alpha, FLOAT& weightA, FLOAT& weightB)
+{
+    const FLOAT rest = 1.f - cosine;
+    const FLOAT angle = std::sqrt(rest) * (((((((2.251371981e-03f) * cosine + -1.101239636e-02f) * cosine + 2.674934172e-02f) * cosine + -4.872440715e-02f) * cosine + 8.873732986e-02f) * cosine + -2.145836962e-01f) * cosine + 1.570796151e+00f);
+    const FLOAT inverse = 1.f / std::sqrt(rest * (1.f + cosine));
+    const auto sine = [](FLOAT x) {
+        const FLOAT square = x * x;
+        return x * (((((2.605166276e-06f) * square + -1.980904636e-04f) * square + 8.333050617e-03f) * square + -1.666665797e-01f) * square + 9.999999957e-01f);
+    };
+    weightA = sine((1.f - alpha) * angle) * inverse;
+    weightB = sine(angle * alpha) * inverse;
+}
+#endif
+
 FQuat SlerpQuat(const FQuat& a, const FQuat& b, FLOAT alpha)
 {
     const FLOAT rawCosine = Dot(a, b);
     const FLOAT cosine = rawCosine < 0.f ? -rawCosine : rawCosine;
     FLOAT weightA = 1.f - alpha, weightB = alpha;
+#if defined(__vita__)
+    static const UBOOL bExact = std::getenv("EDAY_EXACT_SLERP") != nullptr;
+    if (cosine < 0.9999f && !bExact)
+        FastSlerpWeights(cosine, alpha, weightA, weightB);
+    else
+#endif
     if (cosine < 0.9999f)
         SlerpWeights(static_cast<FLOAT>(std::acos(static_cast<DOUBLE>(cosine))), alpha, weightA, weightB);
     if (rawCosine < 0.f)

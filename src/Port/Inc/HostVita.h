@@ -12,6 +12,8 @@ void NoteThread(const char* name);
 void NoteWait();
 // each noted thread's share of a core since the last call, as one line
 void LogThreadTimes();
+// the calling thread's calls as addresses for addr2line, as one line
+void LogOwnCalls(const char* why);
 // dev aid: EDAY_WATCH=seconds logs what every noted thread waits for that often
 void StartWatch();
 
@@ -20,6 +22,10 @@ void GameBlock(void** base, size_t* size);
 // video memory for the game's texture pool, taken the first time it is asked for (null without)
 void TextureBlock(void** base, size_t* size);
 void ReportMemory(const char* when);
+#ifdef EDAY_CENSUS
+// who the calling thread asks for memory for, a name that stays
+extern thread_local const char* GMemoryTag;
+#endif
 // free memory of it for the graphics, null when the game may need it
 void* LendBlock(size_t size);
 void FreeLentBlock(void* block);
