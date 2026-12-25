@@ -1,5 +1,6 @@
 // draws: the state of the context as the backend takes it, and the kinds of primitives the host does not have made into triangles.
 #include "GfxPrivate.h"
+#include "UnSceneRenderTargets.h"
 
 #include <algorithm>
 #include <atomic>
@@ -403,7 +404,174 @@ uint32_t ReadIndex(const void* indices, INT indexStride, INT at)
     return indexStride == 2 ? static_cast<const WORD*>(indices)[at] : static_cast<const DWORD*>(indices)[at];
 }
 
+
+// ---- a light in the first draw of what it lights (UnSceneRenderTargets.h LightInFirstDraw) ----
+#if defined(__vita__)
+// a light's draw of a primitive, kept: its shaders and what they were given
+struct FLightDraw {
+    const void* Primitive;
+    const void* Light;
+    const FRHIBuffer* Indices;
+    INT First, Count, Base;
+    const FRHIVertexShader* VertexShader;
+    const FRHIPixelShader* PixelShader;
+    FCommandContextRHI::FSampler Samplers[16];
+    FLOAT Vertex[gfx::SecondRegister][4], Pixel[gfx::SecondRegister][4];
+    bool bTaken;
+};
+struct FJoinedDraw {
+    const void* Primitive;
+    const void* Light;
+    const FRHIBuffer* Indices;
+    INT First, Count;
+};
+enum class ELightMode { None, Capturing, Taking, LightPass };
+ELightMode LightMode = ELightMode::None;
+const void* LightPrimitive;
+const void* LightOfDraws;
+std::vector<FLightDraw> LightDraws;
+size_t NumLightDraws;
+std::vector<FJoinedDraw> JoinedDraws;
+struct {
+    DWORD Frames, Kept, Joined, Apart, Skipped;
+} LightCounts;
+
+bool IsCapturingLight() { return LightMode == ELightMode::Capturing; }
+
+// a light's draw while they are kept (true: not drawn), or one of its pass that was joined before (true: left out)
+bool TakeLightDraw(const FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count, INT baseVertex)
+{
+    if (LightMode == ELightMode::LightPass) {
+        for (const FJoinedDraw& joined : JoinedDraws)
+            if (joined.Primitive == LightPrimitive && joined.Light == LightOfDraws && joined.Indices == indices && joined.First == firstIndex && joined.Count == count) {
+                LightCounts.Skipped++;
+                return true;
+            }
+        return false;
+    }
+    if (LightMode != ELightMode::Capturing)
+        return false;
+    if (count <= 0 || !indices || NeedsTriangles(type) || type == Prim_RectList || !context->VertexShader || !context->PixelShader)
+        return true;
+    if (NumLightDraws == LightDraws.size())
+        LightDraws.emplace_back();
+    FLightDraw& kept = LightDraws[NumLightDraws++];
+    kept.Primitive = LightPrimitive;
+    kept.Light = LightOfDraws;
+    kept.Indices = indices;
+    kept.First = firstIndex;
+    kept.Count = count;
+    kept.Base = baseVertex;
+    kept.VertexShader = context->VertexShader;
+    kept.PixelShader = context->PixelShader;
+    std::copy(std::begin(context->Samplers), std::end(context->Samplers), kept.Samplers);
+    std::memcpy(kept.Vertex, context->VertexShaderConstants, sizeof(kept.Vertex));
+    std::memcpy(kept.Pixel, context->PixelShaderConstants, sizeof(kept.Pixel));
+    kept.bTaken = false;
+    LightCounts.Kept++;
+    return true;
 }
+
+// a primitive's own draw: with a kept light's draw of the same triangles it becomes one draw of both pairs of shaders
+void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRHIBuffer* indices, INT firstIndex, INT count, INT baseVertex)
+{
+    if (LightMode != ELightMode::Taking)
+        return;
+    for (size_t i = 0; i < NumLightDraws; i++) {
+        FLightDraw& kept = LightDraws[i];
+        if (kept.bTaken || kept.Primitive != LightPrimitive || kept.Indices != indices || kept.First != firstIndex || kept.Count != count || kept.Base != baseVertex)
+            continue;
+        kept.bTaken = true;
+        const gfx::Shader vertex = GetDeviceShader(kept.VertexShader, false), pixel = GetDeviceShader(kept.PixelShader, true);
+        if (!vertex || !pixel)
+            break;
+        gfx::Texture textures[gfx::PixelSamplers] = {};
+        const uint32_t read = gfx::ShaderTextures(pixel);
+        for (uint32_t s = 0; s < gfx::PixelSamplers; s++)
+            if (read >> s & 1)
+                textures[s] = GetDeviceTexture(kept.Samplers[s].Texture);
+        const gfx::MergedShaders* const merged = gfx::MergeShaders(state, vertex, pixel, textures);
+        if (!merged) {
+            LightCounts.Apart++;
+            break;
+        }
+        state.VertexShader = merged->Vertex;
+        state.PixelShader = merged->Pixel;
+        for (uint32_t s = 0; s < gfx::PixelSamplers; s++) {
+            const uint32_t slot = merged->Slots[s];
+            if (slot == 0xff)
+                continue;
+            state.Textures[slot] = textures[s];
+            SetSampler(kept.Samplers[s].State, state.Samplers[slot]);
+            state.SamplersSet |= 1u << slot;
+            state.TexturesSet |= 1u << slot;
+        }
+        // the light's constants behind the console's registers (only those that differ are marked for the backend)
+        for (const uint16_t reg : merged->VertexRegisters)
+            FCommandContextRHI::WriteRegisters(context->VertexShaderConstants, context->ChangedVertexConstants, static_cast<INT>(gfx::SecondRegister + reg), kept.Vertex[reg], 1);
+        for (const uint16_t reg : merged->PixelRegisters)
+            FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, static_cast<INT>(gfx::SecondRegister + reg), kept.Pixel[reg], 1);
+        JoinedDraws.push_back({LightPrimitive, kept.Light, indices, firstIndex, count});
+        LightCounts.Joined++;
+        break;
+    }
+}
+#else
+bool IsCapturingLight() { return false; }
+bool TakeLightDraw(const FCommandContextRHI*, const FRHIBuffer*, DWORD, INT, INT, INT) { return false; }
+void JoinLightDraw(FCommandContextRHI*, gfx::DrawState&, const FRHIBuffer*, INT, INT, INT) {}
+#endif
+
+}
+
+#if defined(__vita__)
+UBOOL LightInFirstDraw::IsOn()
+{
+    static const UBOOL bOff = std::getenv("EDAY_LIGHT_PASSES") != nullptr;
+    return !bOff;
+}
+void LightInFirstDraw::BeginFrame()
+{
+    JoinedDraws.clear();
+    NumLightDraws = 0;
+    LightMode = ELightMode::None;
+    if (++LightCounts.Frames >= 600) {
+        if (LightCounts.Kept)
+            std::fprintf(stderr, "light in the first draw, a frame of %u: %u draws of lights kept, %u joined with the first draw, %u left apart, %u left out of the light passes\n",
+                         static_cast<unsigned>(LightCounts.Frames), static_cast<unsigned>(LightCounts.Kept / LightCounts.Frames), static_cast<unsigned>(LightCounts.Joined / LightCounts.Frames),
+                         static_cast<unsigned>(LightCounts.Apart / LightCounts.Frames), static_cast<unsigned>(LightCounts.Skipped / LightCounts.Frames));
+        LightCounts = {};
+    }
+}
+void LightInFirstDraw::BeginCapture(const void* primitive, const void* light)
+{
+    LightMode = ELightMode::Capturing;
+    LightPrimitive = primitive;
+    LightOfDraws = light;
+    NumLightDraws = 0;
+}
+void LightInFirstDraw::EndCapture() { LightMode = ELightMode::None; }
+void LightInFirstDraw::SetPrimitive(const void* primitive)
+{
+    LightMode = primitive ? ELightMode::Taking : ELightMode::None;
+    LightPrimitive = primitive;
+    if (!primitive)
+        NumLightDraws = 0;
+}
+void LightInFirstDraw::SetLightPass(const void* light, const void* primitive)
+{
+    LightMode = light && primitive ? ELightMode::LightPass : ELightMode::None;
+    LightPrimitive = primitive;
+    LightOfDraws = light;
+}
+#else
+UBOOL LightInFirstDraw::IsOn() { return 0; }
+void LightInFirstDraw::BeginFrame() {}
+void LightInFirstDraw::BeginCapture(const void*, const void*) {}
+void LightInFirstDraw::EndCapture() {}
+void LightInFirstDraw::SetPrimitive(const void*) {}
+void LightInFirstDraw::SetLightPass(const void*, const void*) {}
+#endif
 
 void CountShownFrame() { FramesSinceLoad++; }
 
@@ -490,6 +658,8 @@ void EndLevelLoad()
 // 8222da48
 void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count)
 {
+    if (IsCapturingLight())
+        return;
     gfx::DrawState& state = NewDraw();
     if (count <= 0 || !SetDrawState(*context, state))
         return;
@@ -513,11 +683,14 @@ void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT 
 // 8222de50
 void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count, INT baseVertex)
 {
+    if (TakeLightDraw(context, indices, type, firstIndex, count, baseVertex))
+        return;
     gfx::DrawState& state = NewDraw();
     if (count <= 0 || !indices || !SetDrawState(*context, state) || !SetStreams(*context, GetLayout(context->Declaration), state))
         return;
     if (type == Prim_RectList)
         return ReportPrimitive("rectangles with indices");
+    JoinLightDraw(context, state, indices, firstIndex, count, baseVertex);
     const INT stride = static_cast<INT>(indices->Stride);
     const BYTE* const first = indices->Data + static_cast<size_t>(firstIndex) * indices->Stride;
     if (NeedsTriangles(type)) {
@@ -544,6 +717,8 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
 // 8222cff8
 void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, const void* vertices, INT stride)
 {
+    if (IsCapturingLight())
+        return;
     gfx::DrawState& state = NewDraw();
     if (count <= 0 || !SetDrawState(*context, state))
         return;
@@ -562,6 +737,8 @@ void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, c
 void DrawImmediateIndexedVertices(FCommandContextRHI* context, DWORD type, INT minVertex, INT numVertices, INT count, const void* indices,
                                   INT indexStride, const void* vertices, INT vertexStride)
 {
+    if (IsCapturingLight())
+        return;
     gfx::DrawState& state = NewDraw();
     if (count <= 0 || !SetDrawState(*context, state))
         return;

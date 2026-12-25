@@ -43,15 +43,18 @@ void UStaticMesh::PostLoad()
 // size. each element that is large enough gets a thinned index list when its mesh is set up: edges are collapsed onto vertices the
 // mesh has, within a distance of 1.5% of its radius, so that the vertex buffer stays as it is. the first load of a chapter
 // takes longer for it, once. EDAY_THIN=0: none, EDAY_THIN_ERROR=percent
-static std::unordered_map<const FStaticMeshElement*, FThinLevel> GThinLevels;
+struct FThinLevels {
+    FThinLevel Levels[ThinLevelCount];
+};
+static std::unordered_map<const FStaticMeshElement*, FThinLevels> GThinLevels;
 static struct {
-    DWORD Meshes, Elements, Before, After, Micros;
+    DWORD Meshes, Elements, Before, After[ThinLevelCount], Micros;
 } GThinTotals;
 
-const FThinLevel* FindThinLevel(const FStaticMeshElement* element)
+const FThinLevel* FindThinLevel(const FStaticMeshElement* element, INT level)
 {
     const auto found = GThinLevels.find(element);
-    return found == GThinLevels.end() ? nullptr : &found->second;
+    return found == GThinLevels.end() || !found->second.Levels[level].NumTriangles ? nullptr : &found->second.Levels[level];
 }
 
 // what the thinning gave is kept on the card, a record for each element by what it is made of, so that a mesh is thinned once
@@ -140,54 +143,70 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
         mix(&model.IndexBuffer.Indices(element.FirstIndex), indices.size() * sizeof(WORD));
         mix(places.data(), 12);
         mix(&places[places.size() - 3], 12);
-        mix(&percent, sizeof(percent));
-        if (const auto kept = GThinKept.find(key); kept != GThinKept.end()) {
-            GThinTotals.Elements++;
-            GThinTotals.Before += element.NumTriangles;
-            GThinTotals.After += kept->second.empty() ? element.NumTriangles : static_cast<DWORD>(kept->second.size() / 3);
-            if (kept->second.empty())
-                continue;
-            const INT firstIndex = model.IndexBuffer.Indices.Num();
-            for (const WORD index : kept->second)
-                model.IndexBuffer.Indices.AddItem(index);
-            GThinLevels[&element] = {firstIndex, static_cast<INT>(kept->second.size() / 3)};
-            bAny = 1;
-            continue;
-        }
-        port::SimplifyMesh mesh;
-        mesh.Positions = places.data();
-        mesh.Attributes = others.data();
-        mesh.AttributeCount = 2;
-        mesh.AttributeStride = 8;
-        mesh.VertexCount = static_cast<uint32_t>(count);
-        mesh.Indices = indices.data();
-        mesh.IndexCount = static_cast<uint32_t>(indices.size());
-        const std::vector<uint32_t> thin = port::SimplifyWithin(mesh, radius * percent * 0.01f);
         GThinTotals.Elements++;
         GThinTotals.Before += element.NumTriangles;
-        // (worth a second draw list entry only when a quarter of it went)
-        if (thin.size() < 3 || thin.size() * 4 > indices.size() * 3) {
-            GThinTotals.After += element.NumTriangles;
-            KeepThin(key, {});
-            continue;
+        // each level is thinned from the one before it: the first within the bound and with its seams whole, the next ones 3.3 and
+        // 10 times as coarse, in one go, and with seams free to close (EDAY_THIN_KEEP_SEAMS=1: whole). EDAY_THIN_LEVELS=n: fewer
+        static const INT levels = std::getenv("EDAY_THIN_LEVELS") ? std::min(std::max(std::atoi(std::getenv("EDAY_THIN_LEVELS")), 1), ThinLevelCount) : ThinLevelCount;
+        static const UBOOL bKeepSeams = std::getenv("EDAY_THIN_KEEP_SEAMS") != nullptr;
+        constexpr FLOAT coarser[ThinLevelCount] = {1.f, 3.3333f, 10.f};
+        FThinLevels made = {};
+        UBOOL bMade = 0;
+        // (the list a level starts from, counted from the element's first vertex)
+        std::vector<uint32_t> source = indices;
+        for (INT level = 0; level < levels; level++) {
+            const FLOAT bound = percent * coarser[level];
+            mix(&bound, sizeof(bound));
+            if (level > 0) {
+                const BYTE marks[2] = {static_cast<BYTE>(level), static_cast<BYTE>(bKeepSeams ? 1 : 0)};
+                mix(marks, sizeof(marks));
+            }
+            std::vector<WORD> list;
+            if (const auto kept = GThinKept.find(key); kept != GThinKept.end()) {
+                list = kept->second;
+            } else {
+                port::SimplifyMesh mesh;
+                mesh.Positions = places.data();
+                mesh.Attributes = others.data();
+                mesh.AttributeCount = 2;
+                mesh.AttributeStride = 8;
+                mesh.VertexCount = static_cast<uint32_t>(count);
+                mesh.Indices = source.data();
+                mesh.IndexCount = static_cast<uint32_t>(source.size());
+                mesh.FreeSeams = level > 0 && !bKeepSeams;
+                const FLOAT distance = radius * bound * 0.01f;
+                const std::vector<uint32_t> thin = level == 0 ? port::SimplifyWithin(mesh, distance) : port::Simplify(mesh, distance);
+                // (worth another draw list entry only when a quarter of it went)
+                if (thin.size() >= 3 && thin.size() * 4 <= source.size() * 3)
+                    for (const uint32_t index : thin)
+                        list.push_back(static_cast<WORD>(index + static_cast<uint32_t>(first)));
+                KeepThin(key, list);
+            }
+            if (list.empty()) {
+                GThinTotals.After[level] += static_cast<DWORD>(source.size() / 3);
+                continue;
+            }
+            const INT firstIndex = model.IndexBuffer.Indices.Num();
+            for (const WORD index : list)
+                model.IndexBuffer.Indices.AddItem(index);
+            made.Levels[level] = {firstIndex, static_cast<INT>(list.size() / 3)};
+            GThinTotals.After[level] += static_cast<DWORD>(list.size() / 3);
+            bMade = 1;
+            source.resize(list.size());
+            for (size_t i = 0; i < list.size(); i++)
+                source[i] = static_cast<uint32_t>(list[i]) - static_cast<uint32_t>(first);
         }
-        const INT firstIndex = model.IndexBuffer.Indices.Num();
-        std::vector<WORD> list;
-        for (const uint32_t index : thin)
-            list.push_back(static_cast<WORD>(index + static_cast<uint32_t>(first)));
-        for (const WORD index : list)
-            model.IndexBuffer.Indices.AddItem(index);
-        KeepThin(key, list);
-        GThinLevels[&element] = {firstIndex, static_cast<INT>(thin.size() / 3)};
-        GThinTotals.After += static_cast<DWORD>(thin.size() / 3);
-        bAny = 1;
+        if (bMade) {
+            GThinLevels[&element] = made;
+            bAny = 1;
+        }
     }
     GThinTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     GThinTotals.Meshes++;
     if (bAny && GThinTotals.Meshes % 50 == 0)
-        std::fprintf(stderr, "thin levels so far: %u meshes, %u elements tried, %u triangles to %u, %u ms\n", static_cast<unsigned>(GThinTotals.Meshes),
-                     static_cast<unsigned>(GThinTotals.Elements), static_cast<unsigned>(GThinTotals.Before), static_cast<unsigned>(GThinTotals.After),
-                     static_cast<unsigned>(GThinTotals.Micros / 1000));
+        std::fprintf(stderr, "thin levels so far: %u meshes, %u elements tried, %u triangles to %u, then %u, then %u, %u ms\n", static_cast<unsigned>(GThinTotals.Meshes),
+                     static_cast<unsigned>(GThinTotals.Elements), static_cast<unsigned>(GThinTotals.Before), static_cast<unsigned>(GThinTotals.After[0]),
+                     static_cast<unsigned>(GThinTotals.After[1]), static_cast<unsigned>(GThinTotals.After[2]), static_cast<unsigned>(GThinTotals.Micros / 1000));
 }
 
 // the gpu's vertex stage meets a vertex again for every triangle that names it unless it was named a moment ago. the lists of
@@ -217,8 +236,9 @@ static void OrderIndexLists(FStaticMeshRenderData& model)
     for (INT e = 0; e < model.Elements.Num(); e++) {
         const FStaticMeshElement& element = model.Elements(e);
         order(element.FirstIndex, element.NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
-        if (const FThinLevel* const thin = FindThinLevel(&element))
-            order(thin->FirstIndex, thin->NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
+        for (INT level = 0; level < ThinLevelCount; level++)
+            if (const FThinLevel* const thin = FindThinLevel(&element, level))
+                order(thin->FirstIndex, thin->NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
     }
     GOrderTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     static DWORD meshes;
@@ -316,7 +336,7 @@ static void PackVertices(FStaticMeshVertexBuffer& buffer)
                      static_cast<unsigned>(GPackTotals.Kept));
 }
 #else
-const FThinLevel* FindThinLevel(const FStaticMeshElement*) { return nullptr; }
+const FThinLevel* FindThinLevel(const FStaticMeshElement*, INT) { return nullptr; }
 #endif
 
 void FStaticMeshRenderData::InitResources(const UStaticMesh* owner)

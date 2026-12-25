@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "PortCensus.h"
 
@@ -42,7 +43,13 @@ constexpr uint32_t MaxStreams = 8;
 constexpr uint32_t MaxSamplers = 20;
 constexpr uint32_t PixelSamplers = 16;
 constexpr uint32_t MaxTargets = 4;
+#if defined(__vita__)
+// the console's 256 a stage, then as many for the second pair of a joined draw (MergeShaders)
+constexpr uint32_t ConstantRegisters = 512;
+constexpr uint32_t SecondRegister = 256;
+#else
 constexpr uint32_t ConstantRegisters = 256;
+#endif
 
 struct TextureDesc {
     uint32_t Width;
@@ -241,6 +248,17 @@ void WarmLevel(const char* map);
 void LevelShown();
 // a movie frame was decoded: presents in the next 100 ms wait for the next refresh only
 void MovieFrame();
+// two pairs of shaders as one, for a mesh drawn once where the console draws it twice (its own colour, then a light added). the
+// second pair's pixel samplers take other slots of the draw, and its constants the registers from SecondRegister on
+struct MergedShaders {
+    Shader Vertex = nullptr, Pixel = nullptr;
+    // the slot each pixel sampler of the second pair takes in the draw, 0xff for one it does not read
+    uint8_t Slots[PixelSamplers];
+    // the registers the second pair reads, of each stage
+    std::vector<uint16_t> VertexRegisters, PixelRegisters;
+};
+// first is the draw of the first pair, complete. null when the two cannot be joined, or when the compiled shaders are not there
+const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures);
 // what the gpu thread sets, null until it runs: waits until it has read the buffer an id names, before the cpu writes or frees
 // it, and until it has done all it was given
 struct Waits {

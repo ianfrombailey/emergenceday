@@ -105,6 +105,7 @@ void FSceneRenderer::Render()
     CENSUS_SCOPE("render/pass", "whole frame of the scene renderer");
     const FRenderTarget& target = *ViewFamily.RenderTarget;
     GSceneRenderTargets.Allocate(target.GetSizeX(), target.GetSizeY());
+    LightInFirstDraw::BeginFrame();
     InitViews();
     if (!GUseLastFrameOcclusion) {
         GOcclusionQueryPool2.NumUsed = 0;

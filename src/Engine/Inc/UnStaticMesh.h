@@ -126,12 +126,15 @@ struct FStaticMeshRenderData {
     void InitResources(const UStaticMesh* owner); // 82450e58
 };
 
-// a thinned copy of an element's triangles, behind the mesh's own in its index buffer: the same vertices, fewer triangles. drawn
-// when the mesh is small on screen. null when the element has none
+// thinned copies of an element's triangles, behind the mesh's own in its index buffer: the same vertices, fewer triangles, each
+// level coarser than the one before. drawn when the mesh is small on screen. null when the element has none of that level
 struct FThinLevel {
     INT FirstIndex, NumTriangles;
 };
-const FThinLevel* FindThinLevel(const FStaticMeshElement* element);
+constexpr INT ThinLevelCount = 3;
+// radii of the mesh from which each level is drawn, before the detail bias
+constexpr FLOAT ThinLevelFrom[ThinLevelCount] = {6.f, 16.f, 40.f};
+const FThinLevel* FindThinLevel(const FStaticMeshElement* element, INT level = 0);
 
 struct FStaticMeshLODElement {
     UMaterialInstance* Material;

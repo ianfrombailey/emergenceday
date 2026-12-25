@@ -3,9 +3,11 @@
 #include "UnClass.h"
 #include "UnMisc.h"
 #include "UnNetwork.h"
+#include "UnOutputDevices.h"
 #include "UnScript.h"
 #include "UnTraceHitInfo.h"
 #include "UnWorld.h"
+#include <cmath>
 #include <cstring>
 
 // the native indices that poll a latent function
@@ -423,6 +425,24 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
         source = controller->Pawn;
     FCheckResult hit;
     GWorld->SingleLineCheck(hit, source, traceEnd, traceStart, traceFlags, extent);
+#if defined(__vita__)
+    // port: what a line of the player's (a shot) stops at when that is close by, a line a second at most
+    if (hit.Actor && controller && const_cast<AController*>(controller)->IsLocalPlayerController() && extent.X == 0.f && extent.Z == 0.f) {
+        const FLOAT x = hit.Location.X - traceStart.X, y = hit.Location.Y - traceStart.Y, z = hit.Location.Z - traceStart.Z;
+        const FLOAT distanceSquared = x * x + y * y + z * z;
+        static FLOAT nextAt;
+        if (distanceSquared < 500.f * 500.f && GWorld->GetTimeSeconds() >= nextAt) {
+            nextAt = GWorld->GetTimeSeconds() + 1.f;
+            const UStaticMeshComponent* const meshComponent = hit.Component && hit.Component->IsA(UStaticMeshComponent::StaticClass())
+                                                                ? static_cast<const UStaticMeshComponent*>(hit.Component) : nullptr;
+            GLog->Logf(TEXT("player's line stopped close: %d units from its start at %s (%s), component %s, mesh %s, hidden %d, flags %x extra %x, item %d"),
+                       static_cast<INT>(std::sqrt(distanceSquared)), *hit.Actor->GetName(), *hit.Actor->Class->GetName(),
+                       hit.Component ? *hit.Component->Class->GetName() : TEXT("none"),
+                       meshComponent && meshComponent->StaticMesh ? *meshComponent->StaticMesh->GetName() : TEXT("none"), static_cast<INT>(hit.Actor->bHidden),
+                       static_cast<unsigned>(traceFlags), static_cast<unsigned>(extraTraceFlags), hit.Item);
+        }
+    }
+#endif
     *static_cast<AActor**>(Result) = hit.Actor;
     *hitLocation = hit.Location;
     *hitNormal = hit.Normal;

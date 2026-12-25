@@ -473,6 +473,11 @@ struct HostShader {
     uint32_t Textures = 0; // a bit for each sampler it reads
     uint64_t Content = 0; // a hash of it, the same in every run (ProgramIndex)
     xenos::CgResult Facts; // a pixel shader's, for any variant
+    // two pairs joined (MergeShaders): Text is the whole cg, and these are what a program needs to know of it
+    bool Merged = false;
+    std::atomic<bool> Broken{false}; // it did not compile: the pairs are drawn apart again
+    uint32_t MergedConstants = 0, MergedAttributes = 0, MergedSizes = 0;
+    std::vector<uint16_t> MergedMap;
     // the bool constants it reads (known once it was drawn with)
     bool BoolsKnown = false;
     uint32_t BoolsRead[8] = {};
@@ -3307,6 +3312,523 @@ xenos::ConstantBlend BlendFor(const DrawState& state)
                                        r.BlendOp, r.SeparateAlpha ? r.BlendOpAlpha : r.BlendOp, r.BlendFactor);
 }
 
+// ---- two pairs of shaders as one (PortGfx.h MergeShaders) ----
+// a mesh a light reaches is drawn twice on the console: once with its own colour, once more with the light added on top. the
+// gpu here pays for every triangle it is given, so the two draws are made one: the cg texts of the two vertex shaders become two
+// functions of one vertex shader, those of the two pixel shaders two functions of one pixel shader that adds their colours.
+// the second pair's constants lie behind the first's (registers from SecondRegister on), its samplers take the slots the first
+// leaves free, counted down from the last. the two pairs share the interpolators both read that every pass of a mesh fills
+// alike (the texture coordinates and the three rows of the tangent basis); the second pair's other ones move to free ones.
+
+// whether the pack has a compiled shader of that name (no read: for the threads that record draws)
+bool IsPacked(bool vertex, uint64_t name)
+{
+    const auto found = std::lower_bound(GPack.Entries.begin(), GPack.Entries.end(), name, [](const ShaderPack::Entry& e, uint64_t n) { return e.Name < n; });
+    for (auto at = found; at != GPack.Entries.end() && at->Name == name; ++at)
+        if (bool(at->Vertex) == vertex)
+            return true;
+    return false;
+}
+
+namespace merge {
+
+struct Param {
+    std::string Type, Name, Array, Semantic;
+    bool Out = false;
+};
+// a translated text in its parts: the lines before main, main's parameters, and its body from the brace on
+struct Parts {
+    std::vector<std::string> Prelude;
+    std::vector<Param> Params;
+    std::string Body;
+    uint32_t Constants = 0; // of "uniform float4 c[n];"
+    bool Good = false;
+};
+
+bool IsWord(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+Parts Split(const std::string& text)
+{
+    Parts parts;
+    const size_t main = text.find("void main(\n");
+    if (main == std::string::npos)
+        return parts;
+    for (size_t at = 0; at < main;) {
+        const size_t end = text.find('\n', at);
+        parts.Prelude.push_back(text.substr(at, end - at));
+        at = end + 1;
+    }
+    for (const std::string& line : parts.Prelude)
+        if (line.compare(0, 17, "uniform float4 c[") == 0)
+            parts.Constants = uint32_t(std::atoi(line.c_str() + 17));
+    size_t at = main + 11;
+    for (bool last = false; !last;) {
+        const size_t end = text.find('\n', at);
+        if (end == std::string::npos)
+            return parts;
+        std::string line = text.substr(at, end - at);
+        at = end + 1;
+        while (!line.empty() && line.front() == ' ')
+            line.erase(line.begin());
+        if (line.empty())
+            return parts;
+        last = line.back() == ')';
+        if (line.back() != ',' && !last)
+            return parts;
+        line.pop_back();
+        Param param;
+        if (const size_t colon = line.find(" : "); colon != std::string::npos) {
+            param.Semantic = line.substr(colon + 3);
+            line.resize(colon);
+        }
+        if (const size_t bracket = line.find('['); bracket != std::string::npos) {
+            param.Array = line.substr(bracket);
+            line.resize(bracket);
+        }
+        const size_t space = line.rfind(' ');
+        if (space == std::string::npos)
+            return parts;
+        param.Name = line.substr(space + 1);
+        line.resize(space);
+        if (line.size() > 4 && line.compare(line.size() - 4, 4, " out") == 0) {
+            param.Out = true;
+            line.resize(line.size() - 4);
+        }
+        param.Type = line;
+        if (param.Type.empty() || param.Name.empty() || param.Type.find(' ') != std::string::npos)
+            return parts;
+        parts.Params.push_back(param);
+    }
+    parts.Body = text.substr(at);
+    parts.Good = parts.Body.compare(0, 2, "{\n") == 0;
+    return parts;
+}
+
+// the interpolator slot of a semantic (XenosCg InterpolatorSemantic), -1 for another kind
+int SlotOf(const std::string& semantic)
+{
+    if (semantic == "COLOR0")
+        return 9;
+    if (semantic == "TEXCOORD9")
+        return 19;
+    if (semantic.size() == 9 && semantic.compare(0, 8, "TEXCOORD") == 0 && semantic[8] >= '0' && semantic[8] <= '8')
+        return semantic[8] - '0';
+    return -1;
+}
+// what every pass of a mesh fills alike: its texture coordinates (0 to 3) and its tangent basis (5 to 7)
+bool IsOfTheMesh(int slot) { return (slot >= 0 && slot <= 3) || (slot >= 5 && slot <= 7); }
+
+// the second pair's text with its samplers at their new slots and its constants behind the first's
+std::string Moved(const std::string& text, const uint8_t* slots, uint32_t constantsBefore)
+{
+    std::string out;
+    out.reserve(text.size() + text.size() / 8);
+    for (size_t at = 0; at < text.size();) {
+        const char here = text[at];
+        const bool starts = IsWord(here) && (at == 0 || !IsWord(text[at - 1]));
+        if (!starts) {
+            out += here;
+            at++;
+            continue;
+        }
+        size_t end = at;
+        while (end < text.size() && IsWord(text[end]))
+            end++;
+        const std::string word = text.substr(at, end - at);
+        // t3, ts3, tv3 and TEXUNIT3
+        size_t digits = word == "c" ? 0 : word.compare(0, 7, "TEXUNIT") == 0 ? 7 : word.compare(0, 2, "ts") == 0 || word.compare(0, 2, "tv") == 0 ? 2 : word[0] == 't' ? 1 : 0;
+        bool number = digits && digits < word.size();
+        for (size_t i = digits; number && i < word.size(); i++)
+            number = word[i] >= '0' && word[i] <= '9';
+        if (number && slots) {
+            const int sampler = std::atoi(word.c_str() + digits);
+            if (sampler < int(PixelSamplers) && slots[sampler] != 0xff) {
+                out += word.substr(0, digits) + std::to_string(unsigned(slots[sampler]));
+                at = end;
+                continue;
+            }
+        }
+        if (word == "c" && end < text.size() && text[end] == '[' && constantsBefore) {
+            // c[n] is c[before + (n)]
+            size_t close = end + 1;
+            for (int depth = 1; close < text.size() && depth; close++)
+                depth += text[close] == '[' ? 1 : text[close] == ']' ? -1 : 0;
+            out += "c[" + std::to_string(constantsBefore) + " + (" + Moved(text.substr(end + 1, close - end - 2), slots, constantsBefore) + ")]";
+            at = close;
+            continue;
+        }
+        out += word;
+        at = end;
+    }
+    return out;
+}
+
+std::string Declared(const Param& p, const std::string& name, const std::string& semantic)
+{
+    return "    " + p.Type + (p.Out ? " out " : " ") + name + p.Array + (semantic.empty() ? "" : " : " + semantic);
+}
+
+// the lines before main of the two texts as one: the first's, its constants made room for the second's, then what the second has more
+bool JoinPreludes(const Parts& a, const Parts& b, const uint8_t* slots, const char* constantsName, std::string* out)
+{
+    bool declared = false;
+    for (const std::string& line : a.Prelude) {
+        if (line.compare(0, 17, "uniform float4 c[") == 0) {
+            *out += "uniform float4 c[" + std::to_string(a.Constants + b.Constants) + "];\n";
+            declared = true;
+        } else {
+            *out += line + "\n";
+        }
+    }
+    if (!declared && b.Constants) {
+        const std::string define = std::string("#define c ") + constantsName;
+        if (std::find(a.Prelude.begin(), a.Prelude.end(), define) == a.Prelude.end())
+            *out += define + "\n";
+        *out += "uniform float4 c[" + std::to_string(b.Constants) + "];\n";
+    }
+    for (const std::string& line : b.Prelude) {
+        if (line.compare(0, 17, "uniform float4 c[") == 0 || line.compare(0, 10, "#define c ") == 0)
+            continue;
+        const std::string moved = Moved(line, slots, 0);
+        if (std::find(a.Prelude.begin(), a.Prelude.end(), moved) != a.Prelude.end())
+            continue;
+        // (a function or a macro the first one lacks cannot be told from one it has under another text: not joined)
+        if (moved.compare(0, 8, "uniform ") != 0)
+            return false;
+        *out += moved + "\n";
+    }
+    return true;
+}
+
+std::string Function(const char* name, const Parts& parts, const std::string& body)
+{
+    std::string text = std::string("void ") + name + "(\n";
+    for (size_t i = 0; i < parts.Params.size(); i++)
+        text += Declared(parts.Params[i], parts.Params[i].Name, parts.Params[i].Semantic) + (i + 1 < parts.Params.size() ? ",\n" : ")\n");
+    return text + body;
+}
+
+// the pixel shader of both, and where the second pair's interpolators went (semantic by slot; empty for one both share)
+bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, std::string* out, std::map<int, std::string>* moved)
+{
+    std::string text;
+    if (!JoinPreludes(a, b, slots, "pixelConstants", &text))
+        return false;
+    text += Function("mainA", a, a.Body) + Function("mainB", b, Moved(b.Body, slots, a.Constants));
+    std::vector<std::string> params, callA, callB;
+    std::string locals;
+    std::map<std::string, std::string> bySemantic;
+    bool colorA = false, colorB = false;
+    for (const Param& p : a.Params) {
+        if (p.Out && p.Semantic == "COLOR") {
+            callA.push_back("colorA");
+            colorA = true;
+            continue;
+        }
+        const std::string name = "A_" + p.Name;
+        params.push_back(Declared(p, name, p.Semantic));
+        callA.push_back(name);
+        if (!p.Out && !p.Semantic.empty())
+            bySemantic[p.Semantic] = name;
+    }
+    for (const Param& p : b.Params) {
+        if (p.Out) {
+            if (p.Semantic == "COLOR") {
+                callB.push_back("colorB");
+                colorB = true;
+            } else {
+                locals += "    " + p.Type + " B_" + p.Name + p.Array + ";\n";
+                callB.push_back("B_" + p.Name);
+            }
+            continue;
+        }
+        const int slot = SlotOf(p.Semantic);
+        const auto shared = bySemantic.find(p.Semantic);
+        if (shared != bySemantic.end() && (slot < 0 || IsOfTheMesh(slot))) {
+            callB.push_back(shared->second);
+            if (slot >= 0)
+                (*moved)[slot] = "";
+            continue;
+        }
+        std::string semantic = p.Semantic;
+        if (slot >= 0 && bySemantic.count(semantic)) {
+            semantic.clear();
+            for (int n = 0; n <= 9 && semantic.empty(); n++)
+                if (const std::string free = "TEXCOORD" + std::to_string(n); !bySemantic.count(free))
+                    semantic = free;
+            if (semantic.empty())
+                return false;
+        }
+        const std::string name = "B_" + p.Name;
+        params.push_back(Declared(p, name, semantic));
+        callB.push_back(name);
+        if (!semantic.empty())
+            bySemantic[semantic] = name;
+        if (slot >= 0)
+            (*moved)[slot] = semantic;
+    }
+    if (!colorA || !colorB)
+        return false;
+    const auto list = [](const std::vector<std::string>& names) {
+        std::string joined;
+        for (size_t i = 0; i < names.size(); i++)
+            joined += (i ? ", " : "") + names[i];
+        return joined;
+    };
+    text += "void main(\n";
+    for (const std::string& param : params)
+        text += param + ",\n";
+    text += "    float4 out outColor : COLOR)\n{\n    float4 colorA = float4(0.0, 0.0, 0.0, 0.0);\n    float4 colorB = float4(0.0, 0.0, 0.0, 0.0);\n" + locals;
+    text += "    mainA(" + list(callA) + ");\n    mainB(" + list(callB) + ");\n";
+    // (the light's draw wrote its own alpha over the first one's)
+    text += "    outColor = float4(colorA.xyz + colorB.xyz, colorB.w);\n}\n";
+    *out = text;
+    return true;
+}
+
+bool JoinVertices(const Parts& a, const Parts& b, const std::map<int, std::string>& moved, std::string* out)
+{
+    std::string text;
+    if (!JoinPreludes(a, b, nullptr, "vertexConstants", &text))
+        return false;
+    text += Function("mainA", a, a.Body) + Function("mainB", b, Moved(b.Body, nullptr, a.Constants));
+    std::vector<std::string> params, callA, callB, names;
+    std::string locals, copies;
+    for (const Param& p : a.Params) {
+        params.push_back(Declared(p, p.Name, p.Semantic));
+        callA.push_back(p.Name);
+        names.push_back(p.Name);
+    }
+    for (const Param& p : b.Params) {
+        if (!p.Out) {
+            // (attributes go by their names)
+            if (std::find(names.begin(), names.end(), p.Name) == names.end()) {
+                params.insert(params.begin(), Declared(p, p.Name, p.Semantic));
+                names.push_back(p.Name);
+            }
+            callB.push_back(p.Name);
+            continue;
+        }
+        locals += "    " + p.Type + " B_" + p.Name + p.Array + ";\n";
+        callB.push_back("B_" + p.Name);
+        const int slot = SlotOf(p.Semantic);
+        if (slot < 0)
+            continue;
+        const auto to = moved.find(slot);
+        // (one the second pixel shader does not read, or one the first vertex shader fills for both)
+        if (to == moved.end() || to->second.empty())
+            continue;
+        Param made = p;
+        params.push_back(Declared(made, "bo" + std::to_string(slot), to->second));
+        copies += "    bo" + std::to_string(slot) + " = B_" + p.Name + ";\n";
+    }
+    // (every interpolator the second pixel shader was given a place for must come from here)
+    for (const auto& [slot, semantic] : moved)
+        if (!semantic.empty() && copies.find("bo" + std::to_string(slot) + " =") == std::string::npos)
+            return false;
+    const auto list = [](const std::vector<std::string>& all) {
+        std::string joined;
+        for (size_t i = 0; i < all.size(); i++)
+            joined += (i ? ", " : "") + all[i];
+        return joined;
+    };
+    text += "void main(\n";
+    for (size_t i = 0; i < params.size(); i++)
+        text += params[i] + (i + 1 < params.size() ? ",\n" : ")\n");
+    text += "{\n" + locals + "    mainA(" + list(callA) + ");\n    mainB(" + list(callB) + ");\n" + copies + "}\n";
+    *out = text;
+    return true;
+}
+
+struct Made {
+    MergedShaders Shaders;
+    bool Good = false;
+};
+std::mutex Lock;
+std::unordered_map<uint64_t, Made> All;
+uint32_t Joined, Refused, Missing;
+
+}
+
+} // namespace
+
+const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures)
+{
+    const HostShader* const vertexA = static_cast<const HostShader*>(first.VertexShader);
+    const HostShader* const pixelA = static_cast<const HostShader*>(first.PixelShader);
+    const HostShader* const vertexB = static_cast<const HostShader*>(secondVertex);
+    const HostShader* const pixelB = static_cast<const HostShader*>(secondPixel);
+    if (!vertexA || !pixelA || !vertexB || !pixelB || !first.Targets[0] || first.State.AlphaBlend)
+        return nullptr;
+    for (const HostShader* shader : {vertexA, pixelA, vertexB, pixelB})
+        if (!shader->Valid || shader->Hlsl)
+            return nullptr;
+    // what a program is made for besides its shaders, as ProgramForFull takes it of a draw
+    xenos::CgVariant variantA;
+    variantA.AlphaFunc = first.State.AlphaTest ? first.State.AlphaFunc & 7 : 7;
+    variantA.ColorScale = first.State.ColorScale[0] != 1.f;
+    if (first.State.ColorMax[0] < 65504.f) {
+        variantA.ColorMin = first.State.ColorMin[0];
+        variantA.ColorMax = first.State.ColorMax[0];
+    }
+    variantA.ScreenSpace = !first.State.ViewportTransform;
+    variantA.DepthBias = first.State.DepthBias != 0.f;
+    variantA.ClipPlanes = variantA.ScreenSpace ? 0u : first.State.ClipEnable & 0x3f;
+    for (uint32_t left = pixelA->Textures & 0xffff; left; left &= left - 1) {
+        const int i = __builtin_ctz(left);
+        if (const HostTexture* bound = static_cast<const HostTexture*>(first.Textures[i]); bound && bound->View)
+            variantA.ViewSamplers |= 1u << i;
+    }
+    if (const HostTexture* drawn = static_cast<const HostTexture*>(first.Targets[0]); drawn && drawn->View)
+        variantA.ViewTarget = true;
+    for (uint32_t i = 0; first.Layout && i < first.Layout->Count; i++) {
+        const VertexElement& element = first.Layout->Elements[i];
+        const uint32_t format = element.Type & 0x3f;
+        const uint64_t given = format == 0x24 ? 1 : format == 0x25 || format == 0x19 || format == 0x1f ? 2 : format == 0x39 ? 3 : 0;
+        const uint32_t slot = xenos::SemanticSlot(element.Usage, element.UsageIndex);
+        if (slot < xenos::SemanticSlots && !(variantA.Components >> (slot * 2) & 3))
+            variantA.Components |= given << (slot * 2);
+        if (slot < xenos::SemanticSlots && IsReversed(element))
+            variantA.Reversed |= 1u << slot;
+        if (slot < xenos::SemanticSlots && IsSwapped(element))
+            variantA.Swapped |= 1u << slot;
+    }
+    static const uint32_t noBools[8] = {};
+    variantA.BoolValues = noBools;
+    // the second pair draws the same vertices into the same target; of its own it has only what its samplers read
+    xenos::CgVariant variantB = variantA;
+    variantB.AlphaFunc = 7;
+    variantB.ViewSamplers = 0;
+    for (uint32_t left = pixelB->Textures & 0xffff; left; left &= left - 1) {
+        const int i = __builtin_ctz(left);
+        if (const HostTexture* bound = static_cast<const HostTexture*>(secondTextures[i]); bound && bound->View)
+            variantB.ViewSamplers |= 1u << i;
+    }
+    for (uint32_t i = 0; i < 8; i++)
+        if (first.BoolConstants[i])
+            return nullptr;
+
+    uint64_t key = Mix(0xcbf29ce484222325ull, &vertexA, sizeof(vertexA));
+    key = Mix(key, &pixelA, sizeof(pixelA));
+    key = Mix(key, &vertexB, sizeof(vertexB));
+    key = Mix(key, &pixelB, sizeof(pixelB));
+    const uint32_t looks[] = {variantA.AlphaFunc, variantA.ColorScale, variantA.ScreenSpace, variantA.DepthBias, variantA.ClipPlanes, variantA.ViewSamplers,
+                              variantA.ViewTarget, variantA.Reversed, variantA.Swapped, variantB.ViewSamplers};
+    key = Mix(key, looks, sizeof(looks));
+    key = Mix(key, &variantA.Components, sizeof(variantA.Components));
+    key = Mix(key, &variantA.ColorMin, sizeof(float));
+    key = Mix(key, &variantA.ColorMax, sizeof(float));
+
+    const std::lock_guard<std::mutex> guard(merge::Lock);
+    if (const auto found = merge::All.find(key); found != merge::All.end()) {
+        const merge::Made& made = found->second;
+        return made.Good && !static_cast<const HostShader*>(made.Shaders.Pixel)->Broken && !static_cast<const HostShader*>(made.Shaders.Vertex)->Broken ? &made.Shaders : nullptr;
+    }
+    merge::Made& made = merge::All[key];
+    std::fill(std::begin(made.Shaders.Slots), std::end(made.Shaders.Slots), uint8_t(0xff));
+
+    const xenos::CgResult pixelTextA = xenos::TranslateToCg(pixelA->Parsed, variantA);
+    const xenos::CgResult pixelTextB = xenos::TranslateToCg(pixelB->Parsed, variantB);
+    const auto refuse = [&](const char* why) -> const MergedShaders* {
+        if (merge::Refused++ < 24)
+            vita::Log("light in the first draw: v%u f%u with v%u f%u not joined: %s", unsigned(vertexA->Id), unsigned(pixelA->Id), unsigned(vertexB->Id), unsigned(pixelB->Id), why);
+        return nullptr;
+    };
+    if (pixelTextA.Unsupported || pixelTextB.Unsupported || !pixelTextA.Links.empty() || !pixelTextB.Links.empty() || !pixelTextA.Borrowed.empty() ||
+        !pixelTextB.Borrowed.empty())
+        return refuse("a pixel shader of another kind");
+    // the second pair's samplers go into the slots the first leaves free, from the last one down
+    uint32_t taken = pixelTextA.Textures & 0xffff;
+    uint32_t sizes = pixelTextA.Sizes;
+    for (uint32_t left = pixelTextB.Textures & 0xffff; left; left &= left - 1) {
+        const uint32_t sampler = uint32_t(__builtin_ctz(left));
+        int slot = int(PixelSamplers) - 1;
+        while (slot >= 0 && (taken >> slot & 1))
+            slot--;
+        if (slot < 0)
+            return refuse("more than sixteen samplers");
+        taken |= 1u << slot;
+        made.Shaders.Slots[sampler] = uint8_t(slot);
+        if (pixelTextB.Sizes >> sampler & 1)
+            sizes |= 1u << slot;
+    }
+    xenos::CgVariant vertexVariantA = variantA, vertexVariantB = variantB;
+    vertexVariantA.Interpolators = pixelTextA.Interpolators;
+    vertexVariantB.Interpolators = pixelTextB.Interpolators;
+    static const std::vector<xenos::CgLink> noLinks;
+    static const std::vector<uint16_t> noneBorrowed;
+    vertexVariantA.Links = vertexVariantB.Links = &noLinks;
+    vertexVariantA.Borrowed = vertexVariantB.Borrowed = &noneBorrowed;
+    const xenos::CgResult vertexTextA = xenos::TranslateToCg(vertexA->Parsed, vertexVariantA);
+    const xenos::CgResult vertexTextB = xenos::TranslateToCg(vertexB->Parsed, vertexVariantB);
+    if (vertexTextA.Unsupported || vertexTextB.Unsupported || (vertexTextA.Textures | vertexTextB.Textures))
+        return refuse("a vertex shader of another kind");
+    const merge::Parts pa = merge::Split(pixelTextA.Source), pb = merge::Split(pixelTextB.Source);
+    const merge::Parts va = merge::Split(vertexTextA.Source), vb = merge::Split(vertexTextB.Source);
+    if (!pa.Good || !pb.Good || !va.Good || !vb.Good)
+        return refuse("a text of another form");
+    if (pa.Constants != pixelTextA.Constants || pb.Constants != pixelTextB.Constants || va.Constants != vertexTextA.Constants || vb.Constants != vertexTextB.Constants)
+        return refuse("constants counted otherwise");
+    std::string pixelText, vertexText;
+    std::map<int, std::string> moved;
+    if (!merge::JoinPixels(pa, pb, made.Shaders.Slots, &pixelText, &moved))
+        return refuse("no room for the interpolators, or lines of the second text the first lacks");
+    if (!merge::JoinVertices(va, vb, moved, &vertexText))
+        return refuse("the vertex shaders do not fit");
+
+    // on the console the compiled shaders are in the pack or the draw stays two draws; the texts are kept for the next pack
+    const uint64_t vertexName = VITAGL_XXH3_64bits(vertexText.data(), vertexText.size()), pixelName = VITAGL_XXH3_64bits(pixelText.data(), pixelText.size());
+    if (!vita::IsCompilerOpen() && (!IsPacked(true, vertexName) || !IsPacked(false, pixelName))) {
+        if (!IsPacked(true, vertexName))
+            vita::KeepMissingShader(vertexText.data(), vertexText.size(), true);
+        if (!IsPacked(false, pixelName))
+            vita::KeepMissingShader(pixelText.data(), pixelText.size(), false);
+        if (merge::Missing++ < 24)
+            vita::Log("light in the first draw: the joined shaders of v%u f%u with v%u f%u are not in the package: drawn twice", unsigned(vertexA->Id), unsigned(pixelA->Id),
+                      unsigned(vertexB->Id), unsigned(pixelB->Id));
+        return nullptr;
+    }
+    const auto mapOf = [](const xenos::CgResult& result, uint32_t add) {
+        std::vector<uint16_t> map;
+        for (uint32_t i = 0; i < result.Constants; i++)
+            map.push_back(uint16_t((result.ConstantMap.empty() ? i : result.ConstantMap[i]) + add));
+        return map;
+    };
+    static uint32_t ids = 0x10000;
+    const auto make = [&](bool pixel, const std::string& text, const xenos::CgResult& a, const xenos::CgResult& b) {
+        HostShader* const shader = new HostShader;
+        shader->Pixel = pixel;
+        shader->Hlsl = shader->Merged = shader->Valid = true;
+        shader->Id = ++ids;
+        shader->Text = text;
+        shader->MergedConstants = a.Constants + b.Constants;
+        shader->MergedMap = mapOf(a, 0);
+        const std::vector<uint16_t> second = mapOf(b, SecondRegister);
+        shader->MergedMap.insert(shader->MergedMap.end(), second.begin(), second.end());
+        shader->MergedAttributes = a.Attributes | b.Attributes;
+        shader->Content = ContentOf(*shader);
+        const std::lock_guard<std::mutex> shaders(GShadersLock);
+        GShaders.push_back(shader);
+        return shader;
+    };
+    HostShader* const vertex = make(false, vertexText, vertexTextA, vertexTextB);
+    HostShader* const pixel = make(true, pixelText, pixelTextA, pixelTextB);
+    pixel->Textures = taken;
+    pixel->MergedSizes = sizes;
+    made.Shaders.Vertex = vertex;
+    made.Shaders.Pixel = pixel;
+    made.Shaders.VertexRegisters = mapOf(vertexTextB, 0);
+    made.Shaders.PixelRegisters = mapOf(pixelTextB, 0);
+    made.Good = true;
+    merge::Joined++;
+    vita::Log("light in the first draw: v%u f%u with v%u f%u joined as v%u f%u (%u pairs; %u and %u registers, samplers %04x)", unsigned(vertexA->Id), unsigned(pixelA->Id),
+              unsigned(vertexB->Id), unsigned(pixelB->Id), unsigned(vertex->Id), unsigned(pixel->Id), unsigned(merge::Joined), unsigned(vertex->MergedConstants),
+              unsigned(pixel->MergedConstants), unsigned(taken));
+    return &made.Shaders;
+}
+
+namespace {
+
 Program* ProgramForFull(const DrawState& state)
 {
     const HostShader* vertex = static_cast<const HostShader*>(state.VertexShader);
@@ -3464,7 +3986,13 @@ Program* ProgramForFull(const DrawState& state)
     if (!known) {
         std::string vertexText, pixelText;
         std::vector<xenos::CgLink> links;
-        if (pixel->Hlsl) {
+        if (pixel->Merged) {
+            pixelText = pixel->Text;
+            program.PixelCount = pixel->MergedConstants;
+            program.PixelMap = pixel->MergedMap;
+            program.Textures = pixel->Textures;
+            sizes = pixel->MergedSizes;
+        } else if (pixel->Hlsl) {
             pixelText = pixel->Text;
             // (four rows of constants turn a movie's planes into colours)
             program.PixelCount = pixel->Textures == 7 ? 4 : 0;
@@ -3499,7 +4027,12 @@ Program* ProgramForFull(const DrawState& state)
             program.LentMap = result.Borrowed;
             sizes = result.Sizes;
         }
-        if (vertex->Hlsl) {
+        if (vertex->Merged) {
+            vertexText = vertex->Text;
+            attributes = vertex->MergedAttributes;
+            program.VertexCount = vertex->MergedConstants;
+            program.VertexMap = vertex->MergedMap;
+        } else if (vertex->Hlsl) {
             vertexText = vertex->Text;
             attributes = 1u << xenos::SemanticSlot(0, 0) | 1u << xenos::SemanticSlot(5, 0);
             program.VertexCount = vertexText.find("vertexConstants") != std::string::npos ? 1 : 0;
@@ -3521,6 +4054,13 @@ Program* ProgramForFull(const DrawState& state)
         std::snprintf(name, sizeof(name), "f%u", static_cast<unsigned>(pixel->Id));
         pixelObject = Compile(GL_CG_FRAGMENT_SHADER_EXT, pixelText, name);
         if (!vertexObject || !pixelObject) {
+            // (a joined pair the compiler does not take is drawn as two again from the next frame on)
+            // (also when the compiler has no memory to run in, or the compiled shader is not there: never a thing left undrawn)
+            if (pixel->Merged && vertex->Merged) {
+                const_cast<HostShader*>(pixel)->Broken = true;
+                vita::Log("light in the first draw: joined shaders v%u f%u cannot be made (%s): drawn as two again", unsigned(vertex->Id), unsigned(pixel->Id),
+                          GCompileRefused ? "no memory for the compiler" : vita::IsCompilerOpen() ? "they do not compile" : "not in the package");
+            }
             if (std::exchange(GCompileRefused, false)) {
                 GPrograms.erase(key);
                 GCompileAgainAt = GFrame + 60;

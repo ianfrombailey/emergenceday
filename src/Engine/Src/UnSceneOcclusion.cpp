@@ -408,7 +408,7 @@ std::unordered_map<QWORD, FBakedNode> GBakedNodes;
 std::unordered_map<DWORD, DWORD> GKnownThings; // the epoch each was first tested in
 DWORD GBakeEpoch = 1, GTakenSerial;
 struct {
-    DWORD Pictures, Hidden, Unknown, Frames, With, Micros;
+    DWORD Pictures, Hidden, Unknown, Frames, With, Micros, Hurried;
 } GBakeCounts;
 
 // what the nodes around the camera saw, kept while they stay the same
@@ -744,45 +744,69 @@ void BakeVisibilityStep(const FScene& scene, const FViewInfo& view)
         return;
     TakeNodes();
     // the node that is under way, else the nearest that has none or stale pictures
-    FBakedNode *next = nullptr, *begun = nullptr;
-    FLOAT nearest = BakeReach * BakeReach;
-    for (auto& entry : GBakedNodes) {
-        FBakedNode& node = entry.second;
-        if (node.Face > 0 && node.Face < 6) {
-            begun = &node;
+    const auto pick = [&]() -> FBakedNode* {
+        FBakedNode* next = nullptr;
+        FLOAT nearest = BakeReach * BakeReach;
+        for (auto& entry : GBakedNodes) {
+            FBakedNode& node = entry.second;
+            if (node.Face > 0 && node.Face < 6)
+                return &node;
+            if (node.Epoch && !node.bStale)
+                continue;
+            const FLOAT distance = DistanceSquaredTo(node.Place, view.ViewOrigin);
+            if (distance < nearest) {
+                nearest = distance;
+                next = &node;
+            }
+        }
+        return next;
+    };
+    const auto bake = [&](FBakedNode& node) {
+        if (node.Face >= 6)
+            node.Face = 0;
+        const QWORD start = sceKernelGetProcessTimeWide();
+        BakeFace(scene, view, node);
+        const DWORD took = static_cast<DWORD>(sceKernelGetProcessTimeWide() - start);
+        GBakeCounts.Micros += took;
+        if (node.Face >= 6)
+            GAround.bValid = 0;
+        return took;
+    };
+    // while a node around the camera has no pictures nothing is hidden at all: then pictures are drawn one after the other until
+    // the frame's budget for them is spent, so that a new place is covered within a second or two and not within minutes.
+    // EDAY_BAKE_BUDGET_MS=n (60), 0 for the slow way alone
+    static const DWORD budget = (std::getenv("EDAY_BAKE_BUDGET_MS") ? static_cast<DWORD>(std::atoi(std::getenv("EDAY_BAKE_BUDGET_MS"))) : 60u) * 1000u;
+    UBOOL bUncovered = 0;
+    for (const auto& entry : GBakedNodes)
+        if (!entry.second.Epoch && DistanceSquaredTo(entry.second.Place, view.ViewOrigin) <= NodeReach * NodeReach) {
+            bUncovered = 1;
             break;
         }
-        if (node.Epoch && !node.bStale)
-            continue;
-        const FLOAT distance = DistanceSquaredTo(node.Place, view.ViewOrigin);
-        if (distance < nearest) {
-            nearest = distance;
-            next = &node;
-        }
-    }
-    if (begun)
-        next = begun;
-    // (every second frame: a picture takes the render thread some milliseconds on the console)
     static DWORD frames;
-    if (next && (frames++ & 1) == 0) {
-        if (next->Face >= 6)
-            next->Face = 0;
-        const QWORD start = sceKernelGetProcessTimeWide();
-        BakeFace(scene, view, *next);
-        GBakeCounts.Micros += static_cast<DWORD>(sceKernelGetProcessTimeWide() - start);
-        if (next->Face >= 6)
-            GAround.bValid = 0;
+    frames++;
+    if (bUncovered && budget) {
+        GBakeCounts.Hurried++;
+        for (DWORD spent = 0; spent < budget;) {
+            FBakedNode* const next = pick();
+            if (!next)
+                break;
+            spent += bake(*next);
+        }
+    } else if ((frames & 1) == 0) {
+        // (covered: every second frame, a picture takes the render thread some milliseconds on the console)
+        if (FBakedNode* const next = pick())
+            bake(*next);
     }
     if (++GBakeCounts.Frames >= 600) {
         size_t done = 0;
         for (const auto& entry : GBakedNodes)
             done += entry.second.Epoch != 0;
         SaveBaked(false);
-        std::fprintf(stderr, "baked visibility in 600 frames: %u path nodes, %u with their pictures, %u pictures drawn (%.1f ms each), %u things known; hidden by it %u a frame in %u frames, unknown to the nodes %u a frame\n",
+        std::fprintf(stderr, "baked visibility in 600 frames: %u path nodes, %u with their pictures, %u pictures drawn (%.1f ms each), %u things known; hidden by it %u a frame in %u frames, unknown to the nodes %u a frame, %u frames with pictures in a hurry\n",
                      static_cast<unsigned>(GBakedNodes.size()), static_cast<unsigned>(done), static_cast<unsigned>(GBakeCounts.Pictures),
                      GBakeCounts.Pictures ? GBakeCounts.Micros / 1000. / GBakeCounts.Pictures : 0., static_cast<unsigned>(GKnownThings.size()),
                      static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Hidden / GBakeCounts.With : 0), static_cast<unsigned>(GBakeCounts.With),
-                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Unknown / GBakeCounts.With : 0));
+                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Unknown / GBakeCounts.With : 0), static_cast<unsigned>(GBakeCounts.Hurried));
         GBakeCounts = {};
     }
 }

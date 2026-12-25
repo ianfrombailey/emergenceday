@@ -34,6 +34,20 @@ UBOOL DrawsInFewScenes();
 // effects that cost a scene or more and are left out on a gpu where a scene is dear: "motionblur" (with the velocity pass),
 // "distortion", "lightfunction". 1 when the effect stays. EDAY_KEEP_EFFECTS=name,name or all
 UBOOL KeepsEffect(const char* name);
+// port (vita): a light drawn in the first draw of what it lights, where the console draws the mesh once more for the light.
+// the scene renderer says which draws belong together, the device layer joins them (GfxDraw.cpp). EDAY_LIGHT_PASSES=1: off
+namespace LightInFirstDraw {
+UBOOL IsOn();
+// a scene's frame starts: nothing is joined yet
+void BeginFrame();
+// the draws that follow are a light's of a primitive: they are kept and not drawn
+void BeginCapture(const void* primitive, const void* light);
+void EndCapture();
+// the draws that follow are the primitive's own: each takes the kept draw of the same triangles with it. null ends it
+void SetPrimitive(const void* primitive);
+// the draws that follow are a light's pass over a primitive: those already joined are left out. nulls end it
+void SetLightPass(const void* light, const void* primitive);
+}
 // with EDAY_GATHER_EVERY_SECOND the small blurred picture of the scene is made every second frame and read from the last one in
 // between. 1 when this frame makes it
 UBOOL GathersThisFrame();

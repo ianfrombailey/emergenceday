@@ -285,7 +285,7 @@ std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* 
     for (const auto& [key, count] : edges)
         if (count == 1)
             w.Locked[key >> 32] = w.Locked[key & 0xffffffffu] = 1;
-    {
+    if (!mesh.FreeSeams) {
         struct Place {
             float X, Y, Z;
             bool operator==(const Place& other) const { return X == other.X && Y == other.Y && Z == other.Z; }

@@ -233,23 +233,28 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* pd
         return;
     pdi->SetHitProxy(new HActor(const_cast<AActor*>(Owner), 0));
     const INT numLODs = StaticMesh->LODModels.Num();
-    // past so many of its radii an element is drawn from its thinned triangles, when it has them
-    const FLOAT thinFrom = Bounds.SphereRadius * 6.f / GetDetailBias();
+    // past so many of its radii an element is drawn from its thinned triangles, the coarser the farther, when it has them
     const auto draw = [&](INT lod, FLOAT least, FLOAT most) {
         for (INT i = 0; i < StaticMesh->LODModels(lod).Elements.Num(); i++) {
             FMeshElement mesh;
             if (!SetMeshElement(lod, i, DepthPriorityGroup, mesh))
                 continue;
-            const FThinLevel* const thin = FindThinLevel(&StaticMesh->LODModels(lod).Elements(i));
-            if (!thin || thinFrom >= most) {
-                pdi->DrawMesh(mesh, least, most);
-                continue;
+            FLOAT from = least;
+            for (INT level = 0; level < ThinLevelCount && from < most; level++) {
+                const FThinLevel* const thin = FindThinLevel(&StaticMesh->LODModels(lod).Elements(i), level);
+                const FLOAT thinFrom = Bounds.SphereRadius * ThinLevelFrom[level] / GetDetailBias();
+                if (!thin || thinFrom >= most)
+                    continue;
+                // (what is drawn up to this level's distance: the mesh's own, or the level before)
+                if (thinFrom > from) {
+                    pdi->DrawMesh(mesh, from, thinFrom);
+                    from = thinFrom;
+                }
+                mesh.FirstIndex = thin->FirstIndex;
+                mesh.NumPrimitives = thin->NumTriangles;
             }
-            if (thinFrom > least)
-                pdi->DrawMesh(mesh, least, thinFrom);
-            mesh.FirstIndex = thin->FirstIndex;
-            mesh.NumPrimitives = thin->NumTriangles;
-            pdi->DrawMesh(mesh, std::max(least, thinFrom), most);
+            if (from < most)
+                pdi->DrawMesh(mesh, from, most);
         }
     };
     if (ForcedLOD > 0) {

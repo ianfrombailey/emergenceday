@@ -110,7 +110,10 @@ UBOOL FSceneRenderer::RenderLight(const FLightSceneInfo* light, DWORD depthPrior
                 if (!view.PrimitiveVisibilityMap.IsSet(primitive->Id))
                     continue;
                 drawer.SetPrimitive(primitive);
+                // (what the first draw of the thing was joined with is left out here)
+                LightInFirstDraw::SetLightPass(light, primitive);
                 primitive->Proxy->DrawDynamicElements(&drawer, &view, depthPriorityGroup);
+                LightInFirstDraw::SetLightPass(nullptr, nullptr);
             }
             drawn |= drawer.HasDrawn();
         }

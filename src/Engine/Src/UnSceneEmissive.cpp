@@ -2,9 +2,11 @@
 #include "PortCensus.h"
 #include "UnScenePrivate.h"
 #include "UnSceneRenderTargets.h"
+#include "UnShaderShadow.h"
 
 #include <cmath>
 #include <cstdlib>
+#include <unordered_map>
 
 // 82557338
 UBOOL DrawViewElementsEmissive(FCommandContextRHI* context, const FViewInfo& view, BYTE depthPriorityGroup)
@@ -20,13 +22,52 @@ UBOOL DrawViewElementsEmissive(FCommandContextRHI* context, const FViewInfo& vie
 }
 
 using FEmissiveDrawer = TDynamicPrimitiveDrawer<FEmissiveDrawingPolicyFactory>;
-static UBOOL DrawDynamicPrimitives(FEmissiveDrawer& drawer, const FViewInfo& view, DWORD depthPriorityGroup)
+// port (vita): the first light that reaches each moving thing of the view, for the light to be drawn in the thing's first draw
+// (LightInFirstDraw). a thing more lights reach has the others drawn over it in their passes as before
+using FFirstLights = std::unordered_map<const FPrimitiveSceneInfo*, const FLightSceneInfo*>;
+static void FindFirstLights(const FScene& scene, const FViewInfo& view, DWORD depthPriorityGroup, FFirstLights& lights)
+{
+    lights.clear();
+    if (!LightInFirstDraw::IsOn() || !(view.Family->ShowFlags & SHOW_Lit))
+        return;
+    for (FSetBitIterator it = scene.Lights.Iterate(); it; ++it) {
+        const FLightSceneInfo* const light = scene.Lights(*it);
+        const FLinearColor& color = light->Color;
+        if (!(color.R * color.R >= 1e-5f || color.G * color.G >= 1e-5f || color.B * color.B >= 1e-5f))
+            continue;
+        const FVisibleLightDPGInfo& info = view.VisibleLightInfos(light->Id).DPGInfo[depthPriorityGroup];
+        for (INT i = 0; i < info.VisibleDynamicPrimitives.Num(); i++)
+            lights.insert({info.VisibleDynamicPrimitives(i), light});
+    }
+}
+static UBOOL DrawDynamicPrimitives(FEmissiveDrawer& drawer, FCommandContextRHI* context, const FViewInfo& view, DWORD depthPriorityGroup, const FFirstLights* lights = nullptr)
 {
     for (INT i = 0; i < view.VisibleDynamicPrimitives.Num(); i++) {
         const FPrimitiveSceneInfo* primitive = view.VisibleDynamicPrimitives(i);
         if (view.PrimitiveVisibilityMap.IsSet(primitive->Id) && view.PrimitiveViewRelevanceMap(primitive->Id).GetDPG(depthPriorityGroup)) {
+            const auto lit = lights ? lights->find(primitive) : FFirstLights::const_iterator();
+            const UBOOL bLit = lights && lit != lights->end();
+            if (bLit) {
+                // the light's draws of it are made and kept, not drawn; the device is left as it was before them. shadows
+                // thrown onto it by that light are not in them: the light's picture of those is drawn later in the frame
+                const FCommandContextRHI before = *context;
+                const UBOOL bWasValid = GLightAttenuationIsValid;
+                GLightAttenuationIsValid = 0;
+                LightInFirstDraw::BeginCapture(primitive, lit->second);
+                {
+                    TDynamicPrimitiveDrawer<FMeshLightingDrawingPolicyFactory> lightDrawer(context, view, static_cast<BYTE>(depthPriorityGroup), lit->second, 1);
+                    lightDrawer.SetPrimitive(primitive);
+                    primitive->Proxy->DrawDynamicElements(&lightDrawer, &view, depthPriorityGroup);
+                }
+                LightInFirstDraw::EndCapture();
+                GLightAttenuationIsValid = bWasValid;
+                *context = before;
+                LightInFirstDraw::SetPrimitive(primitive);
+            }
             drawer.SetPrimitive(primitive);
             primitive->Proxy->DrawDynamicElements(&drawer, &view, depthPriorityGroup);
+            if (bLit)
+                LightInFirstDraw::SetPrimitive(nullptr);
         }
     }
     return drawer.HasDrawn();
@@ -51,7 +92,9 @@ UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
         drawn |= group.EmissiveLightMapTextureDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
         // the lines of a drawer come at the end of its scope
         FEmissiveDrawer drawer(Context, view, depthPriorityGroup, {}, 1);
-        drawn |= DrawDynamicPrimitives(drawer, view, depthPriorityGroup);
+        static FFirstLights firstLights;
+        FindFirstLights(*Scene, view, depthPriorityGroup, firstLights);
+        drawn |= DrawDynamicPrimitives(drawer, Context, view, depthPriorityGroup, &firstLights);
         drawn |= DrawViewElementsEmissive(Context, view, depthPriorityGroup);
         drawn |= view.BatchedElements[depthPriorityGroup].Draw(Context, view.ViewProjectionMatrix, static_cast<INT>(view.SizeX), static_cast<INT>(view.SizeY), 0, 1.f);
 
@@ -60,7 +103,7 @@ UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
             RHISetColorWriteEnable(Context, 0);
             drawn |= Scene->DepthPriorityGroups[SDPG_Foreground].EmissiveDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
             FEmissiveDrawer foregroundDrawer(Context, view, SDPG_Foreground, {}, 1);
-            drawn |= DrawDynamicPrimitives(foregroundDrawer, view, SDPG_Foreground);
+            drawn |= DrawDynamicPrimitives(foregroundDrawer, Context, view, SDPG_Foreground);
             RHISetColorWriteEnable(Context, 1);
         }
     }

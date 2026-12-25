@@ -182,16 +182,26 @@ struct FCommandContextRHI {
         const FRHIBuffer* Buffer = nullptr; // 0x2f9c, 4 bytes each
         DWORD Stride = 0;                   // 0x2fe0, in words
     };
+#if defined(__vita__)
+    // (the console's 256, then as many for a second pair of shaders joined into the same draw)
+    static constexpr INT NumShaderConstants = 512;
+#else
     static constexpr INT NumShaderConstants = 256;
+#endif
     static constexpr INT NumStreams = 16;
 
     QWORD DirtyVertexConstants = 0; // 0x00, one bit for four registers, the first at the top
     QWORD DirtyPixelConstants = 0;  // 0x08
     DWORD DirtyStreams = 0;         // 0x10, one bit for each stream
     // a bit for each register written since the device layer took them, for a port that sends only those
-    using FChangedRegisters = QWORD[4];
+    using FChangedRegisters = QWORD[NumShaderConstants / 64];
+#if defined(__vita__)
+    mutable FChangedRegisters ChangedVertexConstants = {~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull};
+    mutable FChangedRegisters ChangedPixelConstants = {~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull};
+#else
     mutable FChangedRegisters ChangedVertexConstants = {~0ull, ~0ull, ~0ull, ~0ull};
     mutable FChangedRegisters ChangedPixelConstants = {~0ull, ~0ull, ~0ull, ~0ull};
+#endif
     static void MarkChanged(FChangedRegisters& changed, INT first, INT count)
     {
         for (INT i = first; i < first + count; i++)

@@ -18,6 +18,8 @@ struct SimplifyMesh {
     uint32_t VertexCount = 0;
     const uint32_t* Indices = nullptr;
     uint32_t IndexCount = 0;
+    // vertices that share their place with another one (a seam) may be collapsed too: small cracks, for levels seen from afar
+    bool FreeSeams = false;
 };
 
 // the triangles left when every collapse is done that costs no more than maxError (in the positions' units) and leaves no
