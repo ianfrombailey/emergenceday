@@ -143,7 +143,8 @@ const FWaveInstance* FSubtitleManager::FindHighestPriority(FLOAT time)
 // 824a61f0: televisions cut off the border of the picture
 static void TrimRegionToSafeZone(const FCanvas& canvas, FSubtitleRegion& region)
 {
-    const INT sizeX = canvas.RenderTarget->GetSizeX(), sizeY = canvas.RenderTarget->GetSizeY();
+    const FVector2D layout = GetLayoutSize(*canvas.RenderTarget);
+    const INT sizeX = static_cast<INT>(layout.X), sizeY = static_cast<INT>(layout.Y);
     const INT left = sizeX * 5 / 50, right = sizeX - left, bottom = sizeY - sizeY * 5 * 2 / 100;
     if (region.MinX < left || region.MaxX > right) {
         const INT shift = left - region.MinX > region.MaxX - right ? left - region.MinX : region.MaxX - right;

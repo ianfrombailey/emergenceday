@@ -740,18 +740,20 @@ void FFullScreenMovieBink::DrawFrame(const TCHAR* subtitle)
     const UBOOL bHasSubtitle = subtitle && *subtitle && GEngine->bSubtitlesEnabled;
     if (!bIsLoading && !bHasSubtitle)
         return;
-    const FLOAT height = static_cast<FLOAT>(GScreenHeight);
-    const FLOAT bar = !bIsWideScreen && bIsLoading ? height * 0.0625f : 0.f;
     FScreenRenderTarget screen;
+    const FVector2D layout = GetLayoutSize(screen);
+    const INT width = static_cast<INT>(layout.X);
+    const FLOAT height = layout.Y;
+    const FLOAT bar = !bIsWideScreen && bIsLoading ? height * 0.0625f : 0.f;
     FCanvas canvas(&screen);
     if (bIsLoading) {
-        FSubtitleRegion region = {0, 0, GScreenWidth - 15, static_cast<INT>(height - (bar + 165.f))};
+        FSubtitleRegion region = {0, 0, width - 15, static_cast<INT>(height - (bar + 165.f))};
         const FString text = Localize(TEXT("WarHud"), TEXT("LoadingString"), TEXT("WarfareGame"));
         if (GEngine->MediumFont)
             FSubtitleManager::DisplayLine(&canvas, *text, region);
     }
     if (bHasSubtitle) {
-        FSubtitleRegion region = {0, 0, GScreenWidth, static_cast<INT>(height - (bar + 120.f))};
+        FSubtitleRegion region = {0, 0, width, static_cast<INT>(height - (bar + 120.f))};
         if (GEngine->MediumFont)
             FSubtitleManager::DisplayLine(&canvas, subtitle, region);
     }

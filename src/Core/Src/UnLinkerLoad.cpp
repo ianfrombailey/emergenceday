@@ -6,6 +6,7 @@
 #include <string>
 #endif
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 
 #include "UnAsyncIO.h"
@@ -75,6 +76,121 @@ UBOOL ULinkerLoad::IsTimeLimitExceeded(INT granularity)
     return TimeLimitExceeded;
 }
 
+#if defined(__vita__)
+namespace {
+
+// a file that is compressed whole, unpacked a block at a time as it is read. the console holds all of it unpacked while it is open.
+class FPackedFileReader final : public FArchive {
+public:
+    FPackedFileReader(FArchive* file, INT size) : File(file), Size(size)
+    {
+        ArIsLoading = 1;
+        ArIsPersistent = 1;
+        // the head that FArchive::SerializeCompressed writes
+        DWORD tag[2];
+        INT sizes[2];
+        *File << tag[0] << tag[1];
+        const UBOOL wasSwapping = File->ArForceByteSwapping;
+        if (tag[0] != PACKAGE_FILE_TAG)
+            File->ArForceByteSwapping = !File->ArForceByteSwapping;
+        *File << sizes[0] << sizes[1];
+        const INT count = (Size + COMPRESS_BlockSize - 1) / COMPRESS_BlockSize;
+        Blocks.AddZeroed(count);
+        INT largest = 0;
+        for (INT i = 0; i < count; i++) {
+            *File << Blocks(i).Packed << Blocks(i).Size;
+            largest = std::max(largest, Blocks(i).Packed);
+        }
+        File->ArForceByteSwapping = wasSwapping;
+        INT place = File->Tell();
+        for (INT i = 0; i < count; i++) {
+            Blocks(i).Place = place;
+            place += Blocks(i).Packed;
+        }
+        CENSUS_OWNER("blocks of files that are compressed whole");
+        Packed = static_cast<BYTE*>(appMalloc(largest));
+    }
+    ~FPackedFileReader() override
+    {
+        for (FHeld& held : Held)
+            appFree(held.Data);
+        appFree(Packed);
+        delete File;
+    }
+    using FArchive::operator<<;
+    void Serialize(void* data, INT length) override
+    {
+        BYTE* to = static_cast<BYTE*>(data);
+        while (length > 0) {
+            const INT block = Offset / COMPRESS_BlockSize, from = Offset % COMPRESS_BlockSize;
+            if (Offset >= Size) {
+                std::memset(to, 0, length);
+                ArIsError = 1;
+                return;
+            }
+            if (!Now || Now->Block != block)
+                Now = Find(block);
+            const INT part = std::min(length, Blocks(block).Size - from);
+            if (part <= 0) {
+                std::memset(to, 0, length);
+                ArIsError = 1;
+                return;
+            }
+            std::memcpy(to, Now->Data + from, part);
+            to += part;
+            Offset += part;
+            length -= part;
+        }
+    }
+    INT Tell() override { return Offset; }
+    INT TotalSize() override { return Size; }
+    void Seek(INT position) override { Offset = position; }
+
+private:
+    struct FBlock {
+        INT Packed, Size, Place;
+    };
+    struct FHeld {
+        BYTE* Data = nullptr;
+        INT Block = -1;
+        DWORD Used = 0;
+    };
+    // the block, unpacked over the one that was not used for the longest time
+    FHeld* Find(INT block)
+    {
+        FHeld* oldest = &Held[0];
+        for (FHeld& held : Held) {
+            if (held.Block == block) {
+                held.Used = ++Clock;
+                return &held;
+            }
+            if (held.Used < oldest->Used)
+                oldest = &held;
+        }
+        CENSUS_OWNER("blocks of files that are compressed whole");
+        if (!oldest->Data)
+            oldest->Data = static_cast<BYTE*>(appMalloc(COMPRESS_BlockSize));
+        File->Seek(Blocks(block).Place);
+        File->Serialize(Packed, Blocks(block).Packed);
+        appUncompressMemory(COMPRESS_LZO, oldest->Data, Blocks(block).Size, Packed, Blocks(block).Packed);
+        oldest->Block = block;
+        oldest->Used = ++Clock;
+        return oldest;
+    }
+
+    FArchive* File;
+    TArray<FBlock> Blocks;
+    BYTE* Packed;
+    FHeld Held[32];
+    FHeld* Now = nullptr;
+    DWORD Clock = 0;
+    INT Offset = 0;
+    INT Size;
+};
+
+}
+#endif
+
 UBOOL ULinkerLoad::CreateLoader()
 {
     if (!Loader) {
@@ -89,11 +205,15 @@ UBOOL ULinkerLoad::CreateLoader()
             GPackagePrecacheMap.Remove(Filename);
         } else if (uncompressedSize != -1) {
             // the whole file is compressed
+#if defined(__vita__)
+            Loader = new FPackedFileReader(GFileManager->CreateFileReader(*Filename), uncompressedSize);
+#else
             void* data = appMalloc(uncompressedSize);
             FArchive* file = GFileManager->CreateFileReader(*Filename);
             file->SerializeCompressed(data, uncompressedSize, COMPRESS_LZO);
             delete file;
             Loader = new FBufferReader(data, uncompressedSize, 1);
+#endif
         } else if (LoadFlags & LOAD_Async && !(LoadFlags & LOAD_MemoryReader)) {
             Loader = appCreateAsyncReader(*Filename);
             if (Loader->ArIsError) {
@@ -543,9 +663,11 @@ static const char* GetClassText(const UClass* c)
     static std::map<const UClass*, std::string> texts;
     const std::lock_guard<std::mutex> lock(mutex);
     std::string& text = texts[c];
-    if (text.empty())
-        for (const TCHAR* at = *c->GetName(); *at; at++)
+    if (text.empty()) {
+        const FString name = c->GetName();
+        for (const TCHAR* at = *name; *at; at++)
             text += static_cast<char>(*at);
+    }
     return text.c_str();
 }
 #endif

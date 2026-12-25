@@ -1,4 +1,5 @@
 // the table of objects: making, finding, naming and destroying them.
+#include "PortCensus.h"
 #include "UnConfig.h"
 #include "UnEditPropertyChain.h"
 #include "UnLinker.h"
@@ -545,6 +546,7 @@ UObject* UObject::StaticAllocateObject(UClass* c, UObject* outer, FName name, QW
                 object = reinterpret_cast<UObject*>(tail);
                 PermanentObjectPoolTail = tail + size;
             } else {
+                CENSUS_OWNER("objects themselves");
                 object = static_cast<UObject*>(appMalloc(static_cast<DWORD>(align(size))));
             }
         }

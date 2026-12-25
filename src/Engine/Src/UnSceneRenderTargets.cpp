@@ -551,8 +551,13 @@ void RHIDrawPrimitive(FCommandContextRHI* context, EPrimitiveType type, INT firs
 }
 void RHIDrawIndexedPrimitive(FCommandContextRHI* context, const FIndexBuffer* indices, EPrimitiveType type, INT firstIndex, INT numPrimitives)
 {
+#if defined(__vita__)
+    const INT baseVertex = indices->GetBaseVertex(firstIndex);
+#else
+    constexpr INT baseVertex = 0;
+#endif
     Xdk::DrawIndexedVertices(context, static_cast<const FRHIBuffer*>(indices->IndexBufferRHI), GetDevicePrimitiveType(type), firstIndex,
-                             GetVertexCount(type, numPrimitives));
+                             GetVertexCount(type, numPrimitives), baseVertex);
 }
 // a part of 825c3f88
 template <class VertexType, class DataType>

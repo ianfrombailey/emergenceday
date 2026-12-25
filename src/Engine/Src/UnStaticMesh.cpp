@@ -89,15 +89,10 @@ void FStaticMeshVertexBuffer::Serialize(FArchive& ar)
         }
         return;
     }
-    // every member is a number of four bytes, so a vertex is Stride / 4 of them. the second half is there for shadow volumes alone
-    const INT kept = NeedsShadowVolumes() || count != NumVertices ? count : count / 2;
-    Vertices.Allocate(kept, Stride);
-    if (kept)
-        SerializeWords(ar, Vertices.GetData(), kept * (Stride / 4));
-    if (kept != count) {
-        ar.Seek(ar.Tell() + (count - kept) * Stride);
-        NumVertices = kept;
-    }
+    // every member is a number of four bytes, so a vertex is Stride / 4 of them. a cooked file has each vertex once
+    Vertices.Allocate(count, Stride);
+    if (count)
+        SerializeWords(ar, Vertices.GetData(), count * (Stride / 4));
 }
 
 // 824502a0

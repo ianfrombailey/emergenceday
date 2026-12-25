@@ -36,8 +36,7 @@ UBOOL UUISceneClient::GetViewportSize(const UUIScene* scene, FVector2D& size)
 {
     if (!RenderViewport)
         return 0;
-    size.X = static_cast<FLOAT>(RenderViewport->GetSizeX());
-    size.Y = static_cast<FLOAT>(RenderViewport->GetSizeY());
+    size = GetLayoutSize(*RenderViewport);
     return 1;
 }
 

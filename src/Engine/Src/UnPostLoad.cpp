@@ -463,6 +463,10 @@ void UModelComponent::GenerateElements()
             }
         }
         buffer->Indices.Shrink();
+#if defined(__vita__)
+        if (element.NumTriangles)
+            buffer->Parts.AddItem({static_cast<INT>(element.FirstIndex), static_cast<INT>(element.MinVertexIndex)});
+#endif
     }
 }
 

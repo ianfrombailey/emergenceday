@@ -21,10 +21,13 @@ void StartWatch();
 void GameBlock(void** base, size_t* size);
 // video memory for the game's texture pool, taken the first time it is asked for (null without)
 void TextureBlock(void** base, size_t* size);
+// the end of that block, kept for the sounds that stay. none with EDAY_SOUND_IN_MAIN or a small block
+size_t SoundBytes();
 void ReportMemory(const char* when);
 #ifdef EDAY_CENSUS
 // who the calling thread asks for memory for, a name that stays
 extern thread_local const char* GMemoryTag;
+const char* NameOfCalls(const void* caller, const void* frame); // the census build's
 #endif
 // free memory of it for the graphics, null when the game may need it
 void* LendBlock(size_t size);

@@ -10,6 +10,10 @@ class FRenderTarget;
 class FTexture;
 class FTextureResource;
 
+// the size in pixels that the interface, the hud and subtitles are laid out for. on the vita the screen has fewer pixels than the
+// layouts expect, so a canvas shrinks what is drawn on it.
+FVector2D GetLayoutSize(const FRenderTarget& target);
+
 // collects what is drawn as long as it is of one kind, with one texture and one way to blend
 class FCanvas {
 public:

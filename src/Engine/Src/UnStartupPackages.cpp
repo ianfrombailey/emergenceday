@@ -53,6 +53,7 @@ void AddForcedPackages(TArray<FString>& names)
         if (section->Pairs(i).Key == TEXT("Package"))
             names.AddItem(section->Pairs(i).Value);
 }
+#if !defined(__vita__)
 // 822169c8
 void PreloadPackages(const TArray<FString>& names)
 {
@@ -66,6 +67,7 @@ FString GetStartupMap()
     GConfig->GetString(TEXT("URL"), TEXT("LocalMap"), map, GEngineIni);
     return BaseNameOf(ParseURL(nullptr, *map, TRAVEL_Absolute).Map);
 }
+#endif
 } // namespace
 
 // 82216a38
@@ -92,9 +94,12 @@ void PreloadAndLoadStartupPackages(TArray<FString>& forced)
     }
     TArray<FString> names;
     GetStartupPackages(names);
-    PreloadPackages(names);
     AddForcedPackages(forced);
+#if !defined(__vita__)
+    // (the vita has no room for them whole, their loaders read them in pieces)
+    PreloadPackages(names);
     PreloadPackages(forced);
     appPreloadPackage(*GetStartupMap());
+#endif
     LoadPackages(names);
 }

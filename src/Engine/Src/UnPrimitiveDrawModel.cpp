@@ -256,7 +256,14 @@ struct FModelSceneProxy final : FPrimitiveSceneProxy {
     UBOOL GetOccluder(const FMeshElement& mesh, FOccluderTriangles& triangles) const override
     {
         const TArray<FModelVertex>& vertices = GetModel()->VertexBuffer.Vertices;
-        const TArray<INT>& indices = static_cast<const FRawIndexBuffer32*>(mesh.IndexBuffer)->Indices;
+        const auto& buffer = *static_cast<const FRawIndexBuffer32*>(mesh.IndexBuffer);
+        const TArray<INT>& indices = buffer.Indices;
+        const TArray<WORD>& narrow = buffer.NarrowIndices;
+        if (vertices.Num() && narrow.Num()) {
+            triangles = {reinterpret_cast<const BYTE*>(&vertices(0)), sizeof(FModelVertex), vertices.Num(), &narrow(0), narrow.Num(), 0,
+                         buffer.GetBaseVertex(static_cast<INT>(mesh.FirstIndex))};
+            return 1;
+        }
         if (!vertices.Num() || !indices.Num())
             return 0;
         triangles = {reinterpret_cast<const BYTE*>(&vertices(0)), sizeof(FModelVertex), vertices.Num(), &indices(0), indices.Num(), 1};

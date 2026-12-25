@@ -14,6 +14,7 @@ struct Occluder {
     uint32_t Triangles;
     const float* World; // 4x4, a point is a row in front of it
     int Drops; // 1: what turns clockwise on the screen is not seen, -1: the other way, 0: both are
+    uint32_t Base = 0; // the vertex the indices count from
 };
 
 // EDAY_NO_CPU_OCCLUSION=1: nothing is hidden

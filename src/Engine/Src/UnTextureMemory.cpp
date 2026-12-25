@@ -138,7 +138,18 @@ FBestFitAllocator::FMemoryChunk* FBestFitAllocator::DeleteChunk(FMemoryChunk* ch
 static FBestFitAllocator GTexturePool; // 82bfac20
 static UBOOL GIsPoolInDeviceMemory;
 
-INT GetAvailableTextureMemory() { return GTexturePool.GetAvailableSize(); }
+// the sounds have a part of the pool's memory, for which as much of the textures may go to main memory: the streaming has the same
+// room with them there
+static std::unordered_map<const BYTE*, DWORD> GTexturesBesidePool;
+static INT GTextureBytesBesidePool;
+
+INT GetAvailableTextureMemory()
+{
+    INT sounds = 0;
+    if (GIsPoolInDeviceMemory)
+        Xdk::GetSoundMemory(sounds);
+    return GTexturePool.GetAvailableSize() + sounds - GTextureBytesBesidePool;
+}
 
 BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout)
 {
@@ -166,7 +177,10 @@ BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDevice
         CENSUS_ADD("memory/textures", "bytes the pool refused with as much free in pieces", static_cast<INT>(size) <= GTexturePool.GetAvailableSize() ? size : 0);
         CENSUS_OWNER("textures the pool had no room for");
         source = TM_Own;
-        return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+        BYTE* const memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+        GTexturesBesidePool[memory] = size;
+        GTextureBytesBesidePool += static_cast<INT>(size);
+        return memory;
     }
     CENSUS_OWNER("textures without the gpu's layout");
     source = TM_Own;
@@ -253,8 +267,13 @@ void ReleasePendingResources()
         }
         if (pending(i).Source == TM_Pool)
             GTexturePool.Free(pending(i).Memory);
-        else if (pending(i).Source == TM_Own)
+        else if (pending(i).Source == TM_Own) {
+            if (const auto beside = GTexturesBesidePool.find(pending(i).Memory); beside != GTexturesBesidePool.end()) {
+                GTextureBytesBesidePool -= static_cast<INT>(beside->second);
+                GTexturesBesidePool.erase(beside);
+            }
             GMalloc->PhysicalFree(pending(i).Memory);
+        }
     }
     pending.Empty();
     GPendingTextureMemoryIndex = 1 - GPendingTextureMemoryIndex;

@@ -6,6 +6,7 @@
 #include "WmaProTables.h"
 
 #include <algorithm>
+#include <arm_neon.h>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -32,6 +33,14 @@ constexpr int BitsPerSample = 16;
 constexpr int FrameLengthBits = 15;
 constexpr int MaxFrameBytes = (1 << FrameLengthBits) / 8 + 8;
 
+// four bytes, the first the highest
+inline uint32_t LoadBig(const uint8_t* at)
+{
+    uint32_t word;
+    std::memcpy(&word, at, 4);
+    return __builtin_bswap32(word);
+}
+
 int Log2(uint32_t value)
 {
     int result = 0;
@@ -49,16 +58,21 @@ public:
     {
         if (count == 0)
             return 0;
-        uint64_t window = 0;
         int byte = Pos >> 3;
-        if (byte + 5 <= Bytes) {
-            const uint8_t* at = Data + byte;
-            window = uint64_t(at[0]) << 32 | uint64_t(at[1]) << 24 | uint64_t(at[2]) << 16 | uint64_t(at[3]) << 8 | at[4];
-        } else {
-            for (int i = 0; i < 5; i++) {
-                int index = byte + i;
-                window = (window << 8) | (index < Bytes ? Data[index] : 0);
-            }
+        if (count <= 24 && byte + 4 <= Bytes) {
+            // four bytes hold any 24 bits from any bit position
+            const uint32_t value = (LoadBig(Data + byte) << (Pos & 7)) >> (32 - count);
+            return value;
+        }
+        return PeekSlow(count);
+    }
+    uint32_t PeekSlow(int count) const
+    {
+        int byte = Pos >> 3;
+        uint64_t window = 0;
+        for (int i = 0; i < 5; i++) {
+            int index = byte + i;
+            window = (window << 8) | (index < Bytes ? Data[index] : 0);
         }
         int shift = 40 - (Pos & 7) - count;
         return static_cast<uint32_t>((window >> shift) & ((1ull << count) - 1));
@@ -103,26 +117,33 @@ public:
             code += 1ull << (32 - length);
         }
         std::sort(Codes.begin(), Codes.end(), [](const Code& a, const Code& b) { return a.Bits < b.Bits; });
-        // the codes of up to LookupBits bits fill a table indexed by the next bits; the rest search the sorted list
-        Lookup.assign(1u << LookupBits, {0, 0});
-        for (const Code& entry : Codes) {
-            if (entry.Length > LookupBits)
+        // the codes no longer than the table's bits, found by their first bits at once
+        Table.assign(1u << TableBits, Entry{0, 0});
+        for (const Code& c : Codes) {
+            if (c.Length > TableBits)
                 continue;
-            const uint32_t first = entry.Bits >> (32 - LookupBits), count = 1u << (LookupBits - entry.Length);
+            const uint32_t first = c.Bits >> (32 - TableBits), count = 1u << (TableBits - c.Length);
             for (uint32_t i = 0; i < count; i++)
-                Lookup[first + i] = {entry.Symbol, entry.Length};
+                Table[first + i] = Entry{c.Symbol, c.Length};
         }
     }
 
     // returns Invalid for a bit pattern that isn't in the code
     int Decode(BitReader& reader) const
     {
-        uint32_t peek = reader.Peek(32);
-        const Short& hit = Lookup[peek >> (32 - LookupBits)];
-        if (hit.Length != 0) {
-            reader.Skip(hit.Length);
-            return hit.Symbol;
+        const Entry& entry = Table[reader.Peek(TableBits)];
+        if (entry.Length) {
+            reader.Skip(entry.Length);
+            return entry.Symbol;
         }
+        return Search(reader);
+    }
+
+    // the code by a search of all of them
+    int Search(BitReader& reader) const
+    {
+        // longer codes, and patterns that are no code
+        uint32_t peek = reader.Peek(32);
         auto it = std::upper_bound(Codes.begin(), Codes.end(), peek,
                                    [](uint32_t value, const Code& code) { return value < code.Bits; });
         if (it == Codes.begin())
@@ -143,111 +164,154 @@ private:
         uint8_t Length;
         int16_t Symbol;
     };
-    struct Short {
+    struct Entry {
         int16_t Symbol;
-        uint8_t Length;  // 0 when no code this short begins with these bits
+        uint8_t Length; // 0: not in the table
     };
-    static constexpr int LookupBits = 10;
+    static constexpr int TableBits = 10;
     std::vector<Code> Codes;
-    std::vector<Short> Lookup;
+    std::vector<Entry> Table;
 };
 
 // the inverse mdct, returning only the middle half of the output like ffmpeg's imdct_half. it is the dct-iv of
-// the input, reversed and negated, done with a complex fft of a quarter the window size.
+// the input, reversed and negated, done with a complex fft of a quarter the window size: radix 4 stages (and one of 2 for
+// 32 and 128) that sort themselves, real and imaginary parts apart, four at a time.
 class Imdct {
 public:
-    explicit Imdct(int size) : Size(size), Half(size / 2), Twiddle(size / 2), Rotation(size / 2)
+    explicit Imdct(int size) : Size(size), Half(size / 2)
     {
         // matches ffmpeg's 1 / (1 << (BlockMinBits + i - 1)) / (1 << (bits_per_sample - 1))
-        Scale = 2.0f / size / (1 << (BitsPerSample - 1));
-        Post = std::polar(1.0, M_PI * 0.25 / size);
+        const double scale = 2.0 / size / (1 << (BitsPerSample - 1));
         for (int n = 0; n < Half; n++) {
-            Rotation[n] = std::polar(1.0, -M_PI * (n + 0.25) / size);
-            Twiddle[n] = std::polar(1.0, -2.0 * M_PI * n / Half);
+            const std::complex<double> before = std::polar(1.0, -M_PI * (n + 0.25) / size);
+            const std::complex<double> after = before * std::polar(scale, M_PI * 0.25 / size);
+            BeforeRe[n] = static_cast<float>(before.real());
+            BeforeIm[n] = static_cast<float>(before.imag());
+            AfterRe[n] = static_cast<float>(after.real());
+            AfterIm[n] = static_cast<float>(after.imag());
         }
-        for (int n = 0; n < Half; n++) {
-            int reversed = 0;
-            for (int bit = 1, r = Half >> 1; bit < Half; bit <<= 1, r >>= 1)
-                if (n & bit)
-                    reversed |= r;
-            Reverse.push_back(reversed);
-        }
-        // the float tables: the post rotation takes the constant turn and the scale with it
-        for (int n = 0; n < Half; n++) {
-            const std::complex<double> post = Rotation[n] * Post * static_cast<double>(Scale);
-            FloatTables.insert(FloatTables.end(), {static_cast<float>(Rotation[n].real()), static_cast<float>(Rotation[n].imag()),
-                                                   static_cast<float>(Twiddle[n].real()), static_cast<float>(Twiddle[n].imag()),
-                                                   static_cast<float>(post.real()), static_cast<float>(post.imag())});
-        }
-    }
-
-    // the same in single precision with split real and imaginary parts for hosts that are slow at double. the output
-    // differs from the double one in the last bits of a float, far below what 16 bit output keeps
-    void TransformFloat(const float* in, float* out) const
-    {
-        float re[FrameSamples / 2], im[FrameSamples / 2];
-        const float* table = FloatTables.data();
-        for (int n = 0; n < Half; n++) {
-            const float a = in[2 * n], b = in[Size - 1 - 2 * n], c = table[n * 6], d = table[n * 6 + 1];
-            re[Reverse[n]] = a * c - b * d;
-            im[Reverse[n]] = a * d + b * c;
-        }
-        for (int length = 2; length <= Half; length <<= 1) {
-            const int step = Half / length, half = length / 2;
-            for (int start = 0; start < Half; start += length) {
-                float* er = re + start;
-                float* ei = im + start;
-                for (int k = 0; k < half; k++) {
-                    const float c = table[k * step * 6 + 2], d = table[k * step * 6 + 3];
-                    const float orr = er[k + half] * c - ei[k + half] * d, oi = er[k + half] * d + ei[k + half] * c;
-                    const float xr = er[k], xi = ei[k];
-                    er[k] = xr + orr;
-                    ei[k] = xi + oi;
-                    er[k + half] = xr - orr;
-                    ei[k + half] = xi - oi;
-                }
+        for (int p = 0; p < Half / 4; p++) {
+            for (int k = 1; k < 4; k++) {
+                const std::complex<double> turn = std::polar(1.0, -2.0 * M_PI * p * k / Half);
+                TurnRe[k - 1][p] = static_cast<float>(turn.real());
+                TurnIm[k - 1][p] = static_cast<float>(turn.imag());
             }
-        }
-        for (int k = 0; k < Half; k++) {
-            const float c = table[k * 6 + 4], d = table[k * 6 + 5];
-            out[Size - 1 - 2 * k] = -(re[k] * c - im[k] * d);
-            out[2 * k] = re[k] * d + im[k] * c;
         }
     }
 
     void Transform(const float* in, float* out) const
     {
-        std::complex<double> Work[FrameSamples / 2];
-        for (int n = 0; n < Half; n++)
-            Work[Reverse[n]] = std::complex<double>(in[2 * n], in[Size - 1 - 2 * n]) * Rotation[n];
-        for (int length = 2; length <= Half; length <<= 1) {
-            int step = Half / length;
-            for (int start = 0; start < Half; start += length) {
-                for (int k = 0; k < length / 2; k++) {
-                    std::complex<double> odd = Work[start + k + length / 2] * Twiddle[k * step];
-                    std::complex<double> even = Work[start + k];
-                    Work[start + k] = even + odd;
-                    Work[start + k + length / 2] = even - odd;
-                }
-            }
+        alignas(16) float re[2][MaxHalf], im[2][MaxHalf];
+        for (int n = 0; n < Half; n += 4) {
+            const float32x4_t a = vld2q_f32(in + 2 * n).val[0];
+            const float32x4_t b = Backwards(vld2q_f32(in + Size - 8 - 2 * n).val[1]);
+            const float32x4_t wr = vld1q_f32(BeforeRe + n), wi = vld1q_f32(BeforeIm + n);
+            vst1q_f32(re[0] + n, vmlsq_f32(vmulq_f32(a, wr), b, wi));
+            vst1q_f32(im[0] + n, vmlaq_f32(vmulq_f32(a, wi), b, wr));
         }
-        for (int k = 0; k < Half; k++) {
-            std::complex<double> value = Work[k] * Rotation[k] * Post;
+        int from = 0;
+        FirstStage(re[0], im[0], re[1], im[1]);
+        from ^= 1;
+        int length = Half / 4, stride = 4;
+        for (; length >= 4; length /= 4, stride *= 4, from ^= 1)
+            Stage(re[from], im[from], re[from ^ 1], im[from ^ 1], length, stride);
+        const float *fr = re[from], *fi = im[from];
+        // a last stage of two, together with the turn at the end
+        for (int k = 0; k < Half; k += 4) {
+            float32x4_t xr, xi;
+            if (length == 2) {
+                const int at = k & (stride - 1);
+                const float32x4_t ar = vld1q_f32(fr + at), ai = vld1q_f32(fi + at), br = vld1q_f32(fr + at + stride), bi = vld1q_f32(fi + at + stride);
+                xr = k < stride ? vaddq_f32(ar, br) : vsubq_f32(ar, br);
+                xi = k < stride ? vaddq_f32(ai, bi) : vsubq_f32(ai, bi);
+            } else {
+                xr = vld1q_f32(fr + k);
+                xi = vld1q_f32(fi + k);
+            }
+            const float32x4_t wr = vld1q_f32(AfterRe + k), wi = vld1q_f32(AfterIm + k);
             // dct-iv: c[2k] = re, c[size-1-2k] = -im. the output is -c reversed.
-            out[Size - 1 - 2 * k] = static_cast<float>(-value.real() * Scale);
-            out[2 * k] = static_cast<float>(value.imag() * Scale);
+            vst1q_f32(re[from ^ 1] + k, vmlsq_f32(vmulq_f32(xi, wi), xr, wr));
+            vst1q_f32(im[from ^ 1] + k, vmlaq_f32(vmulq_f32(xr, wi), xi, wr));
+        }
+        const float *minusRe = re[from ^ 1], *imaginary = im[from ^ 1];
+        for (int k = 0; k < Half; k += 4) {
+            float32x4x2_t pair;
+            pair.val[0] = vld1q_f32(imaginary + k);
+            pair.val[1] = Backwards(vld1q_f32(minusRe + Half - 4 - k));
+            vst2q_f32(out + 2 * k, pair);
         }
     }
 
 private:
+    static constexpr int MaxHalf = FrameSamples / 2;
+
+    static float32x4_t Backwards(float32x4_t v)
+    {
+        v = vrev64q_f32(v);
+        return vcombine_f32(vget_high_f32(v), vget_low_f32(v));
+    }
+
+    // four points added up, before their turns
+    struct Four {
+        float32x4_t Re[4], Im[4];
+        Four(const float* re, const float* im, int apart)
+        {
+            const float32x4_t ar = vld1q_f32(re), br = vld1q_f32(re + apart), cr = vld1q_f32(re + 2 * apart), dr = vld1q_f32(re + 3 * apart);
+            const float32x4_t ai = vld1q_f32(im), bi = vld1q_f32(im + apart), ci = vld1q_f32(im + 2 * apart), di = vld1q_f32(im + 3 * apart);
+            const float32x4_t acr = vaddq_f32(ar, cr), aci = vaddq_f32(ai, ci), asr = vsubq_f32(ar, cr), asi = vsubq_f32(ai, ci);
+            const float32x4_t bdr = vaddq_f32(br, dr), bdi = vaddq_f32(bi, di), bsr = vsubq_f32(br, dr), bsi = vsubq_f32(bi, di);
+            Re[0] = vaddq_f32(acr, bdr);
+            Im[0] = vaddq_f32(aci, bdi);
+            Re[2] = vsubq_f32(acr, bdr);
+            Im[2] = vsubq_f32(aci, bdi);
+            // (a - c) -+ i (b - d)
+            Re[1] = vaddq_f32(asr, bsi);
+            Im[1] = vsubq_f32(asi, bsr);
+            Re[3] = vsubq_f32(asr, bsi);
+            Im[3] = vaddq_f32(asi, bsr);
+        }
+    };
+
+    void FirstStage(const float* re, const float* im, float* toRe, float* toIm) const
+    {
+        const int quarter = Half / 4;
+        for (int p = 0; p < quarter; p += 4) {
+            const Four x(re + p, im + p, quarter);
+            float32x4x4_t r, i;
+            r.val[0] = x.Re[0];
+            i.val[0] = x.Im[0];
+            for (int k = 1; k < 4; k++) {
+                const float32x4_t wr = vld1q_f32(TurnRe[k - 1] + p), wi = vld1q_f32(TurnIm[k - 1] + p);
+                r.val[k] = vmlsq_f32(vmulq_f32(x.Re[k], wr), x.Im[k], wi);
+                i.val[k] = vmlaq_f32(vmulq_f32(x.Re[k], wi), x.Im[k], wr);
+            }
+            vst4q_f32(toRe + 4 * p, r);
+            vst4q_f32(toIm + 4 * p, i);
+        }
+    }
+
+    void Stage(const float* re, const float* im, float* toRe, float* toIm, int length, int stride) const
+    {
+        const int quarter = length / 4, apart = quarter * stride;
+        for (int p = 0; p < quarter; p++) {
+            const int from = p * stride, to = 4 * p * stride;
+            for (int q = 0; q < stride; q += 4) {
+                const Four x(re + from + q, im + from + q, apart);
+                vst1q_f32(toRe + to + q, x.Re[0]);
+                vst1q_f32(toIm + to + q, x.Im[0]);
+                for (int k = 1; k < 4; k++) {
+                    const float wr = TurnRe[k - 1][from], wi = TurnIm[k - 1][from];
+                    vst1q_f32(toRe + to + k * stride + q, p ? vmlsq_n_f32(vmulq_n_f32(x.Re[k], wr), x.Im[k], wi) : x.Re[k]);
+                    vst1q_f32(toIm + to + k * stride + q, p ? vmlaq_n_f32(vmulq_n_f32(x.Re[k], wi), x.Im[k], wr) : x.Im[k]);
+                }
+            }
+        }
+    }
+
     int Size;
     int Half;
-    float Scale;
-    std::vector<std::complex<double>> Twiddle;
-    std::vector<std::complex<double>> Rotation;
-    std::complex<double> Post;  // the same for every output pair
-    std::vector<float> FloatTables;  // per n: rotation, twiddle, post rotation with the scale (re, im each)
-    std::vector<int> Reverse;
+    alignas(16) float BeforeRe[MaxHalf], BeforeIm[MaxHalf], AfterRe[MaxHalf], AfterIm[MaxHalf];
+    alignas(16) float TurnRe[3][MaxHalf / 4], TurnIm[3][MaxHalf / 4];
 };
 
 struct Tables {
@@ -257,20 +321,12 @@ struct Tables {
     Vlc Vector4;
     Vlc Vector2;
     Vlc Vector1;
+    // 10 ^ (n / 20), for the exponents the coefficients come with
+    static constexpr int QuantLow = 512, QuantCount = 1024;
+    float Quant[QuantCount];
     // sine windows and transforms of 2^BlockMinBits .. 2^BlockMaxBits samples
     std::vector<float> Windows[BlockSizes];
     std::vector<Imdct> Transforms;
-    // 10^(e/20) for the integer exponents of the band gains, made by the same double pow
-    static constexpr int GainLow = -2048, GainCount = 4096;
-    std::vector<float> Gains;
-    // dev switch: EDAY_NO_XMA_FLOAT_IMDCT keeps the double precision transform
-    bool FloatImdct = std::getenv("EDAY_NO_XMA_FLOAT_IMDCT") == nullptr;
-
-    float Gain(int exponent) const
-    {
-        const unsigned index = static_cast<unsigned>(exponent - GainLow);
-        return index < static_cast<unsigned>(GainCount) ? Gains[index] : static_cast<float>(std::pow(10.0, exponent / 20.0));
-    }
 
     Tables()
     {
@@ -281,6 +337,8 @@ struct Tables {
         Vector4.Build(HUFF_VEC4_SIZE, vec4_lens, 1, vec4_syms, 1, -1);
         Vector2.Build(HUFF_VEC2_SIZE, &vec2_table[0][1], 2, &vec2_table[0][0], 2, -1);
         Vector1.Build(HUFF_VEC1_SIZE, &vec1_table[0][1], 2, &vec1_table[0][0], 2, 0);
+        for (int i = 0; i < QuantCount; i++)
+            Quant[i] = static_cast<float>(std::pow(10.0, (i - QuantLow) / 20.0));
         for (int i = 0; i < BlockSizes; i++) {
             int size = 1 << (BlockMinBits + i);
             Windows[i].resize(size);
@@ -288,9 +346,6 @@ struct Tables {
                 Windows[i][j] = std::sin((j + 0.5) * (M_PI / (2.0 * size)));
             Transforms.emplace_back(size);
         }
-        Gains.resize(GainCount);
-        for (int i = 0; i < GainCount; i++)
-            Gains[i] = static_cast<float>(std::pow(10.0, (i + GainLow) / 20.0));
     }
 };
 
@@ -326,7 +381,6 @@ struct ChannelGroup {
     uint8_t NumChannels;
     bool Transform;
     int8_t TransformBand[MaxBands];
-    float Matrix[MaxChannels * MaxChannels];
     float* Data[MaxChannels];
 };
 
@@ -572,10 +626,6 @@ bool XmaDecoder::State::DecodeChannelTransform(BitReader& reader)
                     return false;
             } else {
                 group.Transform = true;
-                group.Matrix[0] = 1.0f;
-                group.Matrix[1] = -1.0f;
-                group.Matrix[2] = 1.0f;
-                group.Matrix[3] = 1.0f;
             }
         }
         if (group.Transform) {
@@ -680,10 +730,14 @@ bool XmaDecoder::State::DecodeCoefficients(BitReader& reader, int c)
             values[2] = (index >> 4) & 0xf;
             values[3] = index & 0xf;
         }
+        // a sign for each that is not 0, all read at once
+        uint32_t signs = reader.Peek(4) << 28;
         for (int i = 0; i < 4; i++) {
             if (values[i]) {
                 float value = static_cast<float>(values[i]);
-                channel.Coefficients[current] = reader.Read1() ? value : -value;
+                channel.Coefficients[current] = signs >> 31 ? value : -value;
+                signs <<= 1;
+                reader.Skip(1);
                 zeros = 0;
             } else {
                 channel.Coefficients[current] = 0.0f;
@@ -775,22 +829,26 @@ void XmaDecoder::State::InverseChannelTransform()
         for (int16_t* band = CurrentBandOffsets; band < CurrentBandOffsets + NumBands; band++) {
             int end = std::min<int>(band[1], SubframeLength);
             if (*bandOn++ == 1) {
-                for (int y = band[0]; y < end; y++) {
-                    float data[MaxChannels];
-                    for (int ch = 0; ch < group.NumChannels; ch++)
-                        data[ch] = group.Data[ch][y];
-                    const float* matrix = group.Matrix;
-                    for (int ch = 0; ch < group.NumChannels; ch++) {
-                        float sum = 0.0f;
-                        for (int k = 0; k < group.NumChannels; k++)
-                            sum += data[k] * *matrix++;
-                        group.Data[ch][y] = sum;
-                    }
+                // a transform is only ever middle and side: the difference, and the sum
+                float *first = group.Data[0], *second = group.Data[1];
+                int y = band[0];
+                for (; y + 4 <= end; y += 4) {
+                    const float32x4_t m = vld1q_f32(first + y), d = vld1q_f32(second + y);
+                    vst1q_f32(first + y, vsubq_f32(m, d));
+                    vst1q_f32(second + y, vaddq_f32(m, d));
+                }
+                for (; y < end; y++) {
+                    const float m = first[y], d = second[y];
+                    first[y] = m - d;
+                    second[y] = m + d;
                 }
             } else if (NumChannels == 2) {
-                for (int y = band[0]; y < end; y++) {
-                    group.Data[0][y] *= 181.0f / 128;
-                    group.Data[1][y] *= 181.0f / 128;
+                for (float* data : group.Data) {
+                    int y = band[0];
+                    for (; y + 4 <= end; y += 4)
+                        vst1q_f32(data + y, vmulq_n_f32(vld1q_f32(data + y), 181.0f / 128));
+                    for (; y < end; y++)
+                        data[y] *= 181.0f / 128;
                 }
             }
         }
@@ -810,15 +868,16 @@ void XmaDecoder::State::Window()
         }
         const float* window = T.Windows[Log2(length) - BlockMinBits].data();
         int half = length >> 1;
-        float* src0 = start;
-        float* src1 = start + half;
-        for (int a = 0, b = length - 1; a < half; a++, b--) {
-            float s0 = src0[a];
-            float s1 = src1[half - 1 - a];
-            float wa = window[a];
-            float wb = window[b];
-            start[a] = s0 * wb - s1 * wa;
-            start[b] = s0 * wa + s1 * wb;
+        // from both ends inwards, four at a time (the shortest half is 32)
+        const auto backwards = [](float32x4_t v) {
+            v = vrev64q_f32(v);
+            return vcombine_f32(vget_high_f32(v), vget_low_f32(v));
+        };
+        for (int a = 0, b = length - 4; a < half; a += 4, b -= 4) {
+            const float32x4_t s0 = vld1q_f32(start + a), s1 = backwards(vld1q_f32(start + b));
+            const float32x4_t wa = vld1q_f32(window + a), wb = backwards(vld1q_f32(window + b));
+            vst1q_f32(start + a, vmlsq_f32(vmulq_f32(s0, wb), s1, wa));
+            vst1q_f32(start + b, backwards(vmlaq_f32(vmulq_f32(s0, wa), s1, wb)));
         }
         channel.PrevBlockLength = SubframeLength;
     }
@@ -952,14 +1011,15 @@ bool XmaDecoder::State::DecodeSubframe(BitReader& reader, int frameBits)
             for (int b = 0; b < NumBands; b++) {
                 int end = std::min<int>(CurrentBandOffsets[b + 1], SubframeLength);
                 int exponent = channel.QuantStep - (channel.MaxScaleFactor - *sf++) * channel.ScaleFactorStep;
-                float quant = T.Gain(exponent);
-                for (int k = CurrentBandOffsets[b]; k < end; k++)
+                const int place = exponent + Tables::QuantLow;
+                const float quant = place >= 0 && place < Tables::QuantCount ? T.Quant[place] : static_cast<float>(std::pow(10.0, exponent / 20.0));
+                int k = CurrentBandOffsets[b];
+                for (; k + 4 <= end; k += 4)
+                    vst1q_f32(Temp + k, vmulq_n_f32(vld1q_f32(channel.Coefficients + k), quant));
+                for (; k < end; k++)
                     Temp[k] = channel.Coefficients[k] * quant;
             }
-            if (T.FloatImdct)
-                transform.TransformFloat(Temp, channel.Coefficients);
-            else
-                transform.Transform(Temp, channel.Coefficients);
+            transform.Transform(Temp, channel.Coefficients);
         }
     }
 
@@ -982,11 +1042,21 @@ void XmaDecoder::State::Emit(std::vector<float>& out, const float* const* channe
         start = std::min(count, static_cast<int>(XmaDecoder::Delay));
         StartTrimmed = true;
     }
-    size_t at = out.size();
-    out.resize(at + static_cast<size_t>(count - start) * NumChannels);
-    for (int i = start; i < count; i++)
-        for (int c = 0; c < NumChannels; c++)
-            out[at++] = std::clamp(channels[c][i], -1.0f, 1.0f);
+    const size_t had = out.size();
+    out.resize(had + size_t(count - start) * NumChannels);
+    float* to = out.data() + had;
+    const float32x4_t most = vdupq_n_f32(1.0f), least = vdupq_n_f32(-1.0f);
+    const auto clamped = [&](const float* from) { return vmaxq_f32(vminq_f32(vld1q_f32(from), most), least); };
+    // (the counts are whole fours)
+    for (int i = start; i < count; i += 4) {
+        if (NumChannels == 1) {
+            vst1q_f32(to, clamped(channels[0] + i));
+            to += 4;
+        } else {
+            vst2q_f32(to, (float32x4x2_t{{clamped(channels[0] + i), clamped(channels[1] + i)}}));
+            to += 8;
+        }
+    }
 }
 
 // one length prefixed frame. returns false on a bitstream error.
@@ -1083,25 +1153,29 @@ static void AppendBits(uint8_t* reservoir, int& reservoirBits, const uint8_t* sr
 {
     BitReader reader(src, from + count);
     reader.Skip(from);
-    // a byte begun earlier is finished first; bits after the last one copied stay zero
-    if ((reservoirBits & 7) != 0 && count > 0) {
-        int n = std::min(count, 8 - (reservoirBits & 7));
-        reservoir[reservoirBits >> 3] |= static_cast<uint8_t>(reader.Read(n) << (8 - (reservoirBits & 7) - n));
-        reservoirBits += n;
+    uint8_t* to = reservoir + (reservoirBits >> 3);
+    const int held = reservoirBits & 7;
+    reservoirBits += count;
+    // up to a whole byte, then a word at a time, then the bytes left (bits past the end are 0)
+    if (held) {
+        const int n = std::min(count, 8 - held);
+        *to++ |= reader.Read(n) << (8 - held - n);
         count -= n;
     }
-    for (; count >= 24; count -= 24, reservoirBits += 24) {
-        uint32_t value = reader.Read(24);
-        uint8_t* at = reservoir + (reservoirBits >> 3);
-        at[0] = static_cast<uint8_t>(value >> 16);
-        at[1] = static_cast<uint8_t>(value >> 8);
-        at[2] = static_cast<uint8_t>(value);
+    const int shift = reader.Count() & 7;
+    const uint8_t* at = src + (reader.Count() >> 3);
+    const int words = count >> 5;
+    for (int i = 0; i < words; i++, at += 4, to += 4) {
+        uint32_t word = LoadBig(at);
+        if (shift)
+            word = word << shift | at[4] >> (8 - shift);
+        word = __builtin_bswap32(word);
+        std::memcpy(to, &word, 4);
     }
-    for (; count >= 8; count -= 8, reservoirBits += 8)
-        reservoir[reservoirBits >> 3] = static_cast<uint8_t>(reader.Read(8));
-    if (count > 0) {
-        reservoir[reservoirBits >> 3] = static_cast<uint8_t>(reader.Read(count) << (8 - count));
-        reservoirBits += count;
+    reader.Skip(words * 32);
+    for (count &= 31; count > 0; count -= 8) {
+        const int n = std::min(count, 8);
+        *to++ = reader.Read(n) << (8 - n);
     }
 }
 

@@ -47,14 +47,25 @@ INT AddVertex(FBatchedElements* elements, FLOAT x, FLOAT y, FLOAT u, FLOAT v, co
 
 } // namespace
 
+FVector2D GetLayoutSize(const FRenderTarget& target)
+{
+#if defined(__vita__)
+    if (target.GetSizeX() == static_cast<DWORD>(GScreenWidth) && target.GetSizeY() == static_cast<DWORD>(GScreenHeight))
+        return {1280.f, 720.f};
+#endif
+    return {static_cast<FLOAT>(target.GetSizeX()), static_cast<FLOAT>(target.GetSizeY())};
+}
+
 // 823278c0: pixels are counted from the top left, and moved by half of one so that texels fall on pixels
 FCanvas::FCanvas(FRenderTarget* renderTarget) : AlphaModulate(1.f), RenderTarget(renderTarget)
 {
+    const FVector2D layout = GetLayoutSize(*renderTarget);
     FMatrix offset = MatrixIdentity;
-    offset.WPlane.X = offset.WPlane.Y = -0.5f;
+    offset.WPlane.X = -0.5f * layout.X / static_cast<FLOAT>(renderTarget->GetSizeX());
+    offset.WPlane.Y = -0.5f * layout.Y / static_cast<FLOAT>(renderTarget->GetSizeY());
     FMatrix projection = MatrixIdentity;
-    projection.XPlane.X = 1.f / (static_cast<FLOAT>(renderTarget->GetSizeX()) * 0.5f);
-    projection.YPlane.Y = -1.f / (static_cast<FLOAT>(renderTarget->GetSizeY()) * 0.5f);
+    projection.XPlane.X = 1.f / (layout.X * 0.5f);
+    projection.YPlane.Y = -1.f / (layout.Y * 0.5f);
     projection.WPlane.X = -1.f;
     projection.WPlane.Y = 1.f;
     TransformStack.AddItem(offset * projection);

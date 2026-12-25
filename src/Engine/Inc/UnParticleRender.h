@@ -417,6 +417,7 @@ struct FOccluderTriangles {
     const void* Indices;
     INT NumIndices;
     UBOOL b32Bit;
+    INT BaseVertex = 0; // what its indices count from
 };
 #endif
 struct FPrimitiveSceneProxy {

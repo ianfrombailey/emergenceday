@@ -685,6 +685,7 @@ bool Tracing()
 constexpr char ShaderCache[] = "ux0:data/shader_cache/EDAY00001s";
 constexpr char CompilingMark[] = "ux0:data/emergenceday/compiling";
 bool GCompileRefused; // the last shader waits for the memory the compiler takes
+uint32_t GCompileAgainAt; // the frame from which it is asked for again
 bool GCompileMarked;
 
 std::map<GLuint, uint64_t> GCacheNames; // of the shaders compiled in this run (ProgramRecord::Texts)
@@ -857,53 +858,118 @@ struct ProgramRecord {
     std::vector<uint16_t> VertexMap, PixelMap;
 };
 
+// the index of the chapters shipped holds tens of thousands of programs, of which a level draws some hundreds: main memory has the keys
+// and where each record is in the file, a record is read when its program is first drawn
 struct ProgramIndex {
-    std::unordered_map<uint64_t, ProgramRecord> Programs;
-    std::unordered_map<uint64_t, std::array<uint32_t, 8>> Bools; // the bool constants a shader reads, by its content
-    SceUID File = -1;
+    struct Place {
+        uint32_t Low, High, At; // the key and the record's first word in the file
+        uint64_t Key() const { return Low | uint64_t(High) << 32; }
+    };
+    std::vector<Place> Places;                                   // by key
+    std::unordered_map<uint64_t, ProgramRecord> Programs;        // those made since the start
+    std::vector<uint64_t> NoBools;                               // the shaders that read no bool constant, by content, in order
+    std::unordered_map<uint64_t, std::array<uint32_t, 8>> Bools; // the bool constants the others read, and all shaders first drawn in this run
+    std::string Path;
+    SceUID File = -1, Reader = -1;
 } GIndex;
 
 constexpr uint32_t IndexProgram = 0x47505250, IndexBools = 0x4c4f4f42;
 
+// a program's record out of its words in the file
+bool ReadRecord(const uint32_t* words, uint32_t count, ProgramRecord& r)
+{
+    if (count < 15)
+        return false;
+    const uint32_t* from = words + 4;
+    const uint32_t maps = from[10], vertex = maps & 0xffff, pixel = maps >> 16;
+    if (count != 15 + (vertex + pixel + 1) / 2)
+        return false;
+    std::memcpy(r.Texts, from, 16);
+    r.VertexCount = from[4], r.PixelCount = from[5], r.Textures = from[6], r.Attributes = from[7], r.Sizes = from[8], r.Interpolators = from[9];
+    const uint16_t* registers = reinterpret_cast<const uint16_t*>(from + 11);
+    r.VertexMap.assign(registers, registers + vertex);
+    r.PixelMap.assign(registers + vertex, registers + vertex + pixel);
+    return true;
+}
+
+bool FindProgram(uint64_t key, ProgramRecord& r)
+{
+    if (const auto made = GIndex.Programs.find(key); made != GIndex.Programs.end()) {
+        r = made->second;
+        return true;
+    }
+    const auto at = std::lower_bound(GIndex.Places.begin(), GIndex.Places.end(), key, [](const ProgramIndex::Place& place, uint64_t k) { return place.Key() < k; });
+    if (at == GIndex.Places.end() || at->Key() != key)
+        return false;
+    // (two shaders of 256 registers each at the most)
+    uint32_t words[15 + 256];
+    int got = GIndex.Reader < 0 ? -1 : sceIoPread(GIndex.Reader, words, sizeof(words), SceOff(at->At) * 4);
+    if (got < 0) {
+        // a suspend takes the handle
+        if (GIndex.Reader >= 0)
+            sceIoClose(GIndex.Reader);
+        GIndex.Reader = sceIoOpen(GIndex.Path.c_str(), SCE_O_RDONLY, 0);
+        got = GIndex.Reader < 0 ? -1 : sceIoPread(GIndex.Reader, words, sizeof(words), SceOff(at->At) * 4);
+    }
+    return got >= 60 && words[0] == IndexProgram && std::memcmp(&words[2], &key, 8) == 0 && words[1] * 4 <= uint32_t(got) && ReadRecord(words, words[1], r);
+}
+
 void OpenIndex(const std::string& folder, bool isFromPack)
 {
-    const std::string path = folder + "/programs.idx";
+    const std::string& path = GIndex.Path = folder + "/programs.idx";
     const uint64_t stamp = xenos::TranslatorStamp();
-    std::vector<uint32_t> words;
-    if (FILE* file = std::fopen(path.c_str(), "rb")) {
-        std::fseek(file, 0, SEEK_END);
-        words.resize(size_t(std::max(std::ftell(file), 0l)) / 4);
-        std::fseek(file, 0, SEEK_SET);
-        words.resize(std::fread(words.data(), 4, words.size(), file));
-        std::fclose(file);
-    }
-    const bool good = words.size() >= 2 && std::memcmp(words.data(), &stamp, 8) == 0;
     // a record: its kind, its words, what it is for, and the rest. one cut off at the end is left out, and the file goes on from there
     size_t at = 2;
-    while (good && at + 4 <= words.size()) {
-        const uint32_t kind = words[at], count = words[at + 1];
-        if ((kind != IndexProgram && kind != IndexBools) || count < 4 || at + count > words.size())
-            break;
-        uint64_t key;
-        std::memcpy(&key, &words[at + 2], 8);
-        const uint32_t* from = &words[at + 4];
-        if (kind == IndexBools && count == 12) {
-            std::copy_n(from, 8, GIndex.Bools[key].begin());
-        } else if (kind == IndexProgram && count >= 15) {
-            ProgramRecord& r = GIndex.Programs[key];
-            std::memcpy(r.Texts, from, 16);
-            r.VertexCount = from[4], r.PixelCount = from[5], r.Textures = from[6], r.Attributes = from[7], r.Sizes = from[8], r.Interpolators = from[9];
-            const uint32_t maps = from[10], vertex = maps & 0xffff, pixel = maps >> 16;
-            if (count != 15 + (vertex + pixel + 1) / 2) {
-                GIndex.Programs.erase(key);
-                break;
+    bool good = false;
+    if (FILE* file = std::fopen(path.c_str(), "rb")) {
+        uint64_t written = 0;
+        good = std::fread(&written, 1, 8, file) == 8 && written == stamp;
+        std::vector<uint32_t> words(good ? 16 * 1024 : 0);
+        size_t held = 0;
+        for (bool more = good; more;) {
+            const size_t got = std::fread(words.data() + held, 4, words.size() - held, file);
+            held += got;
+            size_t used = 0;
+            while (used + 4 <= held) {
+                const uint32_t kind = words[used], count = words[used + 1];
+                if ((kind != IndexProgram && kind != IndexBools) || count < 4 || count > words.size()) {
+                    more = false;
+                    break;
+                }
+                if (used + count > held)
+                    break;
+                uint64_t key;
+                std::memcpy(&key, &words[used + 2], 8);
+                if (kind == IndexBools && count == 12) {
+                    std::array<uint32_t, 8> bools;
+                    std::copy_n(&words[used + 4], 8, bools.begin());
+                    if (std::all_of(bools.begin(), bools.end(), [](uint32_t word) { return word == 0; }))
+                        GIndex.NoBools.push_back(key);
+                    else
+                        GIndex.Bools[key] = bools;
+                } else if (kind == IndexProgram) {
+                    GIndex.Places.push_back({uint32_t(key), uint32_t(key >> 32), uint32_t(at)});
+                }
+                used += count;
+                at += count;
             }
-            const uint16_t* registers = reinterpret_cast<const uint16_t*>(from + 11);
-            r.VertexMap.assign(registers, registers + vertex);
-            r.PixelMap.assign(registers + vertex, registers + vertex + pixel);
+            std::copy(words.begin() + used, words.begin() + held, words.begin());
+            held -= used;
+            more = more && got != 0;
         }
-        at += count;
+        std::fclose(file);
     }
+    // of two records of one program the later one holds, as the file is written to at its end
+    std::stable_sort(GIndex.Places.begin(), GIndex.Places.end(), [](const ProgramIndex::Place& a, const ProgramIndex::Place& b) { return a.Key() < b.Key(); });
+    size_t kept = 0;
+    for (size_t i = 0; i < GIndex.Places.size(); i++)
+        if (i + 1 == GIndex.Places.size() || GIndex.Places[i + 1].Key() != GIndex.Places[i].Key())
+            GIndex.Places[kept++] = GIndex.Places[i];
+    GIndex.Places.resize(kept);
+    GIndex.Places.shrink_to_fit();
+    std::sort(GIndex.NoBools.begin(), GIndex.NoBools.end());
+    GIndex.NoBools.erase(std::unique(GIndex.NoBools.begin(), GIndex.NoBools.end()), GIndex.NoBools.end());
+    GIndex.NoBools.shrink_to_fit();
     sceIoMkdir("ux0:data/shader_cache", 0777);
     sceIoMkdir(folder.c_str(), 0777);
     GIndex.File = sceIoOpen(path.c_str(), SCE_O_WRONLY | SCE_O_CREAT | (good ? 0 : SCE_O_TRUNC), 0777);
@@ -913,7 +979,7 @@ void OpenIndex(const std::string& folder, bool isFromPack)
         else
             sceIoWrite(GIndex.File, &stamp, 8);
     }
-    vita::Log("program index: %u programs, %u shaders%s", unsigned(GIndex.Programs.size()), unsigned(GIndex.Bools.size()),
+    vita::Log("program index: %u programs, %u shaders%s", unsigned(GIndex.Places.size()), unsigned(GIndex.Bools.size() + GIndex.NoBools.size()),
               good                ? ""
               : isFromPack        ? " (THE PACK'S INDEX IS OF ANOTHER TRANSLATOR: every program is made from its text)"
                                    : " (new)");
@@ -930,7 +996,7 @@ void AppendIndex(uint32_t kind, uint64_t key, const std::vector<uint32_t>& rest)
         return;
     // a suspend takes the handle. a record that is half there ends the index at the next start, which goes on from its place
     sceIoClose(GIndex.File);
-    GIndex.File = sceIoOpen((std::string(ShaderCache) + "/programs.idx").c_str(), SCE_O_WRONLY | SCE_O_APPEND, 0777);
+    GIndex.File = sceIoOpen(GIndex.Path.c_str(), SCE_O_WRONLY | SCE_O_APPEND, 0777);
     if (GIndex.File >= 0)
         sceIoWrite(GIndex.File, words.data(), bytes);
 }
@@ -1892,6 +1958,23 @@ bool VideoHolds(size_t bytes)
     return block != nullptr;
 }
 
+// the same for vitaGL's contiguous main memory. the gpu draws there as fast as into the game's block, which the game needs itself
+// (EDAY_NO_CONTIGUOUS: never)
+bool ContiguousHolds(size_t bytes)
+{
+    static const bool off = std::getenv("EDAY_NO_CONTIGUOUS") != nullptr;
+    void* const block = off ? nullptr : vglAlloc(static_cast<uint32_t>(bytes + 2 * 1024 * 1024), VGL_MEM_PHYCONT);
+    if (block)
+        vglFree(block);
+    return block != nullptr;
+}
+void TellContiguous(const HostTexture* texture, size_t bytes)
+{
+    static int told;
+    if (told++ < 24)
+        vita::Log("target %ux%u in contiguous memory, %u KB", unsigned(texture->Desc.Width), unsigned(texture->Desc.Height), unsigned(bytes / 1024));
+}
+
 // video memory made free for a large target: textures move out of it
 bool EmptyVideo(size_t bytes)
 {
@@ -1922,6 +2005,10 @@ void MakeTargetStorage(HostTexture* texture)
     // held of that came out over the picture (the menus' text)
     if (!kept && !texture->NoColour && room >= KeptLeast && (VideoHolds(room) || (room >= 2 * 1024 * 1024 && EmptyVideo(room))))
         kept = vglAlloc(static_cast<uint32_t>(room), VGL_MEM_VRAM);
+    if (!kept && !texture->NoColour && room >= KeptLeast && ContiguousHolds(room)) {
+        kept = vglAlloc(static_cast<uint32_t>(room), VGL_MEM_PHYCONT);
+        TellContiguous(texture, room);
+    }
     void* idle = kept ? kept : !texture->NoColour && room >= 1024 * 1024 ? host::LendBlock(room) : nullptr;
     if (!texture->NoColour && !idle) {
         MakeRoom(room);
@@ -2029,8 +2116,14 @@ bool MakeDepth(HostTexture* depth)
     const uint32_t width = (depth->Desc.Width + 31) & ~31u, height = (depth->Desc.Height + 31) & ~31u;
     CENSUS_SCOPE("gpu/memory", "depth targets made");
     // memory the gpu sees (vglMemalign's is not)
-    const auto take = [](size_t bytes) {
+    const size_t whole = size_t(width) * height * 5 + 30;
+    const bool video = VideoHolds(whole), contiguous = !video && ContiguousHolds(whole);
+    if (contiguous)
+        TellContiguous(depth, whole);
+    const auto take = [contiguous](size_t bytes) {
         void* memory = TakeKeptBlock(bytes + 15);
+        if (!memory && contiguous)
+            memory = vglAlloc(bytes + 15, VGL_MEM_PHYCONT);
         if (!memory)
             memory = vglAlloc(bytes + 15, VGL_MEM_VRAM);
         if (!memory)
@@ -2041,7 +2134,7 @@ bool MakeDepth(HostTexture* depth)
     };
     const auto align = [](void* memory) { return reinterpret_cast<void*>((reinterpret_cast<uintptr_t>(memory) + 15) & ~uintptr_t(15)); };
     // (what the level geometry's memory has free, else vitaGL's)
-    const bool fast = VideoHolds(size_t(width) * height * 5 + 30);
+    const bool fast = video || contiguous;
     depth->Lent = LendDepth() && !fast ? host::LendBlock(size_t(width) * height * 5 + 15) : nullptr;
     if (!depth->Lent && !fast) {
         MakeRoom(size_t(width) * height * 5);
@@ -2792,16 +2885,22 @@ void GaugePass(const HostTexture* colour, const HostTexture* depth)
     GGaugeStart = sceKernelGetProcessTimeWide();
 }
 
-// at a present: the gauged frame's passes logged, or the next one begun when it is time
+// at a present: the gauged frame's passes logged, or the next one begun when it is time (EDAY_GAUGE_MS: the time between two, 0 for none)
 void GaugeFrame()
 {
+    static const unsigned long long pause = [] {
+        const char* const text = std::getenv("EDAY_GAUGE_MS");
+        return text ? std::strtoull(text, nullptr, 10) * 1000 : 10000000ull;
+    }();
+    if (!pause)
+        return;
     static unsigned long long next = 10000000;
     {
     static uint32_t gauged;
     if (GGauging && GGaugingDraws) {
         EndGroups();
         GGauging = GGaugingDraws = false;
-        next = sceKernelGetProcessTimeWide() + 10000000;
+        next = sceKernelGetProcessTimeWide() + pause;
         return;
     }
     GGaugingDraws = !GGauging && sceKernelGetProcessTimeWide() > next && ++gauged % 2 == 0;
@@ -2828,7 +2927,7 @@ void GaugeFrame()
             vita::Log("gauged passes (cpu+gpu ms)%s", line.c_str());
         vita::Log("gauged frame: %u passes, %u draws, cpu %.1f ms, gpu %.1f ms waited for", unsigned(GGauged.size()), unsigned(draws), cpu / 1000., gpu / 1000.);
         GGauged.clear();
-        next = sceKernelGetProcessTimeWide() + 10000000;
+        next = sceKernelGetProcessTimeWide() + pause;
     } else if (sceKernelGetProcessTimeWide() > next) {
         CENSUS_ADD("gpu", "frames gauged: each pass waited for (always on, every 10 s)", 1);
         glFinish();
@@ -3186,6 +3285,8 @@ Program* ProgramForFull(const DrawState& state)
             known->BoolsKnown = true;
             if (const auto kept = GIndex.Bools.find(shader->Content); kept != GIndex.Bools.end()) {
                 std::copy(kept->second.begin(), kept->second.end(), known->BoolsRead);
+            } else if (std::binary_search(GIndex.NoBools.begin(), GIndex.NoBools.end(), shader->Content)) {
+                std::fill_n(known->BoolsRead, 8, 0u);
             } else {
                 for (uint32_t bit : xenos::TranslateToCg(known->Parsed, xenos::CgVariant()).Bools)
                     known->BoolsRead[bit >> 5 & 7] |= 1u << (bit & 31);
@@ -3231,8 +3332,7 @@ Program* ProgramForFull(const DrawState& state)
     const uint8_t drawn = state.PixelShader != nullptr;
     inputs = Mix(inputs, &drawn, 1);
     static const bool indexed = !std::getenv("EDAY_SHADER_LIST") && !std::getenv("EDAY_STEPS") && !std::getenv("EDAY_NO_INDEX");
-    if (const auto kept = GIndex.Programs.find(inputs); indexed && kept != GIndex.Programs.end()) {
-        const ProgramRecord& record = kept->second;
+    if (ProgramRecord record; indexed && FindProgram(inputs, record)) {
         vertexObject = LoadCompiled(GL_CG_VERTEX_SHADER_EXT, record.Texts[0]);
         pixelObject = vertexObject ? LoadCompiled(GL_CG_FRAGMENT_SHADER_EXT, record.Texts[1]) : 0;
         if (pixelObject) {
@@ -3253,6 +3353,10 @@ Program* ProgramForFull(const DrawState& state)
         }
     }
     const bool known = pixelObject != 0;
+    if (!known && int32_t(GFrame - GCompileAgainAt) < 0) {
+        GPrograms.erase(key);
+        return nullptr;
+    }
     if (!known) {
         std::string vertexText, pixelText;
         std::vector<xenos::CgLink> links;
@@ -3313,8 +3417,10 @@ Program* ProgramForFull(const DrawState& state)
         std::snprintf(name, sizeof(name), "f%u", static_cast<unsigned>(pixel->Id));
         pixelObject = Compile(GL_CG_FRAGMENT_SHADER_EXT, pixelText, name);
         if (!vertexObject || !pixelObject) {
-            if (std::exchange(GCompileRefused, false))
-                GPrograms.erase(key); // asked for again next frame
+            if (std::exchange(GCompileRefused, false)) {
+                GPrograms.erase(key);
+                GCompileAgainAt = GFrame + 60;
+            }
             return nullptr;
         }
         if (indexed) {

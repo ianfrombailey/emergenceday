@@ -44,7 +44,7 @@ public:
     FStaticMeshVertexArray Vertices;    // 0x18, one of four classes on the console, by the number of pairs
     INT NumTexCoords = 0;               // 0x1c
     INT Stride = 0;                     // 0x24
-    INT NumVertices = 0;                // 0x28, both halves. without shadow volumes only the first is kept
+    INT NumVertices = 0;                // 0x28, both halves if there are shadow volumes
 
     void Serialize(FArchive& ar); // 824501d0
     void InitRHI() override;      // 824502a0

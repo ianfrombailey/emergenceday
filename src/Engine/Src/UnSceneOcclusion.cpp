@@ -272,15 +272,17 @@ void FSceneRenderer::ReadOcclusionResults(FViewInfo& view)
 }
 
 #if defined(__vita__)
-// the meshes that are large in the view, the largest first, as far as the picture has room
+// the meshes that are large in the view, those that cover most for their points and triangles first. one that was hidden in the last
+// frame is left out: what hid it hides what is behind it too
 static void AddOccluders(const FViewInfo& view, const FScene& scene)
 {
-    constexpr FLOAT LeastSize = 0.05f;                       // radius to distance
-    constexpr DWORD MostTriangles = 4000, AllTriangles = 14000; // of one mesh, of a view
+    constexpr FLOAT LeastSize = 0.05f; // radius to distance
+    constexpr DWORD MostTriangles = 4000, AllTriangles = 14000, AllPoints = 8 * 1024; // of one mesh, of a view
     struct FCandidate {
-        FLOAT Size;
+        FLOAT Rank;
         const FStaticMesh* Mesh;
     };
+    const auto& state = *static_cast<const FSceneRenderViewState*>(view.State);
     static TArray<FCandidate> candidates;
     candidates.Empty(candidates.Num());
     for (FSetBitIterator it(view.StaticMeshVisibilityMap); it; ++it) {
@@ -294,23 +296,32 @@ static void AddOccluders(const FViewInfo& view, const FScene& scene)
         const FBoxSphereBounds& bounds = mesh->PrimitiveSceneInfo->Bounds;
         const FVector way = bounds.Origin - view.ViewOrigin;
         const FLOAT size = bounds.SphereRadius / std::max(std::sqrt(way.X * way.X + way.Y * way.Y + way.Z * way.Z), 1.f);
-        if (size >= LeastSize)
-            candidates.AddItem({size, mesh});
+        if (size < LeastSize)
+            continue;
+        if (state.IsOccluded(mesh->PrimitiveSceneInfo->Component)) {
+            CENSUS_ADD("render/occlusion", "occluders left out, hidden in the last frame", 1);
+            continue;
+        }
+        const FLOAT reach = std::min(size, 1.f), cost = static_cast<FLOAT>(mesh->NumPrimitives + mesh->MaxVertexIndex - mesh->MinVertexIndex + 1);
+        candidates.AddItem({reach * reach / cost, mesh});
     }
     if (candidates.Num() > 1)
-        std::sort(&candidates(0), &candidates(0) + candidates.Num(), [](const FCandidate& a, const FCandidate& b) { return a.Size > b.Size; });
-    DWORD left = AllTriangles;
+        std::sort(&candidates(0), &candidates(0) + candidates.Num(), [](const FCandidate& a, const FCandidate& b) { return a.Rank > b.Rank; });
+    DWORD left = AllTriangles, points = AllPoints;
     for (INT i = 0; i < candidates.Num() && left; i++) {
         const FStaticMesh& mesh = *candidates(i).Mesh;
         FOccluderTriangles from;
-        if (mesh.NumPrimitives > left || !mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from)
+        const DWORD numPoints = mesh.MaxVertexIndex - mesh.MinVertexIndex + 1;
+        if (mesh.NumPrimitives > left || numPoints > points || !mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from)
             || mesh.MaxVertexIndex >= static_cast<DWORD>(from.NumVertices) || mesh.FirstIndex + mesh.NumPrimitives * 3 > static_cast<DWORD>(from.NumIndices))
             continue;
         const BYTE* const indices = static_cast<const BYTE*>(from.Indices) + mesh.FirstIndex * (from.b32Bit ? 4 : 2);
         const INT drops = mesh.MaterialInstance->GetMaterial()->IsTwoSided() ? 0 : mesh.ReverseCulling ? -1 : 1;
         if (port::occlusion::Add({from.Vertices, static_cast<DWORD>(from.Stride), mesh.MinVertexIndex, mesh.MaxVertexIndex, indices, from.b32Bit != 0,
-                                  mesh.NumPrimitives, &mesh.LocalToWorld.XPlane.X, drops}))
+                                  mesh.NumPrimitives, &mesh.LocalToWorld.XPlane.X, drops, static_cast<DWORD>(from.BaseVertex)})) {
             left -= mesh.NumPrimitives;
+            points -= numPoints;
+        }
     }
 }
 
@@ -358,9 +369,9 @@ void FSceneRenderer::HideOccludedShadows()
 void FSceneRenderer::HideOccluded(FViewInfo& view)
 {
     CENSUS_SCOPE("render/occlusion", "primitives, whole");
+    bHasOccluders = DrawOccluders(view, *Scene);
     if (view.State)
         static_cast<FSceneRenderViewState*>(const_cast<FSceneViewState*>(view.State))->OccludedPrimitives.Empty();
-    bHasOccluders = DrawOccluders(view, *Scene);
     if (!bHasOccluders)
         return;
     // (HidePrimitive clears the bit the iterator stands on)

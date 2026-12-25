@@ -144,6 +144,60 @@ void LogOwnCalls(const char* why)
     LogCalls(self, info);
 }
 
+#ifdef EDAY_CENSUS
+// a name that stays for the calls that lead to caller, whose own frame ends at frame, the nearest first: whose a block of memory is when
+// nobody said. it is called with the memory's lock held
+const char* NameOfCalls(const void* caller, const void* frame)
+{
+    static uintptr_t first, last;
+    if (!first) {
+        SceKernelModuleInfo module = {};
+        module.size = sizeof(module);
+        if (sceKernelGetModuleInfo(sceKernelGetModuleIdByAddr(reinterpret_cast<void*>(&NameOfCalls)), &module) < 0)
+            return "no tag";
+        first = reinterpret_cast<uintptr_t>(module.segments[0].vaddr);
+        last = first + module.segments[0].memsz;
+    }
+    static thread_local uintptr_t stackEnd;
+    if (!stackEnd) {
+        SceKernelThreadInfo info;
+        if (!GetInfo(sceKernelGetThreadId(), info))
+            return "no tag";
+        stackEnd = reinterpret_cast<uintptr_t>(info.stack) + static_cast<uintptr_t>(info.stackSize);
+    }
+    constexpr uint32_t Depth = 5, Names = 8192, Words = 60;
+    uint32_t calls[Depth] = {}, found = 1, hash = (2166136261u ^ static_cast<uint32_t>(reinterpret_cast<uintptr_t>(caller))) * 16777619u;
+    calls[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(caller));
+    const uintptr_t* at = static_cast<const uintptr_t*>(frame);
+    for (uint32_t i = 0; i < Words && found < Depth && reinterpret_cast<uintptr_t>(at + i) < stackEnd; i++) {
+        const uintptr_t value = at[i];
+        if (!(value & 1) || value < first + 8 || value >= last)
+            continue;
+        // only behind a call: bl or blx to a place, or blx to a register
+        const uint16_t* const code = reinterpret_cast<const uint16_t*>(value - 1);
+        if (!((code[-2] & 0xf800) == 0xf000 && (code[-1] & 0xc000) == 0xc000) && (code[-1] & 0xff87) != 0x4780)
+            continue;
+        calls[found++] = static_cast<uint32_t>(value);
+        hash = (hash ^ static_cast<uint32_t>(value)) * 16777619u;
+    }
+    static struct {
+        uint32_t Hash;
+        char Text[Depth * 9 + 8];
+    } names[Names];
+    for (uint32_t looks = 0; looks < 256; looks++) {
+        auto& name = names[(hash + looks) % Names];
+        if (name.Text[0] && name.Hash != hash)
+            continue;
+        if (!name.Text[0]) {
+            name.Hash = hash;
+            std::snprintf(name.Text, sizeof(name.Text), "calls %x %x %x %x %x", unsigned(calls[0]), unsigned(calls[1]), unsigned(calls[2]), unsigned(calls[3]), unsigned(calls[4]));
+        }
+        return name.Text;
+    }
+    return "no tag";
+}
+#endif
+
 void LogThreadTimes()
 {
     static unsigned long long last;

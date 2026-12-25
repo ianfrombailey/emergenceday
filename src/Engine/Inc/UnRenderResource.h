@@ -62,5 +62,9 @@ class FIndexBuffer : public FRenderResource {
 public:
     void* IndexBufferRHI = nullptr; // 0x14
 
+#if defined(__vita__)
+    // the vertex that the indices from firstIndex on count from
+    virtual INT GetBaseVertex(INT firstIndex) const { return 0; }
+#endif
     void ReleaseRHI() override; // 82456b10
 };

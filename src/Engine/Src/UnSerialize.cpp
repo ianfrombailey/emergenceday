@@ -1,6 +1,6 @@
 // the native data that components, actors, sounds, fonts and sequence actions keep in a package next to their properties.
 #if defined(__ARM_NEON)
-#include <arm_neon.h>
+#include "PortNeon.h"
 #endif
 #include <cmath>
 #include "EngineClasses.h"
@@ -322,7 +322,7 @@ UBOOL FConvexVolume::IntersectBox(const FVector& origin, const FVector& extent) 
         const float32x4_t distance = vsubq_f32(vaddq_f32(vaddq_f32(vmulq_n_f32(x, origin.X), vmulq_n_f32(y, origin.Y)), vmulq_n_f32(z, origin.Z)), vld1q_f32(&row[3].X));
         const float32x4_t reach =
             vaddq_f32(vaddq_f32(vmulq_n_f32(vabsq_f32(x), extent.X), vmulq_n_f32(vabsq_f32(y), extent.Y)), vmulq_n_f32(vabsq_f32(z), extent.Z));
-        const uint32x4_t outside = vcgtq_f32(distance, reach);
+        const uint32x4_t outside = port::Above(distance, reach);
         if (vget_lane_u64(vreinterpret_u64_u32(vorr_u32(vget_low_u32(outside), vget_high_u32(outside))), 0))
             return 0;
     }

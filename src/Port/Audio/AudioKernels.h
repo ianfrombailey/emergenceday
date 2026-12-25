@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "PortNeon.h"
+
 namespace port::audio {
 
 // floats to 16 bit, held to [-1, 1] and cut towards 0
@@ -244,7 +246,7 @@ inline bool IsBelow(const float* samples, size_t count, float limit)
     for (; i + 16 <= count; i += 16) {
         const float32x4_t a = vmaxq_f32(vabsq_f32(vld1q_f32(samples + i)), vabsq_f32(vld1q_f32(samples + i + 4)));
         const float32x4_t b = vmaxq_f32(vabsq_f32(vld1q_f32(samples + i + 8)), vabsq_f32(vld1q_f32(samples + i + 12)));
-        const uint32x4_t over = vcgeq_f32(vmaxq_f32(a, b), vdupq_n_f32(limit));
+        const uint32x4_t over = port::AtLeast(vmaxq_f32(a, b), vdupq_n_f32(limit));
         const uint32x2_t any = vorr_u32(vget_low_u32(over), vget_high_u32(over));
         if (vget_lane_u32(vpmax_u32(any, any), 0))
             return false;

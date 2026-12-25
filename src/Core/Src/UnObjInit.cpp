@@ -1,6 +1,7 @@
 // the start of the object system.
 #include "UnClass.h"
 #include "UnConfig.h"
+#include "PortCensus.h"
 
 void AutoInitializeRegistrantsCore(INT& lookup); // 82410238
 
@@ -13,6 +14,7 @@ void UObject::StaticInit()
     GConfig->GetInt(TEXT("Core.System"), TEXT("SizeOfPermanentObjectPool"), poolSize, GEngineIni);
     GObjFirstGCIndex = firstGCIndex;
     PermanentObjectPoolSize = poolSize;
+    CENSUS_OWNER("pool of the objects that stay");
     PermanentObjectPool = static_cast<BYTE*>(appMalloc(poolSize));
     PermanentObjectPoolTail = PermanentObjectPool;
     if (GObjFirstGCIndex)

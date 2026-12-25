@@ -49,7 +49,7 @@ constexpr uint32_t MostState = sizeof(DrawState) + ConstantRegisters * 2 * (16 +
 // a buffer that changed this often is copied with each draw (as the backend's own copies end)
 constexpr uint32_t MostChanges = 8;
 
-enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture };
+enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture, Count };
 
 struct Header {
     Op What;
@@ -308,7 +308,8 @@ void Run(const Header& header, ReadState& state)
         {"gpu/thread", "command: write depth"}, {"gpu/thread", "command: present"},
         {"gpu/thread", "command: make texture"}, {"gpu/thread", "command: destroy texture"}, {"gpu/thread", "command: upload"},
         {"gpu/thread", "command: forget buffer"}, {"gpu/thread", "command: take back memory"},
-        {"gpu/thread", "command: free a large draw's copy"}};
+        {"gpu/thread", "command: finish"}, {"gpu/thread", "command: free a large draw's copy"}, {"gpu/thread", "command: place texture"}};
+    static_assert(sizeof(commands) / sizeof(commands[0]) == size_t(Op::Count), "a name for each command");
     // (of the draws only one in 32 is timed, and counts for 32)
     struct Timed {
         port::census::Node& To;
@@ -1332,8 +1333,8 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
                        int32_t baseVertex)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
-    // 32 bit indices are read where they are, or drawn as copied ones (EDAY_NO_INDEX32: always copied)
-    static const bool noWide = std::getenv("EDAY_NO_INDEX32") != nullptr;
+    // 32 bit indices are drawn as copied ones (EDAY_INDEX32: read where they are)
+    static const bool noWide = std::getenv("EDAY_INDEX32") == nullptr;
     const bool wide = source.Bytes == 4 && !noWide && !source.BigEndian && !baseVertex;
     if (!source.Id || !source.Data || (source.Bytes != 2 && !wide) || baseVertex < 0 || size_t(startIndex + count) * source.Bytes > source.Size)
         return false;

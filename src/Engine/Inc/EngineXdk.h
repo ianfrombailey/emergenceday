@@ -17,7 +17,7 @@ void CompileShader(const char* source, const char* profile, TArray<BYTE>& code);
 
 // the type is that of the console: 4 a list of triangles, 5 a fan, 6 a strip, 2 lines, 8 rectangles and 13 quads
 void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count); // 8222da48
-void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count); // 8222de50
+void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count, INT baseVertex = 0); // 8222de50
 // from memory that is only valid during the call, 8222cff8
 void DrawImmediateVertices(FCommandContextRHI* context, DWORD type, INT count, const void* vertices, INT stride);
 // the vertices begin at minVertex, 8222d4f8
@@ -34,6 +34,8 @@ void WriteDeviceMip(FRHITexture& texture, DWORD mip, const BYTE* tiles, bool bWh
 bool CopyDeviceMips(const FRHITexture& from, FRHITexture& to, DWORD fromMip, DWORD toMip, DWORD count);
 // memory of the device for the pool of textures, and its size. null when it has none and the size asked for stays.
 BYTE* GetTexturePool(INT& size);
+// memory of the device behind the pool for the sounds that stay, null when it keeps none
+BYTE* GetSoundMemory(INT& size);
 // how far the commands for the device go, and whether it is done with those before a place
 QWORD GetDevicePlace();
 bool IsDevicePast(QWORD place);

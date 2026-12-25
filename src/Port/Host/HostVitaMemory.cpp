@@ -331,8 +331,10 @@ namespace {
 
 #ifdef EDAY_CENSUS
 constexpr DWORD TagBytes = 8; // behind each block: who asked for it, and how much
+#define NOTE_CALLER() (Caller = __builtin_return_address(0), Frame = __builtin_dwarf_cfa())
 #else
 constexpr DWORD TagBytes = 0;
+#define NOTE_CALLER() (void)0
 #endif
 
 // the game's allocator on the vita. small blocks of one size share a pool of a few pages, larger ones have pages of their own.
@@ -358,6 +360,7 @@ public:
     void* Malloc(DWORD count, DWORD alignment) override
     {
         const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        NOTE_CALLER();
         return Get(count, alignment, false);
     }
     void Free(void* original) override
@@ -370,6 +373,7 @@ public:
     void* Realloc(void* original, DWORD count, DWORD alignment) override
     {
         const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        NOTE_CALLER();
         if (!original)
             return Get(count, alignment, false);
         if (!count) {
@@ -394,6 +398,7 @@ public:
     void* PhysicalAlloc(DWORD count, DWORD) override
     {
         const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        NOTE_CALLER();
         // (the gpu wants some of what it reads on 16 bytes)
         return Get((count + TagBytes + 15 & ~15u) - TagBytes, 16, true);
     }
@@ -546,11 +551,15 @@ private:
     };
     void* Tag(void* memory, DWORD held, DWORD count)
     {
-        const char* const name = host::GMemoryTag ? host::GMemoryTag : "no tag";
-        DWORD slot = (static_cast<DWORD>(reinterpret_cast<uintptr_t>(name)) * 2654435761u) >> 20;
-        // (a name that finds no place near its own shares the last one looked at, so the search ends when the table is full)
+        const char* const name = host::GMemoryTag ? host::GMemoryTag : host::NameOfCalls(Caller, Frame);
+        DWORD slot = (static_cast<DWORD>(reinterpret_cast<uintptr_t>(name)) * 2654435761u) >> 18;
         for (DWORD looks = 0; looks < 64 && Tags[slot].Name && Tags[slot].Name != name; looks++)
             slot = (slot + 1) % NumTags;
+        // (with no place near its own a name goes to the last slot, which says so)
+        if (Tags[slot].Name && Tags[slot].Name != name) {
+            slot = NumTags;
+            Tags[slot].Name = "names the table had no place for";
+        }
         if (!Tags[slot].Name)
             Tags[slot].Name = name;
         Tags[slot].Bytes += held;
@@ -562,7 +571,7 @@ private:
     }
     void Untag(void* memory, DWORD held)
     {
-        FTag& tag = Tags[reinterpret_cast<DWORD*>(static_cast<BYTE*>(memory) + held)[-2] % NumTags];
+        FTag& tag = Tags[reinterpret_cast<DWORD*>(static_cast<BYTE*>(memory) + held)[-2] % (NumTags + 1)];
         tag.Bytes -= held;
         tag.Blocks--;
     }
@@ -573,17 +582,18 @@ private:
     }
     void ReportTags()
     {
-        static FTag sorted[NumTags];
+        static FTag sorted[NumTags + 1];
         {
             const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
             std::copy(std::begin(Tags), std::end(Tags), sorted);
         }
         std::sort(std::begin(sorted), std::end(sorted), [](const FTag& a, const FTag& b) { return a.Bytes > b.Bytes; });
-        for (int i = 0; i < 60 && sorted[i].Bytes >= 64 * 1024; i++)
+        for (int i = 0; i < 400 && sorted[i].Bytes >= 64 * 1024; i++)
             std::fprintf(stderr, "memory by owner: %6u KB in %6u blocks: %s\n", unsigned(sorted[i].Bytes / 1024), unsigned(sorted[i].Blocks), sorted[i].Name);
     }
-    static constexpr DWORD NumTags = 4096; // classes have a name each
-    FTag Tags[NumTags] = {};
+    static constexpr DWORD NumTags = 16384; // classes have a name each, and so have calls
+    FTag Tags[NumTags + 1] = {};
+    const void *Caller = nullptr, *Frame = nullptr; // of the request under way
 #else
     static void* Tag(void* memory, DWORD, DWORD) { return memory; }
     static void Untag(void*, DWORD) {}
@@ -645,6 +655,15 @@ void TextureBlock(void** base, size_t* size)
     static const FBlock block;
     *base = block.Base;
     *size = block.Bytes;
+}
+size_t SoundBytes()
+{
+    constexpr size_t bytes = 17 * Megabyte;
+    static const bool off = std::getenv("EDAY_SOUND_IN_MAIN") != nullptr;
+    void* base;
+    size_t size;
+    TextureBlock(&base, &size);
+    return !off && base && size >= 3 * bytes ? bytes : 0;
 }
 #ifdef EDAY_CENSUS
 thread_local const char* GMemoryTag;

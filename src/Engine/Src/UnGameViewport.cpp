@@ -1,6 +1,7 @@
 // the viewport of the game: hands input to script and opens and closes the window.
 #include "EngineClasses.h"
 #include "EngineNames.h"
+#include "UnCanvas.h"
 #include "UnClient.h"
 #include "UnConsoleOutput.h"
 #include "UnOutputDevices.h"
@@ -22,10 +23,8 @@ FString UGameViewportClient::ConsoleCommand(const FString& command)
 // 8237ac50
 void UGameViewportClient::GetViewportSize(FVector2D& out_ViewportSize)
 {
-    if (const FViewport* const viewport = static_cast<FViewport*>(Viewport)) {
-        out_ViewportSize.X = static_cast<FLOAT>(viewport->GetSizeX());
-        out_ViewportSize.Y = static_cast<FLOAT>(viewport->GetSizeY());
-    }
+    if (const FViewport* const viewport = static_cast<FViewport*>(Viewport))
+        out_ViewportSize = GetLayoutSize(*viewport);
 }
 
 // 8237d118

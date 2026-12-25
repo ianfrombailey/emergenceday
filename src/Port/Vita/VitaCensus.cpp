@@ -67,7 +67,17 @@ void Frame()
     // (places of one name are one line)
     static std::map<std::pair<std::string, std::string>, int64_t> peaks;
     std::map<std::pair<std::string, std::string>, Sum> sums;
-    for (Node* node = GFirst.load(); node; node = node->Next) {
+    const Node* before = nullptr; // the counter whose link led to this one
+    for (Node* node = GFirst.load(); node; before = node, node = node->Next) {
+        if (!node->Area || !node->Name) {
+            // something wrote over the counter or over the link to it: the memory around tells what
+            vita::Log("census: a counter without a name at %p, reached from %p (%s, %s)", static_cast<void*>(node), static_cast<const void*>(before),
+                      before && before->Area ? before->Area : "-", before && before->Name ? before->Name : "-");
+            const uint32_t* const words = reinterpret_cast<const uint32_t*>(node);
+            for (int i = 0; i < int(sizeof(Node) / 4); i += 4)
+                vita::Log("census: its words from %d: %08x %08x %08x %08x", i, unsigned(words[i]), unsigned(words[i + 1]), unsigned(words[i + 2]), unsigned(words[i + 3]));
+            continue;
+        }
         Sum& sum = sums[{node->Area, node->Name}];
         sum.Calls += __atomic_exchange_n(&node->Calls, 0u, __ATOMIC_RELAXED);
         sum.Micros += __atomic_exchange_n(&node->Micros, 0u, __ATOMIC_RELAXED);

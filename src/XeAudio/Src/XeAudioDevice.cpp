@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Crt.h"
+#include "EngineXdk.h"
 #include "UnMemory.h"
 #include "UnMisc.h"
 #include "UnNames.h"
@@ -83,7 +84,10 @@ UBOOL UXeAudioDevice::Init()
         PermanentMemoryFreeSize = PermanentMemoryTotalSize;
         if (!GMalloc)
             appCreateMalloc();
-        PermanentMemory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(PermanentMemoryTotalSize, 0));
+        INT size;
+        PermanentMemory = Xdk::GetSoundMemory(size);
+        if (!PermanentMemory || size < PermanentMemoryTotalSize)
+            PermanentMemory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(PermanentMemoryTotalSize, 0));
     }
     LastReverbFade = 0.f;
     NextResourceID = 1;

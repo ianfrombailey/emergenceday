@@ -145,13 +145,16 @@ static void ChangeReverb(UAudioDevice& audio, const FVector& location)
 // script draws in pixels from the corner of the view of its player
 static void PushViewOrigin(FCanvas* canvas, UCanvas* canvasObject, FSceneView* view)
 {
-    canvasObject->SizeX = static_cast<INT>(view->SizeX);
-    canvasObject->SizeY = static_cast<INT>(view->SizeY);
+    const FRenderTarget& target = *canvas->RenderTarget;
+    const FVector2D layout = GetLayoutSize(target);
+    const FLOAT scaleX = layout.X / static_cast<FLOAT>(target.GetSizeX()), scaleY = layout.Y / static_cast<FLOAT>(target.GetSizeY());
+    canvasObject->SizeX = static_cast<INT>(view->SizeX * scaleX + 0.5f);
+    canvasObject->SizeY = static_cast<INT>(view->SizeY * scaleY + 0.5f);
     canvasObject->SceneView = view;
     canvasObject->Init();
     FMatrix origin = MatrixIdentity;
-    origin.WPlane.X = view->X;
-    origin.WPlane.Y = view->Y;
+    origin.WPlane.X = view->X * scaleX;
+    origin.WPlane.Y = view->Y * scaleY;
     canvas->PushAbsoluteTransform(origin);
 }
 
@@ -253,7 +256,7 @@ static void DrawFrameTime(FCanvas* canvas, const FViewport* viewport)
     const DOUBLE now = appSeconds();
     const FString text = Printf(TEXT("%4.1f ms"), (now - last) * 1000.0);
     last = now;
-    const FLOAT x = static_cast<FLOAT>(static_cast<INT>(viewport->GetSizeX()) - 220);
+    const FLOAT x = GetLayoutSize(*viewport).X - 220.f;
     DrawString(canvas, x + 1.f, 121.f, *text, GEngine->MediumFont, Black);
     DrawString(canvas, x, 120.f, *text, GEngine->MediumFont, White);
 }
@@ -349,16 +352,17 @@ void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
                 FVector2D Min{0.f, 0.f}, Max{1.f, 1.f};
             } parms;
             ProcessEvent(FindFunctionChecked(ENGINE_GetSubtitleRegion), &parms);
-            const FLOAT width = static_cast<FLOAT>(canvas->RenderTarget->GetSizeX()), height = static_cast<FLOAT>(canvas->RenderTarget->GetSizeY());
-            FSubtitleRegion region{static_cast<INT>(parms.Min.X * width), static_cast<INT>(parms.Min.Y * height), static_cast<INT>(parms.Max.X * width),
-                static_cast<INT>(parms.Max.Y * height)};
+            const FVector2D size = GetLayoutSize(*canvas->RenderTarget);
+            FSubtitleRegion region{static_cast<INT>(parms.Min.X * size.X), static_cast<INT>(parms.Min.Y * size.Y), static_cast<INT>(parms.Max.X * size.X),
+                static_cast<INT>(parms.Max.Y * size.Y)};
             FSubtitleManager::Get().DisplaySubtitles(canvas, region);
         }
     }
 
     // what follows covers the whole screen
-    canvasObject->SizeX = viewport->GetSizeX();
-    canvasObject->SizeY = viewport->GetSizeY();
+    const FVector2D layout = GetLayoutSize(*viewport);
+    canvasObject->SizeX = static_cast<INT>(layout.X);
+    canvasObject->SizeY = static_cast<INT>(layout.Y);
     canvasObject->SceneView = nullptr;
     canvasObject->Init();
     UIController->SceneClient->RenderScenes(canvas);

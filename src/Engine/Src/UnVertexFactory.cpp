@@ -211,9 +211,48 @@ void FRawIndexBuffer::InitRHI() { CreateIndexBuffer(IndexBufferRHI, Indices.GetD
 // 825921e0. the console copies them, here the device reads them where they are: they do not change any more
 void FRawIndexBuffer32::InitRHI()
 {
+#if defined(__vita__)
+    if (!NarrowIndices.Num() && Indices.Num() && Parts.Num() && !Parts(0).FirstIndex) {
+        UBOOL bFits = 1;
+        NarrowIndices.AddZeroed(Indices.Num());
+        for (INT p = 0; p < Parts.Num() && bFits; p++) {
+            const INT end = p + 1 < Parts.Num() ? Parts(p + 1).FirstIndex : Indices.Num();
+            for (INT i = Parts(p).FirstIndex; i < end && bFits; i++) {
+                const DWORD index = static_cast<DWORD>(Indices(i) - Parts(p).BaseVertex);
+                bFits = index <= 0xffff;
+                NarrowIndices(i) = static_cast<WORD>(index);
+            }
+        }
+        if (bFits)
+            Indices.Empty();
+        else
+            NarrowIndices.Empty();
+    }
+    if (NarrowIndices.Num()) {
+        SetBufferRHI(IndexBufferRHI, RHICreateIndexBuffer(sizeof(WORD), NarrowIndices.Num() * sizeof(WORD), NarrowIndices.GetData()));
+        return;
+    }
+#endif
     if (Indices.Num())
         SetBufferRHI(IndexBufferRHI, RHICreateIndexBuffer(sizeof(INT), Indices.Num() * sizeof(INT), Indices.GetData()));
 }
+#if defined(__vita__)
+INT FRawIndexBuffer32::GetBaseVertex(INT firstIndex) const
+{
+    if (!NarrowIndices.Num())
+        return 0;
+    // the last part that starts at or before it
+    INT low = 0, high = Parts.Num() - 1;
+    while (low < high) {
+        const INT middle = (low + high + 1) / 2;
+        if (Parts(middle).FirstIndex <= firstIndex)
+            low = middle;
+        else
+            high = middle - 1;
+    }
+    return Parts(low).BaseVertex;
+}
+#endif
 
 // 825e1688
 static UBOOL ShouldCacheTerrain(DWORD, const FMaterial* material, const FShaderType*)

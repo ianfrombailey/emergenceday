@@ -70,6 +70,8 @@ FXeSoundBuffer* FXeSoundBuffer::Init(USoundNodeWave* wave, UXeAudioDevice* devic
     }
     std::memcpy(packet.Data, head + headSize + formatSize + seekTableSize, dataSize);
     cooked.Unlock();
+    // (never a second one, and the array would keep room for many)
+    buffer->Packets.Empty(1);
     buffer->Packets.AddItem(packet);
 
     buffer->ResourceID = device->NextResourceID++;

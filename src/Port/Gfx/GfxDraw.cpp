@@ -511,7 +511,7 @@ void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT 
 }
 
 // 8222de50
-void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count)
+void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count, INT baseVertex)
 {
     gfx::DrawState& state = NewDraw();
     if (count <= 0 || !indices || !SetDrawState(*context, state) || !SetStreams(*context, GetLayout(context->Declaration), state))
@@ -521,7 +521,7 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
     const INT stride = static_cast<INT>(indices->Stride);
     const BYTE* const first = indices->Data + static_cast<size_t>(firstIndex) * indices->Stride;
     if (NeedsTriangles(type)) {
-        MakeTriangles(type, count, TriangleIndices, [&](INT at) { return ReadIndex(first, stride, at); });
+        MakeTriangles(type, count, TriangleIndices, [&](INT at) { return ReadIndex(first, stride, at) + static_cast<uint32_t>(baseVertex); });
         return gfx::DrawIndexed(state, Prim_TriangleList, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(TriangleIndices.size()));
     }
     const gfx::IndexSource source = {indices->Data, indices->Size, indices->Stride, false, indices->Id, indices->Generation};
@@ -531,8 +531,14 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
 #else
     constexpr bool stays = true;
 #endif
-    if (!stays || !gfx::DrawIndexedBuffer(state, type, source, static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(count), 0))
-        gfx::DrawIndexed(state, type, first, indices->Stride, static_cast<uint32_t>(count));
+    if (stays && gfx::DrawIndexedBuffer(state, type, source, static_cast<uint32_t>(firstIndex), static_cast<uint32_t>(count), baseVertex))
+        return;
+    if (!baseVertex)
+        return gfx::DrawIndexed(state, type, first, indices->Stride, static_cast<uint32_t>(count));
+    TriangleIndices.resize(static_cast<size_t>(count));
+    for (INT i = 0; i < count; i++)
+        TriangleIndices[static_cast<size_t>(i)] = ReadIndex(first, stride, i) + static_cast<uint32_t>(baseVertex);
+    gfx::DrawIndexed(state, type, TriangleIndices.data(), sizeof(uint32_t), static_cast<uint32_t>(count));
 }
 
 // 8222cff8

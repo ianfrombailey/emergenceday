@@ -121,6 +121,16 @@ private:
 class FRawIndexBuffer32 : public FIndexBuffer {
 public:
     TArray<INT> Indices; // 0x18
+#if defined(__vita__)
+    // each part is drawn by itself, so its indices can count from its lowest vertex and fit 16 bits. Indices is empty then
+    struct FPart {
+        INT FirstIndex, BaseVertex;
+    };
+    TArray<FPart> Parts; // in the order of their indices
+    TArray<WORD> NarrowIndices;
+
+    INT GetBaseVertex(INT firstIndex) const override;
+#endif
 
     void InitRHI() override; // 825921e0
 };

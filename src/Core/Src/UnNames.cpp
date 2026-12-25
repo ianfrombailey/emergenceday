@@ -1,4 +1,5 @@
 // the name table.
+#include "PortCensus.h"
 #include "CoreClasses.h"
 #include "UnNames.h"
 #include "UnOutputDevice.h"
@@ -26,6 +27,7 @@ DWORD GCRCTable[256] = {CRC64(0), CRC64(64), CRC64(128), CRC64(192)};
 FNameEntry* FNameEntry::Allocate(const TCHAR* name, INT index, QWORD flags, FNameEntry* hashNext)
 {
     const DWORD textSize = (appStrlen(name) + 1) * sizeof(TCHAR);
+    CENSUS_OWNER("names");
     auto* entry = static_cast<FNameEntry*>(appMalloc(offsetof(FNameEntry, Name) + textSize));
     entry->Index = index;
     entry->Flags = flags;

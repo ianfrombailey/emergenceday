@@ -366,8 +366,17 @@ BYTE* GetTexturePool(INT& size)
     size_t bytes;
     host::TextureBlock(&memory, &bytes);
     if (memory)
-        size = static_cast<INT>(bytes);
+        size = static_cast<INT>(bytes - host::SoundBytes());
     return static_cast<BYTE*>(memory);
+}
+BYTE* GetSoundMemory(INT& size)
+{
+    void* memory;
+    size_t bytes;
+    host::TextureBlock(&memory, &bytes);
+    const size_t sounds = host::SoundBytes();
+    size = static_cast<INT>(sounds);
+    return sounds ? static_cast<BYTE*>(memory) + bytes - sounds : nullptr;
 }
 QWORD GetDevicePlace() { return gfx::GetPlace(); }
 bool IsDevicePast(QWORD place) { return gfx::IsGpuPast(place); }
@@ -378,6 +387,11 @@ DWORD GetDeviceTextureSize(const FRHITexture&, DWORD) { return 0; }
 void WriteDeviceMip(FRHITexture&, DWORD, const BYTE*, bool) {}
 bool CopyDeviceMips(const FRHITexture&, FRHITexture&, DWORD, DWORD, DWORD) { return false; }
 BYTE* GetTexturePool(INT&) { return nullptr; }
+BYTE* GetSoundMemory(INT& size)
+{
+    size = 0;
+    return nullptr;
+}
 QWORD GetDevicePlace() { return 0; }
 bool IsDevicePast(QWORD) { return true; }
 void FinishDevice() {}
