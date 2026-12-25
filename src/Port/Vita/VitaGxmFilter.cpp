@@ -257,6 +257,18 @@ void SpreadScenes(const SceGxmRenderTarget* target, unsigned width, unsigned hei
     GSpreads.push_back(spread);
 }
 
+#ifdef EDAY_CENSUS
+// (EDAY_RING_WATCH, VitaGfx.cpp: the ring stays where it is, but is told as too small)
+int __real_sceGxmCreateContext(const SceGxmContextParams* params, SceGxmContext** context);
+int __wrap_sceGxmCreateContext(const SceGxmContextParams* params, SceGxmContext** context)
+{
+    SceGxmContextParams given = *params;
+    if (std::getenv("EDAY_RING_WATCH"))
+        given.vdmRingBufferMemSize = 16;
+    return __real_sceGxmCreateContext(&given, context);
+}
+#endif
+
 int __real_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const SceGxmRenderTarget* target, const SceGxmValidRegion* region,
                             SceGxmSyncObject* vertexSync, SceGxmSyncObject* fragmentSync, const SceGxmColorSurface* colour,
                             const SceGxmDepthStencilSurface* depth);

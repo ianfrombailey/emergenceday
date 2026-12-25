@@ -117,11 +117,78 @@ UBOOL FSceneRenderer::RenderLight(const FLightSceneInfo* light, DWORD depthPrior
     return drawn;
 }
 
+// every change between the scene colour and the attenuation is a scene, which loads and stores both pictures and the depth. the
+// attenuation depends on the depths alone, so that of the first lights that have one is drawn ahead, each into a picture of its
+// own, and then all lights go into the scene colour in one scene. lights add up, their order does not show. the lights past the
+// pictures there are come last, one by one as on the console.
+UBOOL FSceneRenderer::RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& bDrawn)
+{
+    struct FLitLight {
+        const FLightSceneInfo* Light;
+        UBOOL bShadows, bAttenuation;
+        INT Picture; // of its attenuation, -1 without one of its own
+    };
+    TArray<FLitLight> lights;
+    INT numPictures = 0;
+    for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {
+        const FLightSceneInfo* light = Scene->Lights(*it);
+        UBOOL bReachesView = 0;
+        for (INT i = 0; i < Views.Num() && !bReachesView; i++)
+            bReachesView = GetVisibleLightInfo(Views(i), light, depthPriorityGroup).NumVisiblePrimitives > 0;
+        if (!bReachesView)
+            continue;
+        const UBOOL bShadows = (ViewFamily.ShowFlags & SHOW_DynamicShadows) && light->LightShadowMode != LightShadow_Modulate;
+        // (shadow volumes count in the one stencil, light after light)
+        if (bShadows && NeedsShadowVolumes(light, depthPriorityGroup))
+            return 0;
+        const UBOOL bAttenuation = NeedsLightFunction(light, depthPriorityGroup) || (bShadows && NeedsProjectedShadows(light, depthPriorityGroup));
+        lights.AddItem({light, bShadows, bAttenuation, bAttenuation && numPictures < NumLightAttenuations ? numPictures++ : -1});
+    }
+    CENSUS_SCOPE("render/pass", "all lights, attenuation ahead");
+    const auto renderAttenuation = [&](const FLitLight& lit) {
+        BeginRenderingLightAttenuation();
+        RHIClear(Context, 1, AttenuationClearColor, 0, 0.f, 0, 0);
+        if (lit.bShadows)
+            RenderProjectedShadows(lit.Light, depthPriorityGroup);
+        RenderLightFunction(lit.Light, depthPriorityGroup);
+        FinishRenderingLightAttenuation();
+    };
+    for (INT i = 0; i < lights.Num(); i++)
+        if (lights(i).Picture >= 0) {
+            SelectLightAttenuation(lights(i).Picture);
+            renderAttenuation(lights(i));
+        }
+    for (INT i = 0; i < lights.Num(); i++) {
+        const FLitLight& lit = lights(i);
+        if (lit.bAttenuation && lit.Picture < 0)
+            continue;
+        if (lit.Picture >= 0)
+            SelectLightAttenuation(lit.Picture);
+        GLightAttenuationIsValid = lit.bAttenuation;
+        BeginRenderingSceneColor(0);
+        bDrawn |= RenderLight(lit.Light, depthPriorityGroup);
+    }
+    SelectLightAttenuation(0);
+    for (INT i = 0; i < lights.Num(); i++) {
+        const FLitLight& lit = lights(i);
+        if (!lit.bAttenuation || lit.Picture >= 0)
+            continue;
+        renderAttenuation(lit);
+        GLightAttenuationIsValid = 1;
+        BeginRenderingSceneColor(0);
+        bDrawn |= RenderLight(lit.Light, depthPriorityGroup);
+    }
+    GLightAttenuationIsValid = 1;
+    return 1;
+}
+
 // 825c2138
 UBOOL FSceneRenderer::RenderLights(DWORD depthPriorityGroup)
 {
     CENSUS_SCOPE("render/pass", "all lights");
     UBOOL drawn = 0;
+    if (DrawsInFewScenes() && !TargetsShareMemory() && RenderLightsInFewScenes(depthPriorityGroup, drawn))
+        return drawn;
     UBOOL bStencilDirty = 0;
     for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {
         const FLightSceneInfo* light = Scene->Lights(*it);
@@ -183,7 +250,12 @@ UBOOL FSceneRenderer::RenderModulatedShadows(DWORD depthPriorityGroup)
             continue;
 
         const UBOOL bShadowVolumes = NeedsShadowVolumes(light, depthPriorityGroup);
-        if (bStencilDirty) {
+        if (bStencilDirty && DrawsInFewScenes()) {
+            // the scene colour has the same depth: no scene of the attenuation for it
+            BeginRenderingSceneColor(0);
+            RHIClear(Context, 0, StencilClearColor, 0, 0.f, 1, 0);
+            bStencilDirty = 0;
+        } else if (bStencilDirty) {
             ClearStencil(Context);
             bStencilDirty = 0;
         }

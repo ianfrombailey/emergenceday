@@ -378,6 +378,13 @@ BYTE* GetSoundMemory(INT& size)
     size = static_cast<INT>(sounds);
     return sounds ? static_cast<BYTE*>(memory) + bytes - sounds : nullptr;
 }
+INT GetTargetShare()
+{
+    void* memory;
+    size_t bytes;
+    host::TextureBlock(&memory, &bytes);
+    return memory ? static_cast<INT>(host::TargetBytes()) : 0;
+}
 QWORD GetDevicePlace() { return gfx::GetPlace(); }
 bool IsDevicePast(QWORD place) { return gfx::IsGpuPast(place); }
 void FinishDevice() { gfx::FinishGpu(); }
@@ -392,6 +399,7 @@ BYTE* GetSoundMemory(INT& size)
     size = 0;
     return nullptr;
 }
+INT GetTargetShare() { return 0; }
 QWORD GetDevicePlace() { return 0; }
 bool IsDevicePast(QWORD) { return true; }
 void FinishDevice() {}

@@ -201,6 +201,15 @@ UBOOL TargetsShareMemory()
     return 1;
 #endif
 }
+UBOOL DrawsInFewScenes()
+{
+#if defined(__vita__)
+    static const UBOOL bConsole = std::getenv("EDAY_CONSOLE_SCENES") != nullptr;
+    return !bConsole;
+#else
+    return 0;
+#endif
+}
 UBOOL DrawsIntoSceneColor() { return GDrawsIntoSceneColor; }
 void NoteSceneColorRead()
 {

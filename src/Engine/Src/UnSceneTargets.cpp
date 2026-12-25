@@ -8,6 +8,11 @@ FSurfaceRHIRef GFilterColorSurface;
 constexpr DWORD ResolveTargetFlag = 2;
 constexpr DWORD ShadowDepthTextureSize = 864;
 
+// the pictures of the light attenuation. the one in use is in the two globals, its place here is empty meanwhile
+static FTexture2DRHIRef GAttenuationTextures[NumLightAttenuations];
+static FSurfaceRHIRef GAttenuationSurfaces[NumLightAttenuations];
+static INT GSelectedAttenuation;
+
 static void MakeTarget(FTexture2DRHIRef& texture, FSurfaceRHIRef& surface, DWORD sizeX, DWORD sizeY, BYTE format, DWORD surfaceFlags, const TCHAR* usage)
 {
     texture = RHICreateTexture2D(sizeX, sizeY, format, 1, ResolveTargetFlag);
@@ -29,9 +34,30 @@ void FSceneRenderTargets::InitRHI()
     MakeTarget(GVelocityTexture, GVelocitySurface, BufferSizeX, BufferSizeY, PF_G16R16, 0, TEXT("VelocityBuffer"));
 }
 
+void SelectLightAttenuation(INT index)
+{
+    if (index == GSelectedAttenuation || index < 0 || index >= NumLightAttenuations || !GLightAttenuationTexture)
+        return;
+    GAttenuationTextures[GSelectedAttenuation] = GLightAttenuationTexture;
+    GAttenuationSurfaces[GSelectedAttenuation] = GLightAttenuationSurface;
+    if (!GAttenuationTextures[index])
+        MakeTarget(GAttenuationTextures[index], GAttenuationSurfaces[index], GLightAttenuationTexture->SizeX, GLightAttenuationTexture->SizeY, PF_A8R8G8B8, 0,
+                   TEXT("LightAttenuation"));
+    GLightAttenuationTexture = GAttenuationTextures[index];
+    GLightAttenuationSurface = GAttenuationSurfaces[index];
+    GAttenuationTextures[index] = nullptr;
+    GAttenuationSurfaces[index] = FSurfaceRHIRef();
+    GSelectedAttenuation = index;
+}
+
 // 825b4250
 void FSceneRenderTargets::ReleaseRHI()
 {
+    for (INT i = 0; i < NumLightAttenuations; i++) {
+        GAttenuationTextures[i] = nullptr;
+        GAttenuationSurfaces[i] = FSurfaceRHIRef();
+    }
+    GSelectedAttenuation = 0;
     RHISetRenderTargets(GDirect3DDevice, FSurfaceRHIRef(), FSurfaceRHIRef());
     for (FTexture2DRHIRef* texture : {&GFilterColorTexture, &GSceneColorTexture, &GSceneColorRawTexture, &GSceneDepthTexture, &GShadowDepthTexture,
                                       &GLightAttenuationTexture, &GVelocityTexture})

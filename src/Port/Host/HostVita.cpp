@@ -14,6 +14,7 @@
 
 #include "HostCensus.h"
 #include "HostVita.h"
+#include "PortAudio.h"
 #include "PortLock.h"
 
 namespace host {
@@ -222,6 +223,8 @@ void LogThreadTimes()
             used += std::snprintf(line + used, sizeof(line) - used, " %s %u%% c%d,", noted.Name[0] ? noted.Name : info.name, share, static_cast<int>(info.lastExecutedCpuId));
     }
     std::fprintf(stderr, "%s by last core %u%% %u%% %u%% %u%%\n", line, perCore[0], perCore[1], perCore[2], perCore[3]);
+    if (port::DescribeAudio(line, sizeof(line)))
+        std::fprintf(stderr, "%s\n", line);
 }
 
 // dev aid: EDAY_WATCH_WORDS=first-end,low-high (hex): looks at the words in first-end all the time and tells when one gets a

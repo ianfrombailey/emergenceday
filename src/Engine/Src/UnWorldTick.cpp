@@ -310,7 +310,7 @@ static void TickPaused(UWorld* world, FLOAT deltaSeconds, INT tickType)
         auto* const player = Cast<APlayerController>(actor);
         if (player && player->PlayerInput) {
             player->PlayerInput->eventPlayerInput(deltaSeconds);
-            for (FPropertyIterator property(player->PlayerInput->Class); property; ++property)
+            for (TFieldIterator<UFloatProperty, 0> property(player->PlayerInput->Class); property; ++property)
                 if (property->PropertyFlags & CPF_Input)
                     *reinterpret_cast<FLOAT*>(reinterpret_cast<BYTE*>(player->PlayerInput) + property->Offset) = 0.f;
             player->bTicked = world->Ticked;

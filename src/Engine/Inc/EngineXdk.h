@@ -36,6 +36,8 @@ bool CopyDeviceMips(const FRHITexture& from, FRHITexture& to, DWORD fromMip, DWO
 BYTE* GetTexturePool(INT& size);
 // memory of the device behind the pool for the sounds that stay, null when it keeps none
 BYTE* GetSoundMemory(INT& size);
+// bytes of the pool's memory the device keeps for its render targets
+INT GetTargetShare();
 // how far the commands for the device go, and whether it is done with those before a place
 QWORD GetDevicePlace();
 bool IsDevicePast(QWORD place);

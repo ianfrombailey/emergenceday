@@ -21,8 +21,11 @@ void StartWatch();
 void GameBlock(void** base, size_t* size);
 // video memory for the game's texture pool, taken the first time it is asked for (null without)
 void TextureBlock(void** base, size_t* size);
-// the end of that block, kept for the sounds that stay. none with EDAY_SOUND_IN_MAIN or a small block
+// the end of that block, kept for the sounds that stay. none with EDAY_SOUND_IN_MAIN, a small block or a share for the targets
 size_t SoundBytes();
+// video memory the pool leaves for the render targets: the gpu draws into main memory several times slower.
+// EDAY_TARGETS_IN_MAIN: none, EDAY_TARGET_BUDGET_MB: another size
+size_t TargetBytes();
 void ReportMemory(const char* when);
 #ifdef EDAY_CENSUS
 // who the calling thread asks for memory for, a name that stays

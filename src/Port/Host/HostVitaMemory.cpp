@@ -636,6 +636,14 @@ void GameBlock(void** base, size_t* size)
     *base = PageRange().Start;
     *size = PageRange().Bytes;
 }
+size_t TargetBytes()
+{
+    static const size_t bytes = [] {
+        const char* const megabytes = std::getenv("EDAY_TARGET_BUDGET_MB");
+        return megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte : std::getenv("EDAY_TARGETS_IN_MAIN") ? 0 : 30 * Megabyte;
+    }();
+    return bytes;
+}
 void TextureBlock(void** base, size_t* size)
 {
     struct FBlock {
@@ -645,6 +653,9 @@ void TextureBlock(void** base, size_t* size)
         {
             const char* const megabytes = std::getenv("EDAY_TEXTURE_MB");
             Bytes = static_cast<size_t>(megabytes ? std::atoi(megabytes) : 72) * Megabyte;
+            // (the render targets' share stays with vitaGL, which takes all that is left)
+            if (Bytes >= TargetBytes() + 16 * Megabyte)
+                Bytes -= TargetBytes();
             const SceUID block = Bytes ? sceKernelAllocMemBlock("texture pool", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, Bytes, nullptr) : -1;
             if (block < 0 || sceKernelGetMemBlockBase(block, &Base) < 0) {
                 Base = nullptr;
@@ -663,7 +674,8 @@ size_t SoundBytes()
     void* base;
     size_t size;
     TextureBlock(&base, &size);
-    return !off && base && size >= 3 * bytes ? bytes : 0;
+    // (with the targets in video memory the sounds are in main memory: the textures need what is left of the pool more)
+    return !off && !TargetBytes() && base && size >= 3 * bytes ? bytes : 0;
 }
 #ifdef EDAY_CENSUS
 thread_local const char* GMemoryTag;

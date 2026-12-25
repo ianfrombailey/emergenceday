@@ -119,6 +119,7 @@ void FSceneRenderer::Render()
         const UBOOL bWorld = group == SDPG_World;
         const UBOOL bDrawOccluders = bWorld && !(showFlags & SHOW_Wireframe);
 
+        RenderShadowDepthsAhead(group);
         if (bWorld)
             RHIBeginMultiSampledDepthPass(GSceneColorSurface.Surface->SizeX, GSceneColorSurface.Surface->SizeY);
         RenderDepth(group, bDrawOccluders);

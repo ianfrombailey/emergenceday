@@ -119,11 +119,8 @@ static void FinishRenderingShadowDepth(const FResolveParams& params)
     RHISetColorWriteEnable(GDirect3DDevice, 1);
 }
 
-// 825bd9e8: as many shadows as the depth picture has room for are drawn into it and put over the scene, then the next ones
-UBOOL FSceneRenderer::RenderProjectedShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup)
+void FSceneRenderer::GetVisibleShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup, TArray<FProjectedShadowInfo*>& shadows) const
 {
-    CENSUS_SCOPE("render/pass", "projected shadows");
-    TArray<FProjectedShadowInfo*> shadows;
     for (INT i = 0; i < ProjectedShadows.Num(); i++) {
         FProjectedShadowInfo* shadow = ProjectedShadows(i);
         if (shadow->LightSceneInfo != light || !shadow->HasSubjectPrimitives())
@@ -134,13 +131,116 @@ UBOOL FSceneRenderer::RenderProjectedShadows(const FLightSceneInfo* light, DWORD
         if (bVisible)
             shadows.AddItem(shadow);
     }
+}
+
+// a pass of shadow depths costs a whole scene, and going back to the picture it darkens another. so the shadows of all lights are
+// laid out in the depth picture together and drawn in one pass before the frame's first. lights are taken whole and in the order
+// the passes use them: from the first one that finds no room on, the lights draw theirs as before, when nothing drawn ahead is
+// waiting any more.
+void FSceneRenderer::RenderShadowDepthsAhead(DWORD depthPriorityGroup)
+{
+    if (!DrawsInFewScenes() || depthPriorityGroup != SDPG_World || !(ViewFamily.ShowFlags & SHOW_Lit))
+        return;
+    CENSUS_SCOPE("render/pass", "shadow depths drawn ahead");
+    TArray<FProjectedShadowInfo*> taken;
+    UBOOL bFull = 0;
+    for (INT pass = 0; pass < 2 && !bFull; pass++) {
+        // the lights that are drawn first, then those that only darken
+        const UBOOL bModulated = pass == 1;
+        if (!bModulated && !(ViewFamily.ShowFlags & SHOW_DynamicShadows))
+            continue;
+        for (FSetBitIterator it = Scene->Lights.Iterate(); it && !bFull; ++it) {
+            const FLightSceneInfo* light = Scene->Lights(*it);
+            if ((light->LightShadowMode == LightShadow_Modulate) != bModulated)
+                continue;
+            UBOOL bReachesView = 0;
+            for (INT i = 0; i < Views.Num(); i++) {
+                const FVisibleLightDPGInfo& info = Views(i).VisibleLightInfos(light->Id).DPGInfo[depthPriorityGroup];
+                bReachesView |= info.NumVisiblePrimitives > 0 || (bModulated && info.bHasVisibleModulatedPrimitives);
+            }
+            if (!bReachesView)
+                continue;
+            TArray<FProjectedShadowInfo*> candidates = taken;
+            GetVisibleShadows(light, depthPriorityGroup, candidates);
+            if (candidates.Num() == taken.Num())
+                continue;
+            std::sort(&candidates(0), &candidates(0) + candidates.Num(),
+                      [](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) { return a->Resolution > b->Resolution; });
+            FTextureLayout layout(1, 1, FProjectedShadowInfo::DepthTextureSize, FProjectedShadowInfo::DepthTextureSize, 0);
+            for (INT i = 0; i < candidates.Num() && !bFull; i++) {
+                const DWORD size = candidates(i)->Resolution + 2 * FProjectedShadowInfo::Border;
+                DWORD x, y;
+                bFull = !layout.AddElement(x, y, size, size);
+            }
+            if (!bFull)
+                taken = candidates;
+        }
+    }
+    if (!taken.Num())
+        return;
+    FTextureLayout layout(1, 1, FProjectedShadowInfo::DepthTextureSize, FProjectedShadowInfo::DepthTextureSize, 0);
+    DWORD maxX = 0, maxY = 0;
+    for (INT i = 0; i < taken.Num(); i++) {
+        FProjectedShadowInfo* shadow = taken(i);
+        const DWORD size = shadow->Resolution + 2 * FProjectedShadowInfo::Border;
+        if (!layout.AddElement(shadow->X, shadow->Y, size, size))
+            continue;
+        shadow->bAhead = 1;
+        maxX = std::max(maxX, shadow->X + size);
+        maxY = std::max(maxY, shadow->Y + size);
+    }
+    RHISetRenderTargets(GDirect3DDevice, FSurfaceRHIRef(), GShadowDepthSurface);
+    RHISetColorWriteEnable(GDirect3DDevice, 0);
+    for (INT i = 0; i < taken.Num(); i++)
+        if (taken(i)->bAhead)
+            taken(i)->RenderDepth(Context, *this, depthPriorityGroup);
+    FResolveParams params;
+    params.X1 = params.Y1 = 0;
+    params.X2 = static_cast<INT>(maxX);
+    params.Y2 = static_cast<INT>(maxY);
+    FinishRenderingShadowDepth(params);
+}
+
+// 825bd9e8: as many shadows as the depth picture has room for are drawn into it and put over the scene, then the next ones
+UBOOL FSceneRenderer::RenderProjectedShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup)
+{
+    CENSUS_SCOPE("render/pass", "projected shadows");
+    TArray<FProjectedShadowInfo*> shadows;
+    GetVisibleShadows(light, depthPriorityGroup, shadows);
     if (!shadows.Num())
         return 0;
     // 825bf3c8: the biggest first
     std::sort(&shadows(0), &shadows(0) + shadows.Num(), [](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) { return a->Resolution > b->Resolution; });
 
     UBOOL drawn = 0;
-    for (INT numDone = 0; numDone < shadows.Num();) {
+    INT numDone = 0;
+    // those whose depth was drawn ahead are only put over the scene
+    INT numAhead = 0;
+    for (INT i = 0; i < shadows.Num(); i++)
+        numAhead += shadows(i)->bAhead && !shadows(i)->bRendered;
+    if (numAhead) {
+        if (light->LightShadowMode == LightShadow_Modulate)
+            BeginRenderingSceneColor(0);
+        else
+            BeginRenderingLightAttenuation();
+        for (INT i = 0; i < Views.Num(); i++) {
+            const FViewInfo& view = Views(i);
+            SetViewport(view);
+            light->SetScissorRect(Context, view);
+            for (INT j = 0; j < shadows.Num(); j++)
+                if (shadows(j)->bAhead && !shadows(j)->bRendered && shadows(j)->SubjectSceneInfo->Proxy->GetDepthPriorityGroup(&view) == depthPriorityGroup)
+                    shadows(j)->RenderProjection(Context, view);
+            RHISetScissorRect(Context, 0, 0, 0, 0, 0);
+        }
+        for (INT i = 0; i < shadows.Num(); i++)
+            if (shadows(i)->bAhead && !shadows(i)->bRendered) {
+                shadows(i)->bAhead = 0;
+                shadows(i)->bRendered = 1;
+                numDone++;
+            }
+        drawn = 1;
+    }
+    while (numDone < shadows.Num()) {
         FTextureLayout layout(1, 1, FProjectedShadowInfo::DepthTextureSize, FProjectedShadowInfo::DepthTextureSize, 0);
         INT numAllocated = 0;
         for (INT i = 0; i < shadows.Num(); i++) {

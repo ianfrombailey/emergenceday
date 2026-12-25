@@ -41,6 +41,7 @@ struct FProjectedShadowInfo {
     BITFIELD bRendered : 1;  // it was drawn in this depth group
     BITFIELD bDirectionalLight : 1;
     BITFIELD bPreShadow : 1; // 0x10000000, only the primitives in ReceiverPrimitives get it
+    BITFIELD bAhead : 1;     // its depth was drawn before the frame's passes and waits in its place of the depth picture
 
     FProjectedShadowInfo(const FLightSceneInfo* light, const FPrimitiveSceneInfo* subject, const FProjectedShadowInitializer& initializer, UBOOL preShadow,
                          DWORD resolution, FLOAT fadeAlpha); // 825bba60
@@ -568,6 +569,13 @@ public:
 
     // the passes of the lights. they return 1 when something was drawn to the scene color.
     UBOOL RenderLights(DWORD depthPriorityGroup);          // 825c2138
+    // the depths of the group's shadows in one pass before anything else, as many as the depth picture holds in the order the
+    // lights use them
+    void RenderShadowDepthsAhead(DWORD depthPriorityGroup);
+    // the lights with the attenuation of each drawn first, so that the scene colour is drawn into in one go. 0 when the frame
+    // needs the console's order
+    UBOOL RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& bDrawn);
+    void GetVisibleShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup, TArray<FProjectedShadowInfo*>& shadows) const;
     UBOOL RenderModulatedShadows(DWORD depthPriorityGroup); // 825c28b0
 
     // clears the depth and fills it with what can hide a lot

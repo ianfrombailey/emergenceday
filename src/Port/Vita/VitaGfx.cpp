@@ -241,6 +241,7 @@ struct CensusTimed {
     }
 };
 #endif
+uint32_t GOthers; // clears and copies so far
 struct Timed {
     uint32_t Weight = 1; // (before Which, whose making sets it)
     int Which;
@@ -259,6 +260,8 @@ struct Timed {
             Weight = GDrawWeight;
             return Weight ? 0 : -1;
         }
+        if (which == 6)
+            GOthers++;
         return GTimeLog && (GTimeParts || (which >= 5 && which <= 7)) ? which : -1;
     }
     ~Timed() { To(-1); }
@@ -282,11 +285,12 @@ struct GaugedPass {
     uint32_t Width, Height, Format, Draws;
     bool Depth;
     uint32_t Cpu, Gpu;
+    uint32_t Others; // clears and copies in it
 };
 std::vector<GaugedPass> GGauged;
 bool GGauging;
 unsigned long long GGaugeStart;
-uint32_t GGaugeDraws;
+uint32_t GGaugeDraws, GGaugeOthers;
 
 #ifdef EDAY_CENSUS
 // a census line whose name is made while running (a pass, a texture's size)
@@ -1452,8 +1456,9 @@ void Open()
     for (int i = 0; i < 4; i++)
         GMapRows[i] = PlaceIn(GMapProgram, rows[i]);
     GMapAdd = PlaceIn(GMapProgram, "u_add");
-    SelfTest();
+    // (before the self test: its blocks would lie in the middle of what the budget needs in one piece)
     ReserveTargetBlocks();
+    SelfTest();
 }
 
 GLenum CompressedFormat(uint32_t format)
@@ -1490,10 +1495,20 @@ bool SingleFloatTarget(uint32_t format)
     return format == 36 && single;
 }
 
-// a target's storage: 0 four bytes, 1 four half floats, 2 one 32-bit float (storage is swapped only within a kind)
+#ifndef GL_RGB10F_A2_VGL
+#define GL_RGB10F_A2_VGL 0x9F10
+#endif
+// the scene colour (format 63, the console's 2_10_10_10 floats) as three 10-bit floats in four bytes and not as four half floats in
+// eight: half the memory moved by every scene that has it. a 10-bit float has 5 bits of mantissa where the console's has 7, so
+// smooth dark gradients may show steps. on only where the boot's self test drew into one and read it back right (the emulator
+// reads back nothing). EDAY_HDR10=0 never, =1 always
+bool GTenBit;
+bool IsTenBit(uint32_t format) { return format == 63 && GTenBit; }
+
+// a target's storage: 0 four bytes, 1 four half floats, 2 one 32-bit float, 3 10-bit floats (storage is swapped only within a kind)
 int TargetKind(uint32_t format)
 {
-    return SingleFloatTarget(format) ? 2 : IsFloatTarget(format) ? 1 : 0;
+    return SingleFloatTarget(format) ? 2 : IsTenBit(format) ? 3 : IsFloatTarget(format) ? 1 : 0;
 }
 
 // bytes a texel of a target's storage
@@ -1506,9 +1521,10 @@ uint32_t TargetTexel(uint32_t format)
 void TargetGlFormat(uint32_t format, GLint* internal, GLenum* layout, GLenum* type)
 {
     const int kind = TargetKind(format);
-    *internal = kind == 2 ? GL_R32F : kind ? GL_RGBA16F : GL_RGBA;
+    *internal = kind == 2 ? GL_R32F : kind == 3 ? GL_RGB10F_A2_VGL : kind ? GL_RGBA16F : GL_RGBA;
     *layout = kind == 2 ? GL_RED : GL_RGBA;
-    *type = kind == 2 ? GL_FLOAT : kind ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
+    // (the 10-bit floats are given as four bytes a texel)
+    *type = kind == 2 ? GL_FLOAT : kind == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
 }
 
 float HalfToFloat(uint16_t h)
@@ -1752,6 +1768,27 @@ void* BudgetTake(size_t bytes)
     return nullptr;
 }
 
+// whether the budget has runs for two blocks, taken one after the other
+bool BudgetHolds(size_t first, size_t second)
+{
+    if (!GBudget.Base)
+        return false;
+    auto free = GBudget.Free;
+    for (size_t bytes : {first, second}) {
+        bytes = (bytes + BudgetPage - 1) & ~(BudgetPage - 1);
+        auto it = free.begin();
+        while (it != free.end() && it->second < bytes)
+            ++it;
+        if (it == free.end())
+            return false;
+        const size_t at = it->first, run = it->second;
+        free.erase(it);
+        if (run > bytes)
+            free[at + bytes] = run - bytes;
+    }
+    return true;
+}
+
 void BudgetGive(const void* data)
 {
     const auto it = GBudget.Used.find(size_t(static_cast<const uint8_t*>(data) - GBudget.Base));
@@ -1894,9 +1931,8 @@ void ReserveTargetBlocks()
     vgl_foreign_size = ForeignSize;
     if (!std::getenv("EDAY_NO_OVERFLOW"))
         vgl_overflow_alloc = OverflowAlloc;
-    // (none by default: taken at the start it pushes textures out of video memory into the game block)
-    const char* mb = std::getenv("EDAY_TARGET_BUDGET_MB");
-    const size_t size = size_t(mb ? std::atoi(mb) : 0) * 1024 * 1024;
+    // (the texture pool was made smaller by as much)
+    const size_t size = host::TargetBytes();
     if (size)
         GBudget.Base = static_cast<uint8_t*>(vglAlloc(static_cast<uint32_t>(size), VGL_MEM_VRAM));
     if (GBudget.Base) {
@@ -2134,7 +2170,7 @@ bool MakeDepth(HostTexture* depth)
     };
     const auto align = [](void* memory) { return reinterpret_cast<void*>((reinterpret_cast<uintptr_t>(memory) + 15) & ~uintptr_t(15)); };
     // (what the level geometry's memory has free, else vitaGL's)
-    const bool fast = video || contiguous;
+    const bool fast = video || contiguous || BudgetHolds(size_t(width) * height * 4 + 15, size_t(width) * height + 15);
     depth->Lent = LendDepth() && !fast ? host::LendBlock(size_t(width) * height * 5 + 15) : nullptr;
     if (!depth->Lent && !fast) {
         MakeRoom(size_t(width) * height * 5);
@@ -2775,9 +2811,10 @@ void NoteGroup(const DrawState& state, uint32_t textures)
         group.Width = of->Desc.Width;
         group.Height = of->Desc.Height;
         group.Format = state.Targets[0] ? of->Desc.Format : 1000;
-        char text[320];
-        std::snprintf(text, sizeof(text), "v%u f%u blend %d %u/%u z %d func %u write %d test %d mask %x stencil %d scissor %d %d,%d,%d,%d cull %u textures",
-                      vertex ? unsigned(vertex->Id) : 0u, pixel ? unsigned(pixel->Id) : 0u, int(r.AlphaBlend), unsigned(r.SrcBlend), unsigned(r.DestBlend), int(r.ZEnable), unsigned(r.ZFunc), int(r.ZWrite),
+        char text[384];
+        std::snprintf(text, sizeof(text), "v%u f%u hash %016llx %016llx blend %d %u/%u z %d func %u write %d test %d mask %x stencil %d scissor %d %d,%d,%d,%d cull %u textures",
+                      vertex ? unsigned(vertex->Id) : 0u, pixel ? unsigned(pixel->Id) : 0u, vertex ? (unsigned long long)vertex->Content : 0ull,
+                      pixel ? (unsigned long long)pixel->Content : 0ull, int(r.AlphaBlend), unsigned(r.SrcBlend), unsigned(r.DestBlend), int(r.ZEnable), unsigned(r.ZFunc), int(r.ZWrite),
                       int(r.AlphaTest), unsigned(r.ColorWrite[0]), int(r.StencilEnable), int(r.Scissor), int(r.ScissorRect[0]), int(r.ScissorRect[1]), int(r.ScissorRect[2]),
                       int(r.ScissorRect[3]), unsigned(r.CullMode));
         group.What = text;
@@ -2879,11 +2916,40 @@ void GaugePass(const HostTexture* colour, const HostTexture* depth)
         last.Cpu = uint32_t(sent - GGaugeStart);
         last.Gpu = uint32_t(done - sent);
         last.Draws = GDraws - GGaugeDraws;
+        last.Others = GOthers - GGaugeOthers;
     }
     GGauged.push_back({of ? of->Desc.Width : 0, of ? of->Desc.Height : 0, colour ? colour->Desc.Format : 1000, 0, depth != nullptr, 0, 0});
     GGaugeDraws = GDraws;
+    GGaugeOthers = GOthers;
     GGaugeStart = sceKernelGetProcessTimeWide();
 }
+
+#ifdef EDAY_CENSUS
+// dev aid: EDAY_RING_WATCH=1. vita3k is told that the command ring is too small for any command, so nothing should ever write to it:
+// it is filled with a pattern, and what changes it is logged
+void WatchRing(const char* when)
+{
+    static const bool watches = std::getenv("EDAY_RING_WATCH") != nullptr;
+    constexpr uint32_t Pattern = 0xc5a55a3c, Words = 128 * 1024 / 4;
+    auto* const ring = static_cast<uint32_t*>(vdm_ring_buffer_addr[0]);
+    if (!watches || !ring)
+        return;
+    static bool filled;
+    static uint32_t frame, told;
+    frame++;
+    for (uint32_t i = 0; filled && i < Words; i++)
+        if (ring[i] != Pattern && told < 64) {
+            told++;
+            vita::Log("RING WRITTEN %s: at +%05x: %08x %08x %08x %08x (frame %u)", when, unsigned(i * 4), unsigned(ring[i]), unsigned(ring[(i + 1) % Words]),
+                      unsigned(ring[(i + 2) % Words]), unsigned(ring[(i + 3) % Words]), unsigned(frame));
+            i |= 3;
+        }
+    std::fill(ring, ring + Words, Pattern);
+    if (!filled)
+        vita::Log("ring watched from %p on", static_cast<void*>(ring));
+    filled = true;
+}
+#endif
 
 // at a present: the gauged frame's passes logged, or the next one begun when it is time (EDAY_GAUGE_MS: the time between two, 0 for none)
 void GaugeFrame()
@@ -2915,8 +2981,9 @@ void GaugeFrame()
             cpu += p.Cpu;
             gpu += p.Gpu;
             draws += p.Draws;
-            char text[96];
-            std::snprintf(text, sizeof(text), " | %ux%u f%u%s %u draws %.1f+%.1f", unsigned(p.Width), unsigned(p.Height), unsigned(p.Format), p.Depth ? "d" : "", unsigned(p.Draws), p.Cpu / 1000., p.Gpu / 1000.);
+            char text[112];
+            std::snprintf(text, sizeof(text), " | %ux%u f%u%s %u draws %u clears or copies %.1f+%.1f", unsigned(p.Width), unsigned(p.Height), unsigned(p.Format), p.Depth ? "d" : "", unsigned(p.Draws),
+                          unsigned(p.Others), p.Cpu / 1000., p.Gpu / 1000.);
             line += text;
             if (line.size() > 800) {
                 vita::Log("gauged passes (cpu+gpu ms)%s", line.c_str());
@@ -2933,6 +3000,7 @@ void GaugeFrame()
         glFinish();
         GGauging = true;
         GGaugeDraws = GDraws;
+        GGaugeOthers = GOthers;
         GGaugeStart = sceKernelGetProcessTimeWide();
     }
 }
@@ -5298,12 +5366,13 @@ void SelfTest()
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         return id;
     };
-    const auto target = [](bool wide, GLuint* storage) {
+    // (kind: 0 four bytes, 1 half floats, 2 10-bit floats)
+    const auto target = [](int kind, GLuint* storage) {
         GLuint id, framebuffer;
         glGenTextures(1, &id);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, id);
-        glTexImage2D(GL_TEXTURE_2D, 0, wide ? GL_RGBA16F : GL_RGBA, 16, 16, 0, GL_RGBA, wide ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, kind == 1 ? GL_RGBA16F : kind == 2 ? GL_RGB10F_A2_VGL : GL_RGBA, 16, 16, 0, GL_RGBA, kind == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glGenFramebuffers(1, &framebuffer);
@@ -5336,8 +5405,8 @@ void SelfTest()
                   want[3]);
         return good;
     };
-    GLuint plainStorage, wideStorage;
-    const GLuint plain = target(false, &plainStorage), wide = target(true, &wideStorage);
+    GLuint plainStorage, wideStorage, tenStorage;
+    const GLuint plain = target(0, &plainStorage), wide = target(1, &wideStorage), ten = target(2, &tenStorage);
     const uint8_t red[4] = {255, 0, 0, 255}, halfGreen[4] = {0, 255, 0, 128};
     const GLuint redTexture = texture(0, red, 4, false), greenTexture = texture(0, halfGreen, 4, false);
     // dxt blocks of solid red (565 0xf800, every index 0) with alpha 128 (dxt5: alpha0 128) or 136 (dxt3: 4 bits 8)
@@ -5380,6 +5449,37 @@ void SelfTest()
     clearTo(0.f, 0.f, 0.f, 0.f);
     draw(wideStorage, 0.25f);
     check("half float", red, 3);
+    // the 10-bit floats: the same, then a blend into one (the lights blend), then a copy of one
+    glBindFramebuffer(GL_FRAMEBUFFER, ten);
+    clearTo(0.f, 0.f, 0.f, 0.f);
+    draw(redTexture, 4.f);
+    glBindFramebuffer(GL_FRAMEBUFFER, plain);
+    clearTo(0.f, 0.f, 0.f, 0.f);
+    draw(tenStorage, 0.25f);
+    bool tenGood = check("10-bit float", red, 3);
+    glBindFramebuffer(GL_FRAMEBUFFER, ten);
+    clearTo(0.f, 0.f, 1.f, 1.f);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+    draw(greenTexture, 1.f);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, plain);
+    clearTo(0.f, 0.f, 0.f, 0.f);
+    draw(tenStorage, 1.f);
+    {
+        // (two bits of alpha: 128 of 255 is stored as a third or two thirds)
+        uint8_t blended[4] = {};
+        glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, blended);
+        const bool blendGood = blended[0] <= 6 && std::abs(int(blended[1]) - 128) <= 6 && std::abs(int(blended[2]) - 127) <= 6;
+        vita::Log("selftest 10-bit float blend: %s (read %u %u %u %u, want 0 128 127 and any alpha)", blendGood ? "good" : "BAD", blended[0], blended[1], blended[2],
+                  blended[3]);
+        tenGood = tenGood && blendGood;
+        const char* const asked = std::getenv("EDAY_HDR10");
+        GTenBit = asked ? std::atoi(asked) != 0 : tenGood;
+        vita::Log("hdr target: the scene colour is kept in %s (%s)", GTenBit ? "10-BIT FLOATS, half the bytes" : "half floats",
+                  asked ? "EDAY_HDR10" : tenGood ? "the self test drew and read it right" : "no right answer from the 10-bit self test");
+    }
     // every swizzle mode the compressed formats are given (CompressedGxmFormat), with r, g, b apart: what the console reads
     // against what the table expects. sources r, g, b, a, 0, 1
     glBindFramebuffer(GL_FRAMEBUFFER, plain);
@@ -5489,11 +5589,86 @@ void SelfTest()
         ForgetUnits(storage);
         glDeleteTextures(1, &storage);
     }
+    // what a full screen scene costs the gpu by the memory and format of its target: the emulator cannot tell (EDAY_NO_SPEEDTEST: left out)
+    if (!std::getenv("EDAY_NO_SPEEDTEST")) {
+        struct Kind {
+            const char* Name;
+            vglMemType Memory;
+        };
+        const Kind kinds[3] = {{"video", VGL_MEM_VRAM}, {"contiguous", VGL_MEM_PHYCONT}, {"main", VGL_MEM_RAM}};
+        for (int wideTarget = 0; wideTarget < 3; wideTarget++)
+            for (const Kind& kind : kinds) {
+                const uint32_t room = 960u * 544u * (wideTarget == 1 ? 8u : 4u);
+                void* const block = vglAlloc(room, kind.Memory);
+                if (!block) {
+                    vita::Log("selftest speed %s in %s memory: no room", wideTarget == 1 ? "half float" : wideTarget ? "10-bit float" : "8 bit", kind.Name);
+                    continue;
+                }
+                sceDmacMemset(block, 0, room);
+                GLuint storage, framebuffer;
+                glGenTextures(1, &storage);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, storage);
+                glTexImage2D(GL_TEXTURE_2D, 0, wideTarget == 1 ? GL_RGBA16F : wideTarget ? GL_RGB10F_A2_VGL : GL_RGBA, 8, 8, 0, GL_RGBA, wideTarget == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
+                             nullptr);
+                SceGxmTexture* const gxm = vglGetGxmTexture(GL_TEXTURE_2D);
+                VglTextureHead* const head = HeadOf(gxm);
+                if (head->Data)
+                    vglFree(head->Data);
+                head->Data = block;
+                sceGxmTextureInitLinear(gxm, block, sceGxmTextureGetFormat(gxm), 960, 544, 1);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glGenFramebuffers(1, &framebuffer);
+                glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, storage, 0);
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_STENCIL_TEST);
+                glDisable(GL_CULL_FACE);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                SetScissor(nullptr);
+                // a scene of each sort: cleared only, four opaque full screen draws, four blended ones
+                unsigned took[3] = {};
+                for (int sort = 0; sort < 3; sort++) {
+                    glFinish();
+                    const unsigned long long start = sceKernelGetProcessTimeWide();
+                    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                    glViewport(0, 0, 960, 544);
+                    glDisable(GL_BLEND);
+                    clearTo(0.f, 0.f, 0.f, 0.f);
+                    if (sort == 2) {
+                        glEnable(GL_BLEND);
+                        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ZERO);
+                        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+                    }
+                    glUseProgram(GBlitProgram);
+                    const float rect[4] = {0.f, 0.f, 1.f, 1.f};
+                    glUniform4fv(GBlitRect, 1, rect);
+                    glUniform4f(GBlitScale, 1.f, 1.f, 1.f, 1.f);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, greenTexture);
+                    for (int i = 0; sort && i < 4; i++)
+                        DrawCorners();
+                    glDisable(GL_BLEND);
+                    // (the scene ends when another target is bound)
+                    glBindFramebuffer(GL_FRAMEBUFFER, plain);
+                    glFinish();
+                    took[sort] = unsigned(sceKernelGetProcessTimeWide() - start);
+                }
+                vita::Log("selftest speed %s in %s memory (960x544, ms): cleared only %.2f, four opaque draws %.2f, four blended draws %.2f",
+                          wideTarget == 1 ? "half float" : wideTarget ? "10-bit float" : "8 bit", kind.Name, took[0] / 1000., took[1] / 1000., took[2] / 1000.);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                FinishAll();
+                glDeleteFramebuffers(1, &framebuffer);
+                ForgetUnits(storage);
+                glDeleteTextures(1, &storage);
+            }
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     FinishAll();
-    for (GLuint framebuffer : {plain, wide})
+    for (GLuint framebuffer : {plain, wide, ten})
         glDeleteFramebuffers(1, &framebuffer);
-    for (GLuint id : {plainStorage, wideStorage, redTexture, greenTexture, dxt1Texture, dxt3Texture, dxt5Texture}) {
+    for (GLuint id : {plainStorage, wideStorage, tenStorage, redTexture, greenTexture, dxt1Texture, dxt3Texture, dxt5Texture}) {
         ForgetUnits(id);
         glDeleteTextures(1, &id);
     }
@@ -6668,8 +6843,9 @@ void LendDepths()
 {
     if (GFrame % 60 || !LendDepth())
         return;
+    // (one in the target budget stays: the gpu loads and stores a depth in main memory two to three times slower)
     for (HostTexture* depth : GDepths)
-        if (!depth->Lent && MoveDepth(depth, true))
+        if (!depth->Lent && !InBudget(depth->DepthBlocks[0]) && MoveDepth(depth, true))
             vita::Log("depth target %ux%u moved to the level geometry's memory", unsigned(depth->Desc.Width), unsigned(depth->Desc.Height));
 }
 
@@ -6726,7 +6902,13 @@ std::atomic<bool> GLevelShown{true};
 void WorkAtPresent()
 {
     CENSUS_SCOPE("gpu", "at a present: programs made ready, memory lent");
+#ifdef EDAY_CENSUS
+    WatchRing("before the gauge");
+#endif
     GaugeFrame();
+#ifdef EDAY_CENSUS
+    WatchRing("in the gauge");
+#endif
     StepWarm(GLevelShown ? 2000000 : 12000);
     FreeLent(false);
     // (before the targets of a level are made: they need about as much. measured by taking it all, so every fourth frame only)
@@ -7775,7 +7957,7 @@ bool SwapCopy(HostTexture* from, const int32_t* rect, HostTexture* to, uint32_t 
                            rect[3] == ViewPixels(int32_t(from->Desc.Height), from->DrawnY);
     const bool whole = (!rect || drawnPart || (rect[0] == 0 && rect[1] == 0 && rect[2] == int32_t(from->Desc.Width) && rect[3] == int32_t(from->Desc.Height))) && toX == 0 && toY == 0;
     int exponent;
-    if (!whole || slice || std::frexp(scale, &exponent) != 0.5f || (scale != 1.f && TargetKind(from->Desc.Format) != 1) || from->Sampled || from->Owes || !from->Owed.empty() || to->Owes || from->DepthData || to->DepthData ||
+    if (!whole || slice || std::frexp(scale, &exponent) != 0.5f || (scale != 1.f && TargetKind(from->Desc.Format) != 1 && TargetKind(from->Desc.Format) != 3) || from->Sampled || from->Owes || !from->Owed.empty() || to->Owes || from->DepthData || to->DepthData ||
         from->Alias || to->Alias || from->Desc.Width != to->Desc.Width || from->Desc.Height != to->Desc.Height || from->Desc.Levels > 1 || to->Desc.Levels > 1 ||
         from->Target != GL_TEXTURE_2D || to->Target != GL_TEXTURE_2D || from->Desc.Cube || to->Desc.Cube || from->Desc.Volume || to->Desc.Volume ||
         from->Compressed || to->Compressed || TargetKind(from->Desc.Format) != TargetKind(to->Desc.Format) || CopyMap(*from, *to, 1.f, rows, add) ||
@@ -8010,6 +8192,16 @@ void WriteDepth(Texture depthHandle, Texture fromHandle, float offset)
     // the texture is this target's own memory: its depth is there, only the stencil is to be 0
     if (from == depth) {
         GPU_TALLY("gpu/copy", "depths restored that were there still", 1);
+        // no scene of its own for it: the stencil's clear waits for the next scene that has this depth (EDAY_CONSOLE_SCENES: at once)
+        static const bool atOnce = std::getenv("EDAY_CONSOLE_SCENES") != nullptr;
+        if (HoldsClears() && !atOnce && (depth->DepthData || depth->Unkept) && !Step()) {
+            if (!depth->Held)
+                GHeldCount++;
+            depth->Held |= GL_STENCIL_BUFFER_BIT;
+            depth->HeldStencil = 0;
+            GPU_TALLY("gpu/copy", "clears held for the target's next use", 1);
+            return;
+        }
         if (!BindTargets(nullptr, depth))
             return;
         SceneDepth(true, true);

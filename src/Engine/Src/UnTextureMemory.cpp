@@ -138,8 +138,8 @@ FBestFitAllocator::FMemoryChunk* FBestFitAllocator::DeleteChunk(FMemoryChunk* ch
 static FBestFitAllocator GTexturePool; // 82bfac20
 static UBOOL GIsPoolInDeviceMemory;
 
-// the sounds have a part of the pool's memory, for which as much of the textures may go to main memory: the streaming has the same
-// room with them there
+// the sounds and the render targets have a part of the pool's memory, for which as much of the textures may go to main memory: the
+// streaming has the same room with them there
 static std::unordered_map<const BYTE*, DWORD> GTexturesBesidePool;
 static INT GTextureBytesBesidePool;
 
@@ -148,7 +148,7 @@ INT GetAvailableTextureMemory()
     INT sounds = 0;
     if (GIsPoolInDeviceMemory)
         Xdk::GetSoundMemory(sounds);
-    return GTexturePool.GetAvailableSize() + sounds - GTextureBytesBesidePool;
+    return GTexturePool.GetAvailableSize() + sounds + (GIsPoolInDeviceMemory ? Xdk::GetTargetShare() : 0) - GTextureBytesBesidePool;
 }
 
 BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout)

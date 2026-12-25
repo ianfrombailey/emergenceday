@@ -28,6 +28,9 @@ void RHICopyFromResolveTargetFast(const FSurfaceRHIRef& surface); // 825a94c0
 void RHICopyFromResolveTarget(const FSurfaceRHIRef& surface);     // 825a9818
 // whether targets share memory as on the console, where drawing the light mask destroys the scene colour
 UBOOL TargetsShareMemory();
+// whether the frame is drawn in as few scenes as it can be: on a tile based gpu every change of target loads and stores whole
+// pictures. the shadows' depths and the lights' attenuation are then drawn ahead of the lights
+UBOOL DrawsInFewScenes();
 // whether this frame's first pass draws into the scene colour itself, whose texture is then made after the lights
 UBOOL DrawsIntoSceneColor();
 // a shader is about to read the scene colour texture
@@ -133,6 +136,10 @@ void BeginRenderingSceneColor(UBOOL bRestore);
 void FinishRenderingSceneColor(); // 825b3990, to the texture
 void BeginRenderingLightAttenuation();
 void FinishRenderingLightAttenuation(); // 825b3b88
+// the light attenuation has this many pictures, so that the attenuation of several lights can be drawn before the lights. the
+// chosen one is what GLightAttenuationTexture and GLightAttenuationSurface name. 0 is the one every other pass uses.
+constexpr INT NumLightAttenuations = 2;
+void SelectLightAttenuation(INT index);
 
 // a state that is made once for all who name the same values
 template<class RefType, auto Create, auto... Values>
