@@ -337,6 +337,8 @@ class UCommandlet : public UObject
 
 class UDistributionFloat : public UComponent
 {
+public:
+    void* VfTable_FCurveEdInterface; // before AfterSuper, a base class's table lies in the parent's spare bytes
     DECLARE_CLASS(UDistributionFloat, UComponent, UObject, 0x1, "Core", "Engine")
 
     virtual FLOAT GetValue(FLOAT time = 0.f, UObject* data = nullptr) { return 0.f; } // 0xcc, 825147c0
@@ -362,13 +364,14 @@ class UDistributionFloat : public UComponent
     virtual void SetKeyInterpMode(INT key, BYTE mode) {} // 0x38
     virtual void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) {} // 0x3c
     void Serialize(FArchive& ar) override;
-    void* VfTable_FCurveEdInterface;
     BITFIELD bCanBeBaked : 1;
     BITFIELD bIsDirty : 1;
 };
 
 class UDistributionVector : public UComponent
 {
+public:
+    void* VfTable_FCurveEdInterface; // before AfterSuper, a base class's table lies in the parent's spare bytes
     DECLARE_CLASS(UDistributionVector, UComponent, UObject, 0x1, "Core", "Engine")
 
     // lastExtreme picks the side of a distribution that only uses its extremes, 0 is random
@@ -395,7 +398,6 @@ class UDistributionVector : public UComponent
     virtual void SetKeyInterpMode(INT key, BYTE mode) {} // 0x38
     virtual void SetTangents(INT sub, INT key, FLOAT arrive, FLOAT leave) {} // 0x3c
     void Serialize(FArchive& ar) override;
-    void* VfTable_FCurveEdInterface;
     BITFIELD bCanBeBaked : 1;
     BITFIELD bIsDirty : 1;
 };

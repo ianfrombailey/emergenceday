@@ -8,6 +8,7 @@
 #include "NxDebugRenderable.h"
 #include "NxQuickLoad.h"
 #include "NxShapes.h"
+#include "PortCondition.h"
 #include "RemoteDebugger.h"
 #include "UnConfig.h"
 #include "UnFile.h"
@@ -20,7 +21,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <condition_variable>
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -234,7 +234,7 @@ private:
     void Run();
 
     std::mutex Mutex;
-    std::condition_variable Changed;
+    port::Condition Changed;
     NxScene* Scene = nullptr;  // 0x04
     FLOAT DeltaSeconds = 0.f;  // 0x08
     bool bHasWork = false;     // 0x0c

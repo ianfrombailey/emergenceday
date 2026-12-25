@@ -61,6 +61,8 @@ struct CgVariant {
     // a vertex shader: the components its vertices give of each attribute, two bits a slot (0 for all four). the rest read
     // 0, 0 and 1, which the vita's gpu does not fill in itself.
     uint64_t Components = 0;
+    // a vertex shader: the attributes whose four bytes its vertices hold last first, a bit a slot
+    uint32_t Reversed = 0;
     // a vertex shader: positions come in pixels
     bool ScreenSpace = false;
     // a vertex shader: the console's user clip planes in use (a bit each, six), against u_clip[plane] in clip space

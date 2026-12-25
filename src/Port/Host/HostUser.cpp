@@ -1,7 +1,6 @@
 // the players, their settings and saved games: one profile on this machine and one more for each further controller,
 // without online play. what a call would ask the online service for is empty.
 #include <dirent.h>
-#include <ftw.h>
 #include <sys/stat.h>
 #if defined(__vita__)
 #include <psp2/io/devctl.h>
@@ -371,12 +370,24 @@ DWORD XContentClose(const char* root)
     MountDrive(root, "");
     return LIVE_Ok;
 }
+static void RemoveFolder(const std::string& folder)
+{
+    if (DIR* const directory = opendir(folder.c_str())) {
+        while (const dirent* const entry = readdir(directory)) {
+            const std::string name = entry->d_name, path = folder + "/" + name;
+            if (name != "." && name != ".." && unlink(path.c_str()) != 0)
+                RemoveFolder(path);
+        }
+        closedir(directory);
+    }
+    rmdir(folder.c_str());
+}
 DWORD XContentDelete(DWORD user, const FContentData& data)
 {
     const std::string folder = ContentFolder(user, data.FileName);
     if (!Exists(folder))
         return ErrorPathNotFound;
-    nftw(folder.c_str(), [](const char* path, const struct stat*, int, FTW*) { return remove(path); }, 8, FTW_DEPTH | FTW_PHYS);
+    RemoveFolder(folder);
     unlink((folder + ".info").c_str());
     return LIVE_Ok;
 }

@@ -80,6 +80,7 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
     SizeY = sizeY;
     Format = format;
     Flags = flags;
+    NumFaces = numFaces;
     // the target of a resolve has only the first mip
     NumMips = std::max(1u, flags & TexCreate_ResolveTargetable ? 1u : numMips);
     DeviceFormat = GPixelFormats[format].PlatformFormat;
@@ -203,7 +204,7 @@ static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, UBOOL write, D
         return BeginWrittenMip(texture, mip, stride);
     if (texture.Flags & TexCreate_ResolveTargetable) {
         if (!texture.Memory)
-            texture.Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(GetFaceSize(texture), 1));
+            texture.Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(GetFaceSize(texture) * texture.NumFaces, 1));
         if (!write)
             Xdk::ReadTexture(texture);
     }

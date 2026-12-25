@@ -23,6 +23,7 @@ namespace host {
 
 #if defined(__vita__)
 void NoteThread(const char* name);
+void NoteWait();
 #endif
 
 port::Lock& WaitLock()
@@ -85,6 +86,7 @@ public:
     // may return early. with no semaphore, or one the kernel refuses, it is a look every half millisecond
     void Sleep(u32 milliseconds)
     {
+        host::NoteWait();
         constexpr u32 longest = 1000000; // the kernel's time is 32 bits of microseconds
         SceUInt time = std::min(milliseconds, longest) * 1000;
         constexpr int timedOut = static_cast<int>(0x80028005);

@@ -40,6 +40,8 @@ struct Row {
 inline Row GRows[64];
 inline std::atomic<SceUID> GSpare[48];
 inline std::atomic<unsigned> GMade, GRefused, GSleeps;
+// dev aid: told of each sleep and its lock, and with null of its end
+inline void (*GNoteSleep)(const void* key) = nullptr;
 
 inline Row& RowOf(const void* key)
 {
@@ -118,10 +120,14 @@ template <class StillHeld> bool Sleep(const void* key, StillHeld stillHeld)
     GSleeps.fetch_add(1, std::memory_order_relaxed);
     // (a token left by an earlier sleeper's wake that came late is passed over: the wake is the flag. a wait the kernel
     // refuses, or no semaphore at all, is a look every half millisecond)
+    if (GNoteSleep)
+        GNoteSleep(key);
     int woken;
     while (!(woken = self.Woken.load(std::memory_order_acquire)))
         if (self.Sema <= 0 || sceKernelWaitSema(self.Sema, 1, nullptr) < 0)
             sceKernelDelayThread(500);
+    if (GNoteSleep)
+        GNoteSleep(nullptr);
     GiveSema(self.Sema);
     return woken == 2;
 }

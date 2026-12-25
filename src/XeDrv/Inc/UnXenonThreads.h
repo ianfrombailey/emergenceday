@@ -3,6 +3,7 @@
 
 #include "UnThreadPool.h"
 
+#include <atomic>
 #include <mutex>
 
 class FXenonCriticalSection { // 0x20 bytes

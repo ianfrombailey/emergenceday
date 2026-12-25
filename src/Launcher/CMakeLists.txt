@@ -11,7 +11,7 @@ if(VITA)
     target_link_libraries(emergenceday PRIVATE
         # whole archives, so the game's static objects are kept even though nothing references them
         -Wl,--whole-archive Common Core -Wl,--no-whole-archive
-        -Wl,--start-group OnlineSubsystemLive UnrealScriptTest WarfareGame XeAudio XeDrv Bink PortHost PortGfx Port -Wl,--end-group
+        -Wl,--start-group OnlineSubsystemLive UnrealScriptTest WarfareGame Engine XeAudio XeDrv Bink PortHost PortGfx Port -Wl,--end-group
         # whole, so libstdc++ sees pthread and its threads and mutexes work instead of being no-ops
         -Wl,--whole-archive pthread -Wl,--no-whole-archive)
     # stdout and stderr go to the port's log (VitaLog.cpp); the headroom is for the sce data vita-elf-create adds
@@ -19,7 +19,7 @@ if(VITA)
     # gxm states set to what they are already are left out (VitaGxmFilter.cpp)
     foreach(name sceGxmSetFrontDepthFunc sceGxmSetBackDepthFunc sceGxmSetFrontDepthWriteEnable sceGxmSetBackDepthWriteEnable sceGxmSetFrontStencilRef sceGxmSetBackStencilRef
             sceGxmSetFrontPolygonMode sceGxmSetBackPolygonMode sceGxmSetCullMode sceGxmSetFrontStencilFunc sceGxmSetBackStencilFunc sceGxmSetFrontDepthBias sceGxmSetBackDepthBias
-            sceGxmSetViewport sceGxmSetRegionClip)
+            sceGxmSetViewport sceGxmSetRegionClip sceGxmDraw)
         target_link_options(emergenceday PRIVATE -Wl,--wrap=${name})
     endforeach()
     target_compile_definitions(Port PRIVATE EDAY_GXM_STATES)

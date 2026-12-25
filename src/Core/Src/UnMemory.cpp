@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -154,6 +155,7 @@ void FMallocXenon::OutOfMemory(DWORD size, DWORD alignment)
 {
     // the console writes to address 0 to stop, and to 3 when it got here twice
     GIsOutOfMemory = 1;
+    std::fprintf(stderr, "out of memory: %u bytes, alignment %u\n", static_cast<unsigned>(size), static_cast<unsigned>(alignment));
     abort();
 }
 

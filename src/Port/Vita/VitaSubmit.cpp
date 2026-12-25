@@ -40,7 +40,7 @@ constexpr uint32_t KickBytes = 16 * 1024;
 // more data than this with one command is not copied into the ring
 constexpr size_t MostInline = 64 * 1024;
 // the shader compiler runs on the gpu thread and needs more than the game's threads have
-constexpr uint32_t StackBytes = 1024 * 1024;
+uint32_t StackBytes = 1024 * 1024;
 // the most upload data waiting in the heap; past it the caller waits
 constexpr size_t MostUploads = 2 * 1024 * 1024;
 // all the state a draw can change
@@ -493,6 +493,9 @@ void Start()
     GTimed = std::getenv("EDAY_THREAD_TIME") != nullptr;
     GWork = sceKernelCreateSema("gpu work", 0, 0, 1, nullptr);
     GRoom = sceKernelCreateSema("gpu room", 0, 0, 1, nullptr);
+    // (the shader compiler goes deep on long programs)
+    if (std::getenv("EDAY_COMPILE"))
+        StackBytes = 8 * 1024 * 1024;
     const SceUID thread = sceKernelCreateThread("gpu", GpuThread, 0x10000100, StackBytes, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
     if (thread < 0 || sceKernelStartThread(thread, 0, nullptr) < 0)
         vita::Log("no gpu thread (0x%08x)", static_cast<unsigned>(thread));

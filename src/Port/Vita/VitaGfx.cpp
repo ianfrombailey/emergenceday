@@ -38,6 +38,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 // the vitaGL clone's memory map hooks (vitaGL.h, emergenceday patch)
@@ -122,6 +123,13 @@ bool InPlaceOn()
 {
     static const bool off = std::getenv("EDAY_COPY_PLANES") != nullptr;
     return !off;
+}
+
+// four bytes the game holds last first: the vertex shader turns them round, so the vertices are read where they are
+bool IsReversed(const VertexElement& element)
+{
+    constexpr uint32_t bytes = 6, reversed = 0x53;
+    return (element.Type & 0x3f) == bytes && (element.Type >> 10 & 0xfff) == reversed;
 }
 
 // all the gpu was given done, before memory it may still use is let go of: vitaGL's copies are a queue of their own, which
@@ -469,11 +477,12 @@ struct ProgramKey {
     const HostShader* Pixel;
     uint32_t Flags;
     uint64_t Components;
+    uint32_t Reversed;
     uint64_t Bools; // a hash of those it reads
     uint32_t Views; // dynamic resolution: the samplers reading screen sized pictures, bit 31 drawing into one
     bool operator<(const ProgramKey& o) const
     {
-        return std::tie(Vertex, Pixel, Flags, Components, Bools, Views) < std::tie(o.Vertex, o.Pixel, o.Flags, o.Components, o.Bools, o.Views);
+        return std::tie(Vertex, Pixel, Flags, Components, Reversed, Bools, Views) < std::tie(o.Vertex, o.Pixel, o.Flags, o.Components, o.Reversed, o.Bools, o.Views);
     }
 };
 
@@ -543,7 +552,7 @@ void SetScissor(const int32_t* rect)
 const char* const ShaderList = "ux0:data/emergenceday/shaders2";
 bool GCompileNow;
 
-bool ListShader(GLenum kind, const std::string& text)
+bool ListShader(GLenum kind, const std::string& text, bool& isCompiled)
 {
     static int listingState = -1;
     if (__builtin_expect(listingState < 0, 0))
@@ -559,8 +568,10 @@ bool ListShader(GLenum kind, const std::string& text)
                   static_cast<unsigned>(hash >> 32), static_cast<unsigned>(hash));
     SceIoStat stat;
     const std::string done = std::string(path) + ".done";
-    if (sceIoGetstat(done.c_str(), &stat) >= 0)
+    if (sceIoGetstat(done.c_str(), &stat) >= 0) {
+        isCompiled = true;
         return false;
+    }
     // one that took the compiler down
     const std::string tried = std::string(path) + ".try";
     if (sceIoGetstat(tried.c_str(), &stat) >= 0)
@@ -663,8 +674,8 @@ bool Tracing()
 
 constexpr char ShaderCache[] = "ux0:data/shader_cache/EDAY00001s";
 constexpr char CompilingMark[] = "ux0:data/emergenceday/compiling";
+bool GCompileRefused; // the last shader waits for the memory the compiler takes
 bool GCompileMarked;
-bool GCompileWaits; // a shader waits for the memory the compiler takes, until the frame's end (PagesAtPresent)
 
 std::map<GLuint, uint64_t> GCacheNames; // of the shaders compiled in this run (ProgramRecord::Texts)
 
@@ -720,16 +731,23 @@ GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
             std::fclose(file);
         }
     }
-    if (!Step() && ListShader(kind, text))
+    bool isCompiled = false;
+    if (!Step() && ListShader(kind, text, isCompiled))
         return 0;
     // programs that differ in their other shader share this one
     static std::map<std::pair<GLenum, size_t>, GLuint> made;
     GLuint& kept = made[{kind, std::hash<std::string>()(text)}];
     if (kept && !GCompileNow)
         return kept;
-    // (the compiler takes it from newlib's heap, and crashes without)
-    if (host::NewlibWanted(14 * 1024 * 1024)) {
-        GCompileWaits = true;
+    // (after an internal error it refuses every shader until the next start)
+    if (vita::GCompilerBroken)
+        return 0;
+    // (the compiler takes it from newlib's heap, and crashes without. what the list has compiled is only read)
+    if (!isCompiled && host::NewlibWanted(14 * 1024 * 1024)) {
+        GCompileRefused = true;
+        static unsigned waits;
+        if (waits++ % 600 == 0)
+            vita::Log("shader %s waits for the compiler's memory (time %u)", name, waits);
         return 0;
     }
     const GLuint shader = glCreateShader(kind);
@@ -743,8 +761,8 @@ GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
     const char* source = text.c_str();
     const GLint length = static_cast<GLint>(text.size());
     glShaderSource(shader, 1, &source, &length);
-    // a crash while vitaGL writes the compiled program into its cache leaves an empty file that breaks every later boot: the a compile was under way (DropEmptyShaders)
-    // mark says a compile was under way (DropEmptyShaders); it is set at a frame's first compile and goes at its present
+    // a crash while vitaGL writes the compiled program into its cache leaves an empty file that breaks every later boot. the mark
+    // says a compile was under way (DropEmptyShaders): set at a frame's first compile, gone at its present
     if (!GCompileMarked) {
         const SceUID mark = sceIoOpen(CompilingMark, SCE_O_WRONLY | SCE_O_CREAT, 0777);
         if (mark >= 0)
@@ -1104,6 +1122,9 @@ void CompileList()
     GCompileNow = true;
     unsigned done = 0;
     for (const std::string& name : names) {
+        // (it keeps the memory a long shader took)
+        if (vita::GCompilerBroken || host::NewlibWanted(14 * 1024 * 1024))
+            break;
         const std::string path = std::string(ShaderList) + "/" + name;
         std::string text;
         if (FILE* file = std::fopen(path.c_str(), "rb")) {
@@ -1119,10 +1140,14 @@ void CompileList()
             glDeleteShader(shader);
             sceIoRename((path + ".try").c_str(), (path + ".done").c_str());
         }
-        vita::Log("listed shader %u of %u: %s %s in %u ms", ++done, static_cast<unsigned>(names.size()), name.c_str(), shader ? "good" : "bad",
-                  static_cast<unsigned>((sceKernelGetProcessTimeWide() - start) / 1000));
+        vita::Log("listed shader %u of %u: %s %s in %u ms, newlib %u KB used", ++done, static_cast<unsigned>(names.size()), name.c_str(),
+                  shader ? "good" : "bad", static_cast<unsigned>((sceKernelGetProcessTimeWide() - start) / 1000), unsigned(mallinfo().uordblks) / 1024);
     }
     GCompileNow = false;
+    if (done) {
+        vita::Log(done < names.size() ? "the rest of the list is for the next start" : "the list is done");
+        sceKernelExitProcess(0);
+    }
 }
 
 
@@ -3043,6 +3068,8 @@ Program* ProgramForFull(const DrawState& state)
         const uint32_t slot = xenos::SemanticSlot(element.Usage, element.UsageIndex);
         if (slot < xenos::SemanticSlots && !(variant.Components >> (slot * 2) & 3))
             variant.Components |= given << (slot * 2);
+        if (slot < xenos::SemanticSlots && IsReversed(element))
+            variant.Reversed |= 1u << slot;
     }
     // (the clip planes in the bits left: 6, 7, 12, 13, 22, 23)
     const uint32_t clipBits = (variant.ClipPlanes & 3u) << 6 | (variant.ClipPlanes >> 2 & 3u) << 12 | (variant.ClipPlanes >> 4 & 3u) << 22;
@@ -3056,10 +3083,11 @@ Program* ProgramForFull(const DrawState& state)
         const HostShader* Pixel = nullptr;
         uint32_t Flags = 0;
         uint64_t Components = 0;
+        uint32_t Reversed = 0;
         uint32_t Bools[8] = {};
         Program* Found = nullptr;
     } last;
-    if (last.Found && vertex == last.Vertex && pixel == last.Pixel && flags == last.Flags && variant.Components == last.Components) {
+    if (last.Found && vertex == last.Vertex && pixel == last.Pixel && flags == last.Flags && variant.Components == last.Components && variant.Reversed == last.Reversed) {
         bool same = true;
         for (uint32_t i = 0; i < 8 && same; i++)
             same = (boolValues[i] & ReadMask(vertex, pixel, i)) == last.Bools[i];
@@ -3087,13 +3115,14 @@ Program* ProgramForFull(const DrawState& state)
             boolHash = (boolHash ^ (state.BoolConstants[i] & ~BoolsOff(i) & known->BoolsRead[i])) * 0x100000001b3ull;
     }
     variant.BoolValues = boolValues;
-    const ProgramKey key = {vertex, pixel, flags, variant.Components, boolHash, views};
+    const ProgramKey key = {vertex, pixel, flags, variant.Components, variant.Reversed, boolHash, views};
     auto found = GPrograms.find(key);
     if (found != GPrograms.end()) {
         last.Vertex = vertex;
         last.Pixel = pixel;
         last.Flags = flags;
         last.Components = variant.Components;
+        last.Reversed = variant.Reversed;
         for (uint32_t i = 0; i < 8; i++)
             last.Bools[i] = boolValues[i] & ReadMask(vertex, pixel, i);
         last.Found = &found->second;
@@ -3111,6 +3140,7 @@ Program* ProgramForFull(const DrawState& state)
     inputs = Mix(inputs, &pixel->Content, 8);
     inputs = Mix(inputs, &flags, 4);
     inputs = Mix(inputs, &variant.Components, 8);
+    inputs = Mix(inputs, &variant.Reversed, 4);
     inputs = Mix(inputs, &boolHash, 8);
     inputs = Mix(inputs, &views, 4);
     const uint8_t drawn = state.PixelShader != nullptr;
@@ -3198,7 +3228,7 @@ Program* ProgramForFull(const DrawState& state)
         std::snprintf(name, sizeof(name), "f%u", static_cast<unsigned>(pixel->Id));
         pixelObject = Compile(GL_CG_FRAGMENT_SHADER_EXT, pixelText, name);
         if (!vertexObject || !pixelObject) {
-            if (GCompileWaits)
+            if (std::exchange(GCompileRefused, false))
                 GPrograms.erase(key); // asked for again next frame
             return nullptr;
         }
@@ -3273,7 +3303,7 @@ Program* ProgramForFull(const DrawState& state)
                 program.Textures &= ~(1u << i);
         }
     GProgramTimes.Link += sceKernelGetProcessTimeWide() - linkStart;
-    vita::Log("program v%u f%u in %u ms%s (%u programs)", static_cast<unsigned>(vertex->Id), static_cast<unsigned>(pixel->Id),
+    vita::Log("program %u: v%u f%u in %u ms%s (%u programs)", unsigned(id), static_cast<unsigned>(vertex->Id), static_cast<unsigned>(pixel->Id),
               static_cast<unsigned>((sceKernelGetProcessTimeWide() - start) / 1000), known ? ", known" : "", static_cast<unsigned>(GPrograms.size()));
     return &program;
 }
@@ -3428,7 +3458,7 @@ bool FormOf(const VertexElement& element, AttributeForm* form)
         form->Normalized = element.Type & 0x200 ? GL_FALSE : GL_TRUE;
         // where x, y, z and w come from, three bits each from bit 10 (4 is 0 and 5 is 1)
         for (int i = 0; i < 4; i++)
-            form->Order[i] = static_cast<uint8_t>(element.Type >> (10 + i * 3) & 7);
+            form->Order[i] = static_cast<uint8_t>(IsReversed(element) ? i : element.Type >> (10 + i * 3) & 7);
         return true;
     case 0x19: form->Size = 2; form->Type = GL_SHORT; form->Bytes = 4; form->Swap = 2; return true;
     case 0x1a: form->Size = 4; form->Type = GL_SHORT; form->Bytes = 8; form->Swap = 2; return true;
@@ -3805,6 +3835,29 @@ void LearnProgram(Program* program)
     program->Gxm->Blends.push_back({blend_info, isFloat, fragment});
 }
 
+}
+
+// dev aid (EDAY_PAIR_LOG): a vertex and a pixel program drawn together for the first time, and whether they were made for each other
+void TellPair(const SceGxmProgram* vertex, const SceGxmProgram* pixel)
+{
+    GLuint ofVertex = 0, ofPixel = 0, ofBoth = 0;
+    for (const auto& item : GPrograms) {
+        const GxmProgram* const g = item.second.Gxm;
+        if (!g)
+            continue;
+        if (g->Vertex == vertex)
+            ofVertex = item.second.Id;
+        if (g->Pixel == pixel)
+            ofPixel = item.second.Id;
+        if (g->Vertex == vertex && g->Pixel == pixel)
+            ofBoth = item.second.Id;
+    }
+    vita::Log("pair: vertex of program %u, pixel of %u, both %u; vitaGL's program %u, ours %u, frame %u", unsigned(ofVertex), unsigned(ofPixel), unsigned(ofBoth), unsigned(cur_program),
+              unsigned(GUsedProgram), unsigned(vgl_framecount));
+}
+
+namespace {
+
 // the fragment program of a draw that can go to the gxm now; null when vitaGL has to make it or to open the scene
 const SceGxmFragmentProgram* DirectFragment(const Program& program)
 {
@@ -3832,6 +3885,17 @@ SceGxmTexture* GxmTextureOf(GLenum target, GLuint id)
     return at;
 }
 
+// streams that were not kept since the last present line, by reason
+struct NotKept {
+    uint32_t NoId, NoRoom, Changed, NoMemory;
+} GNotKept;
+
+// bytes taken from the frame's memory since the last present line, by what for
+struct PoolUse {
+    uint32_t VertexConstants, PixelConstants, Vertices, Indices, Copies;
+    uint32_t Whole; // vertex constant copies of all 256 registers
+} GPoolUse;
+
 // the constants, once the programs are set; what SendFloats changed lies in vitaGL's copy. current: the context has this program's
 void SendDirectConstants(const Program& program, bool current)
 {
@@ -3842,6 +3906,8 @@ void SendDirectConstants(const Program& program, bool current)
             void* const to = vglReserveUniformCircularPoolBuffer(g.VertexBytes);
             std::memcpy(to, g.VertexMemory, g.VertexBytes);
             GPU_TALLY("gpu/direct", "bytes of constants copied", g.VertexBytes);
+            GPoolUse.VertexConstants += g.VertexBytes;
+            GPoolUse.Whole += g.VertexBytes >= 4096;
             g.VertexSent = to;
         }
         sceGxmSetVertexDefaultUniformBuffer(gxm_context, g.VertexSent);
@@ -3851,6 +3917,7 @@ void SendDirectConstants(const Program& program, bool current)
             void* const to = vglReserveUniformCircularPoolBuffer(g.PixelBytes);
             std::memcpy(to, g.PixelMemory, g.PixelBytes);
             GPU_TALLY("gpu/direct", "bytes of constants copied", g.PixelBytes);
+            GPoolUse.PixelConstants += g.PixelBytes;
             g.PixelSent = to;
         }
         sceGxmSetFragmentDefaultUniformBuffer(gxm_context, g.PixelSent);
@@ -4689,8 +4756,10 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
     for (const AttributeForm& attribute : form.Attributes) {
         if (attribute.Stream == MaxStreams)
             continue;
-        if (attribute.Stream >= GpuStreams || !state.Streams[attribute.Stream].Id || !state.Streams[attribute.Stream].Stride)
+        if (attribute.Stream >= GpuStreams || !state.Streams[attribute.Stream].Id || !state.Streams[attribute.Stream].Stride) {
+            GNotKept.NoId++;
             return false;
+        }
     }
     for (uint32_t n = 0; n < GpuStreams; n++) {
         const Stream& stream = state.Streams[n];
@@ -4738,14 +4807,18 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
         const VertexKey key = {stream.Id, state.Layout, n, static_cast<uint32_t>(stream.Offset), stream.Stride};
         auto at = GVertices.find(key);
         if (at == GVertices.end()) {
-            if (GBufferBytes + bytes > KeptRoom)
+            if (GBufferBytes + bytes > KeptRoom) {
+                GNotKept.NoRoom++;
                 return false;
+            }
             at = GVertices.emplace(key, KeptVertices()).first;
         }
         KeptVertices& kept = at->second;
         if (!kept.Data || kept.Generation != stream.Generation || kept.Bytes != bytes) {
-            if (kept.Data && ++kept.Changes > 8)
+            if (kept.Data && ++kept.Changes > 8) {
+                GNotKept.Changed++;
                 return false;
+            }
             if (kept.Data && kept.Bytes != bytes) {
                 CENSUS_ADD("gpu/vertex", "kept vertex copies of a new size: whole gpu waited for to free the old", 1);
                 FinishAll();
@@ -4759,6 +4832,7 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
                     if (!kept.Data)
                         kept.Data = static_cast<uint8_t*>(vglAlloc(static_cast<uint32_t>(bytes), type));
                 if (!kept.Data) {
+                    GNotKept.NoMemory++;
                     kept.Changes = 8;
                     return false;
                 }
@@ -4921,6 +4995,8 @@ bool SetDirectCopy(const Program& program, const VertexForm& form, const DrawSta
     if (!to)
         return false;
     ConvertVertices(form, state, first, count, static_cast<uint8_t*>(to));
+    GPoolUse.Vertices += count * form.Stride;
+    GPoolUse.Copies++;
     StreamPlaces places;
     places.Where = OwnCopy;
     places.Bases[0] = static_cast<const uint8_t*>(to);
@@ -6431,9 +6507,6 @@ void WorkAtPresent()
         free = VideoFree();
     if (free < 24 * 1024 * 1024)
         LendTextures(1024 * 1024, 4);
-    if (GCompileWaits)
-        TakeBackPages();
-    GCompileWaits = false;
     // (a load is many seconds and few frames)
     while (!GKeptBlocks.empty() && GFrame - GKeptBlocks.front().Frame > 600) {
         vglLazyFree(GKeptBlocks.front().Data);
@@ -6546,7 +6619,12 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
     const VertexForm& form = FormFor(*program, state);
     if (GDirect.Taken) {
         uint16_t* const to = static_cast<uint16_t*>(vglReserveUniformCircularPoolBuffer(count * 2));
-        if (to && SetDirectCopy(*program, form, state, least, vertices)) {
+        GPoolUse.Indices += count * 2;
+        // (vertices that stay are read where they are, from the lowest index on: the level's walls have new indices each frame)
+        const MeshPlaces* const places = to ? FindMesh(*program, form, state) : nullptr;
+        const bool set = to && ((places && GiveVertices(places->Vertex, places->Slots, places->Bases, places->Strides, static_cast<int32_t>(least))) ||
+                                SetDirectCopy(*program, form, state, least, vertices));
+        if (set) {
             if (known)
                 std::memcpy(to, indices, size_t(count) * 2);
             else
@@ -8028,6 +8106,13 @@ void Present(Texture handle, uint32_t width, uint32_t height)
                   static_cast<unsigned>(width), static_cast<unsigned>(height), static_cast<unsigned>(GDraws), static_cast<unsigned>(GSkipped),
                   static_cast<unsigned>(GPrograms.size()), static_cast<unsigned>(GFramebuffers.size()), static_cast<unsigned>(GViews.size()), static_cast<unsigned>(GConstantAttributes),
                   static_cast<unsigned>(vglMemFree(VGL_MEM_VRAM) / 1024), static_cast<unsigned>(vglMemFree(VGL_MEM_RAM) / 1024));
+        vita::Log("frame memory a frame: vertex constants %u KB (%u copies of all 256), pixel constants %u KB, vertices %u KB in %u draws, indices %u KB",
+                  unsigned(GPoolUse.VertexConstants / 120 / 1024), unsigned(GPoolUse.Whole / 120), unsigned(GPoolUse.PixelConstants / 120 / 1024),
+                  unsigned(GPoolUse.Vertices / 120 / 1024), unsigned(GPoolUse.Copies / 120), unsigned(GPoolUse.Indices / 120 / 1024));
+        GPoolUse = {};
+        vita::Log("vertices not kept in 120 frames: %u in no buffer, %u no room (%u KB kept), %u changed too often, %u no memory", unsigned(GNotKept.NoId), unsigned(GNotKept.NoRoom),
+                  unsigned(GBufferBytes / 1024), unsigned(GNotKept.Changed), unsigned(GNotKept.NoMemory));
+        GNotKept = {};
         // (a picture read at another part than it was drawn at shows a cutout in the top left; the front's own part and the frame's)
         vita::Log("present: front %ux%u view %d filled %d, part %.3f x %.3f, drawn at %.3f, frame part %.3f; %u reads of pictures drawn at another part in 120 frames",
                   front ? unsigned(front->Desc.Width) : 0u, front ? unsigned(front->Desc.Height) : 0u, front ? int(front->View) : -1, front ? int(front->Filled) : -1,

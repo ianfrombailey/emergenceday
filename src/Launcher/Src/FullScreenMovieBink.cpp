@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -11,6 +10,7 @@
 
 #include "Bink.h"
 #include "EngineClasses.h"
+#include "PortCondition.h"
 #include "SystemSettings.h"
 #include "UnUserMusic.h"
 #include "UnAsyncIO.h"
@@ -43,6 +43,7 @@ namespace {
 
 UBOOL GStartBackupLoadingMovie = 0;          // 82bed118
 FLOAT GTimeSinceFrame = 0.f;                 // 82bc5f48
+DWORD NumFramesSkipped = 0; // of the movie that plays
 constexpr FLOAT FrameTime = 1.f / 60.f;
 constexpr INT NumStartupMovies = 4;
 constexpr INT StartupLoop = 3;               // the last one goes on until the game has started
@@ -86,7 +87,7 @@ public:
 
 private:
     std::mutex Mutex;
-    std::condition_variable Changed;
+    port::Condition Changed;
     bool bIsSet = false;
 };
 
@@ -604,6 +605,7 @@ UBOOL FFullScreenMovieBink::DrawNextFrame()
         };
         decode();
         while (BinkShouldSkip(Bink)) {
+            NumFramesSkipped++;
             BinkNextFrame(Bink);
             decode();
         }
@@ -776,6 +778,11 @@ void FFullScreenMovieBink::StopCurrentAndPlayNext()
     if (Bink) {
         if (bHasTextures)
             ReleaseTextures();
+        BINKSUMMARY summary;
+        BinkGetSummary(Bink, &summary);
+        std::fprintf(stderr, "movie: closed after %u of %u frames, %u skipped, %u sound skips\n", summary.TotalPlayedFrames, summary.TotalFrames, NumFramesSkipped,
+                     summary.SoundSkips);
+        NumFramesSkipped = 0;
         BinkClose(Bink);
         Bink = nullptr;
         // bink reads from it until it is closed

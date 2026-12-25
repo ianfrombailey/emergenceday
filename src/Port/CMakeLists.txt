@@ -5,6 +5,7 @@ add_library(Port STATIC
     Audio/Xma.cpp
 )
 target_include_directories(Port PUBLIC Inc Audio)
+target_link_libraries(Port PUBLIC Common)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -21,7 +22,6 @@ if(APPLE)
 elseif(VITA)
     file(GLOB VITA_SOURCES CONFIGURE_DEPENDS Vita/*.cpp)
     target_sources(Port PRIVATE ${VITA_SOURCES})
-    target_link_libraries(Port PUBLIC Common)
     # the shipped programs hold for one text of the translator, whatever tree or day it was built in
     set(TRANSLATOR ${CMAKE_CURRENT_SOURCE_DIR}/Vita/XenosCg.cpp ${CMAKE_CURRENT_SOURCE_DIR}/Vita/XenosCg.h)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TRANSLATOR})

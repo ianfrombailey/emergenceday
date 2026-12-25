@@ -2,9 +2,9 @@
 #pragma once
 
 #include "Decomp.h"
+#include "PortCondition.h"
 
 #include <atomic>
-#include <condition_variable>
 #include <mutex>
 #include <thread>
 
@@ -19,7 +19,7 @@ public:
 
 private:
     std::mutex Mutex;
-    std::condition_variable Changed;
+    port::Condition Changed;
     bool State = false;
 };
 

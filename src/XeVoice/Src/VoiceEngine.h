@@ -1,11 +1,11 @@
 #pragma once
 
 #include <atomic>
-#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <thread>
 
+#include "PortCondition.h"
 #include "VoiceTalkers.h"
 #include "XeVoiceEngine.h"
 
@@ -80,7 +80,7 @@ private:
     std::thread Thread;                                  // 0x4f0
     std::recursive_mutex Mutex;                          // 0x4f8
     std::mutex StartMutex;                               // 0x518
-    std::condition_variable Started;
+    port::Condition Started;
     bool bStarted = false;
     std::atomic<bool> bQuit{false};                      // 0x514
     void* Notices = nullptr;                             // 0x520

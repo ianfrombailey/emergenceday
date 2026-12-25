@@ -2,10 +2,10 @@
 #pragma once
 
 #include <atomic>
-#include <condition_variable>
 #include <mutex>
 #include <thread>
 
+#include "PortCondition.h"
 #include "UnArchive.h"
 #include "UnLinker.h"
 
@@ -60,7 +60,7 @@ private:
     void CloseFiles();                                        // 8242bfc8
 
     std::mutex Mutex;
-    std::condition_variable Wake;
+    port::Condition Wake;
     TArray<FRequest> Requests;       // 0x20
     TArray<FOpenFile> OpenFiles;     // 0x0c
     std::atomic<INT> BusyCount{0};   // 0x30

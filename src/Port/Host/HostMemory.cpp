@@ -139,8 +139,7 @@ namespace Xdk {
 void* DefaultAlloc(u32 size, u32)
 {
     constexpr size_t alignment = 4096;
-    void* memory = nullptr;
-    return posix_memalign(&memory, alignment, size) ? nullptr : memory;
+    return aligned_alloc(alignment, (size + alignment - 1) & ~(alignment - 1));
 }
 void DefaultFree(void* memory, u32) { std::free(memory); }
 u32 XQueryMemoryProtect(const void*)

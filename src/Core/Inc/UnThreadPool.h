@@ -1,11 +1,11 @@
 // threads that wait for work.
 #pragma once
 
-#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <vector>
 
+#include "PortCondition.h"
 #include "UnSecureHash.h"
 
 // 8210620c, with its threads (821061fc) as one class: they take the work in the order it came
@@ -22,6 +22,6 @@ private:
     TArray<FQueuedWork*> QueuedWork;   // 0x04
     std::vector<std::thread> Threads;  // 0x10
     std::mutex Mutex;                  // 0x1c
-    std::condition_variable WorkAdded;
+    port::Condition WorkAdded;
     bool bTimeToDie = false;
 };

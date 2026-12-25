@@ -1,6 +1,6 @@
-// vitaGL gives the gxm every program, texture and vertex stream again for each draw (tens of thousands of gxm calls a frame,
-// each an import in vita3k). these wraps (-Wl,--wrap) pass on only what differs from what the context was last given in the
-// same scene; a scene's begin and end forget it all.
+// vitaGL gives the gxm every texture and vertex stream again for each draw (tens of thousands of gxm calls a frame, each an
+// import in vita3k). these wraps (-Wl,--wrap) pass on only what differs from what the context was last given in the same
+// scene; a scene's begin and end forget it all.
 #include "PortCensus.h"
 
 #include "VitaPort.h"
@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include <psp2/gxm.h>
@@ -17,6 +19,10 @@
 #include <psp2/kernel/sysmem.h>
 
 extern "C" uint32_t vgl_framecount;
+
+namespace port::gfx::gpu {
+void TellPair(const SceGxmProgram* vertex, const SceGxmProgram* pixel);
+}
 
 namespace {
 
@@ -33,6 +39,7 @@ struct Given {
 
 // a texture set between two scenes waits for the next one: vita3k 4652 has nowhere to put it and crashes
 bool GInScene;
+uint32_t GColourFormat; // of the scene's target, 0 for none
 SceGxmTexture GWaiting[Textures];
 bool GWaits[Textures];
 uint32_t GOutside;
@@ -88,13 +95,10 @@ uint32_t GGxmFiltered[4][2];
 
 extern "C" {
 
+// (a program set again is passed on: with repeats left out vita3k pairs a pixel program with an older vertex program)
 void __real_sceGxmSetVertexProgram(SceGxmContext* context, const SceGxmVertexProgram* program);
 void __wrap_sceGxmSetVertexProgram(SceGxmContext* context, const SceGxmVertexProgram* program)
 {
-    if (GGiven.Vertex == program) {
-        GGxmFiltered[0][1]++;
-        return;
-    }
     GGiven.Vertex = program;
     GGxmFiltered[0][0]++;
     __real_sceGxmSetVertexProgram(context, program);
@@ -103,10 +107,6 @@ void __wrap_sceGxmSetVertexProgram(SceGxmContext* context, const SceGxmVertexPro
 void __real_sceGxmSetFragmentProgram(SceGxmContext* context, const SceGxmFragmentProgram* program);
 void __wrap_sceGxmSetFragmentProgram(SceGxmContext* context, const SceGxmFragmentProgram* program)
 {
-    if (GGiven.Fragment == program) {
-        GGxmFiltered[1][1]++;
-        return;
-    }
     GGiven.Fragment = program;
     GGxmFiltered[1][0]++;
     __real_sceGxmSetFragmentProgram(context, program);
@@ -265,6 +265,7 @@ int __wrap_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const Sc
                             const SceGxmDepthStencilSurface* depth)
 {
     Forget();
+    GColourFormat = colour ? uint32_t(sceGxmColorSurfaceGetFormat(colour)) : 0;
 #ifdef EDAY_CENSUS
     // (video memory is mapped from 0x60000000 on, contiguous main memory from 0x70000000, the rest from 0x80000000)
     const auto main = [](const void* at) { return reinterpret_cast<uintptr_t>(at) >= 0x70000000u; };
@@ -308,6 +309,37 @@ int __wrap_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const Sc
     if (result < 0)
         sceClibPrintf("gxm: no scene: 0x%08x\n", static_cast<unsigned>(result));
     return result;
+}
+
+// dev aid (EDAY_PAIR_LOG): programs drawn together with a state for the first time, which is when vita3k makes a pipeline
+int __real_sceGxmDraw(SceGxmContext* context, SceGxmPrimitiveType type, SceGxmIndexFormat format, const void* indices, unsigned int count);
+int __wrap_sceGxmDraw(SceGxmContext* context, SceGxmPrimitiveType type, SceGxmIndexFormat format, const void* indices, unsigned int count)
+{
+    static const bool tells = std::getenv("EDAY_PAIR_LOG") != nullptr;
+    if (__builtin_expect(tells, 0)) {
+        const auto vertex = static_cast<const SceGxmVertexProgram*>(GGiven.Vertex);
+        const auto fragment = static_cast<const SceGxmFragmentProgram*>(GGiven.Fragment);
+        std::vector<uintptr_t> key = {reinterpret_cast<uintptr_t>(vertex), reinterpret_cast<uintptr_t>(fragment), uintptr_t(type), uintptr_t(GColourFormat)};
+#ifdef EDAY_GXM_STATES
+        for (int which : {FrontDepthFunc, FrontDepthWrite, FrontStencil, BackStencil, FrontPolygon, Cull})
+            key.insert(key.end(), GHeld[which].Value, GHeld[which].Value + 6);
+#endif
+        static std::set<std::vector<uintptr_t>> seen;
+        if (seen.insert(key).second) {
+            // (told by their contents: compared with the compiled files afterwards)
+            const auto hash = [](const SceGxmProgram* program) {
+                uint32_t value = 2166136261u;
+                for (unsigned i = 0, size = program ? sceGxmProgramGetSize(program) : 0; i < size; i++)
+                    value = (value ^ reinterpret_cast<const uint8_t*>(program)[i]) * 16777619u;
+                return value;
+            };
+            port::vita::Log("pipeline %u: vertex %p %08x, fragment %p %08x, primitive %x, colour format %x, count %u", unsigned(seen.size()), static_cast<const void*>(vertex),
+                            unsigned(hash(vertex ? sceGxmVertexProgramGetProgram(vertex) : nullptr)), static_cast<const void*>(fragment),
+                            unsigned(hash(fragment ? sceGxmFragmentProgramGetProgram(fragment) : nullptr)), unsigned(type), unsigned(GColourFormat), count);
+            port::gfx::gpu::TellPair(vertex ? sceGxmVertexProgramGetProgram(vertex) : nullptr, fragment ? sceGxmFragmentProgramGetProgram(fragment) : nullptr);
+        }
+    }
+    return __real_sceGxmDraw(context, type, format, indices, count);
 }
 
 int __real_sceGxmEndScene(SceGxmContext* context, const SceGxmNotification* vertexNotification, const SceGxmNotification* fragmentNotification);

@@ -8,6 +8,8 @@ namespace host {
 
 // ties a name to the calling thread for the log. it is copied
 void NoteThread(const char* name);
+// comes before a thread waits, so that EDAY_WATCH can show the calls that led there
+void NoteWait();
 // each noted thread's share of a core since the last call, as one line
 void LogThreadTimes();
 // dev aid: EDAY_WATCH=seconds logs what every noted thread waits for that often

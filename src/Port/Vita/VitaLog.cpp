@@ -164,6 +164,7 @@ extern "C" [[noreturn]] void __real_abort();
 extern "C" [[noreturn]] void __wrap_abort()
 {
     port::vita::Log("abort from %p", __builtin_return_address(0));
+    host::ReportMemory("abort");
     port::vita::FlushLog();
     __real_abort();
 }
@@ -221,6 +222,7 @@ extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* at
 extern "C" int pte_osSemaphorePend(SceUID semaphore, unsigned int* timeoutMs);
 extern "C" int __wrap_pte_osSemaphoreCancellablePend(SceUID semaphore, unsigned int* timeoutMs)
 {
+    host::NoteWait();
     return pte_osSemaphorePend(semaphore, timeoutMs);
 }
 
@@ -415,6 +417,8 @@ extern "C" void vgl_port_log(const char* format, ...)
     va_start(args, format);
     const int length = std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
+    if (std::strstr(text, "fatal internal error"))
+        port::vita::GCompilerBroken = true;
     // the shader compiler's warnings are noise
     if (length > 0 && !std::strstr(text, "W] "))
         port::vita::Log("vitaGL: %s", text);

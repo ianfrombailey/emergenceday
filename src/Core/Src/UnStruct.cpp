@@ -6,6 +6,9 @@
 
 #include "Crt.h"
 
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <algorithm>
 #include <cstdio>
 #include <vector>
@@ -31,6 +34,26 @@ private:
 // 822ee7b0
 static UScriptStruct* SuperStruct(const UScriptStruct* s) { return Cast<UScriptStruct>(s->SuperField); }
 
+// development aid: EDAY_LAYOUT=file writes where script puts each property of a class or struct (layout.py compares them with the
+// compiler's)
+static void WriteLayout(UStruct* of)
+{
+    static FILE* const file = std::getenv("EDAY_LAYOUT") ? std::fopen(std::getenv("EDAY_LAYOUT"), "w") : nullptr;
+    if (!file || (!Cast<UClass>(of) && !Cast<UScriptStruct>(of)))
+        return;
+    const auto text = [](const FString& from) {
+        std::string to;
+        for (const TCHAR* c = *from; *c; c++)
+            to += static_cast<char>(*c);
+        return to;
+    };
+    std::fprintf(file, "%s %s %d %d\n", Cast<UClass>(of) ? "class" : "struct", text(of->GetName()).c_str(), of->GetPropertiesSize(), of->MinAlignment);
+    for (UField* field = of->Children; field && field->Outer == of; field = field->Next)
+        if (field->Class->HasAnyClassFlags(CLASS_IsAUProperty))
+            std::fprintf(file, " %s %d %d\n", text(field->GetName()).c_str(), static_cast<UProperty*>(field)->Offset, static_cast<UProperty*>(field)->GetSize());
+    std::fflush(file);
+}
+
 // 822e9218
 void UStruct::Link(FArchive& ar, UBOOL relinkExistingProperties)
 {
@@ -50,6 +73,9 @@ void UStruct::Link(FArchive& ar, UBOOL relinkExistingProperties)
             if (!field->Class->HasAnyClassFlags(CLASS_IsAUProperty))
                 continue;
             UProperty* property = static_cast<UProperty*>(field);
+            // the table of a second base class: the compiler puts it into the room behind the parent's last member
+            if (!previous && Cast<UClass>(this) && GetInheritanceSuper() && appStrfind(*field->GetName(), TEXT("VfTable")))
+                PropertiesSize = GetInheritanceSuper()->GetPropertiesSize();
             property->Link(ar, previous);
             PropertiesSize = property->Offset + property->GetSize();
             MinAlignment = std::max(MinAlignment, property->GetMinAlignment());
@@ -89,6 +115,7 @@ void UStruct::Link(FArchive& ar, UBOOL relinkExistingProperties)
             previous = property;
         }
     }
+    WriteLayout(this);
     // the console turns the offsets of a color around here, so that B,G,R,A of script is A,R,G,B in memory. a little
     // endian word has them in the declared order already.
 

@@ -100,6 +100,8 @@ public:
         Scan();
         Writer code;
         EmitBody(code);
+        if (S.Pixel && IsBlurGather())
+            code.Text = BlurGather();
         FindUses(code.Text);
         FoldAbs(&code.Text);
         Arithmetic(&code.Text);
@@ -121,6 +123,54 @@ public:
     }
 
 private:
+    bool IsBlurGather() const
+    {
+        if (S.Code.size() != 459)
+            return false;
+        uint64_t hash = 0xcbf29ce484222325;
+        for (uint32_t word : S.Code)
+            hash = (hash ^ word) * 0x100000001b3;
+        return hash == 0x8da89eaa0dc3af90;
+    }
+
+    // the shader that makes the small picture for depth of field and bloom from 4 x 4 pixels of the scene. the console's holds all 16
+    // colours at once, more than the vita has registers for. here a row is added up before the next is read: before never changes a
+    // coordinate, it only makes the next row's reads wait for the sum.
+    // a colour counts by how far its depth is out of focus, and by c[3].x more when it is brighter than 1.
+    std::string BlurGather() const
+    {
+        Writer out;
+        const auto read = [&](unsigned sampler, unsigned x, unsigned y) {
+            const std::string s = std::to_string(sampler);
+            std::string at = "start + float2(" + std::to_string(x) + ".0, " + std::to_string(y) + ".0) / ts" + s + ".xy";
+            if (R.Views >> sampler & 1)
+                at = "min((" + at + ") * tv" + s + ".xy, tv" + s + ".zw)";
+            return "tex2D(t" + s + ", " + at + ")";
+        };
+        out.Line("    color = float4(0.0, 0.0, 0.0, 0.0);");
+        out.Line("    float before = 0.0;");
+        for (unsigned y = 0; y < 4; y++) {
+            out.Line("    {");
+            out.Line("        float2 start = max(r0.xy, before);");
+            out.Line("        float4 away;");
+            for (unsigned x = 0; x < 4; x++)
+                out.Line("        away.%c = %s.x;", "xyzw"[x], read(1, x, y).c_str());
+            out.Line("        away = clamp(1.0 / (away * c[0].z - c[0].w), -1.0e15, 1.0e15) - c[1].x;");
+            out.Line("        float4 most = away < 0.0 ? c[2].xxxx : c[2].yyyy;");
+            out.Line("        float4 blur = min(most, exp2(clamp(log2(max(abs(away * c[1].y), 1.0e-30)) * c[1].z, -120.0, 100.0)));");
+            out.Line("        float3 seen;");
+            for (unsigned x = 0; x < 4; x++) {
+                out.Line("        seen = %s.xyz;", read(0, x, y).c_str());
+                out.Line("        color.xyz += seen * (blur.%c + (max(max(seen.x, seen.y), seen.z) > 1.0 ? c[3].x : 0.0));", "xyzw"[x]);
+            }
+            out.Line("        color.w += blur.x + blur.y + blur.z + blur.w;");
+            out.Line("    }");
+            out.Line("    before = -abs(color.x + color.y + color.z + color.w);");
+        }
+        out.Line("    color *= 0.0625;");
+        return out.Text;
+    }
+
     // the console's compiler makes its zeros and ones with -|x| > 0 and |x| >= 0. compiled again they do not come out as
     // such, so they are written as what they are.
     void FoldAbs(std::string* text) const
@@ -596,7 +646,8 @@ private:
         case 14: return "(" + x + " > float4(0.0, 0.0, 0.0, 0.0)) ? " + y + " : " + z;
         case 15: return Splat("dot(" + x + ", " + y + ")");
         case 16: return Splat("dot((" + x + ").xyz, (" + y + ").xyz)");
-        case 17: return Splat("dot((" + x + ").xy, (" + y + ").xy) + (" + z + ").x");
+        // (as products: with dot the vita's compiler dies on some shaders that reflect a vector)
+        case 17: return Splat("(" + x + ").x * (" + y + ").x + (" + x + ").y * (" + y + ").y + (" + z + ").x");
         case 18:
             // the fetch that follows samples by direction: src1 is d.zzxy, src2 d.yxzz
             out.Line("        cubeDirection = float3((%s).z, (%s).w, (%s).x);", x.c_str(), x.c_str(), x.c_str());
@@ -848,7 +899,7 @@ private:
                 case 1: value = "float4(" + name + ".x, 0.0, 0.0, 1.0)"; break;
                 case 2: value = "float4(" + name + ".xy, 0.0, 1.0)"; break;
                 case 3: value = "float4(" + name + ".xyz, 1.0)"; break;
-                default: value = name; break;
+                default: value = V.Reversed >> attribute & 1 ? name + ".wzyx" : name; break;
                 }
             }
         } else if (opcode == 1) {
@@ -1049,36 +1100,47 @@ private:
 
     static bool IsExec(uint32_t op) { return op == 1 || op == 2 || (op >= 3 && op <= 6) || op == 13 || op == 14; }
 
-    // clauses [begin, end) as nested blocks. false where the jumps do not nest, or the shader ends inside a block.
-    bool EmitBlocks(uint32_t begin, uint32_t end, bool top, Writer& out)
+    // clauses [begin, end) as nested blocks, clause follow runs after them. false where the jumps do not nest, or the shader ends
+    // inside a block.
+    bool EmitBlocks(uint32_t begin, uint32_t end, uint32_t follow, bool top, Writer& out)
     {
         for (uint32_t i = begin; i < end;) {
             const Cf& cf = Clauses[i];
             if (cf.Opcode == 11) {
                 const uint32_t target = cf.W0 & 0x1fff;
-                if (target <= i || target > end)
+                if (target <= i || (target > end && target != follow))
                     return false;
                 if (cf.W0 >> 13 & 1) {
-                    i = target;
+                    i = std::min(target, end);
                     continue;
                 }
                 const std::string test = FlowTest(cf, true);
+                if (target >= end) {
+                    // past the end: it leaves out the rest of the block
+                    if (target != follow)
+                        return false;
+                    out.Line("    if (!(%s)) {", test.c_str());
+                    if (!EmitBlocks(i + 1, end, follow, false, out))
+                        return false;
+                    out.Line("    }");
+                    return true;
+                }
                 // a block that ends by jumping on is the first half of an if and else
                 const Cf& last = Clauses[target - 1];
                 const uint32_t after = last.W0 & 0x1fff;
-                if (target - 1 > i && last.Opcode == 11 && (last.W0 >> 13 & 1) && after > target && after <= end) {
+                if (target - 1 > i && last.Opcode == 11 && (last.W0 >> 13 & 1) && after > target && (after <= end || after == follow)) {
                     out.Line("    if (!(%s)) {", test.c_str());
-                    if (!EmitBlocks(i + 1, target - 1, false, out))
+                    if (!EmitBlocks(i + 1, target - 1, after, false, out))
                         return false;
                     out.Line("    } else {");
-                    if (!EmitBlocks(target, after, false, out))
+                    if (!EmitBlocks(target, std::min(after, end), after, false, out))
                         return false;
                     out.Line("    }");
-                    i = after;
+                    i = std::min(after, end);
                     continue;
                 }
                 out.Line("    if (!(%s)) {", test.c_str());
-                if (!EmitBlocks(i + 1, target, false, out))
+                if (!EmitBlocks(i + 1, target, target, false, out))
                     return false;
                 out.Line("    }");
                 i = target;
@@ -1101,7 +1163,7 @@ private:
                 else
                     out.Line("    for (int pass%u = 0; pass%u < %u; pass%u++) { aL = %u + pass%u * %u;", unsigned(i), unsigned(i), unsigned(loop & 0xff),
                              unsigned(i), unsigned(loop >> 8 & 0xff), unsigned(i), unsigned(loop >> 16 & 0xff));
-                if (!EmitBlocks(i + 1, close, false, out))
+                if (!EmitBlocks(i + 1, close, close, false, out))
                     return false;
                 out.Line("    }");
                 i = close + 1;
@@ -1126,7 +1188,7 @@ private:
                         EmitClause(cf, out);
                     if (ends && i + 1 < end) {
                         out.Line("    } else {");
-                        if (!EmitBlocks(i + 1, end, true, out))
+                        if (!EmitBlocks(i + 1, end, follow, true, out))
                             return false;
                         out.Line("    }");
                         return true;
@@ -1142,7 +1204,7 @@ private:
     void EmitBody(Writer& out)
     {
         Writer blocks;
-        if (EmitBlocks(0, static_cast<uint32_t>(Clauses.size()), true, blocks)) {
+        if (EmitBlocks(0, static_cast<uint32_t>(Clauses.size()), static_cast<uint32_t>(Clauses.size()), true, blocks)) {
             out.Text += blocks.Text;
             HasFlow = false;
             R.Structured = true;

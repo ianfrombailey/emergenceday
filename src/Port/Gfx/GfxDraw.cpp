@@ -233,7 +233,7 @@ bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
     static_assert(sizeof(uint64_t) == sizeof(QWORD));
     state.VertexChanged = reinterpret_cast<uint64_t*>(context.ChangedVertexConstants);
     state.PixelChanged = reinterpret_cast<uint64_t*>(context.ChangedPixelConstants);
-    state.TexturesSet = state.SamplersSet = ~0u;
+    state.TexturesSet = state.SamplersSet = (1u << gfx::MaxSamplers) - 1;
 #endif
     return true;
 }

@@ -352,8 +352,13 @@ extern "C" void* __wrap__realloc_r(struct _reent* reent, void* memory, size_t si
 
 extern "C" void* __wrap__memalign_r(struct _reent* reent, size_t alignment, size_t size)
 {
-    const InsideScope inside;
-    return __real__memalign_r(reent, alignment, size);
+    {
+        const InsideScope inside;
+        if (void* const memory = __real__memalign_r(reent, alignment, size))
+            return memory;
+    }
+    // (whole pages of 64 KB, which begin at a multiple of that)
+    return alignment <= (64 << 10) ? LastResort(reent, size ? size : 1, __builtin_return_address(0)) : nullptr;
 }
 
 // the library's, telling who asked for what could not be had

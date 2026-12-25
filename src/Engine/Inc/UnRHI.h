@@ -37,6 +37,7 @@ struct FRHITexture : FRHIResource {
     DWORD SizeX = 0;
     DWORD SizeY = 0;
     DWORD NumMips = 0;
+    DWORD NumFaces = 1;
     DWORD DeviceFormat = 0;
     BYTE Format = 0;
     DWORD Flags = 0; // 0x14
