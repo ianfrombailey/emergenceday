@@ -111,6 +111,13 @@ struct FStaticMeshRenderData {
     void InitResources(const UStaticMesh* owner); // 82450e58
 };
 
+// a thinned copy of an element's triangles, behind the mesh's own in its index buffer: the same vertices, fewer triangles. drawn
+// when the mesh is small on screen. null when the element has none
+struct FThinLevel {
+    INT FirstIndex, NumTriangles;
+};
+const FThinLevel* FindThinLevel(const FStaticMeshElement* element);
+
 struct FStaticMeshLODElement {
     UMaterialInstance* Material;
     UBOOL bEnableCollision;

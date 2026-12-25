@@ -84,11 +84,12 @@ static UBOOL DrawsAllDepth()
 }
 static UBOOL NeedsDepthAhead(const FStaticMesh* mesh)
 {
-    return DrawsAllDepth() || (mesh->MaterialInstance && mesh->MaterialInstance->GetMaterial()->IsDistorted());
+    // (without the distortion pass nothing draws them after, so their depth would be a hole)
+    return DrawsAllDepth() || (KeepsEffect("distortion") && mesh->MaterialInstance && mesh->MaterialInstance->GetMaterial()->IsDistorted());
 }
 static UBOOL NeedsDepthAhead(const FViewInfo& view, const FPrimitiveSceneInfo* primitive)
 {
-    return DrawsAllDepth() || view.PrimitiveViewRelevanceMap(primitive->Id).bDistortionRelevance;
+    return DrawsAllDepth() || (KeepsEffect("distortion") && view.PrimitiveViewRelevanceMap(primitive->Id).bDistortionRelevance);
 }
 #else
 static UBOOL NeedsDepthAhead(const FStaticMesh*) { return 1; }

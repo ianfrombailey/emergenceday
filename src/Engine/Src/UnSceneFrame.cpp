@@ -160,14 +160,31 @@ void FSceneRenderer::Render()
             bChanged |= RenderFog();
         if (showFlags & SHOW_Translucency)
             bChanged |= RenderDistortion(group);
+        // the console copies the scene to its texture before the translucent things, for those that read it. where a copy ends a
+        // scene it is made then only when such a thing is in a view, and else once, after them
+        UBOOL bReadsScene = !DrawsInFewScenes();
+        for (INT i = 0; i < Views.Num() && !bReadsScene; i++)
+            bReadsScene = Views(i).TranslucentPrimitives[group].SceneColorPrimitives.Num() > 0;
+        UBOOL bOwed = 0;
         if (bChanged || (bWorld && DrawsIntoSceneColor())) {
-            RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
-            NoteSceneColorResolved();
+            if (bReadsScene) {
+                RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
+                NoteSceneColorResolved();
+            } else {
+                bOwed = 1;
+            }
         }
         if ((showFlags & SHOW_Translucency) && RenderTranslucency(group)) {
             if (showFlags & SHOW_Decals)
                 RenderDecals(group, 1, 0);
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
+            if (bOwed)
+                NoteSceneColorResolved();
+            bOwed = 0;
+        }
+        if (bOwed) {
+            RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
+            NoteSceneColorResolved();
         }
         RenderPostProcess(group);
     }

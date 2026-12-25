@@ -226,6 +226,8 @@ void FSceneRenderer::InitViews()
     }
 #if defined(__vita__)
     HideOccludedShadows();
+    if (Views.Num() == 1)
+        BakeVisibilityStep(*Scene, Views(0));
 #endif
     InitFog();
     for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++)

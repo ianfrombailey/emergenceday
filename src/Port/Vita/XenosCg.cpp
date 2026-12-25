@@ -1693,9 +1693,85 @@ bool ParseShader(const void* container, ParsedShader* out)
     return !out->Code.empty();
 }
 
+// a vertex program that branches on a vertex's own values around reads of constants by a number (the skinned meshes: "if this
+// bone's weight is not 0, add its matrix") is compiled to run one vertex at a time. a bone with a weight of 0 adds nothing
+// whether it is skipped or not, so those tests are taken as passed: the branches left test constants only, and the program
+// runs as every other. a register counts as the weights when nothing but a vertex attribute is ever written to it.
+// EDAY_BRANCHY_BONES: left as it was
+void TakeWeightsAsSet(std::string& source)
+{
+    std::vector<std::string> lines;
+    for (size_t at = 0; at < source.size();) {
+        size_t end = source.find('\n', at);
+        if (end == std::string::npos)
+            end = source.size();
+        lines.push_back(source.substr(at, end - at));
+        at = end + 1;
+    }
+    // a register's name at the start of a line of the form "        rN.mask = value;", empty for any other line
+    const auto written = [](const std::string& line) -> std::string {
+        const size_t first = line.find_first_not_of(' ');
+        if (first == std::string::npos || line[first] != 'r')
+            return {};
+        size_t at = first + 1;
+        while (at < line.size() && std::isdigit(static_cast<unsigned char>(line[at])))
+            at++;
+        if (at == first + 1 || at >= line.size() || line[at] != '.' || line.find(" = ", at) == std::string::npos)
+            return {};
+        return line.substr(first, at - first);
+    };
+    // (up to the line in hand: the register is used for other things once the bones are done)
+    std::map<std::string, std::pair<unsigned, unsigned>> counts; // writes so far, and those of them from an attribute
+    bool fromAttribute = false, changed = false;
+    for (std::string& line : lines) {
+        const size_t first = line.find_first_not_of(' ');
+        if (first == std::string::npos)
+            continue;
+        if (line.compare(first, 11, "float4 f = ") == 0) {
+            fromAttribute = line.compare(first + 11, 1, "a") == 0 || line.compare(first + 11, 8, "float4(a") == 0;
+            continue;
+        }
+        if (line[first] == '}' || line[first] == '{')
+            fromAttribute = false;
+        const std::string name = written(line);
+        if (!name.empty()) {
+            counts[name].first++;
+            counts[name].second += fromAttribute && line.find(" = f.") != std::string::npos;
+            continue;
+        }
+        const bool test = line.compare(first, 15, "p0 = saturate((") == 0;
+        const bool step = line.compare(first, 28, "float s = (0.0) * saturate((") == 0;
+        if (!test && !step)
+            continue;
+        const size_t from = first + (test ? 15 : 28), dot = line.find('.', from);
+        if (dot == std::string::npos)
+            continue;
+        const auto found = counts.find(line.substr(from, dot - from));
+        if (found == counts.end() || !found->second.first || found->second.first != found->second.second)
+            continue;
+        // (the test's other form, with abs, is of a constant)
+        if (line.compare(dot + 2, 8, ") * BIG)") != 0)
+            continue;
+        line = line.substr(0, first) + (test ? "p0 = 1.0;" : "float s = 0.0;");
+        changed = true;
+    }
+    if (!changed)
+        return;
+    const bool ended = !source.empty() && source.back() == '\n';
+    source.clear();
+    for (const std::string& line : lines)
+        source += line + "\n";
+    if (!ended && !source.empty())
+        source.pop_back();
+}
+
 CgResult TranslateToCg(const ParsedShader& shader, const CgVariant& variant)
 {
-    return Translator(shader, variant).Run();
+    CgResult result = Translator(shader, variant).Run();
+    static const bool branchy = std::getenv("EDAY_BRANCHY_BONES") != nullptr;
+    if (!branchy && !result.Unsupported && result.Source.find("c[address") != std::string::npos && result.Source.find("vertexConstants") != std::string::npos)
+        TakeWeightsAsSet(result.Source);
+    return result;
 }
 
 ConstantBlend ResolveConstantBlend(uint32_t src, uint32_t dest, uint32_t srcAlpha, uint32_t destAlpha, uint32_t op, uint32_t opAlpha,

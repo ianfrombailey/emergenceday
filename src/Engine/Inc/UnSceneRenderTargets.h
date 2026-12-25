@@ -31,6 +31,15 @@ UBOOL TargetsShareMemory();
 // whether the frame is drawn in as few scenes as it can be: on a tile based gpu every change of target loads and stores whole
 // pictures. the shadows' depths and the lights' attenuation are then drawn ahead of the lights
 UBOOL DrawsInFewScenes();
+// effects that cost a scene or more and are left out on a gpu where a scene is dear: "motionblur" (with the velocity pass),
+// "distortion", "lightfunction". 1 when the effect stays. EDAY_KEEP_EFFECTS=name,name or all
+UBOOL KeepsEffect(const char* name);
+// with EDAY_GATHER_EVERY_SECOND the small blurred picture of the scene is made every second frame and read from the last one in
+// between. 1 when this frame makes it
+UBOOL GathersThisFrame();
+// how much nearer a mesh changes to its next level of detail than on the console: 1 as there, 2 at twice the size on screen.
+// the screen is a quarter of the console's and held at arm's length. EDAY_LOD_BIAS=n
+FLOAT GetDetailBias();
 // whether this frame's first pass draws into the scene colour itself, whose texture is then made after the lights
 UBOOL DrawsIntoSceneColor();
 // a shader is about to read the scene colour texture

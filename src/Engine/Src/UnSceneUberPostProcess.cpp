@@ -137,11 +137,15 @@ void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelS
 UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
 {
     const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
-    Gather(context, view, smallSizeX, smallSizeY);
+    if (GathersThisFrame())
+        Gather(context, view, smallSizeX, smallSizeY);
 
     const FRenderTarget& target = *view.Family->RenderTarget;
     if (bTerminatesPostProcessChain)
         RHISetRenderTargets(context, target.RenderTargetSurfaceRHI, FSurfaceRHIRef());
+    else if (DrawsInFewScenes())
+        // (nothing here tests the depth, and a scene with it loads it)
+        RHISetRenderTargets(context, GLightAttenuationSurface, FSurfaceRHIRef());
     else
         RHISetRenderTargets(context, GLightAttenuationSurface, GSceneDepthSurface);
     view.bGammaCorrected = 1;

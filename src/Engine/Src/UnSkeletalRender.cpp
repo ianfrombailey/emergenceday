@@ -12,6 +12,8 @@
 #include "UnMatrix.h"
 #include "UnRenderingThread.h"
 
+FLOAT GetDetailBias(); // UnSceneRenderTargets.cpp
+
 // 825dedc0
 static UBOOL ShouldCacheSkinned(DWORD, const FMaterial* material, const FShaderType*)
 {
@@ -188,7 +190,7 @@ void FSkeletalMeshObjectBase::UpdateMinDesiredLODLevel(const FSceneView* view, c
     const FLOAT screenRadius = std::max(view->SizeX * view->ProjectionMatrix.XPlane.X * 0.5f, view->SizeY * view->ProjectionMatrix.YPlane.Y * 0.5f);
     const FLOAT distance = std::max(view->WorldToScreen(bounds.Origin).W, 1.f);
     // 1 is a radius of 320 pixels
-    const FLOAT factor = bounds.SphereRadius / distance * screenRadius * (1.f / 320.f);
+    const FLOAT factor = bounds.SphereRadius / distance * screenRadius * (1.f / 320.f) / GetDetailBias();
 
     INT lodIndex = 0;
     for (INT i = 1; i < LODModels(SkeletalMesh).Num(); i++)

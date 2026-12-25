@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
 
 // 1 for 0
 static DWORD RoundUpToPowerOfTwo(DWORD value)
@@ -123,7 +124,7 @@ void FSceneRenderer::GetVisibleShadows(const FLightSceneInfo* light, DWORD depth
 {
     for (INT i = 0; i < ProjectedShadows.Num(); i++) {
         FProjectedShadowInfo* shadow = ProjectedShadows(i);
-        if (shadow->LightSceneInfo != light || !shadow->HasSubjectPrimitives())
+        if (shadow->LightSceneInfo != light || !shadow->HasSubjectPrimitives() || shadow->bCut)
             continue;
         UBOOL bVisible = 0;
         for (INT j = 0; j < Views.Num() && !bVisible; j++)
@@ -133,12 +134,36 @@ void FSceneRenderer::GetVisibleShadows(const FLightSceneInfo* light, DWORD depth
     }
 }
 
+// a shadow costs its casters drawn once more and a projection over the scene. the largest on screen stay, the rest are left out
+// of the frame. EDAY_MAX_SHADOWS=n, 0 for all
+static void CutShadows(const TArray<FProjectedShadowInfo*>& all)
+{
+#if defined(__vita__)
+    static const INT most = std::getenv("EDAY_MAX_SHADOWS") ? std::atoi(std::getenv("EDAY_MAX_SHADOWS")) : 3;
+#else
+    constexpr INT most = 0;
+#endif
+    if (most <= 0 || all.Num() <= most)
+        return;
+    TArray<FProjectedShadowInfo*> sorted;
+    for (INT i = 0; i < all.Num(); i++)
+        if (all(i)->HasSubjectPrimitives())
+            sorted.AddItem(all(i));
+    if (sorted.Num() <= most)
+        return;
+    std::sort(&sorted(0), &sorted(0) + sorted.Num(), [](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) { return a->Resolution > b->Resolution; });
+    for (INT i = most; i < sorted.Num(); i++)
+        sorted(i)->bCut = 1;
+}
+
 // a pass of shadow depths costs a whole scene, and going back to the picture it darkens another. so the shadows of all lights are
 // laid out in the depth picture together and drawn in one pass before the frame's first. lights are taken whole and in the order
 // the passes use them: from the first one that finds no room on, the lights draw theirs as before, when nothing drawn ahead is
 // waiting any more.
 void FSceneRenderer::RenderShadowDepthsAhead(DWORD depthPriorityGroup)
 {
+    if (depthPriorityGroup == SDPG_World)
+        CutShadows(ProjectedShadows);
     if (!DrawsInFewScenes() || depthPriorityGroup != SDPG_World || !(ViewFamily.ShowFlags & SHOW_Lit))
         return;
     CENSUS_SCOPE("render/pass", "shadow depths drawn ahead");

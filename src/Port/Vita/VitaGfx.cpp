@@ -286,11 +286,13 @@ struct GaugedPass {
     bool Depth;
     uint32_t Cpu, Gpu;
     uint32_t Others; // clears and copies in it
+    uint32_t Indices;
 };
 std::vector<GaugedPass> GGauged;
 bool GGauging;
 unsigned long long GGaugeStart;
 uint32_t GGaugeDraws, GGaugeOthers;
+unsigned long long GGaugeIndices;
 
 #ifdef EDAY_CENSUS
 // a census line whose name is made while running (a pass, a texture's size)
@@ -311,6 +313,16 @@ CensusPass* GPassNow = &GNoPass;
 #endif
 // the vertices or indices of the draw in Prepare
 uint32_t GDrawCount;
+unsigned long long GIndicesDrawn; // vertices or indices of every draw so far: what the gpu's vertex stage is given
+unsigned long long GSkinnedIndices; // those of draws whose vertices carry bone weights: skinned by the vertex program
+// whether a layout has bone weights or bone numbers (the console's usages 1 and 2)
+bool IsSkinned(const VertexLayout* layout)
+{
+    for (uint32_t i = 0; layout && i < layout->Count; i++)
+        if (layout->Elements[i].Usage == 1 || layout->Elements[i].Usage == 2)
+            return true;
+    return false;
+}
 // whether lent memory is main memory (the level geometry's pool is video memory: 0x60000000 to 0x70000000)
 bool InMain(const void* at) { return reinterpret_cast<uintptr_t>(at) >= 0x70000000u; }
 
@@ -333,6 +345,7 @@ struct HostTexture {
     bool InPlace = false; // its gxm texture reads the game's memory where it lies (ReadInPlace), not vitaGL's copy
     // the part its picture was last drawn at (GViewX and GViewY then): reads take this part, not this frame's
     float DrawnX = 1.f, DrawnY = 1.f;
+    bool Screen = false; // shown on the screen, or resolved to what is: drawn whole (MakeScreen)
     uint32_t GameW = 0, GameH = 0; // the game's size (a screen sized target's stored size is the same)
     GLuint Id = 0;
     GLenum Target = GL_TEXTURE_2D;
@@ -391,6 +404,17 @@ float ViewV(const HostTexture* texture)
 {
     const HostTexture* stored = texture->Alias ? texture->Alias : texture;
     return stored->DrawnY * float(GameHeight(texture)) / float(stored->Desc.Height);
+}
+// the picture that is shown and the one resolved to it are drawn whole at any view scale: the scene comes into them scaled up, and
+// the interface drawn over it keeps the screen's own pixels. EDAY_SCREEN_SCALED: they are scaled as every screen sized picture
+void MakeScreen(HostTexture* texture)
+{
+    static const bool scaled = std::getenv("EDAY_SCREEN_SCALED") != nullptr;
+    if (scaled || !texture || texture->Screen || texture->DepthData || texture->Desc.DepthStencil)
+        return;
+    texture->Screen = true;
+    texture->View = false;
+    texture->DrawnX = texture->DrawnY = 1.f;
 }
 // a screen sized picture drawn to now holds this frame's part
 void StampView(HostTexture* texture)
@@ -1500,8 +1524,8 @@ bool SingleFloatTarget(uint32_t format)
 #endif
 // the scene colour (format 63, the console's 2_10_10_10 floats) as three 10-bit floats in four bytes and not as four half floats in
 // eight: half the memory moved by every scene that has it. a 10-bit float has 5 bits of mantissa where the console's has 7, so
-// smooth dark gradients may show steps. on only where the boot's self test drew into one and read it back right (the emulator
-// reads back nothing). EDAY_HDR10=0 never, =1 always
+// smooth dark gradients may show steps. off: the console's speed test gave a cleared scene 5.4 ms into one and 4.4 ms into half
+// floats in the same memory, so it only saves the 2 MB. EDAY_HDR10=1 turns it on
 bool GTenBit;
 bool IsTenBit(uint32_t format) { return format == 63 && GTenBit; }
 
@@ -2917,10 +2941,12 @@ void GaugePass(const HostTexture* colour, const HostTexture* depth)
         last.Gpu = uint32_t(done - sent);
         last.Draws = GDraws - GGaugeDraws;
         last.Others = GOthers - GGaugeOthers;
+        last.Indices = uint32_t(GIndicesDrawn - GGaugeIndices);
     }
     GGauged.push_back({of ? of->Desc.Width : 0, of ? of->Desc.Height : 0, colour ? colour->Desc.Format : 1000, 0, depth != nullptr, 0, 0});
     GGaugeDraws = GDraws;
     GGaugeOthers = GOthers;
+    GGaugeIndices = GIndicesDrawn;
     GGaugeStart = sceKernelGetProcessTimeWide();
 }
 
@@ -2981,9 +3007,9 @@ void GaugeFrame()
             cpu += p.Cpu;
             gpu += p.Gpu;
             draws += p.Draws;
-            char text[112];
-            std::snprintf(text, sizeof(text), " | %ux%u f%u%s %u draws %u clears or copies %.1f+%.1f", unsigned(p.Width), unsigned(p.Height), unsigned(p.Format), p.Depth ? "d" : "", unsigned(p.Draws),
-                          unsigned(p.Others), p.Cpu / 1000., p.Gpu / 1000.);
+            char text[136];
+            std::snprintf(text, sizeof(text), " | %ux%u f%u%s %u draws %u indices %u clears or copies %.1f+%.1f", unsigned(p.Width), unsigned(p.Height), unsigned(p.Format), p.Depth ? "d" : "",
+                          unsigned(p.Draws), unsigned(p.Indices), unsigned(p.Others), p.Cpu / 1000., p.Gpu / 1000.);
             line += text;
             if (line.size() > 800) {
                 vita::Log("gauged passes (cpu+gpu ms)%s", line.c_str());
@@ -3001,6 +3027,7 @@ void GaugeFrame()
         GGauging = true;
         GGaugeDraws = GDraws;
         GGaugeOthers = GOthers;
+        GGaugeIndices = GIndicesDrawn;
         GGaugeStart = sceKernelGetProcessTimeWide();
     }
 }
@@ -4941,6 +4968,9 @@ Program* Prepare(const DrawState& state)
         }
     }
     GDraws++;
+    GIndicesDrawn += GDrawCount;
+    if (IsSkinned(state.Layout))
+        GSkinnedIndices += GDrawCount;
     GJustBound = false;
     return program;
 }
@@ -5456,7 +5486,14 @@ void SelfTest()
     glBindFramebuffer(GL_FRAMEBUFFER, plain);
     clearTo(0.f, 0.f, 0.f, 0.f);
     draw(tenStorage, 0.25f);
-    bool tenGood = check("10-bit float", red, 3);
+    // (two bits of alpha: only the colours are compared)
+    bool tenGood;
+    {
+        uint8_t got[4] = {};
+        glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got);
+        tenGood = got[0] >= 252 && got[1] <= 3 && got[2] <= 3;
+        vita::Log("selftest 10-bit float: %s (read %u %u %u %u, want 255 0 0 and any alpha)", tenGood ? "good" : "BAD", got[0], got[1], got[2], got[3]);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, ten);
     clearTo(0.f, 0.f, 1.f, 1.f);
     glEnable(GL_BLEND);
@@ -5476,9 +5513,10 @@ void SelfTest()
                   blended[3]);
         tenGood = tenGood && blendGood;
         const char* const asked = std::getenv("EDAY_HDR10");
-        GTenBit = asked ? std::atoi(asked) != 0 : tenGood;
-        vita::Log("hdr target: the scene colour is kept in %s (%s)", GTenBit ? "10-BIT FLOATS, half the bytes" : "half floats",
-                  asked ? "EDAY_HDR10" : tenGood ? "the self test drew and read it right" : "no right answer from the 10-bit self test");
+        // (only when asked for: on the console a scene into one costs more than into half floats, 5.4 against 4.4 ms)
+        GTenBit = asked && std::atoi(asked) != 0;
+        vita::Log("hdr target: the scene colour is kept in %s (%s; the 10-bit self test: %s)", GTenBit ? "10-BIT FLOATS, half the bytes" : "half floats",
+                  asked ? "EDAY_HDR10" : "not asked for", tenGood ? "good" : "BAD");
     }
     // every swizzle mode the compressed formats are given (CompressedGxmFormat), with r, g, b apart: what the console reads
     // against what the table expects. sources r, g, b, a, 0, 1
@@ -5657,6 +5695,91 @@ void SelfTest()
                 }
                 vita::Log("selftest speed %s in %s memory (960x544, ms): cleared only %.2f, four opaque draws %.2f, four blended draws %.2f",
                           wideTarget == 1 ? "half float" : wideTarget ? "10-bit float" : "8 bit", kind.Name, took[0] / 1000., took[1] / 1000., took[2] / 1000.);
+                // what the vertex stage and the tiling take, with the shortest vertex program: small triangles from a list of their
+                // own corners, a smaller set of them with vertices of 8 and of 44 bytes (what a vertex's size costs), then a grid whose
+                // corners are shared, in rows and in a mixed order (what the order of an index list costs)
+                if (wideTarget == 0 && kind.Memory == VGL_MEM_VRAM) {
+                    for (int variant = 0; variant < 5; variant++) {
+                        // (the wide vertices are copied into the vertex ring for every draw: fewer of them, and the same count
+                        // with narrow ones beside it)
+                        const int Across = variant == 1 || variant == 2 ? 30 : 60, Down = Across, Vertices = Across * Down * 6, Draws = variant == 1 || variant == 2 ? 4 : 6;
+                        const int stride = variant == 2 ? 44 : 8;
+                        const bool shared = variant >= 3;
+                        std::vector<uint8_t> data;
+                        std::vector<uint16_t> indices;
+                        const auto put = [&data, stride](float x, float y) {
+                            const size_t at = data.size();
+                            data.resize(at + size_t(stride));
+                            std::memcpy(&data[at], &x, 4);
+                            std::memcpy(&data[at + 4], &y, 4);
+                        };
+                        if (!shared) {
+                            for (int y = 0; y < Down; y++)
+                                for (int x = 0; x < Across; x++) {
+                                    const float x0 = x / float(Across), y0 = y / float(Down), x1 = x0 + 0.006f, y1 = y0 + 0.009f;
+                                    const float corners[12] = {x0, y0, x1, y0, x0, y1, x1, y0, x1, y1, x0, y1};
+                                    for (int i = 0; i < 6; i++)
+                                        put(corners[i * 2], corners[i * 2 + 1]);
+                                }
+                        } else {
+                            for (int y = 0; y <= Down; y++)
+                                for (int x = 0; x <= Across; x++)
+                                    put(x / float(Across), y / float(Down));
+                            std::vector<uint32_t> cells(Across * Down);
+                            for (uint32_t i = 0; i < cells.size(); i++)
+                                cells[i] = i;
+                            // (a fixed mix: the same on every boot)
+                            uint32_t seed = 12345;
+                            for (size_t i = cells.size(); variant == 4 && i > 1; i--) {
+                                seed = seed * 1664525u + 1013904223u;
+                                std::swap(cells[i - 1], cells[(seed >> 8) % i]);
+                            }
+                            for (const uint32_t cell : cells) {
+                                const uint16_t a = uint16_t(cell / Across * (Across + 1) + cell % Across), b = uint16_t(a + 1), c = uint16_t(a + Across + 1), d = uint16_t(c + 1);
+                                for (const uint16_t index : {a, b, c, b, d, c})
+                                    indices.push_back(index);
+                            }
+                        }
+                        glFinish();
+                        const unsigned long long start = sceKernelGetProcessTimeWide();
+                        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                        glViewport(0, 0, 960, 544);
+                        glDisable(GL_BLEND);
+                        clearTo(0.f, 0.f, 0.f, 0.f);
+                        glUseProgram(GBlitProgram);
+                        const float rect[4] = {0.f, 0.f, 1.f, 1.f};
+                        glUniform4fv(GBlitRect, 1, rect);
+                        glUniform4f(GBlitScale, 1.f, 1.f, 1.f, 1.f);
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, greenTexture);
+                        GJustBound = false;
+                        if (cur_program) {
+                            glBindBuffer(GL_ARRAY_BUFFER, 0);
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+                            VertexForm form;
+                            AttributeForm attribute = {};
+                            attribute.Size = 2;
+                            attribute.Type = GL_FLOAT;
+                            form.Attributes.push_back(attribute);
+                            form.Stride = uint32_t(stride);
+                            SetAttributes(form, data.data());
+                            for (int i = 0; i < Draws; i++) {
+                                if (shared)
+                                    glDrawElements(GL_TRIANGLES, GLsizei(indices.size()), GL_UNSIGNED_SHORT, indices.data());
+                                else
+                                    glDrawArrays(GL_TRIANGLES, 0, Vertices);
+                            }
+                        }
+                        glBindFramebuffer(GL_FRAMEBUFFER, plain);
+                        glFinish();
+                        const unsigned took = unsigned(sceKernelGetProcessTimeWide() - start);
+                        const int triangles = Vertices / 3 * Draws;
+                        static const char* const names[5] = {"small ones, 8 byte vertices", "fewer small ones, 8 byte vertices", "fewer small ones, 44 byte vertices",
+                                                             "a grid with shared corners, in rows", "a grid with shared corners, mixed order"};
+                        vita::Log("selftest speed triangles: %d as %s in %d draws took %.2f ms (%.1f million a second)", triangles, names[variant], Draws, took / 1000.,
+                                  took ? double(triangles) / took : 0.);
+                    }
+                }
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 FinishAll();
                 glDeleteFramebuffers(1, &framebuffer);
@@ -6725,6 +6848,21 @@ void DropDepth(HostTexture* depth, bool keep)
     GUsedProgram = 0;
 }
 
+// a colour target's storage given up, whichever memory it is in: the next draw into it makes it anew
+void DropColourTarget(HostTexture* target)
+{
+    const bool lent = target->LentTarget;
+    target->LentTarget = true;
+    DropTarget(target);
+    if (!lent) {
+        const uint8_t none[4] = {};
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, target->Id);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, none);
+        target->LentTarget = false;
+    }
+}
+
 // a large target no pass drew into or read for a while gives its memory up, the next draw into it makes it anew: the smallest that has
 // room for bytes, else the largest. (one at a time: a loading movie's first picture once cost the level behind it all of its targets, and
 // small textures were in their place when it wanted them back)
@@ -6747,15 +6885,28 @@ void DropIdleTarget(size_t bytes)
         DropDepth(best, false);
         return;
     }
-    const bool lent = best->LentTarget;
-    best->LentTarget = true;
-    DropTarget(best);
-    if (!lent) {
-        const uint8_t none[4] = {};
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, best->Id);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, none);
-        best->LentTarget = false;
+    DropColourTarget(best);
+}
+
+// a colour target that nothing drew into or read for half a minute of frames gives its memory back unasked: the console's frame
+// keeps a picture for every effect, the ones cut here and the ones a view does not use stand idle with 2 to 4 MB of video
+// memory each. the next draw into one makes it anew. EDAY_KEEP_IDLE_TARGETS: they stay
+void DropLongIdleTargets()
+{
+    static const bool keeps = std::getenv("EDAY_KEEP_IDLE_TARGETS") != nullptr;
+    constexpr uint32_t Idle = 1800;
+    if (keeps || GFrame % 120)
+        return;
+    const std::set<HostTexture*> targets = GTargets;
+    for (HostTexture* target : targets) {
+        // (the frame's own screen sized pictures only: they are drawn anew in every frame that needs them. a picture made once and read
+        // for long is not touched)
+        if (!IsViewSize(target->Desc.Width, target->Desc.Height) || target->DepthData || target->Desc.DepthStencil || target->Screen || target->NoColour || !target->TargetMade || target->Bytes < 512 * 1024 || target->Held
+            || target->Owes || !target->Owed.empty() || GFrame - target->TargetUsed < Idle || target == GBoundColour)
+            continue;
+        vita::Log("target %ux%u f%u idle for %u frames: its %u KB are given back", unsigned(target->Desc.Width), unsigned(target->Desc.Height), unsigned(target->Desc.Format),
+                  unsigned(GFrame - target->TargetUsed), unsigned(target->Bytes / 1024));
+        DropColourTarget(target);
     }
 }
 
@@ -6923,6 +7074,7 @@ void WorkAtPresent()
         GKeptBlocks.erase(GKeptBlocks.begin());
     }
     LendDepths();
+    DropLongIdleTargets();
 }
 }
 
@@ -7208,6 +7360,9 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
     sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices, count);
     GSameState++;
     GDraws++;
+    GIndicesDrawn += count;
+    if (IsSkinned(state.Layout))
+        GSkinnedIndices += count;
     GJustBound = false;
     GPU_TALLY("gpu/draw", "draws with the state of the one before", 1);
     GPU_TALLY("gpu/draw", "vertices or indices", count);
@@ -8075,6 +8230,8 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
         to->View = from->View;
         return;
     }
+    if (from && to && from != to && to->Screen && !from->Desc.DepthStencil && from->Desc.Width == to->Desc.Width && from->Desc.Height == to->Desc.Height)
+        MakeScreen(from);
     if (!from || !to || from == to || !from->Filled || from->Desc.DepthStencil)
         return;
     // screen sized pictures: the drawn top left part of one to the same part of the other
@@ -8088,7 +8245,7 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
         viewRect[3] = ViewPixels(rect[3], partY);
         rect = viewRect;
     }
-    if (from->View && !to->View && !to->Desc.Cube && !to->Desc.Volume && IsViewSize(to->Desc.Width, to->Desc.Height))
+    if (from->View && !to->View && !to->Screen && !to->Desc.Cube && !to->Desc.Volume && IsViewSize(to->Desc.Width, to->Desc.Height))
         to->View = true;
     if (to->View) {
         toX = ViewPixels(toX, partX);
@@ -8403,6 +8560,7 @@ void Present(Texture handle, uint32_t width, uint32_t height)
     ReleaseFreedWhenDue();
     WorkAtPresent();
     HostTexture* front = static_cast<HostTexture*>(handle);
+    MakeScreen(front);
     // vitaGL opens its scissor mask with a quad at depth 1 that the depth test can fail, so the tests are off and the
     // depth is cleared before anything is drawn
     glDisable(GL_DEPTH_TEST);
@@ -8639,6 +8797,13 @@ void Present(Texture handle, uint32_t width, uint32_t height)
         GDrawnWindow++;
         vita::Log("programs so far: %u shaders from the pack, %u from files, %u made ready early; reading %u ms, making %u ms, linking %u ms", unsigned(GProgramTimes.FromPack),
                   unsigned(GProgramTimes.FromFiles), unsigned(GProgramTimes.Warmed), unsigned(GProgramTimes.Read / 1000), unsigned(GProgramTimes.Make / 1000), unsigned(GProgramTimes.Link / 1000));
+        {
+            static unsigned long long before, skinnedBefore;
+            vita::Log("indices drawn: %u a frame in 120 frames, %u of them with bone weights (skinned by the vertex program)", unsigned((GIndicesDrawn - before) / 120),
+                      unsigned((GSkinnedIndices - skinnedBefore) / 120));
+            before = GIndicesDrawn;
+            skinnedBefore = GSkinnedIndices;
+        }
         vita::Log("present %u (%ux%u): %u draws, %u not drawn, %u programs, %u framebuffers, %u views, %u constant attributes in 120 frames; vitaGL free: cdram %u KB, main %u KB", static_cast<unsigned>(frames),
                   static_cast<unsigned>(width), static_cast<unsigned>(height), static_cast<unsigned>(GDraws), static_cast<unsigned>(GSkipped),
                   static_cast<unsigned>(GPrograms.size()), static_cast<unsigned>(GFramebuffers.size()), static_cast<unsigned>(GViews.size()), static_cast<unsigned>(GConstantAttributes),

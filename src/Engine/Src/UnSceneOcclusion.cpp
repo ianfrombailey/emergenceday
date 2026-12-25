@@ -7,6 +7,16 @@
 #include <cmath>
 
 #if defined(__vita__)
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#include <unordered_map>
+#include <vector>
+
 #include "PortCensus.h"
 #include "PortOcclusion.h"
 #include "UnMaterial.h"
@@ -366,9 +376,481 @@ void FSceneRenderer::HideOccludedShadows()
     }
 }
 
+
+// ---- visibility baked from the path nodes ----
+// the per frame test above has a few thousand points and triangles to hide things with. a place a player can stand is known
+// ahead: the path network's nodes. from each node six pictures are drawn with all the occluders the pictures hold, one picture a
+// frame, and the node keeps the static things seen in any of them. near a node whose pictures are done, a static thing that is
+// far and that none of the nodes around the camera saw is not drawn. a thing is named by its box, which is all a static thing
+// has for good. what came into the world after a node was done is unknown to it and stays shown until the node is done again.
+// EDAY_NO_BAKED_VISIBILITY: off.
+namespace {
+
+constexpr FLOAT NodeReach = 500.f;  // the nodes this near to the camera speak for it
+constexpr FLOAT KeepNear = 600.f;   // a thing this near is never hidden by them
+constexpr FLOAT BakeReach = 4000.f; // nodes this near are worked on
+constexpr FLOAT EyeHeight = 40.f;
+
+struct FBakedNode {
+    FVector Place;
+    DWORD Epoch = 0;          // of the pictures in Seen, 0 without any
+    std::vector<DWORD> Seen;  // sorted
+    std::vector<DWORD> Building;
+    DWORD BuildEpoch = 0;
+    INT Face = 0;             // the next picture, 6 when done
+    UBOOL bStale = 0;
+    DWORD Stamp = 0;          // the hand over it was last part of
+};
+std::mutex GNodeLock;
+std::vector<FVector> GNodePlaces; // from the game thread
+DWORD GNodeSerial, GNodeMap;
+std::unordered_map<QWORD, FBakedNode> GBakedNodes;
+std::unordered_map<DWORD, DWORD> GKnownThings; // the epoch each was first tested in
+DWORD GBakeEpoch = 1, GTakenSerial;
+struct {
+    DWORD Pictures, Hidden, Unknown, Frames, With, Micros;
+} GBakeCounts;
+
+// what the nodes around the camera saw, kept while they stay the same
+struct {
+    std::vector<QWORD> Nodes;
+    std::vector<DWORD> Seen;
+    DWORD Epoch = 0; // the oldest of them
+    UBOOL bValid = 0;
+} GAround;
+
+UBOOL BakesVisibility()
+{
+    static const UBOOL bOn = std::getenv("EDAY_NO_BAKED_VISIBILITY") == nullptr;
+    return bOn && port::occlusion::On();
+}
+QWORD NodeKey(const FVector& place)
+{
+    const auto part = [](FLOAT value) { return static_cast<QWORD>(static_cast<INT>(std::floor(value / 16.f)) & 0x1fffff); };
+    return part(place.X) | part(place.Y) << 21 | part(place.Z) << 42;
+}
+DWORD ThingKey(const FBoxSphereBounds& bounds)
+{
+    DWORD hash = 2166136261u;
+    const FLOAT values[6] = {bounds.Origin.X, bounds.Origin.Y, bounds.Origin.Z, bounds.BoxExtent.X, bounds.BoxExtent.Y, bounds.BoxExtent.Z};
+    for (const FLOAT value : values) {
+        DWORD bits;
+        std::memcpy(&bits, &value, sizeof(bits));
+        hash = (hash ^ bits) * 16777619u;
+        hash ^= hash >> 15;
+    }
+    return hash ? hash : 1;
+}
+FLOAT DistanceSquaredTo(const FVector& a, const FVector& b)
+{
+    const FLOAT x = a.X - b.X, y = a.Y - b.Y, z = a.Z - b.Z;
+    return x * x + y * y + z * z;
+}
+
+// what the nodes saw is kept on the card, a file for each map, so that the pictures are drawn once and not in every session. the
+// file is written by a thread of its own: the card can hold a write for a tenth of a second
+DWORD GKeptMap, GKeptLoaded, GDoneSinceSave;
+std::vector<DWORD> GSaveWords;
+std::atomic<int> GSaving{0};
+char GSavePath[64];
+constexpr DWORD KeptMagic = 0x31534956; // "VIS1"
+
+int SaveThread(SceSize, void*)
+{
+    if (FILE* const file = std::fopen(GSavePath, "wb")) {
+        std::fwrite(GSaveWords.data(), 4, GSaveWords.size(), file);
+        std::fclose(file);
+    }
+    GSaving.store(0);
+    return sceKernelExitDeleteThread(0);
+}
+void SaveBaked(UBOOL bNow)
+{
+    if (!GKeptMap || !GDoneSinceSave || (!bNow && GDoneSinceSave < 16) || GSaving.exchange(1))
+        return;
+    std::vector<DWORD>& out = GSaveWords;
+    out.clear();
+    out.push_back(KeptMagic);
+    out.push_back(GBakeEpoch);
+    DWORD nodes = 0;
+    out.push_back(0);
+    for (const auto& entry : GBakedNodes) {
+        const FBakedNode& node = entry.second;
+        if (!node.Epoch)
+            continue;
+        out.push_back(static_cast<DWORD>(entry.first));
+        out.push_back(static_cast<DWORD>(entry.first >> 32));
+        out.push_back(node.Epoch);
+        out.push_back(static_cast<DWORD>(node.Seen.size()));
+        out.insert(out.end(), node.Seen.begin(), node.Seen.end());
+        nodes++;
+    }
+    out[2] = nodes;
+    out.push_back(static_cast<DWORD>(GKnownThings.size()));
+    for (const auto& known : GKnownThings) {
+        out.push_back(known.first);
+        out.push_back(known.second);
+    }
+    std::snprintf(GSavePath, sizeof(GSavePath), "ux0:data/emergenceday/vis-%08x.bin", static_cast<unsigned>(GKeptMap));
+    GDoneSinceSave = 0;
+    const SceUID thread = sceKernelCreateThread("visibility save", SaveThread, 0x10000100, 256 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
+    if (thread < 0 || sceKernelStartThread(thread, 0, nullptr) < 0) {
+        std::fprintf(stderr, "baked visibility: no thread to write the card with (0x%08x)\n", static_cast<unsigned>(thread));
+        GSaving.store(0);
+    } else {
+        std::fprintf(stderr, "baked visibility: %u nodes' pictures go to the card\n", static_cast<unsigned>(nodes));
+    }
+}
+void LoadBaked()
+{
+    if (!GKeptMap || GKeptLoaded == GKeptMap)
+        return;
+    GKeptLoaded = GKeptMap;
+    char path[64];
+    std::snprintf(path, sizeof(path), "ux0:data/emergenceday/vis-%08x.bin", static_cast<unsigned>(GKeptMap));
+    FILE* const file = std::fopen(path, "rb");
+    if (!file)
+        return;
+    std::vector<DWORD> words;
+    DWORD part[1024];
+    for (size_t got; (got = std::fread(part, 4, 1024, file)) > 0;)
+        words.insert(words.end(), part, part + got);
+    std::fclose(file);
+    if (words.size() < 4 || words[0] != KeptMagic)
+        return;
+    size_t at = 3;
+    DWORD taken = 0;
+    for (DWORD i = 0; i < words[2] && at + 4 <= words.size(); i++) {
+        const QWORD key = words[at] | static_cast<QWORD>(words[at + 1]) << 32;
+        const DWORD epoch = words[at + 2], count = words[at + 3];
+        at += 4;
+        if (count > words.size() - at)
+            return;
+        FBakedNode& node = GBakedNodes[key];
+        if (!node.Epoch) {
+            node.Seen.assign(words.begin() + static_cast<std::ptrdiff_t>(at), words.begin() + static_cast<std::ptrdiff_t>(at + count));
+            node.Epoch = epoch;
+            node.Face = 6;
+            // (its place is told by its key until the game hands the node over)
+            if (!node.Stamp)
+                node.Place = {1e30f, 1e30f, 1e30f};
+            taken++;
+        }
+        at += count;
+    }
+    if (at < words.size()) {
+        const DWORD count = words[at++];
+        for (DWORD i = 0; i < count && at + 2 <= words.size(); i++, at += 2)
+            if (!GKnownThings.count(words[at]))
+                GKnownThings[words[at]] = words[at + 1];
+    }
+    GBakeEpoch = std::max(GBakeEpoch, words[1]);
+    GAround.bValid = 0;
+    std::fprintf(stderr, "baked visibility: %u nodes' pictures read from the card for this map (%u things known)\n", static_cast<unsigned>(taken),
+                 static_cast<unsigned>(GKnownThings.size()));
+}
+
+// the nodes the game thread handed over become records
+void TakeNodes()
+{
+    std::vector<FVector> places;
+    DWORD map;
+    {
+        const std::lock_guard<std::mutex> lock(GNodeLock);
+        if (GNodeSerial == GTakenSerial)
+            return;
+        GTakenSerial = GNodeSerial;
+        places = GNodePlaces;
+        map = GNodeMap;
+    }
+    if (map != GKeptMap) {
+        // another map: what was learnt of the last one goes to the card, nothing of it is of use here
+        SaveBaked(true);
+        GBakedNodes.clear();
+        GKnownThings.clear();
+        GAround.bValid = 0;
+        GKeptMap = map;
+        GKeptLoaded = 0;
+    }
+    for (const FVector& place : places) {
+        FBakedNode& node = GBakedNodes[NodeKey(place)];
+        node.Place = place;
+        node.Stamp = GTakenSerial;
+    }
+    // (a node of a part of the level that is not loaded now stays with what it saw: its part comes back)
+    LoadBaked();
+}
+
+// one picture: the view from a node along a face of a cube, a quarter turn wide
+void MakeFaceView(const FVector& eye, INT face, FLOAT (&view)[4][4])
+{
+    static const FLOAT axes[6][3][3] = {
+        // forward, right, up: right x up = forward, as the game's views
+        {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},  {{-1, 0, 0}, {0, -1, 0}, {0, 0, 1}}, {{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}},
+        {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}, {{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}},  {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}},
+    };
+    const FLOAT* const f = axes[face][0];
+    const FLOAT* const r = axes[face][1];
+    const FLOAT* const u = axes[face][2];
+    const FLOAT place[3] = {eye.X, eye.Y, eye.Z};
+    FLOAT alongF = 0.f, alongR = 0.f, alongU = 0.f;
+    for (INT i = 0; i < 3; i++) {
+        view[i][0] = r[i];
+        view[i][1] = u[i];
+        view[i][2] = f[i];
+        view[i][3] = f[i];
+        alongF += place[i] * f[i];
+        alongR += place[i] * r[i];
+        alongU += place[i] * u[i];
+    }
+    view[3][0] = -alongR;
+    view[3][1] = -alongU;
+    view[3][2] = -alongF - NearClippingPlane;
+    view[3][3] = -alongF;
+}
+
+// whether a box has a part inside a picture's view
+UBOOL IsInFace(const FLOAT (&view)[4][4], const FVector (&corners)[8])
+{
+    INT behind = 0, left = 0, right = 0, below = 0, above = 0;
+    for (const FVector& corner : corners) {
+        FLOAT clip[4];
+        for (INT k = 0; k < 4; k++)
+            clip[k] = corner.X * view[0][k] + corner.Y * view[1][k] + corner.Z * view[2][k] + view[3][k];
+        behind += clip[3] <= 0.f;
+        left += clip[0] < -clip[3];
+        right += clip[0] > clip[3];
+        below += clip[1] < -clip[3];
+        above += clip[1] > clip[3];
+    }
+    return behind < 8 && left < 8 && right < 8 && below < 8 && above < 8;
+}
+
+void GetCorners(const FBoxSphereBounds& bounds, FVector (&corners)[8])
+{
+    for (INT i = 0; i < 8; i++)
+        corners[i] = {i & 4 ? bounds.Origin.X + bounds.BoxExtent.X : bounds.Origin.X - bounds.BoxExtent.X,
+                      i & 2 ? bounds.Origin.Y + bounds.BoxExtent.Y : bounds.Origin.Y - bounds.BoxExtent.Y,
+                      i & 1 ? bounds.Origin.Z + bounds.BoxExtent.Z : bounds.Origin.Z - bounds.BoxExtent.Z};
+}
+
+// the occluders of a picture: every static mesh that may be one, those that cover most for their cost first
+void AddBakeOccluders(const FScene& scene, const FVector& eye, const FLOAT (&faceView)[4][4])
+{
+    constexpr DWORD MostTriangles = 4000, AllTriangles = 16000, AllPoints = 23 * 1024;
+    struct FCandidate {
+        FLOAT Rank;
+        const FStaticMesh* Mesh;
+    };
+    static std::vector<FCandidate> candidates;
+    candidates.clear();
+    for (FSetBitIterator it = scene.StaticMeshes.Iterate(); it; ++it) {
+        const FStaticMesh* const mesh = scene.StaticMeshes(*it);
+        if (!mesh || !mesh->PrimitiveSceneInfo || !mesh->PrimitiveSceneInfo->bUseAsOccluder || !mesh->PrimitiveSceneInfo->bStatic || mesh->DepthPriorityGroup != SDPG_World
+            || mesh->Type != PT_TriangleList || mesh->UseDynamicData || mesh->bWireframe || !mesh->IndexBuffer || mesh->NumPrimitives > MostTriangles)
+            continue;
+        const FMaterial* const material = mesh->MaterialInstance->GetMaterial();
+        if (material->IsMasked() || material->GetBlendMode() != BLEND_Opaque)
+            continue;
+        const FBoxSphereBounds& bounds = mesh->PrimitiveSceneInfo->Bounds;
+        FVector corners[8];
+        GetCorners(bounds, corners);
+        if (!IsInFace(faceView, corners))
+            continue;
+        const FLOAT size = bounds.SphereRadius / std::max(std::sqrt(DistanceSquaredTo(bounds.Origin, eye)), 1.f);
+        if (size < 0.03f)
+            continue;
+        const FLOAT reach = std::min(size, 1.f), cost = static_cast<FLOAT>(mesh->NumPrimitives + mesh->MaxVertexIndex - mesh->MinVertexIndex + 1);
+        candidates.push_back({reach * reach / cost, mesh});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const FCandidate& a, const FCandidate& b) { return a.Rank > b.Rank; });
+    DWORD left = AllTriangles, points = AllPoints;
+    for (size_t i = 0; i < candidates.size() && left; i++) {
+        const FStaticMesh& mesh = *candidates[i].Mesh;
+        FOccluderTriangles from;
+        const DWORD numPoints = mesh.MaxVertexIndex - mesh.MinVertexIndex + 1;
+        if (mesh.NumPrimitives > left || numPoints > points || !mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from)
+            || mesh.MaxVertexIndex >= static_cast<DWORD>(from.NumVertices) || mesh.FirstIndex + mesh.NumPrimitives * 3 > static_cast<DWORD>(from.NumIndices))
+            continue;
+        const BYTE* const indices = static_cast<const BYTE*>(from.Indices) + mesh.FirstIndex * (from.b32Bit ? 4 : 2);
+        const INT drops = mesh.MaterialInstance->GetMaterial()->IsTwoSided() ? 0 : mesh.ReverseCulling ? -1 : 1;
+        if (port::occlusion::Add({from.Vertices, static_cast<DWORD>(from.Stride), mesh.MinVertexIndex, mesh.MaxVertexIndex, indices, from.b32Bit != 0,
+                                  mesh.NumPrimitives, &mesh.LocalToWorld.XPlane.X, drops, static_cast<DWORD>(from.BaseVertex)})) {
+            left -= mesh.NumPrimitives;
+            points -= numPoints;
+        }
+    }
+}
+
+// the node's next picture and what is seen in it
+void BakeFace(const FScene& scene, const FViewInfo& view, FBakedNode& node)
+{
+    CENSUS_SCOPE("render/occlusion", "baked visibility: a picture from a path node");
+    if (node.Face == 0) {
+        node.BuildEpoch = ++GBakeEpoch;
+        node.Building.clear();
+    }
+    const FVector eye{node.Place.X, node.Place.Y, node.Place.Z + EyeHeight};
+    FLOAT faceView[4][4];
+    MakeFaceView(eye, node.Face, faceView);
+    port::occlusion::Begin(&faceView[0][0]);
+    AddBakeOccluders(scene, eye, faceView);
+    const UBOOL bHasPicture = port::occlusion::Make();
+    for (FSetBitIterator it = scene.Primitives.Iterate(); it; ++it) {
+        const FPrimitiveSceneInfo* const primitive = scene.Primitives(*it);
+        if (!primitive || !primitive->bStatic || primitive->Proxy->GetDepthPriorityGroup(&view) != SDPG_World)
+            continue;
+        const FBoxSphereBounds bounds = ExpandBounds(primitive->Bounds);
+        const DWORD key = ThingKey(primitive->Bounds);
+        // (one that turns up between a node's pictures counts as newer than the node)
+        const auto known = GKnownThings.find(key);
+        if (known == GKnownThings.end())
+            GKnownThings[key] = node.Face == 0 ? node.BuildEpoch : node.BuildEpoch + 1;
+        FVector corners[8];
+        GetCorners(bounds, corners);
+        if (!IsInFace(faceView, corners))
+            continue;
+        if (!bHasPicture || bounds.SphereRadius >= 262144.f || !IsHidden(corners))
+            node.Building.push_back(key);
+    }
+    GBakeCounts.Pictures++;
+    if (++node.Face < 6)
+        return;
+    // what it saw before stays: those things may be out of the world for now
+    node.Building.insert(node.Building.end(), node.Seen.begin(), node.Seen.end());
+    std::sort(node.Building.begin(), node.Building.end());
+    node.Building.erase(std::unique(node.Building.begin(), node.Building.end()), node.Building.end());
+    node.Seen.swap(node.Building);
+    node.Building = std::vector<DWORD>();
+    node.Epoch = node.BuildEpoch;
+    node.bStale = 0;
+    GDoneSinceSave++;
+}
+
+}
+
+void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId)
+{
+    const std::lock_guard<std::mutex> lock(GNodeLock);
+    GNodePlaces.assign(places, places + count);
+    GNodeMap = mapId;
+    GNodeSerial++;
+}
+
+// a picture of the nearest node that has work left, after the frame's own tests are over
+void BakeVisibilityStep(const FScene& scene, const FViewInfo& view)
+{
+    if (!BakesVisibility() || view.ViewOriginW <= 0.f)
+        return;
+    TakeNodes();
+    // the node that is under way, else the nearest that has none or stale pictures
+    FBakedNode *next = nullptr, *begun = nullptr;
+    FLOAT nearest = BakeReach * BakeReach;
+    for (auto& entry : GBakedNodes) {
+        FBakedNode& node = entry.second;
+        if (node.Face > 0 && node.Face < 6) {
+            begun = &node;
+            break;
+        }
+        if (node.Epoch && !node.bStale)
+            continue;
+        const FLOAT distance = DistanceSquaredTo(node.Place, view.ViewOrigin);
+        if (distance < nearest) {
+            nearest = distance;
+            next = &node;
+        }
+    }
+    if (begun)
+        next = begun;
+    // (every second frame: a picture takes the render thread some milliseconds on the console)
+    static DWORD frames;
+    if (next && (frames++ & 1) == 0) {
+        if (next->Face >= 6)
+            next->Face = 0;
+        const QWORD start = sceKernelGetProcessTimeWide();
+        BakeFace(scene, view, *next);
+        GBakeCounts.Micros += static_cast<DWORD>(sceKernelGetProcessTimeWide() - start);
+        if (next->Face >= 6)
+            GAround.bValid = 0;
+    }
+    if (++GBakeCounts.Frames >= 600) {
+        size_t done = 0;
+        for (const auto& entry : GBakedNodes)
+            done += entry.second.Epoch != 0;
+        SaveBaked(false);
+        std::fprintf(stderr, "baked visibility in 600 frames: %u path nodes, %u with their pictures, %u pictures drawn (%.1f ms each), %u things known; hidden by it %u a frame in %u frames, unknown to the nodes %u a frame\n",
+                     static_cast<unsigned>(GBakedNodes.size()), static_cast<unsigned>(done), static_cast<unsigned>(GBakeCounts.Pictures),
+                     GBakeCounts.Pictures ? GBakeCounts.Micros / 1000. / GBakeCounts.Pictures : 0., static_cast<unsigned>(GKnownThings.size()),
+                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Hidden / GBakeCounts.With : 0), static_cast<unsigned>(GBakeCounts.With),
+                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Unknown / GBakeCounts.With : 0));
+        GBakeCounts = {};
+    }
+}
+
+// hides the far static things that no node around the camera saw. the frame's own test comes after it and has less to do.
+void FSceneRenderer::HideByBakedVisibility(FViewInfo& view)
+{
+    if (!BakesVisibility() || view.ViewOriginW <= 0.f || GBakedNodes.empty())
+        return;
+    CENSUS_SCOPE("render/occlusion", "baked visibility: things hidden by the nodes' pictures");
+    static std::vector<QWORD> around;
+    around.clear();
+    for (auto& entry : GBakedNodes) {
+        if (DistanceSquaredTo(entry.second.Place, view.ViewOrigin) > NodeReach * NodeReach)
+            continue;
+        // one of them without pictures could see more than the others did
+        if (!entry.second.Epoch)
+            return;
+        around.push_back(entry.first);
+    }
+    if (around.empty())
+        return;
+    std::sort(around.begin(), around.end());
+    if (!GAround.bValid || around != GAround.Nodes) {
+        GAround.Nodes = around;
+        GAround.Seen.clear();
+        GAround.Epoch = ~0u;
+        for (const QWORD key : around) {
+            const FBakedNode& node = GBakedNodes[key];
+            GAround.Seen.insert(GAround.Seen.end(), node.Seen.begin(), node.Seen.end());
+            GAround.Epoch = std::min(GAround.Epoch, node.Epoch);
+        }
+        std::sort(GAround.Seen.begin(), GAround.Seen.end());
+        GAround.Seen.erase(std::unique(GAround.Seen.begin(), GAround.Seen.end()), GAround.Seen.end());
+        GAround.bValid = 1;
+    }
+    DWORD unknown = 0;
+    for (FSetBitIterator it(view.PrimitiveFrustumMap); it; ++it) {
+        const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
+        if (!primitive || !primitive->bStatic || !view.PrimitiveVisibilityMap.IsSet(*it) || primitive->Proxy->GetDepthPriorityGroup(&view) != SDPG_World)
+            continue;
+        const FBoxSphereBounds& bounds = primitive->Bounds;
+        const FLOAT reach = bounds.SphereRadius + KeepNear;
+        if (DistanceSquaredTo(bounds.Origin, view.ViewOrigin) < reach * reach)
+            continue;
+        const DWORD key = ThingKey(bounds);
+        const auto known = GKnownThings.find(key);
+        if (known == GKnownThings.end() || known->second > GAround.Epoch) {
+            unknown++;
+            continue;
+        }
+        if (!std::binary_search(GAround.Seen.begin(), GAround.Seen.end(), key)) {
+            HidePrimitive(view, *it, 1);
+            GBakeCounts.Hidden++;
+        }
+    }
+    GBakeCounts.Unknown += unknown;
+    GBakeCounts.With++;
+    // things the nodes do not know: their pictures are drawn again, the nearest first
+    if (unknown)
+        for (const QWORD key : around)
+            GBakedNodes[key].bStale = 1;
+}
+
 void FSceneRenderer::HideOccluded(FViewInfo& view)
 {
     CENSUS_SCOPE("render/occlusion", "primitives, whole");
+    HideByBakedVisibility(view);
     bHasOccluders = DrawOccluders(view, *Scene);
     if (view.State)
         static_cast<FSceneRenderViewState*>(const_cast<FSceneViewState*>(view.State))->OccludedPrimitives.Empty();

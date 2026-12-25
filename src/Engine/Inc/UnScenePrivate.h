@@ -42,6 +42,7 @@ struct FProjectedShadowInfo {
     BITFIELD bDirectionalLight : 1;
     BITFIELD bPreShadow : 1; // 0x10000000, only the primitives in ReceiverPrimitives get it
     BITFIELD bAhead : 1;     // its depth was drawn before the frame's passes and waits in its place of the depth picture
+    BITFIELD bCut : 1;       // left out of this frame: more shadows were seen than the frame draws
 
     FProjectedShadowInfo(const FLightSceneInfo* light, const FPrimitiveSceneInfo* subject, const FProjectedShadowInitializer& initializer, UBOOL preShadow,
                          DWORD resolution, FLOAT fadeAlpha); // 825bba60
@@ -606,6 +607,7 @@ private:
     void HideOccluded(FViewInfo& view); // in place of the queries: found on the cpu in the same frame
     void HideOccludedShadows();         // the same for the shadows, once they are known
     UBOOL bHasOccluders = 0;
+    void HideByBakedVisibility(FViewInfo& view);
 #endif
     void ReadOcclusionResults(FViewInfo& view); // 82492610, what the queries of the last frame counted
     void BeginOcclusionTests(FViewInfo& view);  // 82491dd8, a query for the box of each primitive and shadow
@@ -618,3 +620,10 @@ private:
     UBOOL ModulateShadowVolumes(const FLightSceneInfo* light);                            // 825c0a68
     UBOOL RenderLightFunction(const FLightSceneInfo* light, DWORD depthPriorityGroup);    // 825e2680
 };
+
+#if defined(__vita__)
+// the places of the path network's nodes, from the game thread whenever they change
+void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId);
+// one picture from a node, on the rendering thread once a frame's own visibility is settled
+void BakeVisibilityStep(const class FScene& scene, const FViewInfo& view);
+#endif

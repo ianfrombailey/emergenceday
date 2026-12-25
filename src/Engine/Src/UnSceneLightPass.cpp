@@ -3,6 +3,8 @@
 #include "UnSceneRenderTargets.h"
 #include "UnScenePrivate.h"
 #include "UnShaderShadow.h"
+#include <cstdlib>
+#include <algorithm>
 
 using FNoStencilState = TStaticStencilState<>; // 825becc0, 825bf180
 // lets through what no shadow volume counted
@@ -61,7 +63,7 @@ UBOOL FSceneRenderer::NeedsProjectedShadows(const FLightSceneInfo* light, DWORD 
 {
     for (INT i = 0; i < ProjectedShadows.Num(); i++) {
         const FProjectedShadowInfo* shadow = ProjectedShadows(i);
-        if (shadow->LightSceneInfo != light || !shadow->HasSubjectPrimitives())
+        if (shadow->LightSceneInfo != light || !shadow->HasSubjectPrimitives() || shadow->bCut)
             continue;
         for (INT j = 0; j < Views.Num(); j++)
             if (shadow->SubjectSceneInfo->Proxy->GetDepthPriorityGroup(&Views(j)) == depthPriorityGroup && Views(j).ProjectedShadowVisibilityMap.IsSet(i))
@@ -72,7 +74,8 @@ UBOOL FSceneRenderer::NeedsProjectedShadows(const FLightSceneInfo* light, DWORD 
 // 825e25b0
 UBOOL FSceneRenderer::NeedsLightFunction(const FLightSceneInfo* light, DWORD depthPriorityGroup) const
 {
-    if (!light->LightFunction || !light->LightFunction->GetMaterial()->IsLightFunction() || light->LightShadowMode == LightShadow_Modulate)
+    if (!light->LightFunction || !light->LightFunction->GetMaterial()->IsLightFunction() || light->LightShadowMode == LightShadow_Modulate
+        || !KeepsEffect("lightfunction"))
         return 0;
     for (INT i = 0; i < Views.Num(); i++)
         if (GetVisibleLightInfo(Views(i), light, depthPriorityGroup).NumVisiblePrimitives > 0)
@@ -143,6 +146,37 @@ UBOOL FSceneRenderer::RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& b
             return 0;
         const UBOOL bAttenuation = NeedsLightFunction(light, depthPriorityGroup) || (bShadows && NeedsProjectedShadows(light, depthPriorityGroup));
         lights.AddItem({light, bShadows, bAttenuation, bAttenuation && numPictures < NumLightAttenuations ? numPictures++ : -1});
+    }
+    // a light draws what it reaches once more: with more lights than the frame has room for, the weakest at the camera are left out.
+    // one without an end (the sun) always stays. EDAY_MAX_LIGHTS=n, 0 for all
+#if defined(__vita__)
+    static const INT mostLights = std::getenv("EDAY_MAX_LIGHTS") ? std::atoi(std::getenv("EDAY_MAX_LIGHTS")) : 4;
+#else
+    constexpr INT mostLights = 0;
+#endif
+    if (mostLights > 0 && lights.Num() > mostLights && Views.Num()) {
+        const FVector eye = Views(0).ViewOrigin;
+        const auto strength = [&](const FLitLight& lit) {
+            const FLOAT radius = lit.Light->GetRadius();
+            if (radius <= 0.f)
+                return 1e30f;
+            const FLinearColor& color = lit.Light->Color;
+            const FLOAT x = lit.Light->Origin.X - eye.X, y = lit.Light->Origin.Y - eye.Y, z = lit.Light->Origin.Z - eye.Z;
+            return std::max(color.R, std::max(color.G, color.B)) * radius * radius / std::max(x * x + y * y + z * z, radius * radius * 0.25f);
+        };
+        TArray<FLitLight> sorted = lights;
+        std::sort(&sorted(0), &sorted(0) + sorted.Num(), [&](const FLitLight& a, const FLitLight& b) { return strength(a) > strength(b); });
+        const FLOAT least = strength(sorted(mostLights - 1));
+        INT kept = 0, pictures = 0;
+        TArray<FLitLight> left;
+        for (INT i = 0; i < lights.Num(); i++)
+            if (strength(lights(i)) >= least && kept < mostLights) {
+                FLitLight lit = lights(i);
+                lit.Picture = lit.bAttenuation && pictures < NumLightAttenuations ? pictures++ : -1;
+                left.AddItem(lit);
+                kept++;
+            }
+        lights = left;
     }
     CENSUS_SCOPE("render/pass", "all lights, attenuation ahead");
     const auto renderAttenuation = [&](const FLitLight& lit) {

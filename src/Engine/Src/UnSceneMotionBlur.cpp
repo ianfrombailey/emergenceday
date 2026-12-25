@@ -71,7 +71,7 @@ void ClearBorderBelowView(FCommandContextRHI* context, const FViewInfo& view)
 
 UBOOL FMotionBlurSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
 {
-    if (!view.State || !view.bNeedsVelocities)
+    if (!view.State || !view.bNeedsVelocities || !KeepsEffect("motionblur"))
         return 0;
     const DWORD bufferSizeX = GSceneRenderTargets.BufferSizeX, bufferSizeY = GSceneRenderTargets.BufferSizeY;
     DWORD targetSizeX = bufferSizeX, targetSizeY = bufferSizeY;

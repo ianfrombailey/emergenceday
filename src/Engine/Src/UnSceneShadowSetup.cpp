@@ -16,7 +16,7 @@ FProjectedShadowInfo::FProjectedShadowInfo(const FLightSceneInfo* light, const F
     : LightSceneInfo(light), SubjectSceneInfo(subject), SubjectMatrix(preShadow ? initializer.PreSubjectMatrix : initializer.SubjectMatrix),
       SubjectAndReceiverMatrix(initializer.SubjectMatrix), ReceiverMatrix(preShadow ? initializer.SubjectMatrix : initializer.PostSubjectMatrix),
       InvReceiverMatrix(MatrixInverse(ReceiverMatrix)), MaxSubjectDepth(initializer.MaxSubjectDepth), X(0), Y(0), Resolution(resolution), FadeAlpha(fadeAlpha),
-      bAllocated(0), bRendered(0), bDirectionalLight(initializer.bDirectionalLight), bPreShadow(preShadow != 0), bAhead(0)
+      bAllocated(0), bRendered(0), bDirectionalLight(initializer.bDirectionalLight), bPreShadow(preShadow != 0), bAhead(0), bCut(0)
 {
     GetViewFrustumBounds(SubjectFrustum, SubjectMatrix, 1);
     GetViewFrustumBounds(ReceiverFrustum, ReceiverMatrix, 1);

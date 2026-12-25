@@ -210,6 +210,35 @@ UBOOL DrawsInFewScenes()
     return 0;
 #endif
 }
+UBOOL KeepsEffect([[maybe_unused]] const char* name)
+{
+#if defined(__vita__)
+    static const char* const kept = std::getenv("EDAY_KEEP_EFFECTS");
+    return kept && (std::strstr(kept, "all") || std::strstr(kept, name));
+#else
+    return 1;
+#endif
+}
+FLOAT GetDetailBias()
+{
+#if defined(__vita__)
+    static const FLOAT bias = std::getenv("EDAY_LOD_BIAS") ? std::max(static_cast<FLOAT>(std::atof(std::getenv("EDAY_LOD_BIAS"))), 0.25f) : 2.f;
+    return bias;
+#else
+    return 1.f;
+#endif
+}
+UBOOL GathersThisFrame()
+{
+#if defined(__vita__)
+    // (off unless asked for: the picture came out white in play with it, the small picture does not outlast a frame as it is)
+    static const UBOOL bSecond = std::getenv("EDAY_GATHER_EVERY_SECOND") != nullptr;
+    static DWORD frames;
+    return !bSecond || (frames++ & 1) == 0;
+#else
+    return 1;
+#endif
+}
 UBOOL DrawsIntoSceneColor() { return GDrawsIntoSceneColor; }
 void NoteSceneColorRead()
 {

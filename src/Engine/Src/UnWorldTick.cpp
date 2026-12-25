@@ -384,6 +384,37 @@ static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
     }
 }
 
+#if defined(__vita__)
+void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId); // UnSceneOcclusion.cpp
+
+// the path nodes' places for the renderer's baked visibility, when their list has changed
+static void HandOverPathNodes(const AWorldInfo* worldInfo)
+{
+    static DWORD ticks, lastSum;
+    static TArray<FVector> places;
+    if (ticks++ % 120)
+        return;
+    places.Empty(places.Num());
+    DWORD sum = 0;
+    for (const ANavigationPoint* nav = worldInfo->NavigationPointList; nav; nav = nav->nextNavigationPoint) {
+        places.AddItem(nav->Location);
+        DWORD bits[3];
+        static_assert(sizeof(bits) == sizeof(FVector));
+        memcpy(bits, &nav->Location, sizeof(bits));
+        sum = (sum ^ bits[0] ^ bits[1] << 7 ^ bits[2] << 13) * 16777619u + 1;
+    }
+    if (sum == lastSum)
+        return;
+    lastSum = sum;
+    // the map's name tells the renderer which file on the card holds what the nodes saw
+    DWORD mapId = 2166136261u;
+    const FString& map = static_cast<UGameEngine*>(GEngine)->LastURL.Map;
+    for (INT i = 0; i < map.Len(); i++)
+        mapId = (mapId ^ static_cast<DWORD>((*map)[i] | 0x20)) * 16777619u;
+    NoteVisibilityNodes(places.Num() ? &places(0) : nullptr, places.Num(), mapId ? mapId : 1);
+}
+#endif
+
 // 823ceab8. the kind of tick that is asked for does not count, the world info decides
 void UWorld::Tick(INT, FLOAT deltaTime)
 {
@@ -391,6 +422,9 @@ void UWorld::Tick(INT, FLOAT deltaTime)
     UWorld* const world = GWorld;
     FMemMark mark(GMem), engineMark(GEngineMem);
     AWorldInfo* const worldInfo = world->GetWorldInfo();
+#if defined(__vita__)
+    HandOverPathNodes(worldInfo);
+#endif
     if (GIsGame == 1)
         GParticleDataManager.Pending.Empty();
     world->InTick = 1;

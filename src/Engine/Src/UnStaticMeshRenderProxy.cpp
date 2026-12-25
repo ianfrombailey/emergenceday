@@ -16,6 +16,8 @@
 #include <cmath>
 #include <initializer_list>
 
+FLOAT GetDetailBias(); // UnSceneRenderTargets.cpp
+
 namespace {
 constexpr QWORD SHOW_LevelColoration = QWORD(1) << 10, SHOW_PropertyColoration = QWORD(1) << 19;
 constexpr QWORD SHOW_CollisionNonZeroExtent = QWORD(1) << 16, SHOW_CollisionZeroExtent = QWORD(1) << 17, SHOW_CollisionRigidBody = QWORD(1) << 18;
@@ -187,7 +189,7 @@ INT FStaticMeshSceneProxy::GetLOD(FLOAT distance) const
     if (ForcedLOD > 0)
         return ForcedLOD - 1;
     const INT numLODs = StaticMesh->LODModels.Num();
-    const INT lod = static_cast<INT>(static_cast<FLOAT>(numLODs) / (StaticMesh->LODMaxRange * StaticMesh->LODDistanceRatio) * distance);
+    const INT lod = static_cast<INT>(static_cast<FLOAT>(numLODs) / (StaticMesh->LODMaxRange * StaticMesh->LODDistanceRatio) * distance * GetDetailBias());
     return lod < 0 ? 0 : std::min(lod, numLODs - 1);
 }
 INT FStaticMeshSceneProxy::GetLOD(const FSceneView* view) const
@@ -231,11 +233,23 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* pd
         return;
     pdi->SetHitProxy(new HActor(const_cast<AActor*>(Owner), 0));
     const INT numLODs = StaticMesh->LODModels.Num();
+    // past so many of its radii an element is drawn from its thinned triangles, when it has them
+    const FLOAT thinFrom = Bounds.SphereRadius * 6.f / GetDetailBias();
     const auto draw = [&](INT lod, FLOAT least, FLOAT most) {
         for (INT i = 0; i < StaticMesh->LODModels(lod).Elements.Num(); i++) {
             FMeshElement mesh;
-            if (SetMeshElement(lod, i, DepthPriorityGroup, mesh))
+            if (!SetMeshElement(lod, i, DepthPriorityGroup, mesh))
+                continue;
+            const FThinLevel* const thin = FindThinLevel(&StaticMesh->LODModels(lod).Elements(i));
+            if (!thin || thinFrom >= most) {
                 pdi->DrawMesh(mesh, least, most);
+                continue;
+            }
+            if (thinFrom > least)
+                pdi->DrawMesh(mesh, least, thinFrom);
+            mesh.FirstIndex = thin->FirstIndex;
+            mesh.NumPrimitives = thin->NumTriangles;
+            pdi->DrawMesh(mesh, std::max(least, thinFrom), most);
         }
     };
     if (ForcedLOD > 0) {
@@ -243,7 +257,7 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* pd
         return;
     }
     const auto start = [&](INT lod) {
-        return static_cast<FLOAT>(lod) * StaticMesh->LODDistanceRatio * StaticMesh->LODMaxRange / static_cast<FLOAT>(numLODs);
+        return static_cast<FLOAT>(lod) * StaticMesh->LODDistanceRatio * StaticMesh->LODMaxRange / static_cast<FLOAT>(numLODs) / GetDetailBias();
     };
     for (INT lod = 0; lod < numLODs; lod++)
         draw(lod, start(lod), lod + 1 == numLODs ? HalfWorldMax : start(lod + 1));

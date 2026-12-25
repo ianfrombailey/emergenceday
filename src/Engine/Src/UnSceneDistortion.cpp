@@ -135,6 +135,8 @@ static void DrawBentScene(FCommandContextRHI* context, const FViewInfo& view)
 UBOOL FSceneRenderer::RenderDistortion(DWORD depthPriorityGroup)
 {
     CENSUS_SCOPE("render/pass", "distortion");
+    if (!KeepsEffect("distortion"))
+        return 0;
     UBOOL needed = 0;
     for (INT i = 0; i < Views.Num() && !needed; i++)
         needed = Views(i).DistortionPrimitives[depthPriorityGroup].Num() > 0 || (Views(i).DistortionMeshGroups >> depthPriorityGroup & 1);

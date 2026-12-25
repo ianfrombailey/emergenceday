@@ -242,6 +242,9 @@ static UBOOL IsInDPG(const FPrimitiveViewRelevance& relevance, DWORD depthPriori
 void FSceneRenderer::RenderVelocities(DWORD depthPriorityGroup)
 {
     CENSUS_SCOPE("render/pass", "velocities");
+    // (only the motion blur reads them)
+    if (!KeepsEffect("motionblur"))
+        return;
     RHISetRenderTargets(GDirect3DDevice, GVelocitySurface, GSceneDepthSurface);
     UBOOL drawn = 0;
     for (INT i = 0; i < Views.Num(); i++) {
