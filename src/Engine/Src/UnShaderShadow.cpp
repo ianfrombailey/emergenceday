@@ -96,7 +96,7 @@ void FSceneTextureShaderParameters::Set(FCommandContextRHI* context, const FScen
 {
     if (SceneColorTexture.IsBound()) {
         if (!rawSceneColor)
-            NoteSceneColorRead();
+            NoteSceneColorRead(shader, SceneColorTexture.BaseIndex);
         const FRHISamplerState* state =
             bilinearFilter == 1 ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<>::GetRHI();
         SetTextureParameter(context, shader, SceneColorTexture, state, rawSceneColor ? GLightAttenuationTexture : GSceneColorTexture);

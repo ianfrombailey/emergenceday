@@ -27,6 +27,8 @@ size_t SoundBytes();
 // EDAY_TARGETS_IN_MAIN: none, EDAY_TARGET_BUDGET_MB: another size
 size_t TargetBytes();
 void ReportMemory(const char* when);
+// what is free of the game's own memory at this moment, in all its pieces
+size_t FreeGameMemory();
 #ifdef EDAY_CENSUS
 // who the calling thread asks for memory for, a name that stays
 extern thread_local const char* GMemoryTag;

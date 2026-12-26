@@ -126,6 +126,9 @@ struct Stream {
     size_t Size;
     uint32_t Stride;
     bool BigEndian;
+    // one of a few buffers that take turns, each written whole before it is drawn from again (vertices the cpu skins): new
+    // contents every few frames are its way of life and no reason to copy it
+    bool Turns = false;
     // nonzero for a buffer that keeps its contents until Generation changes
     uint64_t Id;
     uint32_t Generation;
@@ -263,6 +266,14 @@ struct MergedShaders {
 };
 // first is the draw of the first pair, complete. null when the two cannot be joined, or when the compiled shaders are not there
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures);
+// a vertex shader with bones in the form for vertices the cpu has skinned already (its bones taken as done: a far shorter
+// program). null for a shader without bones. a draw with the form falls back to the shader itself where no program of the form
+// can be made, which is right as long as the bones it is given move nothing
+Shader PreSkinnedForm(Shader vertex);
+// the samplers a pixel shader reads, a bit each (its parameters may name more)
+uint32_t TexturesOf(Shader pixel);
+// the target is drawn from edge to edge next: what it held need not be kept
+void Forget(Texture target);
 // what the gpu thread sets, null until it runs: waits until it has read the buffer an id names, before the cpu writes or frees
 // it, and until it has done all it was given
 struct Waits {

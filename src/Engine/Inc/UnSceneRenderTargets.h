@@ -31,6 +31,14 @@ UBOOL TargetsShareMemory();
 // whether the frame is drawn in as few scenes as it can be: on a tile based gpu every change of target loads and stores whole
 // pictures. the shadows' depths and the lights' attenuation are then drawn ahead of the lights
 UBOOL DrawsInFewScenes();
+// port (vita), the one scene frame: the scene's picture is the one shown, each pixel shader drawn into it ends with the final
+// pass's curve (the backend's CurveFor) and that pass is a copy. no picture is blurred: no bloom, no depth of field.
+// EDAY_ONE_SCENE=1 turns it on (the backend reads the same switch)
+UBOOL IsOneSceneFrame();
+// the final pass's six registers of this frame, kept for the pixel shaders of the next one, and put into the registers they
+// read them from (the last six)
+void KeepSceneCurve(const FLOAT (*values)[4]);
+void SetSceneCurve(struct FCommandContextRHI* context);
 // effects that cost a scene or more and are left out on a gpu where a scene is dear: "motionblur" (with the velocity pass),
 // "distortion", "lightfunction". 1 when the effect stays. EDAY_KEEP_EFFECTS=name,name or all
 UBOOL KeepsEffect(const char* name);
@@ -64,8 +72,10 @@ FLOAT GetDetailBias();
 // whether this frame's first pass draws into the scene colour itself, whose texture is then made after the lights
 UBOOL DrawsIntoSceneColor();
 // a shader is about to read the scene colour texture
-void NoteSceneColorRead();
+// (by this shader, from this sampler)
+void NoteSceneColorRead(class FShader* shader, INT sampler);
 void NoteSceneColorResolved();
+void NoteLightsDone(); // whoever reads the picture from here on wants it as it is now
 
 struct FViewportRHI {
     DWORD X, Y, Width, Height;
@@ -109,6 +119,10 @@ enum EResolveFlags : DWORD {
 };
 // 82235528: copies from the surface that is set now. a null rectangle is all of it.
 void DeviceResolve(DWORD flags, const FDeviceRect* source, FRHITexture* texture, const FDeviceRect* dest, DWORD face);
+// port: a surface's whole picture into the target that is drawn to (the one scene frame's picture into the one that is shown)
+void DeviceCopyToTarget(struct FRHISurface* from);
+// port: the surface is drawn from edge to edge next, what it held is not needed
+void DeviceForget(struct FRHISurface* surface);
 
 extern FCommandContextRHI* GDirect3DDevice; // 82becba0
 // what the scene is drawn into

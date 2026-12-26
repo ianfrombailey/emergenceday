@@ -47,6 +47,14 @@ public:
     TArray<FSoftSkinVertex> Vertices; // 0x1c
     UBOOL bUsedByCPU = 0;             // 0x2c, the mesh is skinned without the device
 
+    // port: what the device holds of a vertex when the cpu skins it (the place and the tangents come from the skinned buffer)
+    struct FPackedVertex {
+        FVector2D TexCoord;
+        BYTE InfluenceBones[4];
+        BYTE InfluenceWeights[4];
+    };
+    static UBOOL IsPackingOn(); // the device's buffer holds FPackedVertex, not FSoftSkinVertex
+
     void InitRHI() override; // 825c4c20
     FString GetFriendlyName() const override { return TEXT("Skeletal-mesh vertex positions"); } // 82477760
 };

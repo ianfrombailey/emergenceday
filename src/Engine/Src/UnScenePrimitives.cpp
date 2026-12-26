@@ -28,8 +28,16 @@ FStaticMesh::FStaticMesh(const FMeshElement& mesh, FLOAT minDrawDistance, FLOAT 
       PrimitiveSceneInfo(primitive), HitProxyId(hitProxyId), Id(-1)
 {
 }
+#if defined(__vita__)
+void SeenTrianglesMeshChanged(const FStaticMesh* mesh, bool leaves); // UnSceneSeenTriangles.cpp, which keeps pointers to them
+#endif
+
 FStaticMesh::~FStaticMesh()
 {
+#if defined(__vita__)
+    if (Id != INDEX_NONE)
+        SeenTrianglesMeshChanged(this, true);
+#endif
     PrimitiveSceneInfo->Scene->StaticMeshes.Remove(Id);
     // each one takes itself out of the list
     while (DrawListLinks.Num())
@@ -257,6 +265,9 @@ void FScene::AddPrimitive_RenderThread(FPrimitiveSceneInfo* primitive)
     for (INT i = 0; i < primitive->StaticMeshes.Num(); i++) {
         FStaticMesh* mesh = primitive->StaticMeshes(i);
         mesh->Id = StaticMeshes.Add(mesh);
+#if defined(__vita__)
+        SeenTrianglesMeshChanged(mesh, false);
+#endif
         if (!IsOpaqueOrMasked(mesh))
             continue;
         if (mesh->DepthPriorityGroup == SDPG_World) {

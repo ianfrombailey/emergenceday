@@ -1,4 +1,7 @@
 // the part of a primitive that the rendering thread keeps: who sees it, from how far and in which layer.
+#include <cstdlib>
+#include "UnClass.h"
+#include "UnOutputDevices.h"
 #include "UnParticleRender.h"
 
 constexpr FLOAT MaxCullDistance = 524288.f;
@@ -25,6 +28,15 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const UPrimitiveComponent* component)
                 Owners.AddItem(actor);
     }
 
+#if defined(__vita__)
+    // the passes of the groups after the world's do not reach the picture here: what the game puts into one by itself is named
+    static INT told = 0;
+    if (DepthPriorityGroup != SDPG_World && told < 40 && GLog) {
+        told++;
+        GLog->Logf(TEXT("depth group %d: %s of %s"), static_cast<INT>(DepthPriorityGroup), *component->GetName(), component->Owner ? *component->Owner->GetName() : TEXT("nobody"));
+    }
+#endif
+
     Decals.Empty(component->DecalList.Num());
     for (INT i = 0; i < component->DecalList.Num(); i++)
         Decals.AddItem(new FDecalInteraction(*static_cast<const FDecalInteraction*>(component->DecalList(i))));
@@ -42,7 +54,11 @@ UBOOL FPrimitiveSceneProxy::IsOwnedByViewer(const FSceneView* view) const { retu
 // 82402bf0
 BYTE FPrimitiveSceneProxy::GetDepthPriorityGroup(const FSceneView* view) const
 {
-    return bUseViewOwnerDepthPriorityGroup && IsOwnedByViewer(view) ? ViewOwnerDepthPriorityGroup : DepthPriorityGroup;
+    // the aim camera puts the player and the weapon into the foreground group, drawn after the world with passes of its own.
+    // here they stay in the world's group: the same picture but for a weapon held into a wall, and no second set of passes
+    // while the aim is held. EDAY_AIM_FOREGROUND=1: the disc's way
+    static const bool asDisc = std::getenv("EDAY_AIM_FOREGROUND") != nullptr;
+    return asDisc && bUseViewOwnerDepthPriorityGroup && IsOwnedByViewer(view) ? ViewOwnerDepthPriorityGroup : DepthPriorityGroup;
 }
 
 // 823fd7a8

@@ -2,15 +2,25 @@
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
+#include "PortStages.h"
 #include "UnSkeletalRender.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <mutex>
+#include <cstdio>
 #include <cstring>
 
 #include "UnAnim.h"
 #include "UnAnimUnwritten.h"
 #include "UnMatrix.h"
+#include "UnMisc.h"
 #include "UnRenderingThread.h"
+#if defined(__vita__)
+#include "PortThread.h"
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 FLOAT GetDetailBias(); // UnSceneRenderTargets.cpp
 
@@ -82,7 +92,20 @@ void FGPUSkinVertexFactoryShaderParameters::Serialize(FArchive& ar)
 void FGPUSkinVertexFactoryShaderParameters::Set(FCommandContextRHI* context, FShader* vertexShader, const FVertexFactory* factory, const FSceneView*) const
 {
     const auto* skin = static_cast<const FGPUSkinVertexFactory*>(factory);
-    SetVertexShaderValue(context, vertexShader, BoneMatrices, &skin->BoneMatrices.GetData()->M[0][0], skin->BoneMatrices.Num() * 3);
+    if (skin->PreSkinObject) {
+        // the cpu has put the vertices where the bones take them: every bone the shader is given moves nothing. the short form
+        // of the shader does not read them at all; the long one (where the pack has no short one) leaves the vertices as they are
+        skin->PreSkinObject->PreSkinChunk(skin->PreSkinLOD, skin->PreSkinChunk);
+        static const FGPUSkinVertexFactory::FSkinMatrix* const still = [] {
+            auto* const bones = new FGPUSkinVertexFactory::FSkinMatrix[MaxGPUSkinBones]();
+            for (INT b = 0; b < MaxGPUSkinBones; b++)
+                bones[b].M[0][0] = bones[b].M[1][1] = bones[b].M[2][2] = 1.f;
+            return bones;
+        }();
+        SetVertexShaderValue(context, vertexShader, BoneMatrices, &still->M[0][0], MaxGPUSkinBones * 3);
+    } else {
+        SetVertexShaderValue(context, vertexShader, BoneMatrices, &skin->BoneMatrices.GetData()->M[0][0], skin->BoneMatrices.Num() * 3);
+    }
     const FLOAT count = static_cast<FLOAT>(skin->MaxBoneInfluences);
     const FLOAT influences[4] = {count, count, count, count};
     SetVertexShaderValue(context, vertexShader, MaxBoneInfluences, influences);
@@ -196,6 +219,7 @@ void FSkeletalMeshObjectBase::UpdateMinDesiredLODLevel(const FSceneView* view, c
     for (INT i = 1; i < LODModels(SkeletalMesh).Num(); i++)
         if (SkeletalMesh->LODInfo(i).DisplayFactor > factor)
             lodIndex = i;
+    lodIndex = std::min(lodIndex + ExtraLODLevels, LODModels(SkeletalMesh).Num() - 1);
     MaxDistanceFactor = bFirstView ? factor : std::max(MaxDistanceFactor, factor);
     MinDesiredLODLevel = bFirstView ? lodIndex : std::min(MinDesiredLODLevel, lodIndex);
 }
@@ -407,11 +431,320 @@ FSkeletalMeshObjectGPUSkin::FLOD::FLOD(USkeletalMesh* mesh, INT lodIndex)
     : SkeletalMesh(mesh), LODIndex(lodIndex), ShadowVertices(1.f, LODModels(mesh)(lodIndex).NumVertices)
 {
 }
-void FSkeletalMeshObjectGPUSkin::FLOD::InitResources()
+// ---- port: skinning on the cpu, once a pose, for every pass that draws the mesh ----
+// the gpu pays for a vertex program by its length, and a skinned one is 500 to 1,200 instructions against 30 to 60: a skinned
+// index costs it eight times a static one, in every pass (the mesh's own colour, each light, each shadow). here the cpu skins a
+// chunk once for a pose, the first time a pass is about to draw it, and all passes draw the result with a program that has no
+// bone work left. EDAY_GPU_SKIN=1: the console's way
+UBOOL FSkeletalMeshObjectGPUSkin::IsPreSkinOn()
+{
+#if defined(__ARM_NEON)
+    static const UBOOL bOff = std::getenv("EDAY_GPU_SKIN") != nullptr;
+    return !bOff;
+#else
+    return 0;
+#endif
+}
+
+void FPreSkinnedVertexBuffer::InitRHI()
+{
+    const DWORD size = static_cast<DWORD>(NumVertices) * sizeof(FVertex);
+    for (FBufferRHIRef& buffer : Buffers) {
+        buffer = RHICreateVertexBuffer(size);
+        static_cast<FRHIBuffer*>(buffer)->bPreSkinned = true;
+        // (a chunk that is drawn before its first pose shows nothing)
+        std::memset(static_cast<FRHIBuffer*>(buffer)->Data, 0, size);
+    }
+    Current = 0;
+    SetBufferRHI(VertexBufferRHI, Buffers[Current]);
+}
+void SettleSkinJobs(TArray<FSkinJob*>& jobs);
+void FPreSkinnedVertexBuffer::ReleaseRHI()
+{
+    if (Jobs)
+        SettleSkinJobs(*Jobs);
+    FVertexBuffer::ReleaseRHI();
+    for (FBufferRHIRef& buffer : Buffers)
+        buffer = nullptr;
+}
+FPreSkinnedVertexBuffer::FVertex* FPreSkinnedVertexBuffer::Turn()
+{
+    if (!VertexBufferRHI)
+        return nullptr;
+    Current = (Current + 1) % NumBuffers;
+    FRHIBuffer* const buffer = Buffers[Current];
+    SetBufferRHI(VertexBufferRHI, buffer);
+    // (waits only when the gpu has not read what was drawn from it three poses ago)
+    return static_cast<FVertex*>(RHILockVertexBuffer(buffer, 0, 0));
+}
+
+#if defined(__ARM_NEON)
+namespace {
+
+// a chunk's vertices at the pose: the bones of a vertex summed by their weights, then its place and its three tangents through
+// the sum. a tangent keeps its fourth byte (the side its basis is on)
+void SkinChunk(const FSoftSkinVertex* source, INT count, const FMatrix* bones, const WORD* boneMap, FPreSkinnedVertexBuffer::FVertex* out)
+{
+    const float32x4_t toFloat = vdupq_n_f32(1.f / 127.5f), one = vdupq_n_f32(1.f), half = vdupq_n_f32(127.5f), most = vdupq_n_f32(255.f), none = vdupq_n_f32(0.f);
+    DWORD lastBones = 0, lastWeights = 0;
+    bool any = false;
+    float32x4_t x = none, y = none, z = none, w = none;
+    for (INT i = 0; i < count; i++, source++, out++) {
+        __builtin_prefetch(source + 4);
+        // (every vertex goes by its weights, the ones with a single bone too: the four bone bytes lie last first in the
+        // buffer, so "the first bone" is not at a fixed place, and a bone and its weight keep the same place either way)
+        // (vertices beside each other mostly hang on the same bones by the same weights: the sum is kept from one to the next)
+        DWORD theseBones, theseWeights;
+        std::memcpy(&theseBones, source->InfluenceBones, 4);
+        std::memcpy(&theseWeights, source->InfluenceWeights, 4);
+        if (!any || theseBones != lastBones || theseWeights != lastWeights) {
+            any = true;
+            lastBones = theseBones;
+            lastWeights = theseWeights;
+            x = y = z = w = none;
+            for (INT b = 0; b < 4; b++) {
+                const BYTE byte = source->InfluenceWeights[b];
+                if (!byte)
+                    continue;
+                const FLOAT* const m = &bones[boneMap[source->InfluenceBones[b]]].XPlane.X;
+                if (byte == 255) {
+                    x = vld1q_f32(m);
+                    y = vld1q_f32(m + 4);
+                    z = vld1q_f32(m + 8);
+                    w = vld1q_f32(m + 12);
+                    break;
+                }
+                const FLOAT weight = static_cast<FLOAT>(byte) * (1.f / 255.f);
+                x = vmlaq_n_f32(x, vld1q_f32(m), weight);
+                y = vmlaq_n_f32(y, vld1q_f32(m + 4), weight);
+                z = vmlaq_n_f32(z, vld1q_f32(m + 8), weight);
+                w = vmlaq_n_f32(w, vld1q_f32(m + 12), weight);
+            }
+        }
+        const float32x4_t place =
+            vaddq_f32(vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(x, source->Position.X), y, source->Position.Y), z, source->Position.Z), w);
+        // (the fourth number lands on the first tangent, which is written next)
+        vst1q_f32(&out->Position.X, place);
+        for (INT t = 0; t < 3; t++) {
+            const DWORD packed = source->Tangents[t];
+            const uint16x8_t wide = vmovl_u8(vcreate_u8(packed));
+            const float32x4_t v = vsubq_f32(vmulq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wide))), toFloat), one);
+            const float32x2_t low = vget_low_f32(v);
+            const float32x4_t turned = vmlaq_n_f32(vmlaq_lane_f32(vmulq_lane_f32(x, low, 0), y, low, 1), z, vgetq_lane_f32(v, 2));
+            const float32x4_t scaled = vminq_f32(vmaxq_f32(vmlaq_f32(half, turned, half), none), most);
+            const uint16x4_t narrow = vmovn_u32(vcvtq_u32_f32(scaled));
+            const DWORD bytes = vget_lane_u32(vreinterpret_u32_u8(vmovn_u16(vcombine_u16(narrow, narrow))), 0);
+            out->Tangents[t] = (bytes & 0x00ffffffu) | (packed & 0xff000000u);
+        }
+    }
+}
+
+// how much the cpu skins, every 600 poses turned: vertices and the time for them
+struct {
+    DWORD Turns, Chunks, Vertices, Micros;
+    DWORD Ready, Taken, Waited, WaitMicros; // chunks a helper had done in time, not begun yet, and in the middle of
+} GPreSkinCounts;
+
+}
+
+// a chunk for a helper thread. queued: whoever comes first takes it, a helper or the rendering thread that is about to draw it
+struct FSkinJob {
+    enum EState : int { Free, Queued, Running, Done, Claimed };
+    std::atomic<int> State{Free};
+    const FSoftSkinVertex* Source;
+    INT Count;
+    const FMatrix* Bones;
+    const WORD* BoneMap;
+    FPreSkinnedVertexBuffer::FVertex* Out;
+};
+#if defined(__vita__)
+namespace {
+// the skinning a frame needs begins when the poses come in and runs on the cores that have room, while the rendering thread
+// does the frame's visibility and its other draws. the slots are never freed. EDAY_SKIN_THREADS=n helpers (2), 0 for none
+constexpr DWORD MostJobs = 512;
+FSkinJob GSkinJobs[MostJobs];
+// the jobs not taken yet, under the lock. helpers take the newest: the rendering thread comes for the oldest first, and both at the
+// same end meant that it found the next one not begun or half done
+WORD GSkinWaiting[MostJobs];
+DWORD GSkinNumWaiting;
+std::mutex GSkinLock;
+SceUID GSkinWake = -1;
+
+int SkinThread(SceSize, void*)
+{
+    for (;;) {
+        sceKernelWaitSema(GSkinWake, 1, nullptr);
+        FSkinJob* job;
+        {
+            const std::lock_guard<std::mutex> guard(GSkinLock);
+            if (!GSkinNumWaiting)
+                continue;
+            job = &GSkinJobs[GSkinWaiting[--GSkinNumWaiting]];
+        }
+        int expected = FSkinJob::Queued;
+        if (!job->State.compare_exchange_strong(expected, FSkinJob::Running)) {
+            // (the rendering thread did this one itself)
+            job->State.store(FSkinJob::Free, std::memory_order_release);
+            continue;
+        }
+        SkinChunk(job->Source, job->Count, job->Bones, job->BoneMap, job->Out);
+        job->State.store(FSkinJob::Done, std::memory_order_release);
+    }
+    return 0;
+}
+bool HasSkinThreads()
+{
+    static int threads = -1;
+    if (threads < 0) {
+        threads = 0;
+        const int wanted = std::getenv("EDAY_SKIN_THREADS") ? std::clamp(std::atoi(std::getenv("EDAY_SKIN_THREADS")), 0, 3) : 2;
+        GSkinWake = wanted ? sceKernelCreateSema("skinning", 0, 0, MostJobs * 2, nullptr) : -1;
+        for (int i = 0; i < wanted && GSkinWake >= 0; i++) {
+            const SceUID thread = sceKernelCreateThread("skinning", SkinThread, port::RenderPriority + 1, 16 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);
+            threads += thread >= 0 && sceKernelStartThread(thread, 0, nullptr) >= 0;
+        }
+        std::fprintf(stderr, "cpu skinning: %d helper threads\n", threads);
+    }
+    return threads > 0;
+}
+// null when every slot is taken
+FSkinJob* QueueSkinning(const FSoftSkinVertex* source, INT count, const FMatrix* bones, const WORD* boneMap, FPreSkinnedVertexBuffer::FVertex* out)
+{
+    static DWORD next;
+    for (DWORD tries = 0; tries < 32; tries++) {
+        const DWORD slot = next++ % MostJobs;
+        FSkinJob& job = GSkinJobs[slot];
+        if (job.State.load(std::memory_order_acquire) != FSkinJob::Free)
+            continue;
+        job.Source = source;
+        job.Count = count;
+        job.Bones = bones;
+        job.BoneMap = boneMap;
+        job.Out = out;
+        job.State.store(FSkinJob::Queued, std::memory_order_release);
+        {
+            const std::lock_guard<std::mutex> guard(GSkinLock);
+            GSkinWaiting[GSkinNumWaiting++] = static_cast<WORD>(slot);
+        }
+        sceKernelSignalSema(GSkinWake, 1);
+        return &job;
+    }
+    return nullptr;
+}
+// the job is over for its owner: true when a helper did it, false when the owner has to. waits only for one in the middle
+bool SettleSkinning(FSkinJob* job)
+{
+    int expected = FSkinJob::Queued;
+    if (job->State.compare_exchange_strong(expected, FSkinJob::Claimed)) {
+        GPreSkinCounts.Taken++;
+        return false;
+    }
+    if (job->State.load(std::memory_order_acquire) == FSkinJob::Done) {
+        GPreSkinCounts.Ready++;
+    } else {
+        const DOUBLE start = appSeconds();
+        while (job->State.load(std::memory_order_acquire) != FSkinJob::Done)
+            sceKernelDelayThread(50);
+        GPreSkinCounts.Waited++;
+        GPreSkinCounts.WaitMicros += static_cast<DWORD>((appSeconds() - start) * 1.e6);
+    }
+    job->State.store(FSkinJob::Free, std::memory_order_release);
+    return true;
+}
+}
+#else
+namespace {
+bool HasSkinThreads() { return false; }
+FSkinJob* QueueSkinning(const FSoftSkinVertex*, INT, const FMatrix*, const WORD*, FPreSkinnedVertexBuffer::FVertex*) { return nullptr; }
+bool SettleSkinning(FSkinJob*) { return false; }
+}
+#endif
+#endif
+
+void SettleSkinJobs(TArray<FSkinJob*>& jobs)
+{
+#if defined(__ARM_NEON)
+    for (INT i = 0; i < jobs.Num(); i++)
+        if (jobs(i)) {
+            SettleSkinning(jobs(i));
+            jobs(i) = nullptr;
+        }
+#endif
+}
+void FSkeletalMeshObjectGPUSkin::FLOD::SettleJobs() { SettleSkinJobs(Jobs); }
+// the next of the skinned buffers for the pose in hand
+void FSkeletalMeshObjectGPUSkin::FLOD::TurnBuffers()
+{
+#if defined(__ARM_NEON)
+    if (TurnedFor == Pose)
+        return;
+    Writing = PreSkinned.Turn();
+    TurnedFor = Pose;
+    if (++GPreSkinCounts.Turns >= 600) {
+        std::fprintf(stderr, "cpu skinning in 600 poses: %u chunks, %u vertices, %.2f ms a pose in the rendering thread (%.0f ns a vertex); %u chunks ready from the "
+                             "helpers, %u not begun, %u waited for (%.2f ms a pose)\n", static_cast<unsigned>(GPreSkinCounts.Chunks),
+                     static_cast<unsigned>(GPreSkinCounts.Vertices), GPreSkinCounts.Micros / 1000. / GPreSkinCounts.Turns,
+                     GPreSkinCounts.Vertices ? GPreSkinCounts.Micros * 1000. / GPreSkinCounts.Vertices : 0., static_cast<unsigned>(GPreSkinCounts.Ready),
+                     static_cast<unsigned>(GPreSkinCounts.Taken), static_cast<unsigned>(GPreSkinCounts.Waited), GPreSkinCounts.WaitMicros / 1000. / GPreSkinCounts.Turns);
+        GPreSkinCounts = {};
+    }
+#endif
+}
+
+void FSkeletalMeshObjectGPUSkin::PreSkinChunk(INT lodIndex, INT chunkIndex)
+{
+#if defined(__ARM_NEON)
+    FLOD& lod = LODs(lodIndex);
+    // (the bones in hand are those of the lod they were made for: another lod keeps what it had)
+    if (!DynamicData || DynamicData->LODIndex != lodIndex || chunkIndex >= lod.ChunkPose.Num())
+        return;
+    lod.TurnBuffers();
+    lod.DrawnPose(chunkIndex) = lod.Pose;
+    if (!lod.Writing || lod.ChunkPose(chunkIndex) == lod.Pose)
+        return;
+    STAGE_SCOPE("render: skinning not done by the helpers");
+    lod.ChunkPose(chunkIndex) = lod.Pose;
+    if (FSkinJob* const job = lod.Jobs(chunkIndex)) {
+        lod.Jobs(chunkIndex) = nullptr;
+        if (SettleSkinning(job))
+            return;
+    }
+    const FStaticLODModel& model = LODModels(SkeletalMesh)(lodIndex);
+    const FSkelMeshChunk& chunk = model.Chunks(chunkIndex);
+    const INT count = chunk.NumRigidVertices + chunk.NumSoftVertices;
+    if (count <= 0 || chunk.BaseVertexIndex + count > model.VertexBufferGPUSkin.Vertices.Num() || chunk.BaseVertexIndex + count > lod.PreSkinned.NumVertices)
+        return;
+    const DOUBLE start = appSeconds();
+    SkinChunk(model.VertexBufferGPUSkin.Vertices.GetData() + chunk.BaseVertexIndex, count, DynamicData->ReferenceToLocal.GetData(),
+              chunk.BoneMap.GetData(), lod.Writing + chunk.BaseVertexIndex);
+    GPreSkinCounts.Micros += static_cast<DWORD>((appSeconds() - start) * 1.e6);
+    GPreSkinCounts.Chunks++;
+    GPreSkinCounts.Vertices += static_cast<DWORD>(count);
+#endif
+}
+
+void FSkeletalMeshObjectGPUSkin::FLOD::InitResources(FSkeletalMeshObjectGPUSkin* owner)
 {
     const FStaticLODModel& model = LODModels(SkeletalMesh)(LODIndex);
     const FVertexBuffer& buffer = model.VertexBufferGPUSkin;
     constexpr INT stride = sizeof(FSoftSkinVertex);
+    const UBOOL bPreSkin = IsPreSkinOn() && model.NumVertices > 0;
+    // (a packed buffer has no places: it is drawn only together with the skinned one)
+    const UBOOL bPacked = bPreSkin && FSkeletalMeshVertexBuffer::IsPackingOn();
+    if (bPreSkin) {
+        PreSkinned.NumVertices = model.NumVertices;
+        PreSkinned.Jobs = &Jobs;
+        ChunkPose.Empty();
+        ChunkPose.AddZeroed(model.Chunks.Num());
+        SettleJobs();
+        Jobs.Empty();
+        Jobs.AddZeroed(model.Chunks.Num());
+        DrawnPose.Empty();
+        DrawnPose.AddZeroed(model.Chunks.Num());
+        TurnedFor = 0;
+        Writing = nullptr;
+        BeginInitResource(&PreSkinned);
+    }
     VertexFactories.Empty();
     for (INT i = 0; i < model.Chunks.Num(); i++) {
         auto* factory = new FGPUSkinVertexFactory;
@@ -424,6 +757,22 @@ void FSkeletalMeshObjectGPUSkin::FLOD::InitResources()
         data.TextureCoordinates[data.NumTextureCoordinates++] = Component(buffer, 0x18, stride, VET_Float2);
         data.BoneIndices = Component(buffer, 0x20, stride, VET_UByte4);
         data.BoneWeights = Component(buffer, 0x24, stride, VET_UByte4N);
+        if (bPacked) {
+            constexpr INT packed = sizeof(FSkeletalMeshVertexBuffer::FPackedVertex);
+            data.NumTextureCoordinates = 0;
+            data.TextureCoordinates[data.NumTextureCoordinates++] = Component(buffer, 0, packed, VET_Float2);
+            data.BoneIndices = Component(buffer, 8, packed, VET_UByte4);
+            data.BoneWeights = Component(buffer, 12, packed, VET_UByte4N);
+        }
+        if (bPreSkin) {
+            constexpr INT skinned = sizeof(FPreSkinnedVertexBuffer::FVertex);
+            data.Position = Component(PreSkinned, 0, skinned, VET_Float3);
+            for (INT t = 0; t < 3; t++)
+                data.TangentBasis[t] = Component(PreSkinned, 0xc + t * 4, skinned, VET_PackedNormal);
+            factory->PreSkinObject = owner;
+            factory->PreSkinLOD = LODIndex;
+            factory->PreSkinChunk = i;
+        }
         SetVertexFactoryData(factory, data);
         BeginInitResource(factory);
     }
@@ -440,18 +789,23 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(USkeletalMesh* mesh) : FS
 void FSkeletalMeshObjectGPUSkin::InitResources()
 {
     for (INT i = 0; i < LODs.Num(); i++)
-        LODs(i).InitResources();
+        LODs(i).InitResources(this);
 }
 void FSkeletalMeshObjectGPUSkin::ReleaseResources()
 {
     for (INT i = 0; i < LODs.Num(); i++) {
         for (INT f = 0; f < LODs(i).VertexFactories.Num(); f++)
             BeginReleaseResource(&LODs(i).VertexFactories(f));
+        if (LODs(i).PreSkinned.NumVertices)
+            BeginReleaseResource(&LODs(i).PreSkinned);
         BeginReleaseResource(&LODs(i).ShadowVertices);
     }
 }
 void FSkeletalMeshObjectGPUSkin::UpdateDynamicData(FDynamicSkelMeshObjectData* data)
 {
+    // (the helpers read the bones that go)
+    for (INT i = 0; i < LODs.Num(); i++)
+        LODs(i).SettleJobs();
     delete DynamicData;
     DynamicData = data;
     const FStaticLODModel& model = LODModels(SkeletalMesh)(data->LODIndex);
@@ -468,6 +822,27 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData(FDynamicSkelMeshObjectData* d
         }
         factory.MaxBoneInfluences = std::min(chunk.MaxBoneInfluences, 4);
     }
+    FLOD& lod = LODs(data->LODIndex);
+    lod.Pose++;
+#if defined(__ARM_NEON)
+    // what was drawn at the last pose will be at this one: the helpers begin on it now
+    bool begins = false;
+    for (INT c = 0; c < lod.DrawnPose.Num() && c < model.Chunks.Num() && lod.PreSkinned.VertexBufferRHI && IsPreSkinOn(); c++) {
+        if (lod.DrawnPose(c) + 1 != lod.Pose || !HasSkinThreads())
+            continue;
+        const FSkelMeshChunk& chunk = model.Chunks(c);
+        const INT count = chunk.NumRigidVertices + chunk.NumSoftVertices;
+        if (count <= 0 || chunk.BaseVertexIndex + count > model.VertexBufferGPUSkin.Vertices.Num() || chunk.BaseVertexIndex + count > lod.PreSkinned.NumVertices)
+            continue;
+        if (!begins) {
+            begins = true;
+            lod.TurnBuffers();
+        }
+        if (lod.Writing)
+            lod.Jobs(c) = QueueSkinning(model.VertexBufferGPUSkin.Vertices.GetData() + chunk.BaseVertexIndex, count, data->ReferenceToLocal.GetData(),
+                                        chunk.BoneMap.GetData(), lod.Writing + chunk.BaseVertexIndex);
+    }
+#endif
     CachedShadowLOD = -1;
 }
 void FSkeletalMeshObjectGPUSkin::GetTriangleDistances(FLOAT* distances, const FPlane& light, INT lodIndex) const

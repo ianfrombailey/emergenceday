@@ -3,7 +3,11 @@
 #include "UnSceneRenderTargets.h"
 #include "UnScenePrivate.h"
 #include "UnShaderShadow.h"
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <unordered_map>
+#include <vector>
 #include <algorithm>
 
 using FNoStencilState = TStaticStencilState<>; // 825becc0, 825bf180
@@ -25,6 +29,8 @@ void BeginRenderingSceneColor(UBOOL bRestore)
     if (bRestore)
         RHICopyFromResolveTarget(GSceneColorSurface);
     RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
+    if (IsOneSceneFrame())
+        SetSceneCurve(GDirect3DDevice);
 }
 // 825b39e0: the attenuation lies in the same memory
 static void SaveSceneColorRaw() { RHICopyToResolveTarget(GSceneColorRawSurface, 1, FResolveParams()); }
@@ -222,10 +228,86 @@ UBOOL FSceneRenderer::RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& b
     return 1;
 }
 
+// port: what the lights that reach the view are, for the world lit ahead: which stand still and keep their colour (they can be
+// worked into the light maps), which change, which move. a line a light every 1,800 frames, the most seen first.
+// EDAY_LIGHT_CENSUS=0: none
+namespace {
+struct FLightSeen {
+    FVector Origin;
+    FLinearColor Color;
+    FLOAT Radius = 0.f, Moved = 0.f, ColorChange = 0.f;
+    DWORD Frames = 0, Primitives = 0, StillLit = 0, MovingLit = 0;
+    BYTE Type = 0, ShadowMode = 0;
+    bool bFunction = false, bStaticShadowing = false, bCastDynamicShadow = false, bStaticLighting = false;
+};
+std::unordered_map<QWORD, FLightSeen> GLightsSeen;
+}
+static void NoteLightsOfFrame(const FScene& scene, const FViewInfo& view, DWORD depthPriorityGroup)
+{
+    static const bool on = !std::getenv("EDAY_LIGHT_CENSUS") || std::atoi(std::getenv("EDAY_LIGHT_CENSUS")) != 0;
+    if (!on)
+        return;
+    for (FSetBitIterator it = scene.Lights.Iterate(); it; ++it) {
+        const FLightSceneInfo* const light = scene.Lights(*it);
+        const INT reached = GetVisibleLightInfo(view, light, depthPriorityGroup).NumVisiblePrimitives;
+        if (reached <= 0)
+            continue;
+        const QWORD key = static_cast<QWORD>(static_cast<DWORD>(light->LightGuid.A)) << 32 | static_cast<DWORD>(light->LightGuid.B ^ light->LightGuid.C ^ light->LightGuid.D);
+        FLightSeen& seen = GLightsSeen[key];
+        if (!seen.Frames) {
+            seen.Origin = light->Origin;
+            seen.Color = light->Color;
+            seen.Radius = light->GetRadius();
+            seen.Type = light->LightType;
+            seen.ShadowMode = light->LightShadowMode;
+            seen.bFunction = light->LightFunction != nullptr;
+            seen.bStaticShadowing = light->bStaticShadowing;
+            seen.bCastDynamicShadow = light->bCastDynamicShadow;
+            seen.bStaticLighting = light->bStaticLighting;
+        }
+        const FLOAT x = light->Origin.X - seen.Origin.X, y = light->Origin.Y - seen.Origin.Y, z = light->Origin.Z - seen.Origin.Z;
+        seen.Moved = std::max(seen.Moved, std::sqrt(x * x + y * y + z * z));
+        seen.ColorChange = std::max(seen.ColorChange, std::max(std::fabs(light->Color.R - seen.Color.R), std::max(std::fabs(light->Color.G - seen.Color.G), std::fabs(light->Color.B - seen.Color.B))));
+        seen.Frames++;
+        seen.Primitives += static_cast<DWORD>(reached);
+        // (what it lights by drawing, once in a while: things that stand still and things that move)
+        if (seen.Frames % 300 == 1) {
+            seen.StillLit = seen.MovingLit = 0;
+            for (const FLightPrimitiveInteraction* at = light->DynamicPrimitiveList; at; at = at->NextPrimitive)
+                (at->Primitive->bStatic ? seen.StillLit : seen.MovingLit)++;
+        }
+    }
+    static DWORD frames;
+    if (++frames % 1800)
+        return;
+    std::vector<const FLightSeen*> order;
+    for (const auto& entry : GLightsSeen)
+        order.push_back(&entry.second);
+    std::sort(order.begin(), order.end(), [](const FLightSeen* a, const FLightSeen* b) { return a->Frames > b->Frames; });
+    DWORD still = 0, changing = 0, moving = 0;
+    for (const FLightSeen* seen : order)
+        (seen->Moved > 4.f ? moving : seen->ColorChange > 0.02f || seen->bFunction ? changing : still)++;
+    std::fprintf(stderr, "light census in 1800 frames: %u lights reached the view: %u stand still with one colour, %u stand still and change, %u move\n",
+                 static_cast<unsigned>(order.size()), static_cast<unsigned>(still), static_cast<unsigned>(changing), static_cast<unsigned>(moving));
+    for (size_t i = 0; i < order.size() && i < 24; i++) {
+        const FLightSeen& seen = *order[i];
+        std::fprintf(stderr,
+                     "light census: kind %u at %.0f %.0f %.0f radius %.0f, in %u frames reaching %.1f things; draws its light on %u still and %u moving things; moved "
+                     "%.0f, colour changed %.2f of %.2f %.2f %.2f; function %d, static shadowing %d, static lighting %d, casts dynamic shadows %d, shadow mode %u\n",
+                     static_cast<unsigned>(seen.Type), seen.Origin.X, seen.Origin.Y, seen.Origin.Z, seen.Radius, static_cast<unsigned>(seen.Frames),
+                     static_cast<double>(seen.Primitives) / seen.Frames, static_cast<unsigned>(seen.StillLit), static_cast<unsigned>(seen.MovingLit), seen.Moved,
+                     seen.ColorChange, seen.Color.R, seen.Color.G, seen.Color.B, int(seen.bFunction), int(seen.bStaticShadowing), int(seen.bStaticLighting),
+                     int(seen.bCastDynamicShadow), static_cast<unsigned>(seen.ShadowMode));
+    }
+    GLightsSeen.clear();
+}
+
 // 825c2138
 UBOOL FSceneRenderer::RenderLights(DWORD depthPriorityGroup)
 {
     CENSUS_SCOPE("render/pass", "all lights");
+    if (depthPriorityGroup == SDPG_World && Views.Num())
+        NoteLightsOfFrame(*Scene, Views(0), depthPriorityGroup);
     UBOOL drawn = 0;
     if (DrawsInFewScenes() && !TargetsShareMemory() && RenderLightsInFewScenes(depthPriorityGroup, drawn))
         return drawn;

@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <unordered_set>
 
 #include "VitaPort.h"
 
@@ -20,14 +22,28 @@ bool IsCompilerOpen()
 
 void KeepMissingShader(const char* text, size_t size, bool isVertex)
 {
+    // (the same text is asked for again and again: it counts once)
+    static std::mutex lock;
+    static std::unordered_set<unsigned long long> seen;
+    unsigned long long hash = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < size; i++)
+        hash = (hash ^ static_cast<unsigned char>(text[i])) * 0x100000001b3ull;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (!seen.insert(hash).second)
+        return;
     static unsigned missing;
     const unsigned number = missing++;
-    if (number >= 200)
+    // (few on a console's memory card. EDAY_MISSING_MOST=n: more, to gather all that a new way of drawing asks for)
+    static const unsigned most = std::getenv("EDAY_MISSING_MOST") ? unsigned(std::atoi(std::getenv("EDAY_MISSING_MOST"))) : 200;
+    if (number >= most) {
+        if ((number - most) % 100 == 0)
+            Log("shaders not in the package: %u so far, only the first %u were kept", number + 1, most);
         return;
+    }
     Log("shader %u is not in the package: what it draws is left out (%u bytes of text)", number, unsigned(size));
     sceIoMkdir("ux0:data/emergenceday/missing", 0777);
     char path[64];
-    std::snprintf(path, sizeof(path), "ux0:data/emergenceday/missing/%c%03u.cg", isVertex ? 'v' : 'f', number);
+    std::snprintf(path, sizeof(path), "ux0:data/emergenceday/missing/%c%04u.cg", isVertex ? 'v' : 'f', number);
     if (FILE* file = std::fopen(path, "wb")) {
         std::fwrite(text, 1, size, file);
         std::fclose(file);

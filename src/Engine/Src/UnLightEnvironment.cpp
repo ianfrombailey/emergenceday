@@ -1,12 +1,15 @@
 // light environments: the lights around an actor boiled down to a point light, a sky light and a light that only throws the shadow.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <map>
 #include "Decomp.h"
 #include "UnAnim.h"
 #include "UnClass.h"
 #include "UnMath.h"
 #include "UnMatrix.h"
 #include "UnMisc.h"
+#include "UnOutputDevices.h"
 #include "UnParticle.h"
 #include "UnWorld.h"
 
@@ -362,6 +365,22 @@ void FDynamicLightEnvironmentState::CreateEnvironmentLights()
     const FLinearColor rest = Dot(light, GetSkyBasis().Ambient);
     upper = {rest.R + upper.R, rest.G + upper.G, rest.B + upper.B, rest.A + upper.A};
     lower = {rest.R + lower.R, rest.G + lower.G, rest.B + lower.B, rest.A + lower.A};
+#if defined(__vita__)
+    // dev aid: EDAY_WATCH_CONSTANTS=3 logs the light an actor is given, each actor every five seconds
+    static const bool watch = std::getenv("EDAY_WATCH_CONSTANTS") && std::atoi(std::getenv("EDAY_WATCH_CONSTANTS")) == 3;
+    if (watch) {
+        static std::map<const void*, DOUBLE> told;
+        DOUBLE& at = told[Component];
+        if (const DOUBLE now = appSeconds(); now - at >= 5.) {
+            at = now;
+            const FSHVectorRGB whole = StaticEnvironment + DynamicEnvironment;
+            const FLinearColor all = Dot(whole, GetSkyBasis().Ambient);
+            GLog->Logf(TEXT("light environment of %s: all of it %g %g %g; upper %g %g %g, lower %g %g %g, of these the rest %g %g %g"),
+                         Component->Owner ? *Component->Owner->GetName() : TEXT("nobody"), DOUBLE(all.R), DOUBLE(all.G), DOUBLE(all.B), DOUBLE(upper.R), DOUBLE(upper.G), DOUBLE(upper.B),
+                         DOUBLE(lower.R), DOUBLE(lower.G), DOUBLE(lower.B), DOUBLE(rest.R), DOUBLE(rest.G), DOUBLE(rest.B));
+        }
+    }
+#endif
 
     USkyLightComponent* sky = AllocateLight<USkyLightComponent>();
     sky->LightingChannels = OwnerLightingChannels;

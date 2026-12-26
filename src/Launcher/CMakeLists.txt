@@ -40,6 +40,15 @@ if(VITA)
     if(EDAY_SHADER_PACK)
         set(VPK_FILES FILE ${EDAY_SHADER_PACK} shaders.pack)
     endif()
+    # what the levels' path nodes see, made ahead (UnBakeTour.h): a folder of seen-*.bin and vis-*.bin
+    set(EDAY_BAKE_DIR "" CACHE PATH "the levels' baked files for the vpk")
+    if(EDAY_BAKE_DIR)
+        file(GLOB BAKED CONFIGURE_DEPENDS ${EDAY_BAKE_DIR}/seen-*.bin ${EDAY_BAKE_DIR}/vis-*.bin)
+        foreach(FILE ${BAKED})
+            get_filename_component(NAME ${FILE} NAME)
+            list(APPEND VPK_FILES FILE ${FILE} bake/${NAME})
+        endforeach()
+    endif()
     # bubble and livearea, palette pngs as the vita requires
     set(LIVEAREA ${CMAKE_SOURCE_DIR}/src/Port/Vita/LiveArea)
     list(APPEND VPK_FILES

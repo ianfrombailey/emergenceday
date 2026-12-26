@@ -2,6 +2,7 @@
 #include "EngineXdk.h"
 #include "UnClient.h"
 #include <cstdlib>
+#include <cstring>
 #include "UnScenePostProcess.h"
 #include "UnWorld.h"
 
@@ -142,27 +143,69 @@ void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelS
     const FLOAT opacity = 1.f - overlay.A;
     const FLOAT scale[4] = {colorScale.R * opacity, colorScale.G * opacity, colorScale.B * opacity, 1.f / gamma};
     SetPixelShaderValue(context, shader, shader->GammaColorScaleAndInverse, scale);
-    const FLOAT overlayColor[4] = {overlay.R / scale[0] * overlay.A, overlay.G / scale[1] * overlay.A, overlay.B / scale[2] * overlay.A, 0.f};
+    // port: a screen faded to black scales by 0, and the division then gives no number (the console's gpu clamps it to 0)
+    const auto over = [&](FLOAT colour, FLOAT by) { return by != 0.f ? colour / by * overlay.A : 0.f; };
+    const FLOAT overlayColor[4] = {over(overlay.R, scale[0]), over(overlay.G, scale[1]), over(overlay.B, scale[2]), 0.f};
     SetPixelShaderValue(context, shader, shader->GammaOverlayColor, overlayColor);
 }
 UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
 {
     const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
-    const UBOOL bNothingBlurred = MaxNearBlurAmount <= 0.f && MaxFarBlurAmount <= 0.f && BloomScale <= 0.f && DrawsInFewScenes();
+    // (the one scene frame blurs nothing: its picture is through the curve already and has nothing past white)
+    const UBOOL bOneScene = IsOneSceneFrame();
+    const UBOOL bNothingBlurred = bOneScene || (MaxNearBlurAmount <= 0.f && MaxFarBlurAmount <= 0.f && BloomScale <= 0.f && DrawsInFewScenes());
     if (bNothingBlurred)
         Gather(context, view, smallSizeX, smallSizeY, 1);
     else if (GathersThisFrame())
         Gather(context, view, smallSizeX, smallSizeY);
 
     const FRenderTarget& target = *view.Family->RenderTarget;
-    if (bTerminatesPostProcessChain)
+    if (bTerminatesPostProcessChain) {
+        // port: one view over the whole target paints all of it
+        if (view.Family->Views.Num() == 1 && !(view.X > 0.f) && !(view.Y > 0.f) && !(view.SizeX < static_cast<FLOAT>(target.GetSizeX())) &&
+            !(view.SizeY < static_cast<FLOAT>(target.GetSizeY())))
+            DeviceForget(target.RenderTargetSurfaceRHI.Surface);
+#if defined(__vita__)
+        else {
+            // (its old picture is copied back then: which number says that the view leaves some of it)
+            static DWORD told;
+            if (told++ % 3600 == 0)
+                std::fprintf(stderr, "final pass: %d views, this one %g %g, %g by %g, in a target of %u by %u: what it held is kept\n", static_cast<int>(view.Family->Views.Num()),
+                             static_cast<double>(view.X), static_cast<double>(view.Y), static_cast<double>(view.SizeX), static_cast<double>(view.SizeY),
+                             static_cast<unsigned>(target.GetSizeX()), static_cast<unsigned>(target.GetSizeY()));
+        }
+#endif
         RHISetRenderTargets(context, target.RenderTargetSurfaceRHI, FSurfaceRHIRef());
+    }
     else if (DrawsInFewScenes())
         // (nothing here tests the depth, and a scene with it loads it)
         RHISetRenderTargets(context, GLightAttenuationSurface, FSurfaceRHIRef());
     else
         RHISetRenderTargets(context, GLightAttenuationSurface, GSceneDepthSurface);
     view.bGammaCorrected = 1;
+    const auto fillValues = [&](FLOAT (*values)[4]) {
+        const FLOAT opacity = 1.f - view.OverlayColor.A, gamma = GEngine->Client->DisplayGamma;
+        const FLOAT scale[3] = {view.ColorScale.R * opacity, view.ColorScale.G * opacity, view.ColorScale.B * opacity};
+        // (a screen faded to black scales by 0: the disc's division gives no number there, which its gpu clamps to 0)
+        const auto over = [&](FLOAT colour, FLOAT by) { return by != 0.f ? colour / by * view.OverlayColor.A : 0.f; };
+        const FLOAT filled[6][4] = {
+            {SceneShadows.X, SceneShadows.Y, SceneShadows.Z, 1.f - SceneDesaturation},
+            {1.f / SceneHighLights.X, 1.f / SceneHighLights.Y, 1.f / SceneHighLights.Z, 0.f},
+            {SceneMidTones.X, SceneMidTones.Y, SceneMidTones.Z, 1.f},
+            {SceneDesaturation * 0.3f, SceneDesaturation * 0.59f, SceneDesaturation * 0.11f, 0.f},
+            {scale[0], scale[1], scale[2], 1.f / gamma},
+            {over(view.OverlayColor.R, scale[0]), over(view.OverlayColor.G, scale[1]), over(view.OverlayColor.B, scale[2]), 0.f}};
+        std::memcpy(values, filled, sizeof(filled));
+    };
+    // the one scene frame: the scene's pixel shaders did this pass's work with the numbers of the frame before. this frame's
+    // are kept for the next, and the scene's picture goes into the target as it is (the device swaps their storage when it can)
+    if (bOneScene) {
+        FLOAT values[6][4];
+        fillValues(values);
+        KeepSceneCurve(values);
+        DeviceCopyToTarget(GSceneColorSurface.Surface);
+        return 1;
+    }
 
     auto* const vertexShader = GetPostProcessShader<FDOFAndBloomBlendVertexShader>();
     auto* const pixelShader = GetPostProcessShader<FUberPostProcessBlendPixelShader>();
@@ -190,15 +233,8 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
             own = Xdk::GetOwnPixelShader(text, 6, 1, 2);
     }
     if (own) {
-        const FLOAT opacity = 1.f - view.OverlayColor.A, gamma = GEngine->Client->DisplayGamma;
-        const FLOAT scale[3] = {view.ColorScale.R * opacity, view.ColorScale.G * opacity, view.ColorScale.B * opacity};
-        const FLOAT values[6][4] = {
-            {SceneShadows.X, SceneShadows.Y, SceneShadows.Z, 1.f - SceneDesaturation},
-            {1.f / SceneHighLights.X, 1.f / SceneHighLights.Y, 1.f / SceneHighLights.Z, 0.f},
-            {SceneMidTones.X, SceneMidTones.Y, SceneMidTones.Z, 1.f},
-            {SceneDesaturation * 0.3f, SceneDesaturation * 0.59f, SceneDesaturation * 0.11f, 0.f},
-            {scale[0], scale[1], scale[2], 1.f / gamma},
-            {view.OverlayColor.R / scale[0] * view.OverlayColor.A, view.OverlayColor.G / scale[1] * view.OverlayColor.A, view.OverlayColor.B / scale[2] * view.OverlayColor.A, 0.f}};
+        FLOAT values[6][4];
+        fillValues(values);
         static FBoundShaderStateRHIRef ownState;
         if (!ownState) {
             const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};

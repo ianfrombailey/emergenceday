@@ -22,7 +22,7 @@ void FHeightFogVertexShader::SetParameters(FCommandContextRHI* context, const FV
 void FHeightFogPixelShader::SetParameters(FCommandContextRHI* context, const FViewInfo& view)
 {
     if (SceneColorTexture.IsBound())
-        NoteSceneColorRead();
+        NoteSceneColorRead(this, SceneColorTexture.BaseIndex);
     SetTextureParameter(context, this, SceneColorTexture, TStaticSamplerState<>::GetRHI(), GSceneColorTexture);
     SetTextureParameter(context, this, SceneDepthTexture, TStaticSamplerState<>::GetRHI(), GSceneDepthTexture);
     SetPixelShaderValue(context, this, MinZ_MaxZRatio, view.InvDeviceZToWorldZ);

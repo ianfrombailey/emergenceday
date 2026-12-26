@@ -14,11 +14,15 @@
 #include "UnScript.h"
 #include "UnTickable.h"
 #include "UnWorld.h"
+#include "UnBakeTour.h"
 #include "WarContent.h"
 #include "WarfareGameClasses.h"
 
 void FlushRenderingCommands();       // 824453f8
 void NotifyStreamingOfLevelChange(); // slot 0xc of 82be81e4
+#if defined(__vita__)
+void StartBakeTour(AWarCheckpointManager* manager); // WarBakeTour.cpp
+#endif
 
 DOUBLE GCheckpointWarmupEnd = 0.0; // 82bed098
 
@@ -620,11 +624,28 @@ void StartGameFromOptions()
     if (isLoading) {
         LoadCheckpoint(manager, 1);
         GWorld->bDelaySequenceStart = 0;
+#if defined(__vita__)
+        if (BakeTourOn())
+            StartBakeTour(manager);
+#endif
         GCheckpointWarmupEnd = static_cast<DOUBLE>(appCycles()) * GSecondsPerCycle + manager->CurrCheckpoint->ChapterLoadTextureWarmupPause + 10.0;
     }
 }
 
 } // namespace
+
+#if defined(__vita__)
+// for the tour (WarBakeTour.cpp): the levels as a checkpoint wants them, without its players and events, and the game held
+void SetCheckpointLevels(AWarCheckpointManager* manager, const FString& package, const FString& persistent, const FString& path)
+{
+    ProcessCheckpointLevels(manager, package, persistent, path);
+}
+void HoldGame(UBOOL bHold)
+{
+    if (GEngine && GEngine->GamePlayers.Num() && GEngine->GamePlayers(0)->Actor)
+        SetWarmupPause(GEngine->GamePlayers(0)->Actor, bHold);
+}
+#endif
 
 // 821b8a18
 UBOOL AWarCheckpointManager::GenerateCheckpointData()

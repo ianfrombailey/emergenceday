@@ -1,11 +1,14 @@
 // the player's camera: where each camera mode puts it, keeping it out of walls, turning it to points of
 // interest, and the shaking.
 #include <cmath>
+#include <cstdlib>
 
 #include "UnClass.h"
 #include "UnMatrix.h"
 #include "UnMemStack.h"
 #include "UnNavigation.h"
+#include "UnOutputDevices.h"
+#include "UnMisc.h"
 #include "UnScript.h"
 #include "UnWorld.h"
 #include "WarfareGameClasses.h"
@@ -270,6 +273,60 @@ UBOOL IsHitIgnored(APawn* pawn, const FCheckResult& hit, APawn* hitPawn)
             return 1;
     const AWarWeaponPawn* const gunner = Cast<AWarWeaponPawn>(pawn);
     return gunner && gunner->MyVehicle == hitPawn;
+}
+
+// what last pulled the camera in, for the line below
+const AActor* GFeelerActor;
+FLOAT GFeelerTime;
+INT GFeelerIndex;
+
+// event log: while the camera hides the pawn it looks at, once a second: where both are, how far the feelers pulled it in and
+// what they met. a hidden pawn with the camera far outside its cylinder would be another fault than a camera pulled in
+void NoteHiddenViewTarget(AWarPlayerCamera* camera, AWarPawn* pawn, const FVector& location, const FVector& worst, FLOAT deltaTime)
+{
+    bool hidden = false;
+    for (INT i = 0; i < camera->HiddenActors.Num() && !hidden; i++)
+        hidden = camera->HiddenActors(i) == pawn;
+    static DOUBLE nextAt;
+    if (appSeconds() < nextAt)
+        return;
+    // dev aid (EDAY_AIM_TRACE): every second of an aim, where the camera is against the pawn and what the pawn's flags say
+    static const bool trace = std::getenv("EDAY_AIM_TRACE") != nullptr;
+    if (trace && (pawn->bIsTargeting || hidden)) {
+        FLOAT radius, height;
+        pawn->GetCameraNoRenderCylinder(radius, height, 1, hidden);
+        const FLOAT x = location.X - pawn->Location.X, y = location.Y - pawn->Location.Y;
+        GLog->Logf(TEXT("aim trace: targeting %d, hidden by the camera %d (%d hidden in all), camera %d beside %d above the pawn (cylinder %d x %d), pulled in to %.2f, pawn hidden %d, "
+                        "mesh hidden %d owner no see %d, mesh drawn %d ms ago, pawn %d ms ago, mode %s"),
+                   static_cast<INT>(pawn->bIsTargeting), static_cast<INT>(hidden), camera->HiddenActors.Num(), static_cast<INT>(std::sqrt(x * x + y * y)),
+                   static_cast<INT>(location.Z - pawn->Location.Z), static_cast<INT>(radius), static_cast<INT>(height), camera->PenetrationBlockedPct,
+                   static_cast<INT>(pawn->bHidden), pawn->Mesh ? static_cast<INT>(pawn->Mesh->HiddenGame) : -1, pawn->Mesh ? static_cast<INT>(pawn->Mesh->bOwnerNoSee) : -1,
+                   pawn->Mesh ? static_cast<INT>((GWorld->GetTimeSeconds() - pawn->Mesh->LastRenderTime) * 1000.f) : -1,
+                   static_cast<INT>((GWorld->GetTimeSeconds() - pawn->LastRenderTime) * 1000.f), camera->CurrentCamMode ? *camera->CurrentCamMode->GetName() : TEXT("none"));
+        nextAt = appSeconds() + 1.;
+        return;
+    }
+    // (the other fault: aiming, not hidden by the camera, and still not drawn for half a second)
+    if (!hidden && pawn->bIsTargeting && pawn->Mesh && GWorld->GetTimeSeconds() - pawn->Mesh->LastRenderTime > 0.5f) {
+        nextAt = appSeconds() + 1.;
+        GLog->Logf(TEXT("aiming pawn not drawn though the camera does not hide it: mesh last drawn %d ms ago, the pawn %d ms ago, camera %d units from it, hidden flags %d %d"),
+                   static_cast<INT>((GWorld->GetTimeSeconds() - pawn->Mesh->LastRenderTime) * 1000.f),
+                   static_cast<INT>((GWorld->GetTimeSeconds() - pawn->LastRenderTime) * 1000.f), static_cast<INT>(Size(location - pawn->Location)),
+                   static_cast<INT>(pawn->bHidden), static_cast<INT>(pawn->Mesh->HiddenGame));
+        return;
+    }
+    if (!hidden)
+        return;
+    nextAt = appSeconds() + 1.;
+    FLOAT radius, height;
+    pawn->GetCameraNoRenderCylinder(radius, height, 1, 1);
+    const FLOAT x = location.X - pawn->Location.X, y = location.Y - pawn->Location.Y;
+    GLog->Logf(TEXT("camera hides its pawn: camera %d units beside and %d above it (cylinder %d x %d), %d from the safe place, pulled in to %.2f (safe place %.2f), "
+                    "frame %.0f ms, aiming %d, mode %s; feeler %d last met %s at %.2f"),
+               static_cast<INT>(std::sqrt(x * x + y * y)), static_cast<INT>(location.Z - pawn->Location.Z), static_cast<INT>(radius), static_cast<INT>(height),
+               static_cast<INT>(Size(location - worst)), camera->PenetrationBlockedPct, camera->WorstLocBlockedPct, deltaTime * 1000.f,
+               static_cast<INT>(pawn->bIsTargeting), camera->CurrentCamMode ? *camera->CurrentCamMode->GetName() : TEXT("none"), GFeelerIndex,
+               GFeelerActor ? *GFeelerActor->GetName() : TEXT("nothing"), GFeelerTime);
 }
 
 void ShowActor(AWarPlayerCamera* camera, const AActor* actor)
@@ -544,8 +601,12 @@ void AWarPlayerCamera::PreventCameraPenetration(APawn* p, FVector& worstLocation
                 return;
             const FLOAT weight = hitPawn ? feeler.PawnWeight : feeler.WorldWeight;
             const FLOAT hitBlocked = (1.f - hit.Time) * (1.f - weight) + hit.Time;
-            if (hitBlocked - blocked < 0.f)
+            if (hitBlocked - blocked < 0.f) {
                 blocked = hitBlocked;
+                GFeelerActor = hit.Actor;
+                GFeelerTime = hit.Time;
+                GFeelerIndex = i;
+            }
         };
         FMemMark mark(GMem);
         if (feeler.PawnWeight >= 1.f || feeler.WorldWeight >= 1.f) {
@@ -563,12 +624,17 @@ void AWarPlayerCamera::PreventCameraPenetration(APawn* p, FVector& worstLocation
             softBlocked = blocked;
     }
 
+    // a frame longer than a blend's time would step past where the blend ends: the camera then jumps through the place the
+    // feelers ask for, into its pawn, and the pawn is hidden. the disc's frames are shorter than both times.
+    // EDAY_CAMERA_BLEND_AS_DISC=1: no limit
+    static const bool asDisc = std::getenv("EDAY_CAMERA_BLEND_AS_DISC") != nullptr;
+    const auto partOf = [&](FLOAT time) { return asDisc ? deltaTime / time : std::min(deltaTime / time, 1.f); };
     if (distBlockedPct < blocked)
-        distBlockedPct += (blocked - distBlockedPct) / PenetrationBlendOutTime * deltaTime;
+        distBlockedPct += (blocked - distBlockedPct) * partOf(PenetrationBlendOutTime);
     else if (hardBlocked < distBlockedPct)
         distBlockedPct = hardBlocked;
     else if (softBlocked < distBlockedPct)
-        distBlockedPct -= (distBlockedPct - softBlocked) / PenetrationBlendInTime * deltaTime;
+        distBlockedPct -= (distBlockedPct - softBlocked) * partOf(PenetrationBlendInTime);
     if (distBlockedPct < 1.f)
         desiredLocation = worstLocation + (desiredLocation - worstLocation) * distBlockedPct;
 }
@@ -897,6 +963,9 @@ void AWarPlayerCamera::PlayerUpdateCameraNative(APawn* p, FLOAT deltaTime, FTVie
     const UBOOL bSingleRay = !CurrentCamMode->bDoPredictiveAvoidance
         || (warPawn && warPawn->CustomCameraAnimProperties.bSingleRayPenetrationOnly && IsPlayingCustomCameraAnim(warPawn));
     PreventCameraPenetration(p, worstLocation, outVT.POV.Location, deltaTime, PenetrationBlockedPct, PenetrationExtentScale, bSingleRay);
-    if (PCOwner->LocalPlayerController())
+    if (PCOwner->LocalPlayerController()) {
         HidePawnsAtCamera(this, visiblePawn, outVT.POV.Location);
+        if (warPawn)
+            NoteHiddenViewTarget(this, warPawn, outVT.POV.Location, worstLocation, deltaTime);
+    }
 }

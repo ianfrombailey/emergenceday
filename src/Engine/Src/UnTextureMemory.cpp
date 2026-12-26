@@ -143,6 +143,17 @@ static UBOOL GIsPoolInDeviceMemory;
 static std::unordered_map<const BYTE*, DWORD> GTexturesBesidePool;
 static INT GTextureBytesBesidePool;
 
+// port: all the room the streaming has (0 before the pool is made): the pool with the shares counted beside it
+INT GetTextureMemoryRoom()
+{
+    if (!GTexturePool.IsInitialized())
+        return 0;
+    INT sounds = 0;
+    if (GIsPoolInDeviceMemory)
+        Xdk::GetSoundMemory(sounds);
+    return GTexturePool.GetMemorySize() + sounds + (GIsPoolInDeviceMemory ? Xdk::GetTargetShare() : 0);
+}
+
 INT GetAvailableTextureMemory()
 {
     INT sounds = 0;

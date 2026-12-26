@@ -38,6 +38,7 @@ add_library(WarfareGame STATIC
     Src/WarUIOptionWidgets.cpp
     Src/WarSaveGames.cpp
     Src/WarCheckpoint.cpp
+    Src/WarBakeTour.cpp
     Src/WarUIScenes.cpp
     Src/WarEngineHooks.cpp
     Src/WarNetReplication.cpp

@@ -421,6 +421,10 @@ struct XmaDecoder::State {
     ChannelGroup Groups[MaxChannels];
     Channel Channels[MaxChannels];
     float Temp[FrameSamples];
+    // a quiet voice's blocks are made at half their length from the lower half of their coefficients and spread to full
+    // length (SetCoarse). all lengths, windows and overlaps stay as they are, so it can change from one block to the next
+    bool Coarse = false;
+    alignas(16) float Narrow[FrameSamples / 2];
 
     State(int channels, int rate);
     void Reset();
@@ -1003,13 +1007,17 @@ bool XmaDecoder::State::DecodeSubframe(BitReader& reader, int frameBits)
     }
 
     if (transmitCoefficients) {
-        const Imdct& transform = T.Transforms[Log2(length) - BlockMinBits];
+        const bool coarse = Coarse && length > (1 << BlockMinBits);
+        const int kept = coarse ? length >> 1 : length;
+        const Imdct& transform = T.Transforms[Log2(kept) - BlockMinBits];
         InverseChannelTransform();
         for (int i = 0; i < ChannelsForSubframe; i++) {
             Channel& channel = Channels[ChannelIndexes[i]];
             const int* sf = channel.ScaleFactors;
             for (int b = 0; b < NumBands; b++) {
-                int end = std::min<int>(CurrentBandOffsets[b + 1], SubframeLength);
+                int end = std::min<int>(CurrentBandOffsets[b + 1], std::min(SubframeLength, kept));
+                if (CurrentBandOffsets[b] >= end)
+                    break;
                 int exponent = channel.QuantStep - (channel.MaxScaleFactor - *sf++) * channel.ScaleFactorStep;
                 const int place = exponent + Tables::QuantLow;
                 const float quant = place >= 0 && place < Tables::QuantCount ? T.Quant[place] : static_cast<float>(std::pow(10.0, exponent / 20.0));
@@ -1019,7 +1027,24 @@ bool XmaDecoder::State::DecodeSubframe(BitReader& reader, int frameBits)
                 for (; k < end; k++)
                     Temp[k] = channel.Coefficients[k] * quant;
             }
-            transform.Transform(Temp, channel.Coefficients);
+            if (!coarse) {
+                transform.Transform(Temp, channel.Coefficients);
+                continue;
+            }
+            // the short block's sample m lies between the long block's samples 2m and 2m + 1; past its ends it goes on as
+            // the transform's output does (turned over with its sign changed before the start, turned over after the end).
+            // the short transform sums half the terms at twice the scale, hence the halves
+            for (int k = std::min<int>(CurrentBandOffsets[NumBands], kept); k < kept; k++)
+                Temp[k] = 0.0f;
+            transform.Transform(Temp, Narrow);
+            float* const to = channel.Coefficients;
+            float before = -Narrow[0];
+            for (int m = 0; m < kept; m++) {
+                const float here = Narrow[m], after = m + 1 < kept ? Narrow[m + 1] : here;
+                to[2 * m] = 0.375f * here + 0.125f * before;
+                to[2 * m + 1] = 0.375f * here + 0.125f * after;
+                before = here;
+            }
         }
     }
 
@@ -1141,6 +1166,11 @@ void XmaDecoder::ResetMidStream()
 {
     S->Reset();
     S->StartTrimmed = true;
+}
+
+void XmaDecoder::SetCoarse(bool coarse)
+{
+    S->Coarse = coarse;
 }
 
 uint32_t XmaDecoder::GetChannels() const

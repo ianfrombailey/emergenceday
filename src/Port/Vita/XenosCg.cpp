@@ -1,7 +1,9 @@
 // port: translates the console's shader microcode to cg. the mac's XenosShader.cpp is its metal twin.
 #include "XenosCg.h"
 
+#include <cstdint>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdarg>
@@ -110,6 +112,17 @@ public:
         UsesPredicate = code.Text.find("p0") != std::string::npos;
         NumberPredicate(&code.Text);
         Instance(&code.Text);
+        if (S.Pixel && V.StraightReads)
+            StraightReads(&code.Text);
+        // (the one scene frame's curve, ahead of the packing so that its registers are packed with the rest. the colour's scale
+        // belongs to the value the curve takes, so it is done here and not after)
+        if (S.Pixel && V.Curve != CurveNone) {
+            if (V.ColorScale)
+                code.Text += "    color = color * u_scale;\n";
+            // (between two marks: a shader joined to another has it taken out and done to the sum of both)
+            code.Text += std::string(CurveBegin) + CurveTail(V.Curve, "color", [](uint32_t k) { return "c[" + std::to_string(CurveRegister + k) + "]"; }) + CurveEnd;
+            R.Constants = std::max(R.Constants, CurveRegister + CurveRegisters);
+        }
         PackConstants(&code.Text);
         Writer out;
         out.Text += Prelude;
@@ -889,8 +902,15 @@ private:
                     attribute = SemanticSlot(binding.Usage, binding.UsageIndex);
             const uint32_t srcReg = f0 >> 5 & 0x3f;
             (void)srcReg;
+            // with the bones done on the cpu every bone is the unit matrix, so whose weight a vertex carries changes nothing:
+            // the first bone takes all of it and the two attributes are not read (the sums over the other bones fold away)
+            constexpr uint32_t weightsSlot = 14, bonesSlot = 15;
             if (attribute == SemanticSlots)
                 value = "float4(0.0, 0.0, 0.0, 1.0)";
+            else if (V.PreSkinned && attribute == weightsSlot)
+                value = "float4(1.0, 0.0, 0.0, 0.0)";
+            else if (V.PreSkinned && attribute == bonesSlot)
+                value = "float4(0.0, 0.0, 0.0, 0.0)";
             else
 {
                 R.Attributes |= 1u << attribute;
@@ -1374,6 +1394,9 @@ private:
         out.Line("#define c %s", S.Pixel ? "pixelConstants" : "vertexConstants");
         if (R.Constants)
             out.Line("uniform float4 c[%u];", unsigned(R.Constants));
+        // (the pixel registers a vertex shader works the straight reads' coordinates out with)
+        if (!S.Pixel && V.Links && !V.Links->empty() && V.Borrowed && !V.Borrowed->empty())
+            out.Line("uniform float4 pk[%u];", unsigned(V.Borrowed->size()));
         for (uint32_t bit : Bools)
             if (!V.BoolValues)
                 out.Line("uniform float b%u;", unsigned(bit));
@@ -1432,9 +1455,190 @@ private:
             out.Line("    int pc = 0;");
     }
 
+    // the gpu fetches a texture ahead of the pixel shader when the coordinate is an interpolator as it comes, and inside the
+    // shader, waiting for it, when the shader works the coordinate out: the materials' tiling (a coordinate times a fixed
+    // number) and the second pair of an interpolator made most reads of the second kind. here a read whose coordinate is, in
+    // each of its two numbers, a number of one interpolator times and plus fixed values (the shader's own numbers and its
+    // constant registers, which the vertex shader is lent as pk: R.Borrowed), gets an interpolator of its own that the vertex
+    // shader fills with exactly that (R.Links: a semantic the shader leaves free, and the value with s<slot> for the
+    // interpolator). only the straight run of instructions before the first test is looked at.
+    struct FKnown {
+        int Kind = 0; // 0 unknown, 1 a fixed value B, 2 an interpolator's number times K plus B
+        uint32_t Slot = 0, Part = 0;
+        // as cg: numbers and pixel registers (pc[<register>].<part>). an empty K is 1, an empty B is 0
+        std::string K, B;
+    };
+    static FKnown Times(const FKnown& a, const FKnown& b)
+    {
+        if (a.Kind == 1 && b.Kind == 1)
+            return {1, 0, 0, {}, "(" + a.B + " * " + b.B + ")"};
+        if (a.Kind == 2 && b.Kind == 1)
+            return {2, a.Slot, a.Part, a.K.empty() ? b.B : "(" + a.K + " * " + b.B + ")", a.B.empty() ? std::string() : "(" + a.B + " * " + b.B + ")"};
+        if (a.Kind == 1 && b.Kind == 2)
+            return Times(b, a);
+        return {};
+    }
+    static FKnown Plus(const FKnown& a, const FKnown& b)
+    {
+        if (a.Kind == 1 && b.Kind == 1)
+            return {1, 0, 0, {}, "(" + a.B + " + " + b.B + ")"};
+        if (a.Kind == 2 && b.Kind == 1)
+            return {2, a.Slot, a.Part, a.K, a.B.empty() ? b.B : "(" + a.B + " + " + b.B + ")"};
+        if (a.Kind == 1 && b.Kind == 2)
+            return Plus(b, a);
+        if (a.Kind == 2 && b.Kind == 2 && a.Slot == b.Slot && a.Part == b.Part) {
+            const auto one = [](const std::string& k) { return k.empty() ? std::string("1.0") : k; };
+            const std::string rest = a.B.empty() ? b.B : b.B.empty() ? a.B : "(" + a.B + " + " + b.B + ")";
+            return {2, a.Slot, a.Part, "(" + one(a.K) + " + " + one(b.K) + ")", rest};
+        }
+        return {};
+    }
+    void StraightReads(std::string* text)
+    {
+        std::map<std::string, std::array<FKnown, 4>> known;
+        uint32_t taken = 0;
+        for (const ShaderSemantic& semantic : S.Semantics) {
+            const uint32_t slot = SemanticSlot(semantic.Usage, semantic.UsageIndex);
+            if (!InterpolatorSemantic(slot))
+                continue;
+            taken |= 1u << slot;
+            // (a colour is no coordinate: it comes in fewer bits)
+            if (slot == 9)
+                continue;
+            std::array<FKnown, 4>& value = known["r" + std::to_string(semantic.Register)];
+            for (uint32_t i = 0; i < 4; i++)
+                value[i] = {2, slot, i, {}, {}};
+        }
+        for (uint32_t k = 0; k < V.PixelInstanced; k++)
+            taken |= 1u << V.PixelSlots[k];
+        std::vector<uint32_t> spare;
+        for (const uint32_t slot : {8u, 19u, 7u, 6u, 5u, 4u, 3u, 2u, 1u, 0u})
+            if (!(taken >> slot & 1))
+                spare.push_back(slot);
+        static const char letters[] = "xyzw";
+        static const auto partOf = [](char c) { return c == 'x' ? 0u : c == 'y' ? 1u : c == 'z' ? 2u : 3u; };
+        // a source as the emitter writes it: a register, a literal or a constant register with four letters. false for
+        // anything else
+        const auto source = [&](const std::string& word, std::array<FKnown, 4>& out) {
+            static const std::regex form(R"(^(?:([rl])(\d+)|c\[(\d+)\])\.([xyzw]{4})$)");
+            std::smatch match;
+            if (!std::regex_match(word, match, form))
+                return false;
+            const std::string parts = match[4];
+            if (match[3].matched) {
+                for (uint32_t i = 0; i < 4; i++)
+                    out[i] = {1, 0, 0, {}, "pc[" + match[3].str() + "]." + parts[i]};
+                return true;
+            }
+            if (match[1] == "l") {
+                const size_t index = size_t(std::atoi(match[2].str().c_str()));
+                if (S.Literals.empty() || index * 4 + 3 >= S.Literals[0].Values.size())
+                    return false;
+                for (uint32_t i = 0; i < 4; i++)
+                    out[i] = {1, 0, 0, {}, FloatLiteral(S.Literals[0].Values[index * 4 + partOf(parts[i])])};
+                return true;
+            }
+            const auto found = known.find("r" + match[2].str());
+            for (uint32_t i = 0; i < 4; i++)
+                out[i] = found == known.end() ? FKnown() : found->second[partOf(parts[i])];
+            return true;
+        };
+        static const std::string word = R"((?:[rl]\d+|c\[\d+\])\.[xyzw]{4})";
+        static const std::regex vector("^        float4 v = (" + word + ")(?: ([*+]) (" + word + "))?(?: \\+ (" + word + "))?;$");
+        static const std::regex store(R"(^        (r\d+)\.([xyzw]{1,4}) = v\.([xyzw]{1,4});$)");
+        static const std::regex write(R"(^\s*(r\d+)(?:\.([xyzw]{1,4}))? = )");
+        static const std::regex read(R"(^(        float4 f = tex2D\((t\d+), )\((r\d+)\.([xyzw])([xyzw])[xyzw]?\)\.xy(\);)$)");
+        std::array<FKnown, 4> v{};
+        std::string out;
+        out.reserve(text->size());
+        bool straight = true; // still in the run before the first test
+        for (size_t at = 0; at < text->size();) {
+            const size_t end = std::min(text->find('\n', at), text->size());
+            std::string line = text->substr(at, end - at);
+            at = end + 1;
+            if (straight && (line.find("if (") != std::string::npos || line.find("for (") != std::string::npos || line.find("while (") != std::string::npos ||
+                             line.find("pc = ") != std::string::npos || line.find("discard") != std::string::npos))
+                straight = false;
+            std::smatch match;
+            if (!straight) {
+            } else if (std::regex_match(line, match, vector)) {
+                std::array<FKnown, 4> a{}, b{}, c{};
+                v = {};
+                if (source(match[1], a)) {
+                    v = a;
+                    if (match[2].matched && source(match[3], b))
+                        for (uint32_t i = 0; i < 4; i++)
+                            v[i] = match[2] == "*" ? Times(a[i], b[i]) : Plus(a[i], b[i]);
+                    else if (match[2].matched)
+                        v = {};
+                    if (match[4].matched) {
+                        const bool good = source(match[4], c);
+                        for (uint32_t i = 0; i < 4; i++)
+                            v[i] = good ? Plus(v[i], c[i]) : FKnown();
+                    }
+                }
+            } else if (line.compare(0, 19, "        float4 v = ") == 0) {
+                v = {};
+            } else if (std::regex_match(line, match, store)) {
+                const std::string to = match[2], from = match[3];
+                std::array<FKnown, 4>& value = known[match[1]];
+                for (size_t i = 0; i < to.size() && i < from.size(); i++)
+                    value[partOf(to[i])] = v[partOf(from[i])];
+            } else if (std::regex_match(line, match, read)) {
+                const auto found = known.find(match[3]);
+                const FKnown a = found == known.end() ? FKnown() : found->second[partOf(match[4].str()[0])];
+                const FKnown b = found == known.end() ? FKnown() : found->second[partOf(match[5].str()[0])];
+                const bool asItCame = a.Kind == 2 && b.Kind == 2 && a.Part == 0 && b.Part == 1 && a.K.empty() && b.K.empty() && a.B.empty() && b.B.empty();
+                // (a value that grew over many instructions is left to the pixel shader)
+                const bool plain = a.K.size() + a.B.size() + b.K.size() + b.B.size() < 200;
+                if (a.Kind == 2 && b.Kind == 2 && a.Slot == b.Slot && !asItCame && plain) {
+                    std::string value = "s" + std::to_string(a.Slot) + "." + letters[a.Part] + letters[b.Part];
+                    if (!a.K.empty() || !b.K.empty())
+                        value += " * float2(" + (a.K.empty() ? std::string("1.0") : a.K) + ", " + (b.K.empty() ? std::string("1.0") : b.K) + ")";
+                    if (!a.B.empty() || !b.B.empty())
+                        value += " + float2(" + (a.B.empty() ? std::string("0.0") : a.B) + ", " + (b.B.empty() ? std::string("0.0") : b.B) + ")";
+                    // the pixel registers it reads are lent to the vertex shader (its pk, R.Borrowed)
+                    std::vector<uint16_t> lent = R.Borrowed;
+                    for (size_t reg = value.find("pc["); reg != std::string::npos; reg = value.find("pc[")) {
+                        const size_t close = value.find(']', reg);
+                        const uint16_t number = uint16_t(std::atoi(value.c_str() + reg + 3));
+                        size_t place = 0;
+                        while (place < lent.size() && lent[place] != number)
+                            place++;
+                        if (place == lent.size())
+                            lent.push_back(number);
+                        value.replace(reg, close + 1 - reg, "pk[" + std::to_string(place) + "]");
+                    }
+                    size_t link = 0;
+                    while (link < R.Links.size() && R.Links[link].Value != value)
+                        link++;
+                    if (link == R.Links.size() && link < spare.size() && link < V.MostLinks && lent.size() <= (V.LendsRegisters ? 16u : 0u))
+                        R.Links.push_back({InterpolatorSemantic(spare[link]), value});
+                    if (link < R.Links.size()) {
+                        if (V.LendsRegisters)
+                            R.Borrowed = lent;
+                        line = match[1].str() + "sl" + std::to_string(link) + match[6].str();
+                    }
+                }
+            } else if (std::regex_search(line, match, write)) {
+                // (written some other way: what it holds is not known any more)
+                std::array<FKnown, 4>& value = known[match[1]];
+                const std::string parts = match[2].matched ? match[2].str() : std::string("xyzw");
+                for (const char part : parts)
+                    value[partOf(part)] = {};
+            }
+            out += line;
+            if (end < text->size())
+                out += '\n';
+        }
+        text->swap(out);
+    }
+
     void EmitPixel(Writer& out, const std::string& code)
     {
         std::string inputs, copies;
+        for (size_t i = 0; i < R.Links.size(); i++)
+            inputs += "    float2 sl" + std::to_string(i) + " : " + R.Links[i].Type + ",\n";
         for (const ShaderSemantic& semantic : S.Semantics) {
             const uint32_t slot = SemanticSlot(semantic.Usage, semantic.UsageIndex);
             const char* name = InterpolatorSemantic(slot);
@@ -1473,12 +1677,12 @@ private:
             out.Line("    if (%s) discard;", fails[V.AlphaFunc]);
         if (V.ColorMin != V.ColorMax) {
             // (max gives its other side for a NaN: the console writes 0 for one)
-            if (V.ColorScale)
+            if (V.ColorScale && V.Curve == CurveNone)
                 out.Line("    color = color * u_scale;");
             out.Line("    color = min(max(color, %.4f), %.4f);", double(V.ColorMin), double(V.ColorMax));
             out.Line("    outColor = color;");
         } else {
-            out.Line("    outColor = color%s;", V.ColorScale ? " * u_scale" : "");
+            out.Line("    outColor = color%s;", V.ColorScale && V.Curve == CurveNone ? " * u_scale" : "");
         }
         // after the clamp: the console blends the value its target holds
         if (V.BlendConstant)
@@ -1504,6 +1708,28 @@ private:
                 if (SemanticSlot(semantic.Usage, semantic.UsageIndex) == slot)
                     value = "e" + std::to_string(semantic.Register);
             copies += "    o" + std::to_string(slot) + " = " + value + ";\n";
+        }
+        // what the pixel shader reads straight (its StraightReads): each in a semantic of its own, from the interpolators'
+        // values as this shader leaves them
+        for (size_t i = 0; V.Links && i < V.Links->size(); i++) {
+            const CgLink& link = (*V.Links)[i];
+            outputs += "    float2 out ol" + std::to_string(i) + " : " + link.Type + ",\n";
+            std::string value = link.Value;
+            for (size_t at = value.find('s'); at != std::string::npos; at = value.find('s', at + 1)) {
+                if (at + 1 >= value.size() || !std::isdigit(static_cast<unsigned char>(value[at + 1])))
+                    continue;
+                size_t end = at + 1;
+                while (end < value.size() && std::isdigit(static_cast<unsigned char>(value[end])))
+                    end++;
+                const uint32_t slot = uint32_t(std::atoi(value.c_str() + at + 1));
+                std::string from = "float4(0.0, 0.0, 0.0, 0.0)";
+                for (const ShaderSemantic& semantic : S.Semantics)
+                    if (SemanticSlot(semantic.Usage, semantic.UsageIndex) == slot)
+                        from = "e" + std::to_string(semantic.Register);
+                value.replace(at, end - at, from);
+                at += from.size() - 1;
+            }
+            copies += "    ol" + std::to_string(i) + " = " + value + ";\n";
         }
         for (uint32_t k = 0; k < V.VertexInstanced; k++)
             inputs += "    float4 instV" + std::to_string(V.VertexRegisters[k]) + ",\n";
@@ -1765,12 +1991,63 @@ void TakeWeightsAsSet(std::string& source)
         source.pop_back();
 }
 
+// a skinned vertex shader for vertices the cpu has skinned already: each bone's three registers read as the rows of a matrix that
+// moves nothing (1 0 0 0, 0 1 0 0, 0 0 1 0). the sums over the bones then come to the vertex itself whatever its weights are (they
+// add up to one), the compiler takes the matrix work out, and the constants end before the bones. the registers of a bone follow
+// each other from the lowest one read by a bone's number
+void TakeBonesAsDone(CgResult& result)
+{
+    static const char* const rows[3] = {"float4(1.0, 0.0, 0.0, 0.0)", "float4(0.0, 1.0, 0.0, 0.0)", "float4(0.0, 0.0, 1.0, 0.0)"};
+    static const std::string read = "c[address + ";
+    std::string& source = result.Source;
+    uint32_t first = UINT32_MAX;
+    for (size_t at = source.find(read); at != std::string::npos; at = source.find(read, at + 1))
+        first = std::min(first, uint32_t(std::strtoul(source.c_str() + at + read.size(), nullptr, 10)));
+    if (first == UINT32_MAX)
+        return;
+    std::string out;
+    out.reserve(source.size());
+    size_t from = 0;
+    for (size_t at = source.find(read); at != std::string::npos; at = source.find(read, from)) {
+        const size_t close = source.find(']', at);
+        if (close == std::string::npos)
+            break;
+        out.append(source, from, at - from);
+        out += rows[(uint32_t(std::strtoul(source.c_str() + at + read.size(), nullptr, 10)) - first) % 3];
+        from = close + 1;
+    }
+    out.append(source, from, std::string::npos);
+    // the last register still read by its own number ends the constants (not when another register is read by a count)
+    if (out.find("c[aL") == std::string::npos && result.ConstantMap.empty()) {
+        uint32_t last = 0;
+        for (size_t at = out.find("c["); at != std::string::npos; at = out.find("c[", at + 1)) {
+            if (at && (std::isalnum(static_cast<unsigned char>(out[at - 1])) || out[at - 1] == '_'))
+                continue;
+            // (not the line that declares them)
+            if (at >= 15 && out.compare(at - 15, 15, "uniform float4 ") == 0)
+                continue;
+            char* end = nullptr;
+            const uint32_t reg = uint32_t(std::strtoul(out.c_str() + at + 2, &end, 10));
+            if (end != out.c_str() + at + 2 && *end == ']')
+                last = std::max(last, reg);
+        }
+        const std::string declared = "uniform float4 c[" + std::to_string(result.Constants) + "];";
+        if (const size_t at = out.find(declared); at != std::string::npos && last + 1 < result.Constants) {
+            out.replace(at, declared.size(), "uniform float4 c[" + std::to_string(last + 1) + "];");
+            result.Constants = last + 1;
+        }
+    }
+    source.swap(out);
+}
+
 CgResult TranslateToCg(const ParsedShader& shader, const CgVariant& variant)
 {
     CgResult result = Translator(shader, variant).Run();
     static const bool branchy = std::getenv("EDAY_BRANCHY_BONES") != nullptr;
     if (!branchy && !result.Unsupported && result.Source.find("c[address") != std::string::npos && result.Source.find("vertexConstants") != std::string::npos)
         TakeWeightsAsSet(result.Source);
+    if (variant.PreSkinned && !result.Unsupported)
+        TakeBonesAsDone(result);
     return result;
 }
 

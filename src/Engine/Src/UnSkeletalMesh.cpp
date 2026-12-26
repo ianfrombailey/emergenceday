@@ -1,4 +1,8 @@
 #include "UnSkeletalMesh.h"
+#include "UnSkeletalRender.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "UnCountMem.h"
 #include "UnLinker.h"
 #include "UnVertexFactory.h"
@@ -83,10 +87,38 @@ void FStaticLODModel::BuildVertexBuffer()
             *out++ = chunk.SoftVertices(i);
     }
 }
+// port: with the bones done on the cpu the device reads a vertex's place and tangents from the skinned buffer, so its copy of
+// the mesh's own vertices carries only the rest: 16 bytes of 40. EDAY_SKIN_PACK=0: all 40
+UBOOL FSkeletalMeshVertexBuffer::IsPackingOn()
+{
+    static const UBOOL bOn = FSkeletalMeshObjectGPUSkin::IsPreSkinOn() && !(std::getenv("EDAY_SKIN_PACK") && std::atoi(std::getenv("EDAY_SKIN_PACK")) == 0);
+    return bOn;
+}
+
 void FSkeletalMeshVertexBuffer::InitRHI()
 {
-    if (const DWORD size = Vertices.Num() * sizeof(FSoftSkinVertex))
-        SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(size, Vertices.GetData()));
+    if (!Vertices.Num())
+        return;
+    if (IsPackingOn()) {
+        const DWORD size = Vertices.Num() * sizeof(FPackedVertex);
+        SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(size));
+        FPackedVertex* to = reinterpret_cast<FPackedVertex*>(static_cast<FRHIBuffer*>(VertexBufferRHI)->Data);
+        for (INT i = 0; i < Vertices.Num(); i++, to++) {
+            const FSoftSkinVertex& from = Vertices(i);
+            to->TexCoord = from.TexCoord;
+            std::memcpy(to->InfluenceBones, from.InfluenceBones, sizeof(to->InfluenceBones));
+            std::memcpy(to->InfluenceWeights, from.InfluenceWeights, sizeof(to->InfluenceWeights));
+        }
+        static DWORD meshes, vertices;
+        meshes++;
+        vertices += static_cast<DWORD>(Vertices.Num());
+        if (meshes % 16 == 0)
+            std::fprintf(stderr, "skinned vertex packing: %u buffers, %u vertices, %u KB on the device where they took %u\n", static_cast<unsigned>(meshes),
+                         static_cast<unsigned>(vertices), static_cast<unsigned>(vertices * sizeof(FPackedVertex) / 1024),
+                         static_cast<unsigned>(vertices * sizeof(FSoftSkinVertex) / 1024));
+        return;
+    }
+    SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(Vertices.Num() * sizeof(FSoftSkinVertex), Vertices.GetData()));
 }
 
 void FStaticLODModel::Serialize(FArchive& ar, UObject* owner)

@@ -2,6 +2,7 @@
 #include "PortCensus.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "UnAnimUnwritten.h"
 #include "UnAudio.h"
@@ -9,6 +10,7 @@
 #include "UnMap.h"
 #include "UnMatrix.h"
 #include "UnMisc.h"
+#include "UnOutputDevices.h"
 #include "UnNavigation.h"
 #include "UnScript.h"
 #include "UnUI.h"
@@ -26,6 +28,33 @@ FSourceMap& SourceMap(UAudioDevice* device) { return reinterpret_cast<FSourceMap
 FSoundSource* SourceAt(const TArray<void*>& sources, INT i) { return static_cast<FSoundSource*>(sources(i)); }
 
 UAudioDevice* GetDevice() { return GEngine && GEngine->Client ? GEngine->Client->GetAudioDevice() : nullptr; }
+
+// a line of speech: the dialogue groups are the ones with a share in the center voice
+bool IsSpeech(const FWaveInstance& wave) { return wave.VoiceCenterChannelVolume > 0.f && !wave.bLoopingSound; }
+
+// speech keeps its voice before anything else when more waves play than there are voices: under fire a line is among the
+// quietest waves and lost its voice mid sentence. EDAY_SPEECH_AS_DISC=1: ranked by its priority alone, as the disc does
+FLOAT RankOf(const FWaveInstance& wave)
+{
+    static const bool asDisc = std::getenv("EDAY_SPEECH_AS_DISC") != nullptr;
+    return wave.PlayPriority + (!asDisc && IsSpeech(wave) ? 100.f : 0.f);
+}
+
+// when each source's wave got its voice
+DOUBLE GSourceStart[64];
+
+// a line of speech whose voice ends well before the wave's length is named with what ended it
+void NoteSpeechEnd(const FSoundSource& source, INT index, const TCHAR* why, INT numWaves, INT numVoices)
+{
+    const FWaveInstance* const wave = source.WaveInstance;
+    if (!wave || !IsSpeech(*wave) || !wave->WaveData || index >= INT(sizeof(GSourceStart) / sizeof(GSourceStart[0])))
+        return;
+    const FLOAT played = static_cast<FLOAT>(appSeconds() - GSourceStart[index]) * std::max(wave->Pitch, 0.5f), length = wave->WaveData->Duration;
+    if (played >= length * 0.85f - 0.25f)
+        return;
+    GLog->Logf(TEXT("speech ended early: %s after %.2f of %.2f s: %s (%d waves for %d voices, volume %.2f, rank %.2f)"), *wave->WaveData->GetName(), played,
+               length, why, numWaves, numVoices, wave->Volume, wave->PlayPriority);
+}
 
 // a looping sound that lost its voice may come back
 UBOOL IsDoneWithoutVoice(const FWaveInstance& wave)
@@ -164,8 +193,10 @@ void UAudioDevice::Update(UBOOL bRealtime)
         bRestartFlushedSounds = 0;
     }
     for (INT i = 0; i < Sources.Num(); i++)
-        if (SourceAt(Sources, i)->IsFinished())
+        if (SourceAt(Sources, i)->IsFinished()) {
+            NoteSpeechEnd(*SourceAt(Sources, i), i, TEXT("its voice ran out"), 0, MaxChannels);
             SourceAt(Sources, i)->Stop();
+        }
 
     static DOUBLE last; // 82c12e08
     const DOUBLE now = appSeconds();
@@ -182,7 +213,7 @@ void UAudioDevice::Update(UBOOL bRealtime)
     }
 
     if (waves.Num())
-        std::sort(&waves(0), &waves(0) + waves.Num(), [](const FWaveInstance* a, const FWaveInstance* b) { return a->PlayPriority < b->PlayPriority; });
+        std::sort(&waves(0), &waves(0) + waves.Num(), [](const FWaveInstance* a, const FWaveInstance* b) { return RankOf(*a) < RankOf(*b); });
     const INT firstActive = std::max(waves.Num() - MaxChannels, 0);
     const INT tick = static_cast<INT>(CurrentTick);
     for (INT i = firstActive; i < waves.Num(); i++)
@@ -191,8 +222,15 @@ void UAudioDevice::Update(UBOOL bRealtime)
     // what is not among them loses its voice before the others need one
     for (INT i = 0; i < Sources.Num(); i++) {
         FSoundSource* const source = SourceAt(Sources, i);
-        if (source->LastUpdate != tick || (source->WaveInstance && source->WaveInstance->bIsRequestingRestart))
+        if (source->LastUpdate != tick || (source->WaveInstance && source->WaveInstance->bIsRequestingRestart)) {
+            if (source->WaveInstance && source->LastUpdate != tick) {
+                bool listed = false;
+                for (INT k = 0; k < firstActive && !listed; k++)
+                    listed = waves(k) == source->WaveInstance;
+                NoteSpeechEnd(*source, i, listed ? TEXT("lost its voice to louder waves") : TEXT("stopped by the game"), waves.Num(), MaxChannels);
+            }
             source->Stop();
+        }
     }
     for (INT i = 0; i < firstActive; i++)
         waves(i)->bIsFinished = IsDoneWithoutVoice(*waves(i));
@@ -209,6 +247,8 @@ void UAudioDevice::Update(UBOOL bRealtime)
         FSoundSource* const source = SourceAt(FreeSources, lastFree);
         FreeSources.Remove(lastFree);
         if (source->Init(wave)) {
+            if (const INT index = Sources.FindItem(source); index >= 0 && index < INT(sizeof(GSourceStart) / sizeof(GSourceStart[0])))
+                GSourceStart[index] = appSeconds();
             SourceMap(this).Set(wave, source);
             source->Play();
         } else {

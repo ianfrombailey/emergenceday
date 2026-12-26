@@ -1,4 +1,6 @@
 // script natives: they read their parameters and call the method.
+#include <algorithm>
+#include "UnOutputDevices.h"
 #include "WarfareGameClasses.h"
 #include "UnClass.h"
 #include "UnScript.h"
@@ -351,6 +353,22 @@ void USeqAct_AIFactory::execNotifySpawnerDisabled(FFrame& Stack, RESULT_DECL)
 {
     P_GET_OBJECT(AWarSpawner, spawner);
     P_FINISH;
+    // event log: who shut the spawner, by the script functions that led here
+    FString chain;
+    INT depth = 0;
+    for (const FFrame* frame = &Stack; frame && depth < 5; frame = frame->PreviousFrame, depth++)
+        if (frame->Node) {
+            if (depth)
+                chain += TEXT(" < ");
+            chain += *frame->Node->GetName();
+        }
+    INT left = 0, total = 0;
+    for (INT i = 0; i < SpawnSets.Num(); i++) {
+        total += SpawnSets(i).SpawnTotal;
+        left += std::max(SpawnSets(i).SpawnTotal - SpawnSets(i).SpawnedCount - SpawnSets(i).CurrentSpawns.Num(), 0);
+    }
+    GLog->Logf(TEXT("spawner shut: %s told factory %s (active %d, %d of %d spawns still to come) by %s"), spawner ? *spawner->GetName() : TEXT("none"), *GetName(),
+               static_cast<INT>(bActive), left, total, *chain);
     NotifySpawnerDisabled(spawner);
 }
 

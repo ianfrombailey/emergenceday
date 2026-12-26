@@ -30,6 +30,10 @@ public:
     // after the last packet: appends the samples still held back by the overlap
     void Flush(std::vector<float>& out);
 
+    // from the next block on: blocks made at half their length from the lower half of their tones (half the band, about
+    // half the transform's work), for a voice too quiet to tell
+    void SetCoarse(bool coarse);
+
     uint32_t GetChannels() const;
 
 private:

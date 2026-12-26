@@ -31,6 +31,32 @@ public:
     } Data;
     TArray<FSkinMatrix> BoneMatrices; // 0xf8
     INT MaxBoneInfluences = 0;        // 0x104
+    // port: the mesh object that skins this chunk's vertices on the cpu before it is drawn, null for the console's way
+    class FSkeletalMeshObjectGPUSkin* PreSkinObject = nullptr;
+    INT PreSkinLOD = 0, PreSkinChunk = 0;
+};
+
+// port: the places and tangents of a mesh as the cpu skinned them, which the gpu skin factories read in place of the mesh's own
+// (the rest of a vertex stays in the mesh's buffer). a few buffers in turn: a new pose never writes what the gpu still draws from
+class FPreSkinnedVertexBuffer final : public FVertexBuffer {
+public:
+    struct FVertex {
+        FVector Position;
+        DWORD Tangents[3];
+    };
+    static constexpr INT NumBuffers = 3;
+
+    void InitRHI() override;
+    void ReleaseRHI() override;
+    // the next buffer becomes the one that is drawn from; its memory, null before the device made it
+    FVertex* Turn();
+
+    INT NumVertices = 0;
+    TArray<struct FSkinJob*>* Jobs = nullptr; // what helper threads write into the buffers: over before these go
+
+private:
+    FBufferRHIRef Buffers[NumBuffers];
+    INT Current = 0;
 };
 void SetVertexFactoryData(FGPUSkinVertexFactory* factory, const FGPUSkinVertexFactory::FDataType& data); // 825808c0
 
@@ -77,6 +103,8 @@ public:
     void UpdateMinDesiredLODLevel(const FSceneView* view, const FBoxSphereBounds& bounds, UBOOL bFirstView); // 8257d780
 
     USkeletalMesh* SkeletalMesh; // 0x0c
+    // port: levels of detail below the one its size on screen asks for (the locust and their weapons: UnSkeletalSceneProxy.cpp)
+    INT ExtraLODLevels = 0;
 
 protected:
     FDynamicSkelMeshObjectData* DynamicData = nullptr;
@@ -141,16 +169,30 @@ public:
     void UpdateDynamicData(FDynamicSkelMeshObjectData* data) override;                             // 8257fae0
     void GetTriangleDistances(FLOAT* distances, const FPlane& light, INT lodIndex) const override; // 82580108
     void CacheVertices(INT lodIndex, UBOOL bForce, UBOOL bUpdateShadowVertices) override;          // 82580248
+    // port: skins a chunk for the pose in hand unless that is done (called before each draw of it, on the rendering thread)
+    void PreSkinChunk(INT lodIndex, INT chunkIndex);
+    static UBOOL IsPreSkinOn();
 
 private:
     struct FLOD {
         FLOD(USkeletalMesh* mesh, INT lodIndex);
-        void InitResources(); // 8257fc88
+        void InitResources(FSkeletalMeshObjectGPUSkin* owner); // 8257fc88
 
         USkeletalMesh* SkeletalMesh;                           // 0x00
         INT LODIndex;                                          // 0x04
         FSkinShadowVertexBuffer ShadowVertices;                // 0x08
         TIndirectArray<FGPUSkinVertexFactory> VertexFactories; // 0xe8, one for each chunk
+        // port: the cpu's vertices, the number of the pose in hand, the pose the buffers were turned for and each chunk's
+        FPreSkinnedVertexBuffer PreSkinned;
+        DWORD Pose = 1, TurnedFor = 0;
+        TArray<DWORD> ChunkPose;
+        FPreSkinnedVertexBuffer::FVertex* Writing = nullptr;
+        // the chunks a helper thread has or is about to skin for the pose in hand, and the pose each was last drawn at
+        TArray<struct FSkinJob*> Jobs;
+        TArray<DWORD> DrawnPose;
+        ~FLOD() { SettleJobs(); }
+        void TurnBuffers();
+        void SettleJobs(); // no helper thread reads or writes for this lod after it
     };
 
     UBOOL UsesMorphs() const override { return 0; }

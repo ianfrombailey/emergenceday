@@ -45,11 +45,15 @@ class FPageRange {
 public:
     static constexpr size_t PageSize = 0x1000;
 
+    // (read without the lock: a moment's count is enough)
+    size_t FreeBytes() const { return size_t(EndPage - 1 - std::min(EndPage - 1, Used)) * PageSize; }
+
     FPageRange()
     {
-        // dev aid: EDAY_AS_VITA=1 takes what the emulator has and a vita has not
-        if (std::getenv("EDAY_AS_VITA"))
-            sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 42 * Megabyte, nullptr);
+        // dev aid: EDAY_AS_VITA=n takes n megabytes away first (the console's logs show the same free memory at the start as the
+        // emulator's, so 1 takes nothing: the block is the console's 259 MB)
+        if (const char* const asVita = std::getenv("EDAY_AS_VITA"); asVita && std::atoi(asVita) > 1)
+            sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, static_cast<SceSize>(std::atoi(asVita)) * Megabyte, nullptr);
         SceKernelFreeMemorySizeInfo free = {};
         free.size = sizeof(free);
         sceKernelGetFreeMemorySize(&free);
@@ -640,7 +644,10 @@ size_t TargetBytes()
 {
     static const size_t bytes = [] {
         const char* const megabytes = std::getenv("EDAY_TARGET_BUDGET_MB");
-        return megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte : std::getenv("EDAY_TARGETS_IN_MAIN") ? 0 : 30 * Megabyte;
+        // (27 with the idle targets giving their memory back, which leaves 45 for the texture pool; 30 and 42 without. at 24 two
+        // targets found no room at a chapter's start, before any had stood idle)
+        return megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte
+                         : std::getenv("EDAY_TARGETS_IN_MAIN") ? 0 : (std::getenv("EDAY_KEEP_IDLE_TARGETS") ? 30 : 27) * Megabyte;
     }();
     return bytes;
 }
@@ -687,6 +694,7 @@ void ReportMemory(const char* when)
         GVitaMalloc->ReportPools();
 }
 
+size_t FreeGameMemory() { return PageRange().FreeBytes(); }
 // the graphics may borrow what the game does not use, never its last 24 MB
 void* LendBlock(size_t size) { return PageRange().Allocate(size, OWNER_Graphics, 24 * Megabyte); }
 void FreeLentBlock(void* block) { PageRange().Free(block); }

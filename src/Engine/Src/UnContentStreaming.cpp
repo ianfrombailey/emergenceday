@@ -1,6 +1,8 @@
 // decides which mips of the textures are in memory.
 #include "UnContentStreaming.h"
 
+#include <cstdlib>
+#include <cstdio>
 #include <algorithm>
 #include <cmath>
 
@@ -15,7 +17,18 @@
 #include "UnTextureResource.h"
 #include "UnWorld.h"
 
+#if defined(__vita__)
+namespace host {
+size_t FreeGameMemory(); // HostVita.h
+}
+#endif
+// UnSceneOcclusion.cpp
+UBOOL IsUnseenByBakedNodes(const FVector& center, FLOAT radius, const FVector& viewOrigin);
+void TakeUnseenCounts(DWORD& asked, DWORD& passed);
+
 FStreamingManagerCollection* GStreamingManager;
+
+INT GetTextureMemoryRoom(); // UnTextureMemory.cpp
 
 namespace {
 
@@ -136,14 +149,69 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
 
     INT updating = 0, finalizing = 0, canceling = 0, intermediateSize = 0, intermediateCount = 0, increasing = 0;
     INT requestedBytes = 0;
+    // the file's limits are megabytes left free of the console's 140: of a smaller room they keep the same share free, else
+    // more than half of it is never used and every texture sits levels below what it could be. EDAY_STREAM_LIMITS_AS_DISC=1: as read
+    static bool scaled = std::getenv("EDAY_STREAM_LIMITS_AS_DISC") != nullptr;
+    if (!scaled)
+        if (const INT room = GetTextureMemoryRoom(); room > 0) {
+            scaled = true;
+            INT filePool = 0;
+            GConfig->GetInt(TEXT("TextureStreaming"), TEXT("PoolSize"), filePool, GEngineIni);
+            if (const DOUBLE share = filePool > 0 ? static_cast<DOUBLE>(room) / (static_cast<DOUBLE>(filePool) * 1048576.) : 1.; share < 1.)
+                for (INT* const limit : {&HysteresisLimit, &DropMipLevelsLimit, &StopIncreasingLimit, &StopStreamingLimit})
+                    *limit = static_cast<INT>(*limit * share);
+            std::fprintf(stderr, "texture streaming: room %d KB of the file's %d MB: detail drops below %d KB free and comes back above %d\n", room / 1024, filePool,
+                         DropMipLevelsLimit / 1024, HysteresisLimit / 1024);
+        }
     INT available = GetAvailableTextureMemory();
+    // port: every level that is read from the disc lies in the game's own memory until the texture has it (170 KB for one of
+    // 512), and a level that loads needs that memory at the same time: 12 MB of them once took the last of it. detail only
+    // comes while this much is left (EDAY_STREAM_KEEP_MB, 24; 0 as the disc has it)
+    static const INT keep = (std::getenv("EDAY_STREAM_KEEP_MB") ? std::atoi(std::getenv("EDAY_STREAM_KEEP_MB")) : 24) * 1024 * 1024;
+    INT spare = 0x7fffffff;
+#if defined(__vita__)
+    if (keep)
+        spare = static_cast<INT>(std::min<size_t>(host::FreeGameMemory(), 0x7fffffff)) - keep;
+#endif
+    static INT held;
     if (RemainingTicksToDisregardWorldTextures > 0)
         RemainingTicksToDisregardWorldTextures--;
     if (RemainingTicksToSuspendActivity > 0)
         RemainingTicksToSuspendActivity--;
     FudgeFactor = std::clamp(FudgeFactorRateOfChange * std::min(deltaTime, 0.1f) + FudgeFactor, 1.f, MaxFudgeFactor);
 
-    for (INT remaining = std::max(1, GNumStreamableTextures / 10); GNextStreamableTexture && remaining != 0;) {
+    // the console looks at a tenth of its textures in each of 30 frames a second. at a lower frame rate as many are looked at in
+    // the same time: else the memory rule below answers a second late and swings, and textures are seen losing their detail and
+    // getting it back. EDAY_STREAM_BY_FRAME=1: a tenth a frame
+    static const bool byFrame = std::getenv("EDAY_STREAM_BY_FRAME") != nullptr;
+    const INT tenth = std::max(1, GNumStreamableTextures / 10);
+    const INT share = byFrame ? tenth : std::clamp(static_cast<INT>(static_cast<FLOAT>(tenth) * deltaTime * 30.f + 0.5f), tenth, std::max(tenth, GNumStreamableTextures));
+    {
+        // what the rule did, every 20 s: a factor that moves between its ends is the swing
+        static FLOAT lowFudge = 1.e9f, highFudge;
+        static INT lowAvailable = 0x7fffffff, highAvailable, ticks;
+        static DOUBLE nextAt;
+        lowFudge = std::min(lowFudge, FudgeFactor);
+        highFudge = std::max(highFudge, FudgeFactor);
+        lowAvailable = std::min(lowAvailable, available);
+        highAvailable = std::max(highAvailable, available);
+        ticks++;
+        if (appSeconds() >= nextAt) {
+            DWORD asked = 0, passed = 0;
+            TakeUnseenCounts(asked, passed);
+            if (nextAt != 0.)
+                std::fprintf(stderr, "texture streaming in %d ticks: distance factor %.2f to %.2f, memory free for it %d to %d KB (drops below %d, gives back above %d), %d textures, %d looked at a tick; %u of %u far instances passed over as hidden by the baked visibility; %d held back for want of memory\n",
+                             ticks, lowFudge, highFudge, lowAvailable / 1024, highAvailable / 1024, DropMipLevelsLimit / 1024, HysteresisLimit / 1024, GNumStreamableTextures, share,
+                             static_cast<unsigned>(passed), static_cast<unsigned>(asked), held);
+            held = 0;
+            nextAt = appSeconds() + 20.;
+            lowFudge = 1.e9f;
+            highFudge = 0.f;
+            lowAvailable = 0x7fffffff;
+            highAvailable = ticks = 0;
+        }
+    }
+    for (INT remaining = share; GNextStreamableTexture && remaining != 0;) {
         remaining--;
         UTexture2D* const texture = static_cast<UTexture2D*>(GNextStreamableTexture->Element);
         GNextStreamableTexture = static_cast<FTextureLinkedListMirror*>(GNextStreamableTexture->Next);
@@ -186,6 +254,13 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
         if (wantedMips >= texture->ResidentMips && !bMayIncrease)
             continue;
         const INT size = texture->GetSize(wantedMips);
+        if (wantedMips > texture->ResidentMips) {
+            if (size > spare) {
+                held++;
+                continue;
+            }
+            spare -= size;
+        }
         requestedBytes += size;
         available -= size;
         if (requestedBytes > MaxRequestedBytesPerTick)
@@ -237,6 +312,9 @@ INT FStreamingHandlerTextureStatic::GetWantedMips(UTexture2D* texture, const TAr
             const FStreamingViewInfo& view = views(j);
             for (INT k = 0; k < instances->Num(); k++) {
                 const FStreamableTextureInstance& instance = (*instances)(k);
+                // port: a thing the baked visibility hides from here is not drawn, its textures' detail is not wanted
+                if (IsUnseenByBakedNodes(instance.Center, instance.Radius, view.ViewOrigin))
+                    continue;
                 const FLOAT distanceSquared =
                     SizeSquared(instance.Center - view.ViewOrigin) * (fudgeFactor * fudgeFactor) - instance.Radius * instance.Radius;
                 if (distanceSquared > 1.f) {

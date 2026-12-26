@@ -1,5 +1,6 @@
 // the script action that spawns enemies in waves: which places it takes, how many live at once, and what each
 // new pawn is told.
+#include <algorithm>
 #include <cmath>
 
 #include "EngineNames.h"
@@ -8,6 +9,7 @@
 #include "UnMath.h"
 #include "UnMisc.h"
 #include "UnNavigation.h"
+#include "UnOutputDevices.h"
 #include "UnScript.h"
 #include "UnMemStack.h"
 #include "UnWorld.h"
@@ -19,6 +21,10 @@ namespace {
 constexpr INT ResolvedClassesVersion = 0x10e;
 constexpr DWORD TraceSpawnSpot = 0x209f;
 constexpr FLOAT RetryDelay = 0.25f;
+
+// event log: what stood on the last place a factory was refused, and how often a factory may say so
+const AActor* GLastInTheWay;
+DOUBLE GNextWaitLine;
 constexpr INT MaxVariablesPerLink = 255;
 constexpr INT NoSlot = -1;
 
@@ -349,6 +355,17 @@ UBOOL SpawnPawn(USeqAct_AIFactory* factory, FAISpawnInfo& set, AActor* point, AW
     return 1;
 }
 
+// when the youngest of the pawns still coming out was made, for the event line below
+static DOUBLE GNextStuckLine;
+static FLOAT LastSpawnAt(const FAISpawnInfo& set)
+{
+    FLOAT last = -1000.f;
+    for (INT i = 0; i < set.CurrentSpawns.Num(); i++)
+        if (const AWarPawn* const pawn = set.CurrentSpawns(i))
+            last = std::max(last, pawn->CreationTime);
+    return last;
+}
+
 // 82203798
 void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
 {
@@ -363,6 +380,14 @@ void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
                 ReleasePawn(factory, set, pawn);
                 set.CurrentSpawns.Remove(j--);
             }
+        }
+        // (a pawn that never finishes coming out of its hole keeps its place in the set, and the set waits for it for good)
+        if (set.CurrentSpawns.Num() && GWorld->GetTimeSeconds() - LastSpawnAt(set) > 12.f && appSeconds() >= GNextStuckLine) {
+            GNextStuckLine = appSeconds() + 10.;
+            const AWarPawn* const stuck = set.CurrentSpawns(0);
+            GLog->Logf(TEXT("factory: %s waits for %s to finish coming out: health %d, physics %d, at %d %d %d, drawn %d ms ago; %d of %d spawned"), *factory->GetName(),
+                       *stuck->GetName(), stuck->Health, static_cast<INT>(stuck->Physics), static_cast<INT>(stuck->Location.X), static_cast<INT>(stuck->Location.Y),
+                       static_cast<INT>(stuck->Location.Z), static_cast<INT>((GWorld->GetTimeSeconds() - stuck->LastRenderTime) * 1000.f), set.SpawnedCount, set.SpawnTotal);
         }
         if (IsSpawnedOut(set))
             continue;
@@ -379,10 +404,27 @@ void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
             AWarSpawner* spawner = nullptr;
             INT slot = NoSlot;
             AActor* const point = FindSpawnPoint(factory, extent, location, rotation, spawner, slot, pointIndex);
-            if (!point)
+            if (!point) {
                 set.CurrentDelay = RetryDelay;
-            else
+                if (appSeconds() >= GNextWaitLine) {
+                    GNextWaitLine = appSeconds() + 5.;
+                    INT spawners = 0, active = 0;
+                    for (INT k = 0; k < factory->SpawnPoints.Num(); k++)
+                        if (const AWarSpawner* const each = Cast<AWarSpawner>(factory->SpawnPoints(k))) {
+                            spawners++;
+                            active += each->bActive != 0;
+                        }
+                    GLog->Logf(TEXT("factory waits: %s finds no free place for a %s among %d (%d spawners, %d of them on); %d of %d spawned, %d alive; last in the way: %s"),
+                               *factory->GetName(), *set.WarPawnClass->GetName(), factory->SpawnPoints.Num(), spawners, active, set.SpawnedCount, set.SpawnTotal,
+                               set.WatchList.Num(), GLastInTheWay ? *GLastInTheWay->GetName() : TEXT("nothing"));
+                    GLastInTheWay = nullptr;
+                }
+            } else {
                 bFailed = !SpawnPawn(factory, set, point, spawner, slot, location, rotation);
+                if (bFailed)
+                    GLog->Logf(TEXT("factory spawn refused: %s could not put a %s at %d %d %d (%s)"), *factory->GetName(), *set.WarPawnClass->GetName(),
+                               static_cast<INT>(location.X), static_cast<INT>(location.Y), static_cast<INT>(location.Z), *point->GetName());
+            }
             if (0.f < set.MaxSpawnDelay)
                 set.CurrentDelay = (set.MaxSpawnDelay - set.MinSpawnDelay) * static_cast<FLOAT>(appRand()) * (1.f / 32767.f) + set.MinSpawnDelay;
         }
@@ -553,8 +595,11 @@ UBOOL USeqAct_AIFactory::CanSpawnAtLocation(FVector& chkLocation, FVector chkExt
 {
     FMemMark mark(GMem);
     UBOOL bHasPawn = 0;
-    for (const FCheckResult* hit = GWorld->MultiPointCheck(GMem, chkLocation, chkExtent, TraceSpawnSpot); hit && !bHasPawn; hit = hit->Next)
+    for (const FCheckResult* hit = GWorld->MultiPointCheck(GMem, chkLocation, chkExtent, TraceSpawnSpot); hit && !bHasPawn; hit = hit->Next) {
         bHasPawn = hit->Actor && hit->Actor->IsA(APawn::StaticClass());
+        if (bHasPawn)
+            GLastInTheWay = hit->Actor;
+    }
     mark.Pop();
     if (bHasPawn)
         return 0;
@@ -593,6 +638,18 @@ void USeqAct_AIFactory::Activated()
     if (!InputLinks(INPUT_Start).bHasImpulse)
         return;
     NotifySpawners(this, TEXT("RegisterFactory"), TEXT("RegisterAIFactory"));
+    {
+        INT total = 0, spawners = 0, active = 0;
+        for (INT i = 0; i < SpawnSets.Num(); i++)
+            total += SpawnSets(i).SpawnTotal;
+        for (INT i = 0; i < SpawnPoints.Num(); i++)
+            if (const AWarSpawner* const each = Cast<AWarSpawner>(SpawnPoints(i))) {
+                spawners++;
+                active += each->bActive != 0;
+            }
+        GLog->Logf(TEXT("factory starts: %s, %d sets, %d to spawn, %d places (%d spawners, %d of them on)"), *GetName(), SpawnSets.Num(), total, SpawnPoints.Num(),
+                   spawners, active);
+    }
     DeadCount = 0;
     MoveTargetIdx = 0;
     CoverGroupIdx = 0;
@@ -605,6 +662,8 @@ void USeqAct_AIFactory::Activated()
 // 82204f80
 void USeqAct_AIFactory::DeActivated()
 {
+    GLog->Logf(TEXT("factory ends: %s, %d dead, all spawned %d, all dead %d, stopped %d"), *GetName(), DeadCount, static_cast<INT>(bAllSpawned),
+               static_cast<INT>(bAllDead), static_cast<INT>(bAbortSpawns));
     NotifySpawners(this, TEXT("UnRegisterFactory"), TEXT("UnRegisterAIFactory"));
     USequenceAction::DeActivated();
 }

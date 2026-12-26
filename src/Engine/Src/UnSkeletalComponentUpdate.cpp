@@ -214,10 +214,71 @@ void USkeletalMeshComponent::TickAnimNodes(FLOAT deltaTime)
     }
 }
 
+
+#if defined(__vita__)
+#include <cstdlib>
+#include <unordered_map>
+// ticks asked for and ticks of things that take turns, for the line in UnGameViewportDraw.cpp (0 skeletal meshes, 1 particle systems)
+struct FPortTurns {
+    DWORD Asked, Later;
+};
+extern FPortTurns GPortTurns[2];
+namespace {
+// a thing ticked once in so many ticks, for the time of all of them: false for a tick that is passed over (its time is kept),
+// true with deltaTime made the sum. no time is lost: at a low frame rate its turn comes as soon as a tenth of a second is kept.
+// things that begin together get their turns in different ticks
+bool TakeTurn(const void* who, FLOAT& deltaTime, INT every)
+{
+    GPortTurns[0].Asked++;
+    GPortTurns[0].Later += every > 1;
+    struct FPending {
+        FLOAT Time = 0.f;
+        INT Ticks = 0;
+    };
+    static std::unordered_map<const void*, FPending> pending;
+    if (every <= 1) {
+        if (pending.empty())
+            return true;
+        if (const auto found = pending.find(who); found != pending.end()) {
+            deltaTime += found->second.Time;
+            pending.erase(found);
+        }
+        return true;
+    }
+    // (things that are gone stay in the list, so a long one is emptied: what is there loses a tenth of a second at most)
+    if (pending.size() >= 1024)
+        pending.clear();
+    const auto [place, bNew] = pending.try_emplace(who);
+    FPending& kept = place->second;
+    if (bNew)
+        kept.Ticks = static_cast<INT>((reinterpret_cast<std::uintptr_t>(who) >> 6) % static_cast<DWORD>(every));
+    kept.Time += deltaTime;
+    if (++kept.Ticks < every && kept.Time < 0.1f)
+        return false;
+    // (kept in the list: its next turn is a whole round away)
+    deltaTime = kept.Time;
+    kept = {};
+    return true;
+}
+}
+#endif
+
 // 823ec880
 void USkeletalMeshComponent::Tick(FLOAT deltaTime)
 {
     CENSUS_SCOPE("game/animation", "skeletal meshes ticked");
+#if defined(__vita__)
+    // a character that is small on the screen is animated every second tick, a very small one every third, one that is not
+    // drawn every fourth: each new pose is skinned again on the cpu, and the gpu draws them at a third of the disc's rate
+    // anyway. not for bodies the physics moves. EDAY_FAR_ANIM=0: every tick
+    static const bool lessOften = !std::getenv("EDAY_FAR_ANIM") || std::atoi(std::getenv("EDAY_FAR_ANIM")) != 0;
+    if (lessOften && MeshObject && !bUseSingleBodyPhysics && !(Owner && Owner->Physics == PHYS_RigidBody)) {
+        const UBOOL bDrawn = LastRenderTime > GWorld->GetTimeSeconds() - 0.3f;
+        const INT every = LastRenderTime <= 0.f ? 1 : !bDrawn ? 4 : MaxDistanceFactor < 0.02f ? 3 : MaxDistanceFactor < 0.05f ? 2 : 1;
+        if (!TakeTurn(this, deltaTime, every))
+            return;
+    }
+#endif
     const UBOOL bBegunPlay = HasBegunPlay();
     if (MeshObject && Animations && bBegunPlay) {
         TickAnimNodes(deltaTime);

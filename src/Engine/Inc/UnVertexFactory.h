@@ -88,6 +88,8 @@ struct FRHIBuffer : FRHIResource {
     // tells the buffers apart for the device, and a new generation starts when the memory is written
     QWORD Id;
     DWORD Generation = 1;
+    // port: vertices the cpu has skinned; the device draws them with the short form of a skinned vertex shader
+    bool bPreSkinned = false;
 
     FRHIBuffer(DWORD size, DWORD stride, void* externalData);
     ~FRHIBuffer() override;

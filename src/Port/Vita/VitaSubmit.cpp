@@ -49,7 +49,7 @@ constexpr uint32_t MostState = sizeof(DrawState) + ConstantRegisters * 2 * (16 +
 // a buffer that changed this often is copied with each draw (as the backend's own copies end)
 constexpr uint32_t MostChanges = 8;
 
-enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture, Count };
+enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Forget, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture, Count };
 
 struct Header {
     Op What;
@@ -306,7 +306,7 @@ void Run(const Header& header, ReadState& state)
         {"gpu/thread", "command: skip to the ring's start"}, {"gpu/thread", "command: draw (one in 32 timed)"}, {"gpu/thread", "command: draw, indices copied (one in 32 timed)"},
         {"gpu/thread", "command: draw, kept buffer (one in 32 timed)"}, {"gpu/thread", "command: clear"}, {"gpu/thread", "command: copy (resolve)"},
         {"gpu/thread", "command: write depth"}, {"gpu/thread", "command: present"},
-        {"gpu/thread", "command: make texture"}, {"gpu/thread", "command: destroy texture"}, {"gpu/thread", "command: upload"},
+        {"gpu/thread", "command: make texture"}, {"gpu/thread", "command: destroy texture"}, {"gpu/thread", "command: forget a target's picture"}, {"gpu/thread", "command: upload"},
         {"gpu/thread", "command: forget buffer"}, {"gpu/thread", "command: take back memory"},
         {"gpu/thread", "command: finish"}, {"gpu/thread", "command: free a large draw's copy"}, {"gpu/thread", "command: place texture"}};
     static_assert(sizeof(commands) / sizeof(commands[0]) == size_t(Op::Count), "a name for each command");
@@ -411,6 +411,9 @@ void Run(const Header& header, ReadState& state)
         break;
     case Op::DestroyTexture:
         gpu::DestroyTexture(from.Take<Texture>());
+        break;
+    case Op::Forget:
+        gpu::Forget(from.Take<Texture>());
         break;
     case Op::TakeBack:
         gpu::TakeBackPages();
@@ -765,6 +768,9 @@ struct DrawStreams {
                 continue;
             if (Streams[n].Id) {
                 BufferUse& use = UseOf(Streams[n].Id, Streams[n].Generation);
+                // (read where it is by the gpu: its next lock waits until the gpu is past it, WaitForGpu)
+                if (Streams[n].Turns)
+                    use.Changes = 0;
                 if (Keeps(use)) {
                     Kept[KeptCount++] = &use;
                     continue;
@@ -995,13 +1001,40 @@ bool GpuIsPast(uint64_t place)
     }
     return place <= GGpuDone;
 }
+// waits for a buffer of an earlier frame: how many, their time, and those that had to empty the whole queue (the present logs it)
+struct {
+    uint32_t Waits, Micros, Longest, Finishes;
+} GPlaceWaits;
 void WaitForPlace(uint64_t place)
 {
     if (GpuIsPast(place))
         return;
-    Writer(Op::Finish, sizeof(uint32_t)).Put(uint32_t(0));
-    WaitUntil(GWritten);
-    GGpuDone = GWritten;
+    const uint64_t start = sceKernelGetProcessTimeWide();
+    // the frame that read it is on its way: its end is waited for. (emptying the queue instead took every later frame's head start
+    // with it, and a gpu that is a frame behind was then waited for at every pose)
+    if (GPresentsWritten && GPresentPlaces[(GPresentsWritten - 1) % KeptPresents] >= place)
+        while (!GpuIsPast(place) && sceKernelGetProcessTimeWide() - start < 200000)
+            sceKernelDelayThread(200);
+    if (!GpuIsPast(place)) {
+        Writer(Op::Finish, sizeof(uint32_t)).Put(uint32_t(0));
+        WaitUntil(GWritten);
+        GGpuDone = GWritten;
+        GPlaceWaits.Finishes++;
+    }
+    const uint32_t took = static_cast<uint32_t>(sceKernelGetProcessTimeWide() - start);
+    GPlaceWaits.Waits++;
+    GPlaceWaits.Micros += took;
+    GPlaceWaits.Longest = std::max(GPlaceWaits.Longest, took);
+}
+void ReportPlaceWaits()
+{
+    static uint32_t presents;
+    if (++presents % 600)
+        return;
+    if (GPlaceWaits.Waits)
+        vita::Log("waits for a buffer the gpu still read, in 600 frames: %u, %.1f ms in all, longest %.1f ms, %u emptied the queue", unsigned(GPlaceWaits.Waits),
+                  GPlaceWaits.Micros / 1000., GPlaceWaits.Longest / 1000., unsigned(GPlaceWaits.Finishes));
+    GPlaceWaits = {};
 }
 // a buffer the gpu reads in place: its draws so far done on the gpu itself. one wait serves every buffer drawn before it
 void WaitForGpu(const BufferUse& use)
@@ -1064,6 +1097,14 @@ void DestroyTexture(Texture texture)
         return;
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     Writer(Op::DestroyTexture, sizeof(Texture)).Put(texture);
+}
+
+void Forget(Texture target)
+{
+    if (!target)
+        return;
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    Writer(Op::Forget, sizeof(Texture)).Put(target);
 }
 
 void ForgetBuffer(uint64_t id)
@@ -1166,6 +1207,8 @@ void CompileAhead(Shader, bool) {}
 uint32_t ShaderTextures(Shader shader) { return gpu::ShaderTextures(shader); }
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators) { return gpu::OwnPixelShader(text, constants, textures, interpolators); }
 // (made on the thread that records the draws: it reads only what a shader is from its making on)
+Shader PreSkinnedForm(Shader vertex) { return gpu::PreSkinnedForm(vertex); }
+uint32_t TexturesOf(Shader pixel) { return gpu::TexturesOf(pixel); }
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures)
 {
     return gpu::MergeShaders(first, secondVertex, secondPixel, secondTextures);
@@ -1658,6 +1701,7 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
     NoteWriterFrame();
     Writer(Op::Present, sizeof(PresentCommand)).Put(PresentCommand{frontBuffer, width, height});
     GPresentPlaces[GPresentsWritten++ % KeptPresents] = GWritten;
+    ReportPlaceWaits();
 #ifdef EDAY_CENSUS
     gpu::GiveTallies(gpu::GWriterTallies);
 #endif

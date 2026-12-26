@@ -150,6 +150,10 @@ s32 XAudioGetVoiceState(XAudioVoice* voice, u32& state);                 // slot
 s32 XAudioSetPitch(XAudioVoice* voice, float octaves);                   // 825e8e78
 s32 XAudioSetVoiceOutputs(XAudioVoice* voice, const XAudioVoiceOutput* outputs, u8 count); // slot 0x24
 s32 XAudioSetOutputVolumes(XAudioVoice* voice, const XAudioEntryVolume* volumes, u8 count); // slot 0x28, of the first output
+// not of the console: a voice that carries a line of speech is never left out by the mixer's cap on decoded voices
+void XAudioSetVoiceSpeech(XAudioVoice* voice, bool isSpeech);
+// port: the voice's effects are set to change nothing, so the mixer need not run them
+void XAudioSetEffectsIdle(XAudioVoice* voice, bool isIdle);
 s32 XAudioSetEffectParameter(XAudioVoice* voice, u8 effect, u8 id, XAudioParameterType type, const void* value); // 825e8918
 
 struct X3DVector {

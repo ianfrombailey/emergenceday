@@ -70,6 +70,20 @@ void DeviceResolve(DWORD flags, const FDeviceRect* source, FRHITexture* texture,
                  __builtin_ldexpf(1.f, exponent));
 }
 
+void DeviceForget([[maybe_unused]] FRHISurface* surface)
+{
+#if defined(__vita__)
+    if (surface)
+        gfx::Forget(GetDeviceTexture(surface));
+#endif
+}
+
+void DeviceCopyToTarget(FRHISurface* from)
+{
+    if (FRHISurface* const to = GRenderTargets.RenderTarget; from && to && from != to)
+        gfx::Resolve(GetDeviceTexture(from), nullptr, GetDeviceTexture(to), 0, 0, 0, 1.f);
+}
+
 // 824a5170
 void RHIPresent(UBOOL)
 {

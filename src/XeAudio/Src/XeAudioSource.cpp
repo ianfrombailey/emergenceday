@@ -224,6 +224,8 @@ void FXeSoundSource::Update()
     volumes[7] = {7, GRadioVolume * radio};
     volumes[8] = {8, GCenterVoiceVolume * centerVoice};
     Xdk::XAudioSetOutputVolumes(Voice, volumes, NumSourceChannels);
+    // the dialogue groups are the ones with a share in the center voice
+    Xdk::XAudioSetVoiceSpeech(Voice, wave.VoiceCenterChannelVolume > 0.f && !wave.bLoopingSound);
 }
 
 // 824a0228

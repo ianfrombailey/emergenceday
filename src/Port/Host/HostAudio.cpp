@@ -12,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include "AudioKernels.h"
@@ -122,6 +123,7 @@ struct FPacketState {
     bool Decoded = false;
     u64 End = 0; // what the voice had made when the last sample of the packet was decoded
     u32 Total = 0; // samples of an xma wave by its frames, 0 until it is asked for
+    const struct FLoopWave* Loop = nullptr; // the whole wave decoded once (a short one that loops for good), null for none
 };
 
 // where the decoding of a packet stands
@@ -169,7 +171,13 @@ struct Xdk::XAudioVoice {
     bool Fed = false;    // something was added to it in this block
     u32 UnheardBlocks = 0; // blocks an unheard voice has not been moved on for yet
     bool CutByCap = false; // left out of the last block because more voices played than are decoded
+    std::atomic<bool> Speech{false}; // a line of speech: the cap does not count it and never leaves it out
     u32 QuietBlocks = 0; // blocks in a row with nothing coming in
+    bool Coarse = false; // too quiet to tell: its decoders make their blocks at half length (XmaDecoder::SetCoarse)
+    bool FoldsSpeakers = false; // a submix whose channels go to the speakers one to one (and the ninth to the center)
+    bool FoldsNow = false;      // in this block its sources add their speaker channels as two sides, see FoldedEarly
+    std::atomic<bool> EffectsIdle{false}; // the game set its effects to change nothing
+    u32 IdleBlocks = 0;                   // blocks in a row with the effects idle
 
     u32 SampleType = 0;
     u32 Rate = MixRate;
@@ -316,6 +324,7 @@ void DecodeXma(XAudioVoice& voice, FPacketState& packet)
     bool finished = false;
     for (u32 i = 0; i < state.Streams.size(); i++) {
         FDecoding::FStream& stream = state.Streams[i];
+        stream.Decoder->SetCoarse(voice.Coarse);
         for (;;) {
             while (stream.Samples.empty() && !stream.Finished) {
                 const size_t at = size_t(stream.NextPacket) * XmaDecoder::PacketSize;
@@ -382,6 +391,86 @@ void DecodeXma(XAudioVoice& voice, FPacketState& packet)
     }
 }
 
+// a short wave that loops for good (the ambiences: a hum, a drip, a fire) is decoded once, when it is first given to a voice,
+// and every voice that plays it reads the samples from there: a heard loop cost the decoder as much as a line of speech, all
+// the time. kept by the wave's memory, its size and its first bytes. EDAY_LOOP_CACHE_MB=n megabytes of samples in all (6), 0
+// for none; EDAY_LOOP_SECONDS=n: the longest wave kept (3)
+struct FLoopWave {
+    std::vector<float> Samples; // every channel of a sample after the other
+    u32 Count = 0;              // samples
+    u32 Size = 0;
+    u64 Head = 0;
+};
+std::mutex GLoopLock;
+std::unordered_map<const u8*, std::unique_ptr<FLoopWave>> GLoopWaves;
+size_t GLoopBytes;
+std::atomic<u32> GLoopServed{0};
+
+const FLoopWave* LoopOf(XAudioVoice& voice, const FPacketState& packet)
+{
+    static const size_t most = static_cast<size_t>(std::getenv("EDAY_LOOP_CACHE_MB") ? std::atoi(std::getenv("EDAY_LOOP_CACHE_MB")) : 6) * 1024 * 1024;
+    static const u32 seconds = std::getenv("EDAY_LOOP_SECONDS") ? static_cast<u32>(std::atoi(std::getenv("EDAY_LOOP_SECONDS"))) : 3;
+    if (!most || voice.SampleType != XAudioSampleTypeXma || packet.Loops != XAudioLoopForever || !packet.Data || packet.Size < 64 || !voice.Channels)
+        return nullptr;
+    u64 head;
+    std::memcpy(&head, packet.Data + 8, sizeof(head));
+    const std::lock_guard<std::mutex> guard(GLoopLock);
+    if (const auto found = GLoopWaves.find(packet.Data); found != GLoopWaves.end())
+        return found->second->Size == packet.Size && found->second->Head == head && found->second->Count ? found->second.get() : nullptr;
+    // (how long it is, by its frames, before anything is decoded)
+    const FXmaIndex index(packet.Data, packet.Size, 0);
+    u32 frames = 0;
+    for (const FXmaIndex::FPacket& part : index.Packets)
+        frames += part.NumFrames;
+    const size_t bytes = size_t(frames) * XmaDecoder::SamplesPerFrame * voice.Channels * sizeof(float);
+    if (!frames || frames * XmaDecoder::SamplesPerFrame > seconds * voice.Rate || GLoopBytes + bytes > most)
+        return nullptr;
+    // decoded by a voice of its own with the same streams, once through
+    const std::unique_ptr<XAudioVoice> once = std::make_unique<XAudioVoice>();
+    once->SampleType = voice.SampleType;
+    once->Rate = voice.Rate;
+    once->Channels = voice.Channels;
+    once->StreamChannels = voice.StreamChannels;
+    FPacketState whole = packet;
+    whole.Loops = 0;
+    whole.Decoded = false;
+    once->Queue.push_back(whole);
+    StartPacket(*once, once->Queue.front());
+    for (u32 turns = 0; !once->Queue.front().Decoded && turns < frames * 4 + 64; turns++)
+        DecodeXma(*once, once->Queue.front());
+    std::unique_ptr<FLoopWave> made = std::make_unique<FLoopWave>();
+    made->Size = packet.Size;
+    made->Head = head;
+    if (once->Queue.front().Decoded) {
+        made->Samples.swap(once->Samples);
+        made->Count = static_cast<u32>(made->Samples.size() / voice.Channels);
+        GLoopBytes += made->Samples.size() * sizeof(float);
+    }
+    // (one that did not come to its end is kept empty, so that it is not tried again)
+    const FLoopWave* const kept = made->Count ? made.get() : nullptr;
+    GLoopWaves[packet.Data] = std::move(made);
+    return kept;
+}
+
+// a block of a kept loop's samples for a voice, its place going round the loop
+void ServeLoop(XAudioVoice& voice, FPacketState& packet)
+{
+    const FLoopWave& wave = *packet.Loop;
+    FDecoding& state = voice.State;
+    const u32 begin = packet.LoopEnd > packet.LoopBegin && packet.LoopBegin < wave.Count ? packet.LoopBegin : 0;
+    const u32 end = packet.LoopEnd > packet.LoopBegin ? std::min(packet.LoopEnd + 1, wave.Count) : wave.Count;
+    state.Stale = false;
+    state.Discard = 0;
+    if (state.Position >= end)
+        state.Position = begin;
+    const u32 count = std::min<u32>(end - state.Position, BlockSize);
+    const float* const from = wave.Samples.data() + size_t(state.Position) * voice.Channels;
+    voice.Samples.insert(voice.Samples.end(), from, from + size_t(count) * voice.Channels);
+    voice.Produced += count;
+    state.Position += count;
+    GLoopServed.fetch_add(1, std::memory_order_relaxed);
+}
+
 // a voice nobody hears does not decode: its place in the wave goes on and silence stands for the samples. most of the voices that
 // play are of that kind (far ambient sounds), and the decoder is the mixer's largest cost. EDAY_DECODE_UNHEARD: all decode
 bool SkipsUnheard()
@@ -425,6 +514,8 @@ void SkipXma(XAudioVoice& voice, FPacketState& packet)
 std::atomic<u32> GMixedBlocks, GMixedVoices, GHeardVoices, GSkippedVoices, GMixMicros, GDecodeMicros, GSubmixMicros;
 // voices the cap on decoded voices left out, of them those that were said or fired once (not loops), and blocks faded to nothing
 std::atomic<u32> GCutVoices, GCutOnce, GFadedOut;
+// heard voices that carry speech
+std::atomic<u32> GSpeechVoices;
 u32 MicrosSince(std::chrono::steady_clock::time_point start)
 {
     return static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
@@ -478,6 +569,9 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard, u32 blocks = 1)
             DecodePcm(voice, packet);
         } else if (!isHeard && SkipsUnheard()) {
             SkipXma(voice, packet);
+        } else if (packet.Loop) {
+            // (after a stretch unheard the place is the skip's own: the same count of samples, so it is the loop's too)
+            ServeLoop(voice, packet);
         } else {
             const auto start = std::chrono::steady_clock::now();
             if (voice.State.Stale)
@@ -521,12 +615,38 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard, u32 blocks = 1)
             for (; i < first; i++)
                 one(i);
             if (channels <= 2) {
+                // (the place runs on by the step, it is not worked out anew for each sample)
+                u64 at = voice.Fraction + step * i;
+                const float* const base = samples + voice.ReadPosition * channels;
+                alignas(16) u32 parts[4];
+                // a voice too quiet to tell (Coarse) goes by a straight line between two samples, the others by a curve
+                // through four
+                for (; voice.Coarse && i + 4 <= last; i += 4) {
+                    float32x4_t from[4];
+                    for (u32 k = 0; k < 4; k++, at += step) {
+                        parts[k] = static_cast<u32>(at);
+                        from[k] = channels == 1 ? vcombine_f32(vld1_f32(base + (at >> 32)), vdup_n_f32(0.f)) : vld1q_f32(base + (at >> 32) * 2);
+                    }
+                    const float32x4_t t = vcvtq_n_f32_u32(vld1q_u32(parts), 32);
+                    if (channels == 1) {
+                        // here, next of each place
+                        const float32x4x2_t both = vuzpq_f32(vcombine_f32(vget_low_f32(from[0]), vget_low_f32(from[1])),
+                                                             vcombine_f32(vget_low_f32(from[2]), vget_low_f32(from[3])));
+                        vst1q_f32(out[0] + i, vmlaq_f32(both.val[0], vsubq_f32(both.val[1], both.val[0]), t));
+                    } else {
+                        // left here, right here, left next, right next of each place
+                        const float32x4x2_t x = vtrnq_f32(from[0], from[1]), y = vtrnq_f32(from[2], from[3]);
+                        const float32x4_t left0 = vcombine_f32(vget_low_f32(x.val[0]), vget_low_f32(y.val[0])), left1 = vcombine_f32(vget_high_f32(x.val[0]), vget_high_f32(y.val[0]));
+                        const float32x4_t right0 = vcombine_f32(vget_low_f32(x.val[1]), vget_low_f32(y.val[1])), right1 = vcombine_f32(vget_high_f32(x.val[1]), vget_high_f32(y.val[1]));
+                        vst1q_f32(out[0] + i, vmlaq_f32(left0, vsubq_f32(left1, left0), t));
+                        vst1q_f32(out[1] + i, vmlaq_f32(right0, vsubq_f32(right1, right0), t));
+                    }
+                }
                 for (; i + 4 <= last; i += 4) {
                     float32x4_t left[4], right[4];
-                    alignas(16) float parts[4];
-                    for (u32 k = 0; k < 4; k++) {
-                        const float* const from = samples + (placeOf(i + k) - 1) * channels;
-                        parts[k] = partOf(i + k);
+                    for (u32 k = 0; k < 4; k++, at += step) {
+                        const float* const from = base + (static_cast<ptrdiff_t>(at >> 32) - 1) * static_cast<ptrdiff_t>(channels);
+                        parts[k] = static_cast<u32>(at);
                         if (channels == 1) {
                             left[k] = vld1q_f32(from);
                         } else {
@@ -535,7 +655,7 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard, u32 blocks = 1)
                             right[k] = both.val[1];
                         }
                     }
-                    const float32x4_t t = vld1q_f32(parts);
+                    const float32x4_t t = vcvtq_n_f32_u32(vld1q_u32(parts), 32);
                     vst1q_f32(out[0] + i, CubicFour(left, t));
                     if (channels == 2)
                         vst1q_f32(out[1] + i, CubicFour(right, t));
@@ -591,7 +711,54 @@ float LoudestRoute(const XAudioVoice& voice)
 }
 
 // (toSilence: the voice is about to be left out, its block goes down to nothing so that it does not end in a step)
-void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels, bool toSilence = false)
+// the speakers end as two sides (FoldToStereo), and until then a sound was carried on six channels: a voice added itself to
+// each, the submix added each to the speakers. while a submix's effects change nothing and its speaker channels all leave at one
+// volume, the same sum is reached by adding a voice to the two sides at once, each speaker's volume times its share of the side.
+// the channel of the low tones has no share and is left out, as the fold leaves it out. EDAY_AUDIO_FOLD_LATE=1: never
+constexpr float FoldPart = 0.70710678f;
+constexpr u32 CenterVoiceChannel = 8;
+std::atomic<u32> GFoldedBlocks{0};
+std::atomic<u32> GCoarseVoices{0};
+
+bool FoldsEarly()
+{
+    static const bool late = std::getenv("EDAY_AUDIO_FOLD_LATE") != nullptr;
+    return !late;
+}
+
+// the share of a submix channel in the left and the right side, false for one that is not a speaker's
+bool SideShares(u32 channel, float& left, float& right)
+{
+    switch (channel) {
+    case 0: left = 1.f, right = 0.f; return true;
+    case 1: left = 0.f, right = 1.f; return true;
+    case 2: case CenterVoiceChannel: left = right = FoldPart; return true;
+    case 3: left = right = 0.f; return true;
+    case 4: left = FoldPart, right = 0.f; return true;
+    case 5: left = 0.f, right = FoldPart; return true;
+    default: return false;
+    }
+}
+
+void AddRamped(float* to, const float* from, float before, float target)
+{
+    static constexpr float counts[4] = {1.f, 2.f, 3.f, 4.f};
+    if (before == target) {
+        if (target != 0.f)
+            port::audio::AddScaled(to, from, target, BlockSize);
+        return;
+    }
+    const float step = (target - before) / BlockSize;
+    float32x4_t volume = vmlaq_n_f32(vdupq_n_f32(before), vld1q_f32(counts), step);
+    const float32x4_t four = vdupq_n_f32(step * 4.f);
+    for (u32 i = 0; i < BlockSize; i += 4) {
+        vst1q_f32(to + i, vmlaq_f32(vld1q_f32(to + i), vld1q_f32(from + i), volume));
+        volume = vaddq_f32(volume, four);
+    }
+}
+
+// inputs: the channels of the voice that are added at all (a bit each)
+void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels, bool toSilence = false, u32 inputs = ~0u)
 {
     CENSUS_SCOPE("audio/mix", "voices added to their outputs");
     static constexpr float counts[4] = {1.f, 2.f, 3.f, 4.f};
@@ -599,12 +766,25 @@ void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels, bo
     for (FOutput& output : voice.Outputs) {
         float (*const mix)[BlockSize] = output.Target ? output.Target->Mix : GSpeakers;
         const u32 numOutputs = output.Target ? output.Target->Channels : NumSpeakers;
+        const bool folds = output.Target && output.Target->FoldsNow;
+        // (the two sides of each of the voice's channels, at the block's start and at its end)
+        float sides[MaxChannels][4] = {};
+        u32 folded = 0;
         for (FRoute& route : output.Routes) {
             // a new volume is reached over the block
             const float before = route.Applied, target = toSilence ? 0.f : LoadVolume(route) * gain, step = (target - before) / BlockSize;
             route.Applied = target;
-            if ((before == 0.f && target == 0.f) || route.Input >= channels || route.Output >= numOutputs)
+            if ((before == 0.f && target == 0.f) || route.Input >= channels || route.Output >= numOutputs || !(inputs >> route.Input & 1))
                 continue;
+            if (float left, right; folds && route.Input < MaxChannels && SideShares(route.Output, left, right)) {
+                float* const side = sides[route.Input];
+                side[0] += before * left;
+                side[1] += target * left;
+                side[2] += before * right;
+                side[3] += target * right;
+                folded |= 1u << route.Input;
+                continue;
+            }
             float* const to = mix[route.Output];
             const float* const from = samples[route.Input];
             if (output.Target)
@@ -620,7 +800,38 @@ void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels, bo
                 volume = vaddq_f32(volume, four);
             }
         }
+        for (u32 input = 0; folded >> input; input++) {
+            if (!(folded >> input & 1))
+                continue;
+            const float* const side = sides[input];
+            if (side[0] != 0.f || side[1] != 0.f) {
+                AddRamped(mix[0], samples[input], side[0], side[1]);
+                output.Target->Fed = true;
+            }
+            if (side[2] != 0.f || side[3] != 0.f) {
+                AddRamped(mix[1], samples[input], side[2], side[3]);
+                output.Target->Fed = true;
+            }
+        }
     }
+}
+
+// whether a submix takes its sources as two sides in this block: its effects have changed nothing for a while (a new setting
+// comes in over a block) and every speaker channel leaves it at the same volume, which is not on its way anywhere
+bool FoldsThisBlock(XAudioVoice& voice)
+{
+    voice.IdleBlocks = voice.EffectsIdle.load(std::memory_order_relaxed) ? voice.IdleBlocks + 1 : 0;
+    if (!voice.FoldsSpeakers || voice.IdleBlocks < 8 || !FoldsEarly())
+        return false;
+    const float gain = voice.Volume.load(std::memory_order_relaxed);
+    for (const FOutput& output : voice.Outputs) {
+        if (output.Target)
+            continue;
+        for (const FRoute& route : output.Routes)
+            if (route.Applied != output.Routes.front().Applied || LoadVolume(route) * gain != route.Applied)
+                return false;
+    }
+    return true;
 }
 
 void MixSubmix(XAudioVoice& voice)
@@ -647,9 +858,21 @@ void MixSubmix(XAudioVoice& voice)
         AddToOutputs(voice, out, 2);
         return;
     }
-    for (XAudioCustomEffect* effect : voice.Effects) {
-        XAudioFrame frame = {static_cast<u8>(voice.Channels), voice.Mix[0]};
-        effect->Process(&frame, &frame);
+    // (effects that change nothing are not run: the equalizer went over every sample of nine channels to leave it as it was)
+    if (voice.IdleBlocks < 8 || !FoldsEarly())
+        for (XAudioCustomEffect* effect : voice.Effects) {
+            XAudioFrame frame = {static_cast<u8>(voice.Channels), voice.Mix[0]};
+            effect->Process(&frame, &frame);
+        }
+    if (voice.FoldsNow) {
+        // the two sides are in the first two channels; of the others only those that are no speaker's hold anything
+        GFoldedBlocks.fetch_add(1, std::memory_order_relaxed);
+        u32 inputs = 3;
+        for (u32 channel = 0; channel < voice.Channels; channel++)
+            if (float left, right; !SideShares(channel, left, right))
+                inputs |= 1u << channel;
+        AddToOutputs(voice, voice.Mix, voice.Channels, false, inputs);
+        return;
     }
     AddToOutputs(voice, voice.Mix, voice.Channels);
 }
@@ -691,13 +914,18 @@ void MixBlock(float (&out)[BlockSize * 2])
     for (XAudioVoice* voice : held) {
         if (voice->IsSubmix) {
             voice->Fed = false;
+            voice->FoldsNow = FoldsThisBlock(*voice);
             std::memset(voice->Mix, 0, sizeof(voice->Mix));
             lastStage = std::max(lastStage, voice->Stage);
         }
     }
     // a decoded voice costs about 0.4 ms a block on the console: past so many, the least of them are treated as unheard.
     // what is said or fired once counts four times as loud as a loop (the ambience goes first, a line of speech last), and a voice
-    // that played in the last block counts half as loud again, so that two of a kind do not take turns. EDAY_MAX_VOICES=n, 0 for all
+    // that played in the last block counts half as loud again, so that two of a kind do not take turns. EDAY_MAX_VOICES=n, 0 for all.
+    // speech stands outside the cap: a line under gunfire is the quietest thing playing and the one a player misses.
+    // EDAY_SPEECH_IN_CAP=1: speech is ranked with the rest
+    static const bool speechInCap = std::getenv("EDAY_SPEECH_IN_CAP") != nullptr;
+    const auto isKept = [](const XAudioVoice& voice) { return !speechInCap && voice.Speech.load(std::memory_order_relaxed); };
     static const u32 mostVoices = std::getenv("EDAY_MAX_VOICES") ? static_cast<u32>(std::atoi(std::getenv("EDAY_MAX_VOICES"))) : 10;
     const auto weightOf = [](XAudioVoice& voice) {
         const float level = LoudestRoute(voice);
@@ -709,7 +937,7 @@ void MixBlock(float (&out)[BlockSize * 2])
         static auto& weights = *new std::vector<float>;
         weights.clear();
         for (XAudioVoice* voice : held)
-            if (!voice->IsSubmix && voice->Running.load(std::memory_order_acquire) && voice->SampleType == XAudioSampleTypeXma) {
+            if (!voice->IsSubmix && voice->Running.load(std::memory_order_acquire) && voice->SampleType == XAudioSampleTypeXma && !isKept(*voice)) {
                 const FGuard guard(voice->Own);
                 if (const float weight = weightOf(*voice); weight > 0.f)
                     weights.push_back(weight);
@@ -726,7 +954,8 @@ void MixBlock(float (&out)[BlockSize * 2])
         CENSUS_ADD("audio/mix", "voices that play", 1);
         FChannels samples;
         const bool isXma = voice->SampleType == XAudioSampleTypeXma;
-        const bool isCut = isXma && least > 0.f && weightOf(*voice) < least;
+        const bool isCut = isXma && least > 0.f && !isKept(*voice) && weightOf(*voice) < least;
+        GSpeechVoices.fetch_add(isXma && voice->Speech.load(std::memory_order_relaxed) && IsHeard(*voice), std::memory_order_relaxed);
         // a voice that sounded in the last block and is left out from now on plays one more block, down to nothing; one that comes
         // back starts from nothing (its routes are at 0) and is up within a block. without both, every change was a step: a pop
         bool sounds = false;
@@ -739,6 +968,11 @@ void MixBlock(float (&out)[BlockSize * 2])
         GCutOnce.fetch_add(isCut && !(!voice->Queue.empty() && voice->Queue.front().Loops != 0), std::memory_order_relaxed);
         GFadedOut.fetch_add(fadesOut, std::memory_order_relaxed);
         const bool isHeard = IsHeard(*voice) && (!isCut || fadesOut);
+        // a voice under a sixth of full volume that is no speech is decoded at half its band: under the louder ones the
+        // upper half is not told apart. EDAY_XMA_COARSE=0: never, 2: every voice (to hear what it does)
+        static const int coarseMode = std::getenv("EDAY_XMA_COARSE") ? std::atoi(std::getenv("EDAY_XMA_COARSE")) : 1;
+        voice->Coarse = isXma && (coarseMode == 2 || (coarseMode == 1 && !voice->Speech.load(std::memory_order_relaxed) && LoudestRoute(*voice) < 0.16f));
+        GCoarseVoices.fetch_add(isHeard && voice->Coarse, std::memory_order_relaxed);
         GMixedVoices.fetch_add(1, std::memory_order_relaxed);
         GHeardVoices.fetch_add(isHeard, std::memory_order_relaxed);
         const bool skips = isXma && SkipsUnheard();
@@ -827,6 +1061,24 @@ void SetOutputs(XAudioVoice& voice, const XAudioVoiceOutput* outputs, u32 count)
             output.Routes.push_back({entry.Input, entry.Output, entry.Volume, 0.f});
         }
         voice.Outputs.push_back(std::move(output));
+    }
+    // the shape FoldsThisBlock asks for: one list to the speakers, each channel to the speaker of its number and the ninth to
+    // the center, and no speaker channel going anywhere else
+    voice.FoldsSpeakers = false;
+    if (voice.IsSubmix && voice.Channels == MaxChannels) {
+        u32 toSpeakers = 0;
+        bool fits = true;
+        for (const FOutput& output : voice.Outputs)
+            for (const FRoute& route : output.Routes) {
+                float left, right;
+                const bool isSpeakers = SideShares(route.Input, left, right);
+                if (!output.Target)
+                    fits = fits && isSpeakers && route.Output == (route.Input == CenterVoiceChannel ? 2 : route.Input);
+                else
+                    fits = fits && !isSpeakers;
+                toSpeakers += !output.Target;
+            }
+        voice.FoldsSpeakers = fits && toSpeakers > 0;
     }
 }
 
@@ -989,6 +1241,9 @@ s32 XAudioSubmitPacket(XAudioVoice* voice, const XAudioPacket& packet)
         state.LoopBegin = begin > XmaDecoder::Delay ? begin - XmaDecoder::Delay : 0;
         state.LoopEnd = end > XmaDecoder::Delay ? end - XmaDecoder::Delay - 1 : 0;
     }
+    // (a loop's wave is decoded here, before the voice's lock: the mixer waits on that lock. the voice's format does not change
+    // once it is made)
+    state.Loop = LoopOf(*voice, state);
     const FGuard guard(voice->Own);
     Enqueue(*voice, state);
     return 0;
@@ -1028,6 +1283,16 @@ s32 XAudioSetVoiceOutputs(XAudioVoice* voice, const XAudioVoiceOutput* outputs, 
     const FGuard guard(voice->Own);
     SetOutputs(*voice, outputs, count);
     return 0;
+}
+void XAudioSetEffectsIdle(XAudioVoice* voice, bool isIdle)
+{
+    if (voice)
+        voice->EffectsIdle.store(isIdle, std::memory_order_relaxed);
+}
+void XAudioSetVoiceSpeech(XAudioVoice* voice, bool isSpeech)
+{
+    if (voice)
+        voice->Speech.store(isSpeech, std::memory_order_relaxed);
 }
 s32 XAudioSetOutputVolumes(XAudioVoice* voice, const XAudioEntryVolume* volumes, u8 count)
 {
@@ -1258,9 +1523,10 @@ bool port::DescribeAudio(char* text, unsigned size)
         return false;
     std::snprintf(text, size,
                   "audio mix: %u blocks, %.1f voices a block, %.1f heard, %.1f not decoded; %.2f ms a block (a block is %.2f ms of sound): decoding %.2f, submixes and effects "
-                  "%.2f, the rest (rates, volumes) %.2f; left out by the cap %.1f a block (%.2f of them not loops), %u blocks faded out",
+                  "%.2f, the rest (rates, volumes) %.2f; left out by the cap %.1f a block (%.2f of them not loops), %u blocks faded out; speech %.2f a block; loops kept: %u KB, %.1f voice blocks a block read from them; two sides from the start in %u blocks; %.1f heard voices a block decoded at half their band",
                   unsigned(blocks), double(voices) / blocks, double(heard) / blocks, double(skipped) / blocks, micros / 1000. / blocks, BlockSize * 1000. / MixRate,
                   decode / 1000. / blocks, submix / 1000. / blocks, (double(micros) - decode - submix) / 1000. / blocks, double(GCutVoices.exchange(0)) / blocks,
-                  double(GCutOnce.exchange(0)) / blocks, unsigned(GFadedOut.exchange(0)));
+                  double(GCutOnce.exchange(0)) / blocks, unsigned(GFadedOut.exchange(0)), double(GSpeechVoices.exchange(0)) / blocks, unsigned(GLoopBytes / 1024),
+                  double(GLoopServed.exchange(0)) / blocks, unsigned(GFoldedBlocks.exchange(0)), double(GCoarseVoices.exchange(0)) / blocks);
     return true;
 }

@@ -8,6 +8,7 @@
 #include "UnParticle.h"
 #include "UnTickable.h"
 #include "UnPhysicsScene.h"
+#include "UnBakeTour.h"
 
 constexpr INT TICK_PlayersOnly = 1;
 constexpr INT TICK_All = 2;
@@ -387,16 +388,49 @@ static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
 #if defined(__vita__)
 void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId); // UnSceneOcclusion.cpp
 
+// (every chapter runs under the one map of the address: the level it streams in is what the baked files belong to)
+DWORD GetBakedMapId()
+{
+    FString map = static_cast<UGameEngine*>(GEngine)->LastURL.Map;
+    const TArray<ULevelStreaming*>& streaming = GWorld->GetWorldInfo()->StreamingLevels;
+    for (INT i = 0; i < streaming.Num(); i++)
+        if (const ULevelStreamingPersistent* const level = Cast<ULevelStreamingPersistent>(streaming(i))) {
+            map = level->PackageName.ToString();
+            break;
+        }
+    DWORD mapId = 2166136261u;
+    for (INT i = 0; i < map.Len(); i++)
+        mapId = (mapId ^ static_cast<DWORD>((*map)[i] | 0x20)) * 16777619u;
+    return mapId ? mapId : 1;
+}
+
+DWORD GetStreamingVolumeSum(const FVector& place)
+{
+    const TArray<ULevelStreaming*>& streaming = GWorld->GetWorldInfo()->StreamingLevels;
+    DWORD sum = 2166136261u;
+    for (INT i = 0; i < streaming.Num(); i++) {
+        const ULevelStreamingKismet* const level = Cast<ULevelStreamingKismet>(streaming(i));
+        for (INT v = 0; level && v < level->EditorStreamingVolumes.Num(); v++)
+            if (IsUsable(level->EditorStreamingVolumes(v)) && level->EditorStreamingVolumes(v)->Encompasses(place))
+                sum = (sum ^ static_cast<DWORD>(i * 4096 + level->EditorStreamingVolumes(v)->Usage)) * 16777619u;
+    }
+    return sum;
+}
+
 // the path nodes' places for the renderer's baked visibility, when their list has changed
 static void HandOverPathNodes(const AWorldInfo* worldInfo)
 {
     static DWORD ticks, lastSum;
     static TArray<FVector> places;
-    if (ticks++ % 120)
+    // (a tour hands over its own)
+    if (BakeTourOn() || ticks++ % 120)
         return;
     places.Empty(places.Num());
     DWORD sum = 0;
     for (const ANavigationPoint* nav = worldInfo->NavigationPointList; nav; nav = nav->nextNavigationPoint) {
+        // (one that moves with a thing is no fixed eye point)
+        if (!nav->bStatic)
+            continue;
         places.AddItem(nav->Location);
         DWORD bits[3];
         static_assert(sizeof(bits) == sizeof(FVector));
@@ -406,12 +440,7 @@ static void HandOverPathNodes(const AWorldInfo* worldInfo)
     if (sum == lastSum)
         return;
     lastSum = sum;
-    // the map's name tells the renderer which file on the card holds what the nodes saw
-    DWORD mapId = 2166136261u;
-    const FString& map = static_cast<UGameEngine*>(GEngine)->LastURL.Map;
-    for (INT i = 0; i < map.Len(); i++)
-        mapId = (mapId ^ static_cast<DWORD>((*map)[i] | 0x20)) * 16777619u;
-    NoteVisibilityNodes(places.Num() ? &places(0) : nullptr, places.Num(), mapId ? mapId : 1);
+    NoteVisibilityNodes(places.Num() ? &places(0) : nullptr, places.Num(), GetBakedMapId());
 }
 #endif
 

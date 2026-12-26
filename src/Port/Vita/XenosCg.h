@@ -52,7 +52,49 @@ struct CgLink {
 };
 
 // what a program is compiled for, apart from its microcode
+// the one scene frame: a pixel shader drawn straight into the picture that is shown ends with what the final pass did to the
+// wide one (the levels, the desaturation, the colour scale, the overlay and the gamma), from six pixel registers the frame
+// sets once (CurveRegister on, in the final pass's order; their spare fourth numbers carry the level below).
+// CurveWhole: a colour that stands in the picture or is laid over it by its alpha. CurveAlone: a colour the blend multiplies
+// the picture by, which takes the two powers only. CurveAdded: a colour the blend adds to the picture. the curve is steep at
+// its foot, so a faint layer sent through it from black comes out many times too bright: it goes through from a level
+// taken to lie under it (register 3's w) and that level's own result (the w of registers 1, 2 and 5) is taken off again.
+// CurveAddedByAlpha: the same for a blend that adds the colour times its alpha: the alpha is multiplied in ahead of the
+// curve and divided out after it, as the blend multiplies by it once more
+constexpr uint32_t CurveNone = 0, CurveWhole = 1, CurveAlone = 2, CurveAdded = 3, CurveAddedByAlpha = 4;
+constexpr uint32_t CurveRegister = 250, CurveRegisters = 6;
+constexpr const char* CurveBegin = "    // curve\n";
+constexpr const char* CurveEnd = "    // curve done\n";
+// the lines that do it to the float4 named colour; reg writes register CurveRegister + k as the text reads its constants
+template <class Reg>
+inline std::string CurveTail(uint32_t form, const std::string& colour, Reg reg)
+{
+    const std::string c0 = reg(0), c1 = reg(1), c2 = reg(2), c3 = reg(3), c4 = reg(4), c5 = reg(5);
+    const std::string least = "float3(1.0e-30, 1.0e-30, 1.0e-30)";
+    if (form == CurveAlone)
+        return "    " + colour + ".xyz = pow(max(saturate(" + colour + ".xyz), " + least + "), " + c2 + ".xyz * " + c4 + ".www);\n";
+    if (form != CurveWhole && form != CurveAdded && form != CurveAddedByAlpha)
+        return {};
+    const bool whole = form == CurveWhole, byAlpha = form == CurveAddedByAlpha;
+    const std::string taken = whole ? colour + ".xyz" : "(" + colour + ".xyz" + (byAlpha ? " * " + colour + ".w" : "") + " + " + c3 + ".www)";
+    std::string text = "    {\n        float3 curved1 = pow(max(saturate(" + taken + " - " + c0 + ".xyz) * " + c1 + ".xyz, " + least + "), " + c2 +
+                       ".xyz);\n        float3 mixed1 = curved1 * " + c0 + ".w + dot(curved1, " + c3 + ".xyz) + " + c5 + ".xyz;\n        " + colour +
+                       ".xyz = pow(max(saturate(mixed1 * " + c4 + ".xyz), " + least + "), " + c4 + ".www);\n";
+    if (!whole)
+        text += "        " + colour + ".xyz = max(" + colour + ".xyz - float3(" + c1 + ".w, " + c2 + ".w, " + c5 + ".w), float3(0.0, 0.0, 0.0))" +
+                (byAlpha ? " / max(" + colour + ".w, 0.004)" : "") + ";\n";
+    return text + "    }\n";
+}
+
 struct CgVariant {
+    // a pixel shader: its colour ends with the one scene frame's curve in this form (CurveNone for none)
+    uint32_t Curve = CurveNone;
+    // a pixel shader: texture coordinates that are an interpolator's numbers times and plus fixed numbers are worked out by
+    // the vertex shader and read straight (CgResult::Links); its vertex shader is then made with those links
+    bool StraightReads = false;
+    // of them at most so many links, and whether they may read the pixel registers (lent to the vertex shader)
+    uint32_t MostLinks = 16;
+    bool LendsRegisters = true;
     // a vertex shader: the slots its pixel shader reads
     uint32_t Interpolators = 0;
     // a vertex shader: what its pixel shader takes instead (CgResult::Links and Borrowed), null or empty for the slots above
@@ -85,6 +127,8 @@ struct CgVariant {
     bool BlendConstant = false;
     // a vertex shader: u_bias is added to its depth
     bool DepthBias = false;
+    // a vertex shader with bones, for vertices the cpu has skinned: every bone reads as no move at all (TakeBonesAsDone)
+    bool PreSkinned = false;
     // the bool constants (eight words), which what they turn off is left out for. without them they are uniforms.
     const uint32_t* BoolValues = nullptr;
     // instancing: console constant registers each instance gives instead. a vertex shader reads its own (VertexRegisters) as

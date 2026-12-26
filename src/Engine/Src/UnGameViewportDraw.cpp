@@ -1,4 +1,5 @@
 // one frame of the game: the view of each player, their huds, the menus and the lists for developers.
+#include <cstdio>
 #include <cmath>
 #include <vector>
 
@@ -40,8 +41,27 @@ TArray<FStreamingViewInfo> GStreamingViewInfos;
 static constexpr FLinearColor Black{0.f, 0.f, 0.f, 1.f}, White{1.f, 1.f, 1.f, 1.f}; // 82bbe160, 82bbe150
 
 // 824455d0
+// port: where the first view of the last frame looked from, for what is done less often far away (the list below is emptied
+// after each tick)
+FVector GPortViewOrigin;
+UBOOL GPortHasView;
+struct FPortTurns {
+    DWORD Asked, Later;
+};
+FPortTurns GPortTurns[2];
+
 void AddStreamingView(const FVector& origin, FLOAT screenSize, FLOAT fovScreenSize)
 {
+    GPortViewOrigin = origin;
+    GPortHasView = 1;
+    // what the rules for things done less often did, every 1,800 views
+    static DWORD views;
+    if (++views % 1800 == 0) {
+        std::fprintf(stderr, "done less often in 1800 views: skeletal meshes on a turn in %u of %u ticks, particle systems in %u of %u\n",
+                     static_cast<unsigned>(GPortTurns[0].Later), static_cast<unsigned>(GPortTurns[0].Asked), static_cast<unsigned>(GPortTurns[1].Later),
+                     static_cast<unsigned>(GPortTurns[1].Asked));
+        GPortTurns[0] = GPortTurns[1] = {};
+    }
     GStreamingViewInfos.AddItem({origin, screenSize, fovScreenSize});
 }
 

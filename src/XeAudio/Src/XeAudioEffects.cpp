@@ -70,8 +70,14 @@ FXeAudioEffect::~FXeAudioEffect()
 // 824a1288
 void FXeAudioEffect::SetEqualizer(INT effect, const FEqualizerSettings& settings)
 {
+    // port: told before the new setting, so that a block never runs without an effect that is wanted
+    const bool bIdle = settings.HighGain == 0.f && settings.PeakGain == 0.f && settings.LowGain == 0.f;
+    if (!bIdle)
+        Xdk::XAudioSetEffectsIdle(Voice, false);
     for (INT i = 0; i < FEqualizerSettings::Count; i++)
         Xdk::XAudioSetEffectParameter(Voice, static_cast<u8>(effect), static_cast<u8>(i), Xdk::XAudioParameterType::Float, &settings[i]);
+    if (bIdle)
+        Xdk::XAudioSetEffectsIdle(Voice, true);
 }
 
 // 824a1368
@@ -133,6 +139,8 @@ FXeAudioEffect* FXeAudioEffects::CreateSoundModeEffect() const
     init.Outputs = outputs;
     FXeAudioEffect* const effect = new FXeAudioEffect;
     Xdk::XAudioCreateSubmixVoice(init, effect->Voice);
+    // port: an equalizer starts with the normal setting, which changes nothing
+    Xdk::XAudioSetEffectsIdle(effect->Voice, true);
     return effect;
 }
 

@@ -1,11 +1,16 @@
 // shadows of a light: the depth pictures of projected shadows and the volumes that count in the stencil.
+#include "UnOutputDevices.h"
 #include "PortCensus.h"
+#include "EngineXdk.h"
+#include "UnScenePostProcess.h"
 #include "UnScenePrivate.h"
 #include "UnShadowVolume.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <vector>
 #include <cstdlib>
 
 // 1 for 0
@@ -86,11 +91,16 @@ UBOOL FTextureLayout::AddElement(DWORD& outX, DWORD& outY, DWORD sizeX, DWORD si
     return 1;
 }
 
+// port: the depth picture of all shadows was cleared whole for this frame. each shadow cleared its own square, and a clear of a
+// part makes the gpu load the old picture for the rest
+static UBOOL GIsShadowPictureClear;
+
 // 825bbc40
 void FProjectedShadowInfo::RenderDepth(FCommandContextRHI* context, const FSceneRenderer& renderer, DWORD depthPriorityGroup) const
 {
     RHISetViewport(X, Y, X + Resolution + 2 * Border, Y + Resolution + 2 * Border);
-    RHIClear(context, 0, FLinearColor{1.f, 1.f, 1.f, 1.f}, 1, 1.f, 0, 0);
+    if (!GIsShadowPictureClear)
+        RHIClear(context, 0, FLinearColor{1.f, 1.f, 1.f, 1.f}, 1, 1.f, 0, 0);
     RHISetViewport(X + Border, Y + Border, X + Border + Resolution, Y + Border + Resolution);
     RHISetBlendState(context, TStaticBlendState<>::GetRHI());
     RHISetDepthState(context, TStaticDepthState<1, CF_LessEqual>::GetRHI());
@@ -136,8 +146,15 @@ void FSceneRenderer::GetVisibleShadows(const FLightSceneInfo* light, DWORD depth
 
 // a shadow costs its casters drawn once more and a projection over the scene. the largest on screen stays, the rest are left out
 // of the frame. EDAY_MAX_SHADOWS=n, 0 for all, -1 for none
-static void CutShadows(const TArray<FProjectedShadowInfo*>& all)
+static void CutShadows(const TArray<FProjectedShadowInfo*>& all, const TArray<FViewInfo>& views)
 {
+    // (what darkens the ground in a view comes before a shadow that no view shows and before what the world throws on a thing)
+    const auto isSeen = [&](INT index) {
+        for (INT i = 0; i < views.Num(); i++)
+            if (views(i).ProjectedShadowVisibilityMap.IsSet(index))
+                return true;
+        return false;
+    };
 #if defined(__vita__)
     static const INT most = std::getenv("EDAY_MAX_SHADOWS") ? std::atoi(std::getenv("EDAY_MAX_SHADOWS")) : 1;
 #else
@@ -151,15 +168,178 @@ static void CutShadows(const TArray<FProjectedShadowInfo*>& all)
     if (most == 0 || all.Num() <= most)
         return;
     TArray<FProjectedShadowInfo*> sorted;
-    for (INT i = 0; i < all.Num(); i++)
-        if (all(i)->HasSubjectPrimitives())
+    for (INT i = 0; i < all.Num(); i++) {
+        if (!all(i)->HasSubjectPrimitives())
+            continue;
+        if (isSeen(i) && !all(i)->bPreShadow)
             sorted.AddItem(all(i));
+        else
+            all(i)->bCut = 1;
+    }
     if (sorted.Num() <= most)
         return;
-    std::sort(&sorted(0), &sorted(0) + sorted.Num(), [](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) { return a->Resolution > b->Resolution; });
+    // (the player's squad before anyone else: the shadow a player looks at most is their own)
+    const auto isSquad = [](const FProjectedShadowInfo* shadow) {
+        const AActor* const owner = shadow->SubjectSceneInfo ? shadow->SubjectSceneInfo->Owner : nullptr;
+        if (!owner || !owner->Class)
+            return false;
+        const FString name = owner->Class->GetName();
+        const TCHAR* const text = *name;
+        return text[0] == 'P' && text[1] == 'a' && text[2] == 'w' && text[3] == 'n' && text[4] == '_' && text[5] == 'C' && text[6] == 'O' && text[7] == 'G';
+    };
+    std::sort(&sorted(0), &sorted(0) + sorted.Num(), [&](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) {
+        const bool squadA = isSquad(a), squadB = isSquad(b);
+        return squadA != squadB ? squadA : a->Resolution > b->Resolution;
+    });
     for (INT i = most; i < sorted.Num(); i++)
         sorted(i)->bCut = 1;
 }
+
+#if defined(__vita__)
+// a thing whose shadow is left out of the frame, and a character too small on screen to be given one, gets a dark soft disc on
+// the ground under it, drawn into the scene's own pass: two triangles and a pixel shader of four lines where a shadow costs its casters drawn again and a projection.
+// EDAY_BLOB_SHADOWS=0: none
+UBOOL FSceneRenderer::RenderBlobShadows(DWORD depthPriorityGroup)
+{
+    static const bool on = !std::getenv("EDAY_BLOB_SHADOWS") || std::atoi(std::getenv("EDAY_BLOB_SHADOWS")) != 0;
+    // dev aid: EDAY_BLOB_SHADOWS=2 draws the discs black and through everything
+    static const bool plain = std::getenv("EDAY_BLOB_SHADOWS") && std::atoi(std::getenv("EDAY_BLOB_SHADOWS")) == 2;
+    if (!on || depthPriorityGroup != SDPG_World || !(ViewFamily.ShowFlags & SHOW_DynamicShadows))
+        return 0;
+    static const char* const text =
+        "#define c pixelConstants\n"
+        "uniform float4 c[1];\n"
+        "void main(\n"
+        "    float4 v0 : TEXCOORD0,\n"
+        "    float4 out outColor : COLOR)\n"
+        "{\n"
+        "    float2 d = v0.xy * 2.0 - 1.0;\n"
+        "    float a = saturate(1.0 - dot(d, d));\n"
+        "    float k = 1.0 - c[0].x * a * a;\n"
+        "    outColor = float4(k, k, k, 1.0);\n"
+        "}\n";
+    // (the filter vertex shader hands the corner's own coordinate on in the first interpolator; its second one is worked out
+    // from the position for a picture of the screen)
+    FRHIPixelShader* const own = Xdk::GetOwnPixelShader(text, 1, 0, 1);
+    if (!own)
+        return 0;
+    UBOOL bDrawn = 0;
+    // (each light that reaches a thing has a shadow record of its own: a thing gets one disc, and none beside a real shadow)
+    static std::vector<INT> done;
+    static DWORD frames, discs, reached;
+    for (INT v = 0; v < Views.Num(); v++) {
+        const FViewInfo& view = Views(v);
+        done.clear();
+        for (INT i = 0; i < ProjectedShadows.Num(); i++)
+            if (const FProjectedShadowInfo* const shadow = ProjectedShadows(i); !shadow->bCut && !shadow->bPreShadow && shadow->SubjectSceneInfo && shadow->HasSubjectPrimitives()
+                && view.ProjectedShadowVisibilityMap.IsSet(i))
+                done.push_back(shadow->SubjectSceneInfo->Id);
+        // (every shadow of one frame in 1800: whose, and what became of it)
+        for (INT i = 0; frames % 1800 == 900 && GLog && i < ProjectedShadows.Num(); i++) {
+            const FProjectedShadowInfo* const shadow = ProjectedShadows(i);
+            const AActor* const owner = shadow->SubjectSceneInfo ? shadow->SubjectSceneInfo->Owner : nullptr;
+            GLog->Logf(TEXT("blob shadow: record of %s: %s, seen %d, from the world %d, casters %d, size %d, strength %d%%"), owner ? *owner->GetName() : TEXT("nobody"),
+                       shadow->bCut ? TEXT("left out") : TEXT("drawn"), static_cast<INT>(view.ProjectedShadowVisibilityMap.IsSet(i)), static_cast<INT>(shadow->bPreShadow),
+                       static_cast<INT>(shadow->HasSubjectPrimitives()), static_cast<INT>(shadow->Resolution), static_cast<INT>(shadow->FadeAlpha * 100.f));
+        }
+        UBOOL bSet = 0;
+        // (the things of the shadows left out, then the characters in view: one at the smallest shadow size has no record)
+        for (INT i = 0; i < ProjectedShadows.Num() + view.VisibleDynamicPrimitives.Num(); i++) {
+            const FPrimitiveSceneInfo* subject = nullptr;
+            if (i < ProjectedShadows.Num()) {
+                const FProjectedShadowInfo* const shadow = ProjectedShadows(i);
+                subject = shadow->SubjectSceneInfo;
+                // (only what moves: a placed thing's shadow is in the baked light)
+                if (!shadow->bCut || shadow->bPreShadow || !subject || subject->bStatic || !view.PrimitiveVisibilityMap.IsSet(subject->Id))
+                    continue;
+            } else {
+                subject = view.VisibleDynamicPrimitives(i - ProjectedShadows.Num());
+                if (subject->ShadowParent || !subject->bCastDynamicShadow || !subject->Owner || !subject->Owner->IsA(APawn::StaticClass()))
+                    continue;
+            }
+            reached++;
+            if (std::find(done.begin(), done.end(), subject->Id) != done.end())
+                continue;
+            done.push_back(subject->Id);
+            const FBoxSphereBounds& bounds = subject->Bounds;
+            FLOAT radius = std::clamp(std::max(bounds.BoxExtent.X, bounds.BoxExtent.Y) * 1.1f, 30.f, 160.f);
+            // the disc lies at the bottom of the thing's bounds, a little above the ground it stands on. an animated thing's
+            // bounds reach well below its feet (the disc lay under the street): where its owner has a cylinder, that stands
+            // on the ground
+            FLOAT ground = bounds.Origin.Z - bounds.BoxExtent.Z + 3.f;
+            if (subject->Owner && subject->Owner->CollisionComponent && subject->Owner->CollisionComponent->IsA(UCylinderComponent::StaticClass())) {
+                const UCylinderComponent* const cylinder = static_cast<const UCylinderComponent*>(subject->Owner->CollisionComponent);
+                ground = subject->Owner->Location.Z - cylinder->CollisionHeight + 4.f;
+                radius = std::clamp(cylinder->CollisionRadius * 1.8f, 30.f, 160.f);
+            }
+            const FLOAT x = bounds.Origin.X - view.ViewOrigin.X, y = bounds.Origin.Y - view.ViewOrigin.Y, z = bounds.Origin.Z - view.ViewOrigin.Z;
+            if (x * x + y * y + z * z > 3500.f * 3500.f)
+                continue;
+            struct FQuadVertex {
+                FLOAT Position[4];
+                FLOAT TextureCoordinate[2];
+                FLOAT Padding[2];
+            } vertices[4];
+            UBOOL bInFront = 1;
+            const FMatrix& m = view.ViewProjectionMatrix;
+            for (INT k = 0; k < 4; k++) {
+                const FLOAT px = bounds.Origin.X + (k & 1 ? radius : -radius), py = bounds.Origin.Y + (k & 2 ? radius : -radius);
+                FQuadVertex& vertex = vertices[k];
+                vertex.Position[0] = px * m.XPlane.X + py * m.YPlane.X + ground * m.ZPlane.X + m.WPlane.X;
+                vertex.Position[1] = px * m.XPlane.Y + py * m.YPlane.Y + ground * m.ZPlane.Y + m.WPlane.Y;
+                vertex.Position[2] = px * m.XPlane.Z + py * m.YPlane.Z + ground * m.ZPlane.Z + m.WPlane.Z;
+                vertex.Position[3] = px * m.XPlane.W + py * m.YPlane.W + ground * m.ZPlane.W + m.WPlane.W;
+                vertex.TextureCoordinate[0] = k & 1 ? 1.f : 0.f;
+                vertex.TextureCoordinate[1] = k & 2 ? 1.f : 0.f;
+                vertex.Padding[0] = vertex.Padding[1] = 0.f;
+                // (a corner behind the camera: the disc is left out, the camera stands on it)
+                bInFront &= vertex.Position[3] > 20.f;
+            }
+            if (!bInFront)
+                continue;
+            if (!bSet) {
+                bSet = 1;
+                BeginRenderingSceneColor(0);
+                RHISetViewport(static_cast<DWORD>(view.X), static_cast<DWORD>(view.Y), static_cast<DWORD>(view.X + view.SizeX), static_cast<DWORD>(view.Y + view.SizeY));
+                RHISetBlendState(Context, TStaticBlendState<BO_Add, BF_DestColor, BF_Zero, BO_Add, BF_Zero, BF_One>::GetRHI());
+                if (plain)
+                    RHISetDepthState(Context, TStaticDepthState<0, CF_Always>::GetRHI());
+                else
+                    RHISetDepthState(Context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
+                RHISetRasterizerState(Context, TStaticRasterizerState<FM_Solid, CM_None>::GetRHI());
+                RHISetStencilState(Context, TStaticStencilState<>::GetRHI());
+                static FBoundShaderStateRHIRef state;
+                if (!state) {
+                    const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};
+                    state = RHICreateBoundShaderState(GetFilterVertexDeclaration(), strides, GetPostProcessShader<FDOFAndBloomBlendVertexShader>()->GetVertexShader(), own);
+                }
+                RHISetBoundShaderState(Context, state);
+                // (how dark the middle gets)
+                // (0.45 of the light is left. the one scene frame's picture holds it through the gamma, where that is 0.70)
+                const FLOAT values[4] = {plain ? 1.f : IsOneSceneFrame() ? 0.30f : 0.55f, 0.f, 0.f, 0.f};
+                FCommandContextRHI::WriteRegisters(Context->PixelShaderConstants, Context->ChangedPixelConstants, 0, values, 1);
+            }
+            static const WORD indices[6] = {0, 1, 3, 0, 3, 2};
+            RHIDrawIndexedPrimitiveUP(Context, PT_TriangleList, 0, 4, 2, indices, sizeof(WORD), vertices, sizeof(FQuadVertex));
+            bDrawn = 1;
+            discs++;
+            // (whose discs they are and where they lie, for one frame in 1800)
+            if (frames % 1800 == 900 && GLog)
+                GLog->Logf(TEXT("blob shadow: %s of %s, disc at %d %d %d radius %d, bounds %d up %d, owner at %d, camera at %d %d %d"), *subject->Component->GetName(),
+                           subject->Owner ? *subject->Owner->GetName() : TEXT("nobody"), static_cast<INT>(bounds.Origin.X), static_cast<INT>(bounds.Origin.Y), static_cast<INT>(ground),
+                           static_cast<INT>(radius), static_cast<INT>(bounds.Origin.Z), static_cast<INT>(bounds.BoxExtent.Z), subject->Owner ? static_cast<INT>(subject->Owner->Location.Z) : 0,
+                           static_cast<INT>(view.ViewOrigin.X), static_cast<INT>(view.ViewOrigin.Y), static_cast<INT>(view.ViewOrigin.Z));
+        }
+    }
+    if (++frames % 1800 == 0) {
+        std::fprintf(stderr, "blob shadows in 1800 frames: %.1f discs a frame for %.1f shadows left out\n", discs / 1800., reached / 1800.);
+        discs = reached = 0;
+    }
+    if (bDrawn)
+        RHISetBlendState(Context, TStaticBlendState<>::GetRHI());
+    return bDrawn;
+}
+#endif
 
 // a pass of shadow depths costs a whole scene, and going back to the picture it darkens another. so the shadows of all lights are
 // laid out in the depth picture together and drawn in one pass before the frame's first. lights are taken whole and in the order
@@ -168,7 +348,7 @@ static void CutShadows(const TArray<FProjectedShadowInfo*>& all)
 void FSceneRenderer::RenderShadowDepthsAhead(DWORD depthPriorityGroup)
 {
     if (depthPriorityGroup == SDPG_World)
-        CutShadows(ProjectedShadows);
+        CutShadows(ProjectedShadows, Views);
     if (!DrawsInFewScenes() || depthPriorityGroup != SDPG_World || !(ViewFamily.ShowFlags & SHOW_Lit))
         return;
     CENSUS_SCOPE("render/pass", "shadow depths drawn ahead");
@@ -221,9 +401,13 @@ void FSceneRenderer::RenderShadowDepthsAhead(DWORD depthPriorityGroup)
     }
     RHISetRenderTargets(GDirect3DDevice, FSurfaceRHIRef(), GShadowDepthSurface);
     RHISetColorWriteEnable(GDirect3DDevice, 0);
+    RHISetViewport(0, 0, GShadowDepthSurface.Surface->SizeX, GShadowDepthSurface.Surface->SizeY);
+    RHIClear(Context, 0, FLinearColor{1.f, 1.f, 1.f, 1.f}, 1, 1.f, 1, 0);
+    GIsShadowPictureClear = 1;
     for (INT i = 0; i < taken.Num(); i++)
         if (taken(i)->bAhead)
             taken(i)->RenderDepth(Context, *this, depthPriorityGroup);
+    GIsShadowPictureClear = 0;
     FResolveParams params;
     params.X1 = params.Y1 = 0;
     params.X2 = static_cast<INT>(maxX);

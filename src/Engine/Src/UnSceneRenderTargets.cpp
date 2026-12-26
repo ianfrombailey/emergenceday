@@ -12,6 +12,7 @@
 #include "UnTerrainRender.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -189,8 +190,8 @@ static TRefCountPtr<FRHISurface> GMultiSampledDepth; // 82bfa9e0
 static TRefCountPtr<FRHISurface> GMultiSampledColor; // 82bfa9f4
 
 static UBOOL GDrawsIntoSceneColor;
-static UBOOL GIsSceneColorTextureOld;
 static UBOOL GIsSceneColorReadEarly;
+static UBOOL GIsInFirstCopy; // from the first pass's end to the resolve after the lights: whoever reads the picture now reads the first pass alone
 
 UBOOL TargetsShareMemory()
 {
@@ -201,6 +202,42 @@ UBOOL TargetsShareMemory()
     return 1;
 #endif
 }
+UBOOL IsOneSceneFrame()
+{
+#if defined(__vita__)
+    static const UBOOL bOn = std::getenv("EDAY_ONE_SCENE") && std::atoi(std::getenv("EDAY_ONE_SCENE")) != 0;
+    return bOn && DrawsInFewScenes();
+#else
+    return 0;
+#endif
+}
+// (until a frame's final pass was met: nothing taken off, nothing scaled, the usual gamma)
+static FLOAT GSceneCurve[6][4] = {{0.f, 0.f, 0.f, 1.f}, {1.f, 1.f, 1.f, 0.f}, {1.f, 1.f, 1.f, 1.f}, {0.f, 0.f, 0.f, 0.f}, {1.f, 1.f, 1.f, 1.f / 2.2f}, {0.f, 0.f, 0.f, 0.f}};
+void KeepSceneCurve(const FLOAT (*values)[4])
+{
+    std::memcpy(GSceneCurve, values, sizeof(GSceneCurve));
+    // for what a blend adds to the picture (the backend's CurveAdded): the level taken to lie under it, in the fourth number
+    // of register 3, and what the curve makes of that level alone, in the fourth numbers of registers 1, 2 and 5.
+    // EDAY_ONE_SCENE_UNDER=n: the level in hundredths (12)
+    static const FLOAT under = (std::getenv("EDAY_ONE_SCENE_UNDER") ? static_cast<FLOAT>(std::atoi(std::getenv("EDAY_ONE_SCENE_UNDER"))) : 12.f) * 0.01f;
+    const FLOAT (*c)[4] = values;
+    FLOAT curved[3], result[3];
+    for (INT i = 0; i < 3; i++)
+        curved[i] = std::pow(std::max(std::clamp(under - c[0][i], 0.f, 1.f) * c[1][i], 1.e-30f), c[2][i]);
+    const FLOAT grey = curved[0] * c[3][0] + curved[1] * c[3][1] + curved[2] * c[3][2];
+    for (INT i = 0; i < 3; i++)
+        result[i] = std::pow(std::max(std::clamp((curved[i] * c[0][3] + grey + c[5][i]) * c[4][i], 0.f, 1.f), 1.e-30f), c[4][3]);
+    GSceneCurve[3][3] = under;
+    GSceneCurve[1][3] = result[0];
+    GSceneCurve[2][3] = result[1];
+    GSceneCurve[5][3] = result[2];
+}
+void SetSceneCurve(FCommandContextRHI* context)
+{
+    constexpr INT first = 250; // xenos::CurveRegister
+    FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, first, GSceneCurve[0], 6);
+}
+
 UBOOL DrawsInFewScenes()
 {
 #if defined(__vita__)
@@ -240,18 +277,34 @@ UBOOL GathersThisFrame()
 #endif
 }
 UBOOL DrawsIntoSceneColor() { return GDrawsIntoSceneColor; }
-void NoteSceneColorRead()
+// port: the frames since something read the scene's colour ahead of its lights. a copy after the first pass costs the picture
+// brought back for whatever is drawn on (4 MB, and a scene more): it is made only while it is needed, and one read
+// long ago does not make it for good
+static DWORD GFramesSinceEarlyRead;
+void NoteSceneColorRead(FShader* shader, INT sampler)
 {
-    if (!GIsSceneColorTextureOld || GIsSceneColorReadEarly)
+    // (many shaders name the picture among their parameters and never read it)
+    if (!GIsInFirstCopy || !Xdk::ReadsTexture(shader->GetPixelShader(), static_cast<DWORD>(sampler)))
+        return;
+    GFramesSinceEarlyRead = 0;
+    if (GIsSceneColorReadEarly)
         return;
     // it needs the picture without lights: from the next frame on it is made again
     GIsSceneColorReadEarly = 1;
-    GLog->Logf(TEXT("scene colour read before the lights are done: copied after the first pass from now on"));
+    static INT told;
+    if (told++ < 12)
+        GLog->Logf(TEXT("scene colour read before the lights are done by %s: copied after the first pass while that goes on"), shader->GetTypeName() ? shader->GetTypeName() : TEXT("a shader"));
 }
-void NoteSceneColorResolved() { GIsSceneColorTextureOld = 0; }
+void NoteLightsDone() { GIsInFirstCopy = 0; }
+void NoteSceneColorResolved()
+{
+    GIsInFirstCopy = 0;
+}
 
 void RHIBeginMultiSampledDepthPass(DWORD sizeX, DWORD sizeY)
 {
+    if (GIsSceneColorReadEarly && ++GFramesSinceEarlyRead > 60)
+        GIsSceneColorReadEarly = 0;
     GDrawsIntoSceneColor = !TargetsShareMemory() && !GIsSceneColorReadEarly;
     if (GDrawsIntoSceneColor) {
         GMultiSampledColor = GSceneColorSurface.Surface;
@@ -288,9 +341,8 @@ void RHIAddSampleOffset()
 void RHIEndMultiSampledRendering(const FTexture2DRHIRef& depthTexture, const FTexture2DRHIRef& colorTexture)
 {
     constexpr DWORD minusThree = 0x3d; // the exponent bias of the colour, in 6 bits
-    if (GDrawsIntoSceneColor)
-        GIsSceneColorTextureOld = 1;
-    else
+    GIsInFirstCopy = 1;
+    if (!GDrawsIntoSceneColor)
         DeviceResolve(Resolve_RenderTarget0 | minusThree << Resolve_ExponentBiasShift, nullptr, colorTexture, nullptr, 0);
     DeviceResolve(Resolve_DepthStencil | Resolve_Fragment0, nullptr, depthTexture, nullptr, 0);
 }

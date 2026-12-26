@@ -243,7 +243,13 @@ void* StartLogged(void* context)
     pthread_setspecific(GEndKey, reinterpret_cast<void*>(uintptr_t(start.Number) + 1));
     // (none is given means the first core alone)
     sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_ALL);
-    sceClibPrintf("pthread %u runs as thread 0x%08x\n", start.Number, static_cast<unsigned>(sceKernelGetThreadId()));
+    SceKernelThreadInfo info;
+    std::memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    sceKernelGetThreadInfo(sceKernelGetThreadId(), &info);
+    const unsigned stack = static_cast<unsigned>(reinterpret_cast<uintptr_t>(info.stack));
+    sceClibPrintf("pthread %u runs as thread 0x%08x, stack 0x%08x to 0x%08x\n", start.Number, static_cast<unsigned>(sceKernelGetThreadId()), stack,
+                  stack + static_cast<unsigned>(info.stackSize));
     host::NoteThread(nullptr);
     return start.Start(start.Arg);
 }

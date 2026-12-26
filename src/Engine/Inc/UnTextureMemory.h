@@ -17,6 +17,7 @@ public:
 
     INT GetAllocatedSize() const { return AllocatedSize; }
     INT GetAvailableSize() const { return AvailableSize; }
+    INT GetMemorySize() const { return MemorySize; }
 
 private:
     // a part of the memory, in a list of all by address and, when it is free, in a second one (0x24 bytes)

@@ -9,6 +9,7 @@
 
 #include <arm_neon.h>
 
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "PortNeon.h"
 #if defined(__vita__)
@@ -311,16 +312,17 @@ void DrawBand(uint32_t band)
         }
 }
 
-// work shared with a second thread, a piece at a time: whoever is free takes the next. when the other gets no core the calling
-// thread does them all, and only a piece the other is in the middle of is waited for.
+// work shared with helper threads, a piece at a time: whoever is free takes the next. when the others get no core the calling
+// thread does them all, and only a piece another is in the middle of is waited for. EDAY_OCCLUSION_HELPERS=n (2)
+constexpr int MostHelpers = 3;
 struct {
     void (*Work)(uint32_t piece) = nullptr;
     uint32_t Count = 0;
     std::atomic<uint32_t> Next{0};
     std::atomic<bool> Open{false};
-    std::atomic<uint32_t> Inside{0}; // 1 while the second thread looks or works, 2 when the first waits for it to leave
+    std::atomic<uint32_t> Inside[MostHelpers]{}; // 1 while a helper looks or works, 2 when the calling thread waits for it to leave
 #if defined(__vita__)
-    SceUID Wake = -1, Left = -1;
+    SceUID Wake = -1, Left[MostHelpers];
 #endif
 } GShare;
 
@@ -335,33 +337,36 @@ void TakePieces()
 }
 
 #if defined(__vita__)
-int HelperThread(SceSize, void*)
+int HelperThread(SceSize, void* argument)
 {
+    const int own = *static_cast<const int*>(argument);
     port::SetThread("occlusion", RenderPriority + 1);
     for (;;) {
         sceKernelWaitSema(GShare.Wake, 1, nullptr);
-        GShare.Inside = 1;
+        GShare.Inside[own] = 1;
         if (GShare.Open)
             TakePieces();
-        if (GShare.Inside.exchange(0) == 2)
-            sceKernelSignalSema(GShare.Left, 1);
+        if (GShare.Inside[own].exchange(0) == 2)
+            sceKernelSignalSema(GShare.Left[own], 1);
     }
     return 0;
 }
-bool HasHelper()
+int Helpers()
 {
-    static int state = -1;
-    if (state < 0) {
-        state = 0;
-        GShare.Wake = sceKernelCreateSema("occlusion", 0, 0, 1, nullptr);
-        GShare.Left = sceKernelCreateSema("occlusion left", 0, 0, 1, nullptr);
-        const SceUID thread = GShare.Wake >= 0 && GShare.Left >= 0
-                                  ? sceKernelCreateThread("occlusion", HelperThread, RenderPriority + 1, 16 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr)
-                                  : -1;
-        if (thread >= 0 && sceKernelStartThread(thread, 0, nullptr) >= 0)
-            state = 1;
+    static int helpers = -1;
+    if (helpers < 0) {
+        helpers = 0;
+        const int wanted = std::getenv("EDAY_OCCLUSION_HELPERS") ? std::clamp(std::atoi(std::getenv("EDAY_OCCLUSION_HELPERS")), 0, MostHelpers) : 2;
+        GShare.Wake = sceKernelCreateSema("occlusion", 0, 0, MostHelpers, nullptr);
+        for (int i = 0; i < wanted && GShare.Wake >= 0; i++) {
+            GShare.Left[i] = sceKernelCreateSema("occlusion left", 0, 0, 1, nullptr);
+            const SceUID thread = GShare.Left[i] >= 0 ? sceKernelCreateThread("occlusion", HelperThread, RenderPriority + 1, 16 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr) : -1;
+            if (thread < 0 || sceKernelStartThread(thread, sizeof(i), &i) < 0)
+                break;
+            helpers++;
+        }
     }
-    return state > 0;
+    return helpers;
 }
 #endif
 
@@ -371,14 +376,18 @@ void Share(void (*work)(uint32_t piece), uint32_t count, bool both)
     GShare.Count = count;
     GShare.Next = 0;
 #if defined(__vita__)
-    if (both && HasHelper()) {
+    if (const int helpers = both ? Helpers() : 0) {
         GShare.Open = true;
-        sceKernelSignalSema(GShare.Wake, 1);
+        // (a wake no helper came for yet is still there: only as many as there are helpers can be)
+        for (int i = 0; i < helpers; i++)
+            sceKernelSignalSema(GShare.Wake, 1);
         TakePieces();
         GShare.Open = false;
-        uint32_t inside = 1;
-        if (GShare.Inside.compare_exchange_strong(inside, 2))
-            sceKernelWaitSema(GShare.Left, 1, nullptr);
+        for (int i = 0; i < helpers; i++) {
+            uint32_t inside = 1;
+            if (GShare.Inside[i].compare_exchange_strong(inside, 2))
+                sceKernelWaitSema(GShare.Left[i], 1, nullptr);
+        }
         return;
     }
 #endif
@@ -426,6 +435,7 @@ bool Make()
         return false;
     CENSUS_ADD("render/occlusion", "occluders", GCount);
     CENSUS_ADD("render/occlusion", "occluders' vertices", GPoints);
+    STAGE_SCOPE("render: occluders placed and drawn");
     Share(PlacePiece, GCount, GPoints > 1000);
     Share(DrawBand, Bands, true);
     return true;

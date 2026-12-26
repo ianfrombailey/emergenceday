@@ -27,6 +27,9 @@ void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* 
 uint32_t ShaderTextures(Shader shader);
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators);
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures);
+Shader PreSkinnedForm(Shader vertex);
+uint32_t TexturesOf(Shader pixel);
+void Forget(Texture texture);
 // while the gpu thread stands still: the first level and slice in host byte order
 void ReadTexture(Texture texture, void* data, uint32_t rowBytes);
 // dev aid: microseconds the gpu thread spent in large uploads and in the swap, since the last log line

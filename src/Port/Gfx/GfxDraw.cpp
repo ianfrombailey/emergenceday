@@ -311,9 +311,23 @@ bool SetStreams(const FCommandContextRHI& context, const FLayout& layout, gfx::D
         to.BigEndian = false;
         to.Id = from.Buffer->Id;
         to.Generation = from.Buffer->Generation;
+        to.Turns = from.Buffer->bPreSkinned;
         to.Offset = 0;
     }
     return true;
+}
+// vertices the cpu has skinned are drawn with the short form of their vertex shader (the backend goes back to the shader itself
+// where it has no program of the form)
+void UsePreSkinnedForm([[maybe_unused]] const FCommandContextRHI& context, [[maybe_unused]] const FLayout& layout, [[maybe_unused]] gfx::DrawState& state)
+{
+#if defined(__vita__)
+    for (size_t i = 0; i < std::min<size_t>(layout.Streams.size(), BackendStreams); i++)
+        if (context.Streams[layout.Streams[i]].Buffer->bPreSkinned) {
+            if (const gfx::Shader form = gfx::PreSkinnedForm(state.VertexShader))
+                state.VertexShader = form;
+            return;
+        }
+#endif
 }
 void SetImmediateStream(const FLayout& layout, const void* vertices, INT count, INT stride, gfx::DrawState& state)
 {
@@ -503,11 +517,15 @@ void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRH
             LightCounts.Apart++;
             break;
         }
+        const uint32_t own = gfx::ShaderTextures(state.PixelShader);
         state.VertexShader = merged->Vertex;
         state.PixelShader = merged->Pixel;
         for (uint32_t s = 0; s < gfx::PixelSamplers; s++) {
             const uint32_t slot = merged->Slots[s];
             if (slot == 0xff)
+                continue;
+            // (a texture both pairs read is read through the first pair's sampler as it is set)
+            if ((own >> slot & 1) && state.Textures[slot] == textures[s])
                 continue;
             state.Textures[slot] = textures[s];
             SetSampler(kept.Samplers[s].State, state.Samplers[slot]);
@@ -615,6 +633,15 @@ void CompileShader(const char* source, const char*, TArray<BYTE>& code)
     const DWORD sizes[2] = {__builtin_bswap32(headerSize), __builtin_bswap32(textSize)};
     std::memcpy(&code(4), sizes, sizeof(sizes));
     std::memcpy(&code(headerSize), source, textSize);
+}
+
+bool ReadsTexture([[maybe_unused]] const FRHIPixelShader* shader, [[maybe_unused]] DWORD sampler)
+{
+#if defined(__vita__)
+    return !shader || (gfx::TexturesOf(GetDeviceShader(shader, true)) >> sampler & 1);
+#else
+    return true;
+#endif
 }
 
 FRHIPixelShader* GetOwnPixelShader([[maybe_unused]] const char* cgText, [[maybe_unused]] DWORD constants, [[maybe_unused]] DWORD textures,
@@ -742,6 +769,7 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
         return;
     if (type == Prim_RectList)
         return ReportPrimitive("rectangles with indices");
+    UsePreSkinnedForm(*context, GetLayout(context->Declaration), state);
     JoinLightDraw(context, state, indices, firstIndex, count, baseVertex);
     const INT stride = static_cast<INT>(indices->Stride);
     const BYTE* const first = indices->Data + static_cast<size_t>(firstIndex) * indices->Stride;

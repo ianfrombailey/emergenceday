@@ -17,6 +17,8 @@ FRHITexture2D* CreatePicture(const void* file, DWORD size); // 827abee0, null wh
 void CompileShader(const char* source, const char* profile, TArray<BYTE>& code);
 // port (vita): a pixel shader of the port's own, from cg text that stays; null where it cannot be had (PortGfx.h OwnPixelShader)
 ::FRHIPixelShader* GetOwnPixelShader(const char* cgText, DWORD constants, DWORD textures, DWORD interpolators);
+// port: whether the shader's code reads the sampler (its parameters may name one that it does not)
+bool ReadsTexture(const ::FRHIPixelShader* shader, DWORD sampler);
 
 // the type is that of the console: 4 a list of triangles, 5 a fan, 6 a strip, 2 lines, 8 rectangles and 13 quads
 void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count); // 8222da48

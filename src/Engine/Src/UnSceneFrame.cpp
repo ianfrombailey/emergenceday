@@ -1,4 +1,5 @@
 // the order in which the parts of a frame are drawn.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "UnRenderTarget.h"
 #include "UnSceneCapture.h"
@@ -105,8 +106,17 @@ void FSceneRenderer::Render()
     CENSUS_SCOPE("render/pass", "whole frame of the scene renderer");
     const FRenderTarget& target = *ViewFamily.RenderTarget;
     GSceneRenderTargets.Allocate(target.GetSizeX(), target.GetSizeY());
+    STAGE_SCOPE("render: frame whole");
     LightInFirstDraw::BeginFrame();
-    InitViews();
+    // port: the first pass paints the whole picture
+    if (ViewFamily.ShowFlags & SHOW_Lit)
+        DeviceForget(GSceneColorSurface.Surface);
+    if (IsOneSceneFrame())
+        SetSceneCurve(Context);
+    {
+        STAGE_SCOPE("render: views set up");
+        InitViews();
+    }
     if (!GUseLastFrameOcclusion) {
         GOcclusionQueryPool2.NumUsed = 0;
         GOcclusionQueryPool.NumUsed = 0;
@@ -120,7 +130,10 @@ void FSceneRenderer::Render()
         const UBOOL bWorld = group == SDPG_World;
         const UBOOL bDrawOccluders = bWorld && !(showFlags & SHOW_Wireframe);
 
-        RenderShadowDepthsAhead(group);
+        {
+            STAGE_SCOPE("render: shadow depths");
+            RenderShadowDepthsAhead(group);
+        }
         if (bWorld)
             RHIBeginMultiSampledDepthPass(GSceneColorSurface.Surface->SizeX, GSceneColorSurface.Surface->SizeY);
         RenderDepth(group, bDrawOccluders);
@@ -135,7 +148,11 @@ void FSceneRenderer::Render()
         else
             RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
 
-        const UBOOL bDrawn = RenderEmissive(group);
+        UBOOL bDrawn;
+        {
+            STAGE_SCOPE("render: first colour pass");
+            bDrawn = RenderEmissive(group);
+        }
         if (bWorld) {
             RHISetBlendState(Context, TStaticBlendState<>::GetRHI());
             RHIEndMultiSampledRendering(GSceneDepthTexture, GSceneColorTexture);
@@ -152,8 +169,12 @@ void FSceneRenderer::Render()
 
         UBOOL bChanged = 0;
         if (showFlags & SHOW_Lit) {
+            STAGE_SCOPE("render: lights and shadows");
             bChanged = RenderLights(group);
             bChanged |= RenderModulatedShadows(group);
+#if defined(__vita__)
+            bChanged |= RenderBlobShadows(group);
+#endif
         }
         if ((bDrawn || bChanged) && (showFlags & SHOW_Decals))
             RenderDecals(group, 0, 1);
@@ -175,7 +196,13 @@ void FSceneRenderer::Render()
                 bOwed = 1;
             }
         }
-        if ((showFlags & SHOW_Translucency) && RenderTranslucency(group)) {
+        NoteLightsDone();
+        UBOOL bTranslucent = 0;
+        if (showFlags & SHOW_Translucency) {
+            STAGE_SCOPE("render: translucent things");
+            bTranslucent = RenderTranslucency(group);
+        }
+        if (bTranslucent) {
             if (showFlags & SHOW_Decals)
                 RenderDecals(group, 1, 0);
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
@@ -187,6 +214,7 @@ void FSceneRenderer::Render()
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
             NoteSceneColorResolved();
         }
+        STAGE_SCOPE("render: post process");
         RenderPostProcess(group);
     }
 

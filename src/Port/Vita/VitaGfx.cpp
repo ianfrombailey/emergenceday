@@ -51,8 +51,11 @@ extern size_t (*vgl_foreign_size)(void* ptr);
 // vitaGL's own
 // vitaGL's swap interval (its display callback waits this many refreshes); the present interval below
 extern "C" uint32_t vsync_interval;
+extern "C" void* vglCreateDisplaySync(void);
+extern "C" void vglSetFramebufferSync(void* sync);
+extern "C" void vglSwapBuffersFrom(void* addr, void* sync);
+extern "C" int vgl_display_result;
 // (this project's vitaGL: the next colour attachment is a surface written through the gamma curve)
-extern "C" void vglSetNextFramebufferGamma(GLboolean gamma);
 extern std::atomic<uint32_t> GPresentInterval;
 extern std::atomic<uint64_t> GMovieFrameAt;
 extern "C" {
@@ -381,6 +384,7 @@ struct HostTexture {
     SceGxmTexture* QuickTexture = nullptr;
     bool NoColour = false;   // stands for the colour of passes that have none: no memory, its surface is off
     bool TargetMade = false; // its storage was made by MakeTargetStorage (only such storage is swapped)
+    uint32_t GivenBack = 0;  // the frame its memory was given back as idle, 0 once it is drawn into again
     void* Lent = nullptr;    // its levels are in the level geometry's memory or the game heap's (LendTexture)
     uint32_t TopWidth = 0, TopHeight = 0; // the largest level it has
     uint32_t UploadFrame = 0;
@@ -481,6 +485,11 @@ struct HostShader {
     uint32_t MergedConstants = 0, MergedAttributes = 0, MergedSizes = 0;
     uint32_t MergedInterpolators = 0; // a pixel shader's: the slots its vertex shader must fill (0: as ProgramForFull finds)
     std::vector<uint16_t> MergedMap;
+    // a skinned vertex shader's other form, for vertices the cpu has skinned (PreSkinnedForm): the same microcode translated with
+    // the bones taken as done. Original is the shader it was made of, Twin the form made of this one (null with TwinTried: none)
+    bool PreSkinned = false, TwinTried = false;
+    const HostShader* Original = nullptr;
+    HostShader* Twin = nullptr;
     // the bool constants it reads (known once it was drawn with)
     bool BoolsKnown = false;
     uint32_t BoolsRead[8] = {};
@@ -1511,12 +1520,42 @@ GLenum CompressedFormat(uint32_t format)
     }
 }
 
-// the scene colour (format 63) kept in 8 bits that the gpu writes through its gamma curve and reads back through it: what
-// blends into it adds up as light does, and the dark end keeps its steps. a scene into it costs less than half of one into half
-// floats (1.9 against 4.4 ms cleared), and it is 2 MB where they are 4. values past 1 are lost: bright lights clip sooner.
-// the console's boot test of such a surface says whether it can be (SelfTest). off until a picture of it was seen: EDAY_SCENE8=1
-bool GScene8;
-bool IsScene8(uint32_t format) { return format == 63 && GScene8; }
+// the one scene frame: the scene colour (format 63) kept in 8 bits as they are shown. every pixel shader drawn into it ends with
+// what the final pass did to the wide picture (xenos::CurveTail, CurveFor), so that pass is a copy and the pictures it blurred
+// are not made. a scene into 8 bits costs less than half of one into half floats (1.9 against 4.4 ms cleared) and is 2 MB where
+// they are 4. what blends into it adds up as shown values do, not as light does, and values past white are lost: no bloom, and
+// glows add up brighter. EDAY_ONE_SCENE=1 turns it on (the engine reads the same switch)
+bool IsOneScene()
+{
+    // (asked at the first use: the dev switches are set after the program's own start)
+    static const bool on = std::getenv("EDAY_ONE_SCENE") && std::atoi(std::getenv("EDAY_ONE_SCENE")) != 0;
+    return on;
+}
+bool IsScene8(uint32_t format) { return format == 63 && IsOneScene(); }
+
+// the one scene frame: the form of the curve a draw's pixel shader ends with (xenos::CurveNone for none). only draws into the
+// scene's picture have one, and by their blend: what stands in the picture or is laid over it by its alpha takes all of the
+// curve, what multiplies the picture the powers alone, what is added to it the curve from a level taken to lie under it. a draw that reads the
+// scene's picture itself (a copy, a distortion) moves values that are through the curve already
+uint32_t CurveFor(const DrawState& state, uint32_t samplersRead)
+{
+    if (!IsOneScene() || !state.PixelShader || !state.Targets[0] || !IsScene8(static_cast<const HostTexture*>(state.Targets[0])->Desc.Format))
+        return xenos::CurveNone;
+    for (uint32_t left = samplersRead & 0xffff; left; left &= left - 1)
+        if (const HostTexture* const bound = static_cast<const HostTexture*>(state.Textures[__builtin_ctz(left)]); bound && IsScene8(bound->Desc.Format))
+            return xenos::CurveNone;
+    const auto& r = state.State;
+    if (!r.AlphaBlend)
+        return xenos::CurveWhole;
+    // the console's factors: 0 zero, 1 one, 4 and 5 the source's colour and its rest, 6 and 7 its alpha, 8 and 9 the picture's
+    if (r.SrcBlend == 8 || r.SrcBlend == 9 || (r.SrcBlend == 0 && (r.DestBlend == 4 || r.DestBlend == 5)))
+        return xenos::CurveAlone;
+    if (r.SrcBlend == 6 && r.DestBlend == 1)
+        return xenos::CurveAddedByAlpha;
+    if (r.DestBlend == 1 || r.DestBlend == 5 || (r.SrcBlend == 1 && r.DestBlend == 7))
+        return xenos::CurveAdded;
+    return xenos::CurveWhole;
+}
 
 // a target whose values go past 1
 bool IsFloatTarget(uint32_t format)
@@ -1555,8 +1594,7 @@ bool IsTenBit(uint32_t format) { return format == 63 && GTenBit; }
 // a target's storage: 0 four bytes, 1 four half floats, 2 one 32-bit float, 3 10-bit floats (storage is swapped only within a kind)
 int TargetKind(uint32_t format)
 {
-    // (4: the 8 bit scene, apart from the other 8 bit targets so that storage is not swapped between a gamma surface and a plain one)
-    return SingleFloatTarget(format) ? 2 : IsScene8(format) ? 4 : IsTenBit(format) ? 3 : IsFloatTarget(format) ? 1 : 0;
+    return SingleFloatTarget(format) ? 2 : IsTenBit(format) ? 3 : IsFloatTarget(format) ? 1 : 0;
 }
 
 // bytes a texel of a target's storage
@@ -1765,6 +1803,45 @@ VglTextureHead* HeadOf(SceGxmTexture* gxm)
     return reinterpret_cast<VglTextureHead*>(reinterpret_cast<uint8_t*>(gxm) - offsetof(VglTextureHead, Gxm));
 }
 
+// the picture that is shown goes to the display from its own memory: the present drew it into one of vitaGL's display buffers,
+// a scene and a screen of pixels for a copy. the memory has a sync object, which the scenes drawn into it are begun with, so
+// that the flip waits for them and they for the flip. EDAY_SHOW_DIRECT=1 turns it on (whether a frame tears can only be seen
+// on the console)
+bool ShowsDirect()
+{
+    static const bool on = std::getenv("EDAY_SHOW_DIRECT") && std::atoi(std::getenv("EDAY_SHOW_DIRECT")) != 0;
+    return on;
+}
+// the display reads video memory and contiguous main memory only
+bool DisplayReads(void* memory)
+{
+    static auto& known = *new std::map<void*, bool>;
+    if (const auto found = known.find(memory); found != known.end())
+        return found->second;
+    SceKernelMemBlockInfo info = {};
+    info.size = sizeof(info);
+    const int result = sceKernelGetMemBlockInfoByAddr(memory, &info);
+    const bool reads = result >= 0 && (info.type == SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW || info.type == SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW ||
+                                       info.type == SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_NC_RW);
+    vita::Log("shown from its own memory: picture at %p, block type %x (%x): %s", memory, unsigned(info.type), unsigned(result), reads ? "the display can read it" : "copied, the display cannot read it");
+    return known[memory] = reads;
+}
+void* DisplaySyncOf(void* memory)
+{
+    static auto& syncs = *new std::map<void*, void*>;
+    void*& sync = syncs[memory];
+    if (!sync)
+        sync = vglCreateDisplaySync();
+    return sync;
+}
+// for the framebuffer just bound: the sync object of its colour's memory when that is a picture the display may show
+void SetDisplaySync(GLuint framebuffer, const HostTexture* colour)
+{
+    const VglFramebuffer* const record = reinterpret_cast<const VglFramebuffer*>(framebuffer);
+    void* const memory = colour->Screen && record->Texture ? static_cast<const VglTextureHead*>(record->Texture)->Data : nullptr;
+    vglSetFramebufferSync(memory ? DisplaySyncOf(memory) : nullptr);
+}
+
 // the storage of large targets that are gone, for the next ones, when it came from vitaGL's memory: a level's reload asks
 // for the same sizes again. what nobody wants goes after a while, or when room is short
 struct KeptBlock {
@@ -1791,6 +1868,9 @@ constexpr size_t BudgetPage = 4096;
 
 bool InBudget(const void* at) { return GBudget.Base && at >= GBudget.Base && at < GBudget.Base + GBudget.Size; }
 
+// (a question whether a block and room beside it would fit is no target that went without)
+bool GBudgetAsked;
+
 void* BudgetTake(size_t bytes)
 {
     if (!GBudget.Base)
@@ -1812,7 +1892,8 @@ void* BudgetTake(size_t bytes)
         }
         return GBudget.Base + at;
     }
-    GBudget.Misses++;
+    if (!GBudgetAsked)
+        GBudget.Misses++;
     return nullptr;
 }
 
@@ -1982,8 +2063,10 @@ void ReserveTargetBlocks()
     // (the texture pool was made smaller by as much)
     const size_t size = host::TargetBytes();
     if (size)
-        GBudget.Base = static_cast<uint8_t*>(vglAlloc(static_cast<uint32_t>(size), VGL_MEM_VRAM));
+        GBudget.Base = static_cast<uint8_t*>(vglAlloc(static_cast<uint32_t>(size + BudgetPage), VGL_MEM_VRAM));
     if (GBudget.Base) {
+        // (never freed, so its start may move up to a page's: the display takes no picture off a 256 byte boundary)
+        GBudget.Base = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(GBudget.Base) + BudgetPage - 1) & ~uintptr_t(BudgetPage - 1));
         GBudget.Size = size;
         GBudget.Free[0] = size;
     }
@@ -2036,7 +2119,9 @@ void NoTargetRoom(HostTexture* texture)
 // whether video memory has room for a block and some more beside it, for shaders and vertices
 bool VideoHolds(size_t bytes)
 {
+    GBudgetAsked = true;
     void* const block = vglAlloc(static_cast<uint32_t>(bytes + 3 * 1024 * 1024), VGL_MEM_VRAM);
+    GBudgetAsked = false;
     if (block)
         vglFree(block);
     return block != nullptr;
@@ -2116,6 +2201,8 @@ void MakeTargetStorage(HostTexture* texture)
         vglFree(head->Data);
         head->Data = nullptr;
         texture->Filled = texture->TargetMade = true;
+        texture->GivenBack = 0;
+        texture->TargetUsed = GFrame;
         return;
     }
     if (idle) {
@@ -2156,6 +2243,9 @@ void MakeTargetStorage(HostTexture* texture)
         sceDmacMemset(HeadOf(vglGetGxmTexture(GL_TEXTURE_2D))->Data, 0, room);
     texture->Filled = true;
     texture->TargetMade = true;
+    texture->GivenBack = 0;
+    // (made anew counts as a use: one given back and made again by a clear alone was given back again two seconds later)
+    texture->TargetUsed = GFrame;
     texture->Bytes = size_t(texture->Desc.Width) * texture->Desc.Height * TargetTexel(texture->Desc.Format);
     GTargetBytes += texture->Bytes;
     GTargets.insert(texture);
@@ -2771,7 +2861,7 @@ void BeginTargets(HostTexture* colour, HostTexture* depth, bool ownDepth)
         CENSUS_SCOPE("gpu/copy", "pictures copied back after a swapped resolve");
         GPU_TALLY("gpu/copy", "pixels copied back so", size_t(colour->Desc.Width) * colour->Desc.Height);
 #ifdef EDAY_CENSUS
-        port::census::Add(NamedNode("gpu/copy", "copied back: " + std::to_string(colour->Desc.Width) + "x" + std::to_string(colour->Desc.Height) + " f" + std::to_string(colour->Desc.Format)), 1);
+        port::census::Add(NamedNode("gpu/copy", std::string(colour->Screen ? "copied back, the shown one: " : from->Screen ? "copied back, from the shown one: " : "copied back: ") + std::to_string(colour->Desc.Width) + "x" + std::to_string(colour->Desc.Height) + " f" + std::to_string(colour->Desc.Format)), 1);
 #endif
         SceneDepth(false, false);
         glViewport(0, 0, static_cast<GLsizei>(colour->Desc.Width), static_cast<GLsizei>(colour->Desc.Height));
@@ -3125,6 +3215,8 @@ bool BindTargets(HostTexture* colour, HostTexture* depth)
     GLuint& framebuffer = GFramebuffers[{colour, depth}];
     if (framebuffer) {
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        if (ShowsDirect())
+            SetDisplaySync(framebuffer, colour);
         GPU_TALLY("gpu/target", "bound targets in main memory", InMain(colour->Lent));
         GPU_TALLY("gpu/target", "bound depth in main memory", ownDepth && InMain(depth->Lent));
         if ((!ownDepth || depth->Unkept) && !NoDepthModes())
@@ -3157,10 +3249,9 @@ bool BindTargets(HostTexture* colour, HostTexture* depth)
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     if ((!ownDepth || depth->Unkept) && !NoDepthModes())
         vglSetNextSceneDepthMode(GL_FALSE, GL_FALSE);
-    if (IsScene8(colour->Desc.Format))
-        vglSetNextFramebufferGamma(GL_TRUE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colour->Id, 0);
-    vglSetNextFramebufferGamma(GL_FALSE);
+    if (ShowsDirect())
+        SetDisplaySync(framebuffer, colour);
     SetScissor(nullptr);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
@@ -3225,6 +3316,23 @@ bool BindTarget(HostTexture* colour)
 void SetGamma(HostTexture* texture, bool gamma);
 
 // what a draw reads for a texture
+// the frame's own pictures that stand idle give their memory back (DropLongIdleTargets). EDAY_KEEP_IDLE_TARGETS=1: they stay
+bool DropsIdleTargets()
+{
+    static const bool on = std::getenv("EDAY_KEEP_IDLE_TARGETS") == nullptr;
+    return on;
+}
+// a draw read a picture whose memory was given back as idle and that nothing has drawn since: what it shows is not that picture
+uint32_t GReadsOfGivenBack;
+void NoteReadOfGivenBack(const HostTexture* texture)
+{
+    if (__builtin_expect(!texture->GivenBack, 1))
+        return;
+    if (GReadsOfGivenBack++ < 16)
+        vita::Log("READ OF A TARGET GIVEN BACK: %ux%u f%u, given back at frame %u, read at %u", unsigned(texture->Desc.Width), unsigned(texture->Desc.Height),
+                  unsigned(texture->Desc.Format), unsigned(texture->GivenBack), unsigned(GFrame));
+}
+
 HostTexture* Read(HostTexture* texture)
 {
     // (one whose picture was scaled as it went has to have it back first)
@@ -3519,6 +3627,29 @@ bool JoinPreludes(const Parts& a, const Parts& b, const uint8_t* slots, const ch
     return true;
 }
 
+// the one scene frame's curve of a pixel text (between xenos::CurveBegin and CurveEnd), taken out of its body and written for
+// the joined shader's colour: there it is done once, to the sum of both halves
+std::string TakeCurve(std::string* body)
+{
+    const size_t begin = body->find(xenos::CurveBegin);
+    const size_t end = begin == std::string::npos ? begin : body->find(xenos::CurveEnd, begin);
+    if (end == std::string::npos)
+        return {};
+    const size_t after = end + std::strlen(xenos::CurveEnd);
+    const std::string lines = body->substr(begin, after - begin);
+    body->erase(begin, after - begin);
+    std::string out;
+    for (size_t at = 0; at < lines.size();) {
+        if (lines.compare(at, 5, "color") == 0 && (at == 0 || !IsWord(lines[at - 1])) && (at + 5 >= lines.size() || !IsWord(lines[at + 5]))) {
+            out += "outColor";
+            at += 5;
+        } else {
+            out += lines[at++];
+        }
+    }
+    return out;
+}
+
 std::string Function(const char* name, const Parts& parts, const std::string& body)
 {
     std::string text = std::string("void ") + name + "(\n";
@@ -3527,13 +3658,91 @@ std::string Function(const char* name, const Parts& parts, const std::string& bo
     return text + body;
 }
 
-// the pixel shader of both, and where the second pair's interpolators went (semantic by slot; empty for one both share)
-bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, std::string* out, std::map<int, std::string>* moved)
+// where an interpolator of the second pair lies in the joined shaders: a semantic, the first of its four numbers it takes there
+// and how many. two that the vertex shader writes two numbers of each share one semantic
+struct Place {
+    std::string Semantic;
+    int First = 0, Size = 4;
+    // when it does not fit in what the semantic has left: its last Rest numbers lie at the start of this one
+    std::string Next;
+    int Rest = 0;
+    // the first pair's vertex shader fills it for both (the same numbers of the same vertex attribute)
+    bool Shared = false;
+    // its first Skip numbers are read from an interpolator of the first pair and not sent again
+    int Skip = 0;
+};
+
+// how many numbers of each interpolator slot a translated vertex shader writes (up to the last one written; four when it cannot
+// be told). an output is copied from an export register at the end ("o5 = e2;"), which is written by parts before
+std::map<int, int> WrittenSizes(const Parts& vertex)
+{
+    std::map<int, int> sizes;
+    const std::string& body = vertex.Body;
+    for (const Param& p : vertex.Params) {
+        const int slot = SlotOf(p.Semantic);
+        if (!p.Out || slot < 0)
+            continue;
+        sizes[slot] = 4;
+        if (p.Type != "float4" || !p.Array.empty())
+            continue;
+        const std::string copy = "    " + p.Name + " = e";
+        const size_t at = body.find(copy);
+        if (at == std::string::npos || body.find(copy, at + 1) != std::string::npos)
+            continue;
+        size_t end = at + copy.size();
+        while (end < body.size() && std::isdigit(static_cast<unsigned char>(body[end])))
+            end++;
+        if (end == at + copy.size() || end >= body.size() || body[end] != ';')
+            continue;
+        const std::string reg = body.substr(at + copy.size() - 1, end - (at + copy.size() - 1));
+        int size = 0;
+        bool known = true;
+        for (size_t use = body.find(reg); use != std::string::npos && known; use = body.find(reg, use + 1)) {
+            const size_t after = use + reg.size();
+            if ((use && IsWord(body[use - 1])) || (after < body.size() && IsWord(body[after])))
+                continue;
+            // a write is the register at the start of a line, with or without a mask
+            size_t start = use;
+            while (start && body[start - 1] == ' ')
+                start--;
+            if (start && body[start - 1] != '\n')
+                continue;
+            if (body.compare(after, 3, " = ") == 0) {
+                // (its first line gives it zeros)
+                if (body.compare(after, 30, " = float4(0.0, 0.0, 0.0, 0.0);") != 0)
+                    size = 4;
+            } else if (after < body.size() && body[after] == '.') {
+                size_t mask = after + 1;
+                for (; mask < body.size() && body[mask] != ' '; mask++) {
+                    const size_t which = std::string("xyzw").find(body[mask]);
+                    if (which == std::string::npos)
+                        known = false;
+                    else
+                        size = std::max(size, int(which) + 1);
+                }
+            } else {
+                known = false;
+            }
+        }
+        if (known && size > 0)
+            sizes[slot] = size;
+    }
+    return sizes;
+}
+
+// the pixel shader of both, and where the second pair's interpolators went (by slot). sizes: what the second vertex shader writes
+// of each slot (WrittenSizes); with more interpolators than the gpu's ten, those of fewer than four numbers are put together
+const char* Why = ""; // the last refusal's reason
+bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, const std::map<int, int>& sizes, std::string* out, std::map<int, Place>* moved)
 {
     std::string text;
+    Why = "lines of the second pixel text the first lacks";
     if (!JoinPreludes(a, b, slots, "pixelConstants", &text))
         return false;
-    text += Function("mainA", a, a.Body) + Function("mainB", b, Moved(b.Body, slots, a.Constants));
+    Why = "no room for the interpolators, put together or not";
+    std::string bodyB = Moved(b.Body, slots, a.Constants);
+    const std::string curve = TakeCurve(&bodyB);
+    text += Function("mainA", a, a.Body) + Function("mainB", b, bodyB);
     std::vector<std::string> params, callA, callB;
     std::string locals;
     std::map<std::string, std::string> bySemantic;
@@ -3542,6 +3751,262 @@ bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, std::strin
         if (p.Out && p.Semantic == "COLOR") {
             callA.push_back("colorA");
             colorA = true;
+            continue;
+        }
+        const std::string name = "A_" + p.Name;
+        params.push_back(Declared(p, name, p.Semantic));
+        callA.push_back(name);
+        if (!p.Out && !p.Semantic.empty())
+            bySemantic[p.Semantic] = name;
+    }
+    // the second pair's interpolators whose semantic the first pair has too need another place
+    struct Needed {
+        size_t Call, At; // its place among mainB's arguments and among main's parameters
+        const Param* From;
+        int Slot, Size;
+    };
+    std::vector<Needed> needed;
+    for (const Param& p : b.Params) {
+        if (p.Out) {
+            if (p.Semantic == "COLOR") {
+                callB.push_back("colorB");
+                colorB = true;
+            } else {
+                locals += "    " + p.Type + " B_" + p.Name + p.Array + ";\n";
+                callB.push_back("B_" + p.Name);
+            }
+            continue;
+        }
+        const int slot = SlotOf(p.Semantic);
+        const auto shared = bySemantic.find(p.Semantic);
+        // (only what is no interpolator is one thing for both: the window position, the face)
+        if (shared != bySemantic.end() && slot < 0) {
+            callB.push_back(shared->second);
+            continue;
+        }
+        if (slot >= 0 && bySemantic.count(p.Semantic)) {
+            const auto size = sizes.find(slot);
+            needed.push_back({callB.size(), params.size(), &p, slot, p.Type == "float4" && p.Array.empty() && size != sizes.end() ? size->second : 4});
+            callB.push_back(std::string());
+            params.push_back(std::string());
+            continue;
+        }
+        const std::string name = "B_" + p.Name;
+        params.push_back(Declared(p, name, p.Semantic));
+        callB.push_back(name);
+        if (!p.Semantic.empty())
+            bySemantic[p.Semantic] = name;
+        if (slot >= 0)
+            (*moved)[slot] = {p.Semantic, 0, 4, std::string(), 0, false, 0};
+    }
+    std::vector<std::string> open;
+    for (int n = 0; n <= 9; n++)
+        if (const std::string semantic = "TEXCOORD" + std::to_string(n); !bySemantic.count(semantic))
+            open.push_back(semantic);
+    if (needed.size() <= open.size()) {
+        // room for each one whole
+        for (size_t i = 0; i < needed.size(); i++) {
+            const Param& p = *needed[i].From;
+            const std::string name = "B_" + p.Name;
+            params[needed[i].At] = Declared(p, name, open[i]);
+            callB[needed[i].Call] = name;
+            (*moved)[needed[i].Slot] = {open[i], 0, 4, std::string(), 0, false, 0};
+        }
+    } else {
+        // one after the other through the open semantics, an interpolator's numbers going on into the next semantic where one
+        // is full: three vectors of three numbers take nine of twelve, not three semantics
+        int total = 0;
+        for (const Needed& one : needed)
+            total += one.Size;
+        if (total > int(open.size()) * 4)
+            return false;
+        std::vector<bool> declared(open.size(), false);
+        const auto nameOf = [](size_t bin) { return "B_p" + std::to_string(bin); };
+        const auto declare = [&](size_t bin, size_t at) {
+            if (declared[bin])
+                return;
+            declared[bin] = true;
+            // (the first one to use a semantic gives it its place among the parameters; one more goes behind them)
+            if (params[at].empty())
+                params[at] = "    float4 " + nameOf(bin) + " : " + open[bin];
+            else
+                params.push_back("    float4 " + nameOf(bin) + " : " + open[bin]);
+        };
+        int at = 0; // numbers given out so far
+        for (const Needed& one : needed) {
+            const size_t bin = size_t(at / 4);
+            const int first = at % 4, here = std::min(one.Size, 4 - first), rest = one.Size - here;
+            declare(bin, one.At);
+            std::string value = "float4(" + nameOf(bin) + "." + std::string("xyzw").substr(size_t(first), size_t(here));
+            Place place = {open[bin], first, here, std::string(), 0, false, 0};
+            if (rest) {
+                declare(bin + 1, one.At);
+                value += ", " + nameOf(bin + 1) + "." + std::string("xyzw").substr(0, size_t(rest));
+                place.Next = open[bin + 1];
+                place.Rest = rest;
+            }
+            for (int k = one.Size; k < 4; k++)
+                value += ", 0.0";
+            value += ")";
+            callB[one.Call] = one.Size == 4 && !rest ? nameOf(bin) : value;
+            (*moved)[one.Slot] = place;
+            at += one.Size;
+        }
+        params.erase(std::remove(params.begin(), params.end(), std::string()), params.end());
+    }
+    if (!colorA || !colorB)
+        return false;
+    const auto list = [](const std::vector<std::string>& names) {
+        std::string joined;
+        for (size_t i = 0; i < names.size(); i++)
+            joined += (i ? ", " : "") + names[i];
+        return joined;
+    };
+    text += "void main(\n";
+    for (const std::string& param : params)
+        text += param + ",\n";
+    text += "    float4 out outColor : COLOR)\n{\n    float4 colorA = float4(0.0, 0.0, 0.0, 0.0);\n    float4 colorB = float4(0.0, 0.0, 0.0, 0.0);\n" + locals;
+    text += "    mainA(" + list(callA) + ");\n    mainB(" + list(callB) + ");\n";
+    // (the light's draw wrote its own alpha over the first one's)
+    text += "    outColor = float4(colorA.xyz + colorB.xyz, colorB.w);\n" + curve + "}\n";
+    *out = text;
+    return true;
+}
+
+// what each number of an interpolator is when a vertex text copies it straight from a vertex attribute ("a8.x"), empty for a
+// number that is worked out. the form looked for: the export register written by parts, each part from a register moved as it
+// is ("float4 v = max(r0.xwww, r0.xwww); e0.xy = v.xy;"), whose numbers were last set one by one from an attribute ("float4 f =
+// a8; r0.x = f.x;"). numbers with the same answer are the same number, whatever interpolator they are in
+std::vector<std::string> StraightFrom(const Parts& vertex, const Param& output, int size)
+{
+    std::vector<std::string> answer(size_t(std::max(size, 0)));
+    const std::string& body = vertex.Body;
+    const std::string copy = "    " + output.Name + " = e";
+    const size_t at = body.find(copy);
+    if (at == std::string::npos || size < 1 || size > 4)
+        return answer;
+    size_t end = at + copy.size();
+    while (end < body.size() && std::isdigit(static_cast<unsigned char>(body[end])))
+        end++;
+    const std::string reg = body.substr(at + copy.size() - 1, end - (at + copy.size() - 1));
+    const auto lineStart = [&](size_t in) { return in ? body.rfind('\n', in - 1) + 1 : 0; };
+    const auto lineOf = [&](size_t start) { return body.substr(start, body.find('\n', start) - start); };
+    std::vector<int> writes(answer.size(), 0);
+    for (size_t use = body.find("        " + reg + "."); use != std::string::npos; use = body.find("        " + reg + ".", use + 1)) {
+        if (lineStart(use) != use)
+            continue;
+        const std::string line = lineOf(use);
+        const size_t maskAt = 8 + reg.size() + 1, equals = line.find(" = ");
+        if (equals == std::string::npos || equals <= maskAt)
+            return std::vector<std::string>(answer.size());
+        const std::string mask = line.substr(maskAt, equals - maskAt);
+        for (const char c : mask)
+            if (const size_t which = std::string("xyzw").find(c); which < writes.size())
+                writes[which]++;
+        // a part written from "v" with its own mask, after a plain move
+        if (line.substr(equals) != " = v." + mask + ";" || use < 2)
+            continue;
+        const size_t before = lineStart(use - 1);
+        const std::string move = lineOf(before);
+        const size_t open = move.find("float4 v = max(r"), comma = move.find(", r");
+        if (open == std::string::npos || comma == std::string::npos || move.back() != ';')
+            continue;
+        const std::string left = move.substr(open + 15, comma - (open + 15)), right = move.substr(comma + 2, move.size() - 2 - (comma + 2));
+        const size_t dot = left.find('.');
+        if (left != right || dot == std::string::npos || left.size() != dot + 5)
+            continue;
+        const std::string from = left.substr(0, dot);
+        for (const char c : mask) {
+            const size_t which = std::string("xyzw").find(c);
+            if (which >= answer.size())
+                continue;
+            // (the move's swizzle has a letter for each of v's four numbers)
+            const char source = left[dot + 1 + which];
+            const std::string target = "        " + from + "." + source + " = f.";
+            const size_t set = body.rfind(target, before);
+            if (set == std::string::npos || lineStart(set) != set)
+                continue;
+            // (nothing else wrote that number of the register in between)
+            bool clean = true;
+            for (size_t other = body.find("        " + from, set + 1); other != std::string::npos && other < before && clean; other = body.find("        " + from, other + 1)) {
+                const size_t after = other + 8 + from.size();
+                if (lineStart(other) != other || after >= body.size())
+                    continue;
+                if (body.compare(after, 3, " = ") == 0)
+                    clean = false;
+                else if (body[after] == '.') {
+                    const size_t space = body.find(' ', after);
+                    clean = body.substr(after + 1, space - after - 1).find(source) == std::string::npos;
+                }
+            }
+            const std::string setLine = lineOf(set);
+            if (!clean || setLine.size() != target.size() + 2 || setLine.back() != ';')
+                continue;
+            // the block's first line names the attribute
+            size_t block = set;
+            std::string loaded;
+            for (int back = 0; back < 6 && block; back++) {
+                block = lineStart(block - 1);
+                const std::string head = lineOf(block);
+                if (head.compare(0, 19, "        float4 f = ") == 0) {
+                    loaded = head.substr(19);
+                    break;
+                }
+                if (head == "    {")
+                    break;
+            }
+            if (!loaded.empty() && (loaded[0] == 'a' || loaded.compare(0, 8, "float4(a") == 0))
+                answer[which] = loaded + "." + setLine[target.size()];
+        }
+    }
+    // (a number written more than once may depend on which write ran)
+    for (size_t i = 0; i < answer.size(); i++)
+        if (writes[i] != 1)
+            answer[i].clear();
+    return answer;
+}
+
+// the pixel shader of both when the second pair's interpolators do not fit beside the first's as they are: every interpolator
+// of both pairs is laid out anew, their numbers one after the other from TEXCOORD0 on. Numbers: how many that takes of the
+// gpu's forty (for the log of a pair that still does not fit)
+int Numbers;
+bool JoinPixelsAll(const Parts& a, const Parts& b, const uint8_t* slots, const std::map<int, int>& sizesA, const std::map<int, int>& sizesB,
+                   const std::map<int, std::vector<std::string>>& straightA, const std::map<int, std::vector<std::string>>& straightB, std::string* out,
+                   std::map<int, Place>* movedA,
+                   std::map<int, Place>* movedB)
+{
+    std::string text;
+    Why = "lines of the second pixel text the first lacks";
+    if (!JoinPreludes(a, b, slots, "pixelConstants", &text))
+        return false;
+    Why = "no room for the interpolators, put together or not";
+    std::string bodyB = Moved(b.Body, slots, a.Constants);
+    const std::string curve = TakeCurve(&bodyB);
+    text += Function("mainA", a, a.Body) + Function("mainB", b, bodyB);
+    struct Item {
+        bool Second;
+        size_t Call;
+        int Slot, Size;
+    };
+    std::vector<Item> items;
+    std::vector<std::string> params, callA, callB;
+    std::string locals;
+    std::map<std::string, std::string> bySemantic;
+    bool colorA = false, colorB = false;
+    const auto sizeOf = [](const Param& p, int slot, const std::map<int, int>& sizes) {
+        const auto found = sizes.find(slot);
+        return p.Type == "float4" && p.Array.empty() && found != sizes.end() ? found->second : 4;
+    };
+    for (const Param& p : a.Params) {
+        if (p.Out && p.Semantic == "COLOR") {
+            callA.push_back("colorA");
+            colorA = true;
+            continue;
+        }
+        const int slot = SlotOf(p.Semantic);
+        if (!p.Out && slot >= 0) {
+            items.push_back({false, callA.size(), slot, sizeOf(p, slot, sizesA)});
+            callA.push_back(std::string());
             continue;
         }
         const std::string name = "A_" + p.Name;
@@ -3562,31 +4027,91 @@ bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, std::strin
             continue;
         }
         const int slot = SlotOf(p.Semantic);
-        const auto shared = bySemantic.find(p.Semantic);
-        // (only what is no interpolator is one thing for both: the window position, the face)
-        if (shared != bySemantic.end() && slot < 0) {
+        if (slot >= 0) {
+            items.push_back({true, callB.size(), slot, sizeOf(p, slot, sizesB)});
+            callB.push_back(std::string());
+            continue;
+        }
+        if (const auto shared = bySemantic.find(p.Semantic); shared != bySemantic.end()) {
             callB.push_back(shared->second);
             continue;
         }
-        std::string semantic = p.Semantic;
-        if (slot >= 0 && bySemantic.count(semantic)) {
-            semantic.clear();
-            for (int n = 0; n <= 9 && semantic.empty(); n++)
-                if (const std::string free = "TEXCOORD" + std::to_string(n); !bySemantic.count(free))
-                    semantic = free;
-            if (semantic.empty())
-                return false;
-        }
         const std::string name = "B_" + p.Name;
-        params.push_back(Declared(p, name, semantic));
+        params.push_back(Declared(p, name, p.Semantic));
         callB.push_back(name);
-        if (!semantic.empty())
-            bySemantic[semantic] = name;
-        if (slot >= 0)
-            (*moved)[slot] = semantic;
+        if (!p.Semantic.empty())
+            bySemantic[p.Semantic] = name;
     }
     if (!colorA || !colorB)
         return false;
+    // the first numbers of an interpolator of the second pair that are attributes, found in that order among the numbers of one
+    // of the first pair, are read from there: all of them (the interpolator is that part of the other) or only some
+    std::vector<int> sameAs(items.size(), -1), sameFrom(items.size(), 0), sameCount(items.size(), 0);
+    for (size_t i = 0; i < items.size(); i++) {
+        const auto mine = straightB.find(items[i].Slot);
+        if (!items[i].Second || mine == straightB.end() || int(mine->second.size()) != items[i].Size)
+            continue;
+        int known = 0;
+        while (known < items[i].Size && !mine->second[size_t(known)].empty())
+            known++;
+        for (size_t k = 0; k < items.size() && known; k++) {
+            const auto other = straightA.find(items[k].Slot);
+            if (items[k].Second || other == straightA.end() || int(other->second.size()) != items[k].Size)
+                continue;
+            for (int from = 0; from < items[k].Size; from++) {
+                int count = 0;
+                while (count < known && from + count < items[k].Size && other->second[size_t(from + count)] == mine->second[size_t(count)])
+                    count++;
+                if (count > sameCount[i]) {
+                    sameAs[i] = int(k);
+                    sameFrom[i] = from;
+                    sameCount[i] = count;
+                }
+            }
+        }
+    }
+    Numbers = 0;
+    for (size_t i = 0; i < items.size(); i++)
+        Numbers += items[i].Size - sameCount[i];
+    constexpr int Semantics = 10;
+    if (Numbers > Semantics * 4)
+        return false;
+    const auto nameOf = [](int bin) { return "J_p" + std::to_string(bin); };
+    for (int bin = 0; bin * 4 < Numbers; bin++)
+        params.push_back("    float4 " + nameOf(bin) + " : TEXCOORD" + std::to_string(bin));
+    int at = 0;
+    std::vector<std::string> values(items.size());
+    for (size_t index = 0; index < items.size(); index++) {
+        const Item& item = items[index];
+        const int skip = sameCount[index], size = item.Size - skip;
+        // (the first pair's come first: the value its numbers are read from is known)
+        const std::string taken = skip ? "(" + values[size_t(sameAs[index])] + ")." + std::string("xyzw").substr(size_t(sameFrom[index]), size_t(skip)) : std::string();
+        if (!size) {
+            std::string value = "float4(" + taken;
+            for (int k = item.Size; k < 4; k++)
+                value += ", 0.0";
+            callB[item.Call] = value + ")";
+            Place place = (*movedA)[items[size_t(sameAs[index])].Slot];
+            place.Shared = true;
+            (*movedB)[item.Slot] = place;
+            continue;
+        }
+        const int bin = at / 4, first = at % 4, here = std::min(size, 4 - first), rest = size - here;
+        std::string value = "float4(" + (skip ? taken + ", " : std::string()) + nameOf(bin) + "." + std::string("xyzw").substr(size_t(first), size_t(here));
+        Place place = {"TEXCOORD" + std::to_string(bin), first, here, std::string(), 0, false, skip};
+        if (rest) {
+            value += ", " + nameOf(bin + 1) + "." + std::string("xyzw").substr(0, size_t(rest));
+            place.Next = "TEXCOORD" + std::to_string(bin + 1);
+            place.Rest = rest;
+        }
+        for (int k = item.Size; k < 4; k++)
+            value += ", 0.0";
+        value += ")";
+        values[index] = item.Size == 4 && !rest && !skip ? nameOf(bin) : value;
+        (item.Second ? callB : callA)[item.Call] = values[index];
+        (*(item.Second ? movedB : movedA))[item.Slot] = place;
+        at += size;
+    }
     const auto list = [](const std::vector<std::string>& names) {
         std::string joined;
         for (size_t i = 0; i < names.size(); i++)
@@ -3598,13 +4123,52 @@ bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, std::strin
         text += param + ",\n";
     text += "    float4 out outColor : COLOR)\n{\n    float4 colorA = float4(0.0, 0.0, 0.0, 0.0);\n    float4 colorB = float4(0.0, 0.0, 0.0, 0.0);\n" + locals;
     text += "    mainA(" + list(callA) + ");\n    mainB(" + list(callB) + ");\n";
-    // (the light's draw wrote its own alpha over the first one's)
-    text += "    outColor = float4(colorA.xyz + colorB.xyz, colorB.w);\n}\n";
+    text += "    outColor = float4(colorA.xyz + colorB.xyz, colorB.w);\n" + curve + "}\n";
     *out = text;
     return true;
 }
 
-bool JoinVertices(const Parts& a, const Parts& b, const std::map<int, std::string>& moved, std::string* out)
+// straight reads (xenos StraightReads) in joined shaders: the halves are joined without their links' parameters, and these are
+// put into the finished texts: half 'A' or 'B', out for the vertex shader's
+void AddLinks(std::string* text, char half, const std::vector<xenos::CgLink>& links, bool out)
+{
+    std::string own, given, call;
+    for (size_t i = 0; i < links.size(); i++) {
+        const std::string name = (out ? "ol" : "sl") + std::to_string(i), outer = half + name;
+        own += std::string("    float2 ") + (out ? "out " : "") + name + ",\n";
+        given += std::string("    float2 ") + (out ? "out " : "") + outer + " : " + links[i].Type + ",\n";
+        call += outer + ", ";
+    }
+    const auto after = [text](const std::string& what, const std::string& add) {
+        if (const size_t at = text->find(what); at != std::string::npos)
+            text->insert(at + what.size(), add);
+    };
+    after(std::string("void main") + half + "(\n", own);
+    after("void main(\n", given);
+    after(std::string("\n    main") + half + "(", call);
+}
+// a half without its links' parameters
+Parts WithoutLinks(Parts parts)
+{
+    parts.Params.erase(std::remove_if(parts.Params.begin(), parts.Params.end(),
+                                      [](const Param& p) { return p.Name.compare(0, 2, "sl") == 0 || p.Name.compare(0, 2, "ol") == 0; }),
+                       parts.Params.end());
+    return parts;
+}
+// the interpolators a joined pixel text leaves free
+std::vector<std::string> FreeSemantics(const std::string& pixelText)
+{
+    const size_t main = pixelText.find("void main(\n"), end = pixelText.find('{', main);
+    std::vector<std::string> free;
+    for (int i = 9; i >= 0 && main != std::string::npos && end != std::string::npos; i--)
+        if (const std::string name = "TEXCOORD" + std::to_string(i); pixelText.substr(main, end - main).find(": " + name) == std::string::npos)
+            free.push_back(name);
+    return free;
+}
+uint32_t Straightened, StraightLinks; // joined pairs with straight reads, and their links
+
+// movedA: empty when the first pair's interpolators stay where they are, else where each went (JoinPixelsAll)
+bool JoinVertices(const Parts& a, const Parts& b, const std::map<int, Place>& moved, std::string* out, const std::map<int, Place>& movedA = {})
 {
     std::string text;
     if (!JoinPreludes(a, b, nullptr, "vertexConstants", &text))
@@ -3612,11 +4176,32 @@ bool JoinVertices(const Parts& a, const Parts& b, const std::map<int, std::strin
     text += Function("mainA", a, a.Body) + Function("mainB", b, Moved(b.Body, nullptr, a.Constants));
     std::vector<std::string> params, callA, callB, names;
     std::string locals, copies;
+    struct Piece {
+        int First, Size, Slot, FromFirst; // FromFirst: the first of the source's numbers it carries
+        std::string From;
+    };
+    std::map<std::string, std::vector<Piece>> pieces;
+    size_t placed = 0, placedA = 0;
     for (const Param& p : a.Params) {
+        const int slot = SlotOf(p.Semantic);
+        if (!movedA.empty() && p.Out && slot >= 0) {
+            // (laid out anew: the first pair's interpolators are locals too, copied into the shared outputs below)
+            locals += "    " + p.Type + " A_" + p.Name + p.Array + ";\n";
+            callA.push_back("A_" + p.Name);
+            if (const auto to = movedA.find(slot); to != movedA.end()) {
+                pieces[to->second.Semantic].push_back({to->second.First, to->second.Size, slot, 0, "A_" + p.Name});
+                if (to->second.Rest)
+                    pieces[to->second.Next].push_back({0, to->second.Rest, slot, to->second.Size, "A_" + p.Name});
+                placedA++;
+            }
+            continue;
+        }
         params.push_back(Declared(p, p.Name, p.Semantic));
         callA.push_back(p.Name);
         names.push_back(p.Name);
     }
+    if (placedA != movedA.size())
+        return false;
     for (const Param& p : b.Params) {
         if (!p.Out) {
             // (attributes go by their names)
@@ -3633,17 +4218,42 @@ bool JoinVertices(const Parts& a, const Parts& b, const std::map<int, std::strin
         if (slot < 0)
             continue;
         const auto to = moved.find(slot);
-        // (one the second pixel shader does not read, or one the first vertex shader fills for both)
-        if (to == moved.end() || to->second.empty())
+        // (one the second pixel shader does not read)
+        if (to == moved.end())
             continue;
-        Param made = p;
-        params.push_back(Declared(made, "bo" + std::to_string(slot), to->second));
-        copies += "    bo" + std::to_string(slot) + " = B_" + p.Name + ";\n";
+        placed++;
+        if (to->second.Shared)
+            continue;
+        pieces[to->second.Semantic].push_back({to->second.First, to->second.Size, slot, to->second.Skip, "B_" + p.Name});
+        if (to->second.Rest)
+            pieces[to->second.Next].push_back({0, to->second.Rest, slot, to->second.Skip + to->second.Size, "B_" + p.Name});
     }
     // (every interpolator the second pixel shader was given a place for must come from here)
-    for (const auto& [slot, semantic] : moved)
-        if (!semantic.empty() && copies.find("bo" + std::to_string(slot) + " =") == std::string::npos)
-            return false;
+    if (placed != moved.size())
+        return false;
+    // an output for each semantic: one interpolator whole, or the parts of several one after the other
+    for (auto& [semantic, parts] : pieces) {
+        std::sort(parts.begin(), parts.end(), [](const Piece& x, const Piece& y) { return x.First < y.First; });
+        if (movedA.empty() && parts.size() == 1 && parts[0].Size == 4 && !parts[0].FromFirst) {
+            const std::string whole = "bo" + std::to_string(parts[0].Slot);
+            params.push_back("    float4 out " + whole + " : " + semantic);
+            copies += "    " + whole + " = " + parts[0].From + ";\n";
+            continue;
+        }
+        const std::string name = "bo_" + semantic;
+        params.push_back("    float4 out " + name + " : " + semantic);
+        std::string value;
+        int at = 0;
+        for (const Piece& part : parts) {
+            if (part.First != at)
+                return false;
+            value += (value.empty() ? "" : ", ") + part.From + "." + std::string("xyzw").substr(size_t(part.FromFirst), size_t(part.Size));
+            at += part.Size;
+        }
+        for (; at < 4; at++)
+            value += ", 0.0";
+        copies += "    " + name + " = float4(" + value + ");\n";
+    }
     const auto list = [](const std::vector<std::string>& all) {
         std::string joined;
         for (size_t i = 0; i < all.size(); i++)
@@ -3664,11 +4274,47 @@ struct Made {
 };
 std::mutex Lock;
 std::unordered_map<uint64_t, Made> All;
-uint32_t Joined, Refused, Missing;
+uint32_t Joined, Refused, Missing, Packed;
 
 }
 
 } // namespace
+
+// ---- a skinned vertex shader's form for vertices the cpu has skinned (PortGfx.h PreSkinnedForm) ----
+Shader PreSkinnedForm(Shader vertex)
+{
+    static const bool off = std::getenv("EDAY_SKIN_LONG_PROGRAMS") != nullptr;
+    HostShader* const from = const_cast<HostShader*>(static_cast<const HostShader*>(vertex));
+    if (!from || off)
+        return nullptr;
+    if (from->PreSkinned)
+        return vertex;
+    static std::mutex lock;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (from->TwinTried)
+        return from->Twin;
+    from->TwinTried = true;
+    if (from->Pixel || from->Hlsl || from->Merged || !from->Valid)
+        return nullptr;
+    // (only a shader that reads constants by a bone's number has bones)
+    if (xenos::TranslateToCg(from->Parsed, xenos::CgVariant()).Source.find("c[address + ") == std::string::npos)
+        return nullptr;
+    static uint32_t ids = 0x20000;
+    HostShader* const form = new HostShader;
+    form->Valid = true;
+    form->Id = ++ids;
+    form->Parsed = from->Parsed;
+    form->Textures = from->Textures;
+    form->Content = from->Content ^ 0x9e3779b97f4a7c15ull;
+    form->PreSkinned = form->TwinTried = true;
+    form->Original = from;
+    {
+        const std::lock_guard<std::mutex> shaders(GShadersLock);
+        GShaders.push_back(form);
+    }
+    from->Twin = form;
+    return form;
+}
 
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures)
 {
@@ -3681,6 +4327,12 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     for (const HostShader* shader : {vertexA, pixelA, vertexB, pixelB})
         if (!shader->Valid || shader->Hlsl)
             return nullptr;
+    // (the same vertices: skinned by the cpu for one pair is skinned for both)
+    if (vertexA->PreSkinned && !vertexB->PreSkinned)
+        if (const Shader form = gpu::PreSkinnedForm(secondVertex))
+            return gpu::MergeShaders(first, form, secondPixel, secondTextures);
+    if (vertexA->PreSkinned != vertexB->PreSkinned)
+        return nullptr;
     // what a program is made for besides its shaders, as ProgramForFull takes it of a draw
     xenos::CgVariant variantA;
     variantA.AlphaFunc = first.State.AlphaTest ? first.State.AlphaFunc & 7 : 7;
@@ -3717,6 +4369,8 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     xenos::CgVariant variantB = variantA;
     variantB.AlphaFunc = 7;
     variantB.ViewSamplers = 0;
+    // (the one scene frame's curve is done to the sum of both, with the second text's registers: merge::TakeCurve)
+    variantB.Curve = CurveFor(first, (pixelA->Textures | pixelB->Textures) & 0xffff) != xenos::CurveNone ? xenos::CurveWhole : xenos::CurveNone;
     for (uint32_t left = pixelB->Textures & 0xffff; left; left &= left - 1) {
         const int i = __builtin_ctz(left);
         if (const HostTexture* bound = static_cast<const HostTexture*>(secondTextures[i]); bound && bound->View)
@@ -3731,11 +4385,26 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     key = Mix(key, &vertexB, sizeof(vertexB));
     key = Mix(key, &pixelB, sizeof(pixelB));
     const uint32_t looks[] = {variantA.AlphaFunc, variantA.ColorScale, variantA.ScreenSpace, variantA.DepthBias, variantA.ClipPlanes, variantA.ViewSamplers,
-                              variantA.ViewTarget, variantA.Reversed, variantA.Swapped, variantB.ViewSamplers};
+                              variantA.ViewTarget, variantA.Reversed, variantA.Swapped, variantB.ViewSamplers, variantB.Curve};
     key = Mix(key, looks, sizeof(looks));
     key = Mix(key, &variantA.Components, sizeof(variantA.Components));
     key = Mix(key, &variantA.ColorMin, sizeof(float));
     key = Mix(key, &variantA.ColorMax, sizeof(float));
+    // two pairs that read more than sixteen textures between them fit when some are the same texture in both: the second pair
+    // then reads the first one's sampler. which ones are the same is part of what the joined shaders are made for
+    uint8_t same[PixelSamplers];
+    std::fill(std::begin(same), std::end(same), uint8_t(0xff));
+    const uint32_t readA = pixelA->Textures & 0xffff, readB = pixelB->Textures & 0xffff;
+    const bool tooMany = __builtin_popcount(readA) + __builtin_popcount(readB) > int(PixelSamplers);
+    if (tooMany) {
+        for (uint32_t left = readB; left; left &= left - 1) {
+            const int b = __builtin_ctz(left);
+            for (uint32_t own = readA; own && same[b] == 0xff; own &= own - 1)
+                if (const int a = __builtin_ctz(own); secondTextures[b] && first.Textures[a] == secondTextures[b])
+                    same[b] = uint8_t(a);
+        }
+        key = Mix(key, same, sizeof(same));
+    }
 
     const std::lock_guard<std::mutex> guard(merge::Lock);
     if (const auto found = merge::All.find(key); found != merge::All.end()) {
@@ -3761,8 +4430,12 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     for (uint32_t left = pixelTextB.Textures & 0xffff; left; left &= left - 1) {
         const uint32_t sampler = uint32_t(__builtin_ctz(left));
         int slot = int(PixelSamplers) - 1;
-        while (slot >= 0 && (taken >> slot & 1))
-            slot--;
+        if (same[sampler] != 0xff && (pixelTextA.Textures >> same[sampler] & 1)) {
+            slot = same[sampler];
+        } else {
+            while (slot >= 0 && (taken >> slot & 1))
+                slot--;
+        }
         if (slot < 0)
             return refuse("more than sixteen samplers");
         taken |= 1u << slot;
@@ -3777,6 +4450,8 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     static const std::vector<uint16_t> noneBorrowed;
     vertexVariantA.Links = vertexVariantB.Links = &noLinks;
     vertexVariantA.Borrowed = vertexVariantB.Borrowed = &noneBorrowed;
+    vertexVariantA.PreSkinned = vertexA->PreSkinned;
+    vertexVariantB.PreSkinned = vertexB->PreSkinned;
     const xenos::CgResult vertexTextA = xenos::TranslateToCg(vertexA->Parsed, vertexVariantA);
     const xenos::CgResult vertexTextB = xenos::TranslateToCg(vertexB->Parsed, vertexVariantB);
     if (vertexTextA.Unsupported || vertexTextB.Unsupported || (vertexTextA.Textures | vertexTextB.Textures))
@@ -3788,11 +4463,93 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     if (pa.Constants != pixelTextA.Constants || pb.Constants != pixelTextB.Constants || va.Constants != vertexTextA.Constants || vb.Constants != vertexTextB.Constants)
         return refuse("constants counted otherwise");
     std::string pixelText, vertexText;
-    std::map<int, std::string> moved;
-    if (!merge::JoinPixels(pa, pb, made.Shaders.Slots, &pixelText, &moved))
-        return refuse("no room for the interpolators, or lines of the second text the first lacks");
-    if (!merge::JoinVertices(va, vb, moved, &vertexText))
+    std::map<int, merge::Place> moved, movedA;
+    if (!merge::JoinPixels(pa, pb, made.Shaders.Slots, merge::WrittenSizes(vb), &pixelText, &moved)) {
+        // (no room beside the first pair's as they are: both pairs' laid out anew)
+        moved.clear();
+        const std::map<int, int> sizesA = merge::WrittenSizes(va), sizesB = merge::WrittenSizes(vb);
+        const auto straight = [](const merge::Parts& vertex, const std::map<int, int>& sizes) {
+            std::map<int, std::vector<std::string>> all;
+            for (const merge::Param& p : vertex.Params)
+                if (const int slot = merge::SlotOf(p.Semantic); p.Out && slot >= 0 && p.Type == "float4" && p.Array.empty())
+                    if (const auto size = sizes.find(slot); size != sizes.end())
+                        all[slot] = merge::StraightFrom(vertex, p, size->second);
+            return all;
+        };
+        static const bool noRepack = std::getenv("EDAY_JOIN_NO_REPACK") != nullptr;
+        if (noRepack || std::strcmp(merge::Why, "no room for the interpolators, put together or not") != 0 ||
+            !merge::JoinPixelsAll(pa, pb, made.Shaders.Slots, sizesA, sizesB, straight(va, sizesA), straight(vb, sizesB), &pixelText, &movedA, &moved)) {
+            if (merge::Refused < 24)
+                vita::Log("light in the first draw: the pair below needs %d numbers of the interpolators' 40", merge::Numbers);
+            // (what each half's interpolators are, for the first pairs: slot, numbers written, and the attribute a number is)
+            if (merge::Refused < 4)
+                for (const auto* half : {&va, &vb}) {
+                    const std::map<int, int>& sizes = half == &va ? sizesA : sizesB;
+                    const auto all = straight(*half, sizes);
+                    std::string line;
+                    for (const auto& [slot, size] : sizes) {
+                        line += " o" + std::to_string(slot) + ":" + std::to_string(size);
+                        if (const auto found = all.find(slot); found != all.end())
+                            for (const std::string& from : found->second)
+                                line += from.empty() ? " -" : " " + from;
+                        line += ";";
+                    }
+                    vita::Log("light in the first draw:   the %s half writes%s", half == &va ? "first" : "second", line.c_str());
+                }
+            return refuse(merge::Why);
+        }
+    }
+    for (const auto& [slot, place] : moved)
+        if (place.Size < 4 || place.First || place.Rest || !movedA.empty()) {
+            if (merge::Packed++ < 24)
+                vita::Log("light in the first draw: v%u f%u with v%u f%u fits with its interpolators laid out anew", unsigned(vertexA->Id), unsigned(pixelA->Id),
+                          unsigned(vertexB->Id), unsigned(pixelB->Id));
+            break;
+        }
+    if (!merge::JoinVertices(va, vb, moved, &vertexText, movedA))
         return refuse("the vertex shaders do not fit");
+    // interpolators left over go to texture coordinates the pixel shaders only scale (EDAY_STRAIGHT_READS, see ProgramForOne):
+    // the same halves translated with them, joined with the same layout, and the links put into the texts
+    static const bool straightReads = std::getenv("EDAY_STRAIGHT_READS") && std::atoi(std::getenv("EDAY_STRAIGHT_READS")) != 0;
+    if (const std::vector<std::string> free = straightReads ? merge::FreeSemantics(pixelText) : std::vector<std::string>(); !free.empty()) {
+        xenos::CgVariant straightA = variantA, straightB = variantB;
+        straightA.StraightReads = straightB.StraightReads = true;
+        straightA.LendsRegisters = straightB.LendsRegisters = false;
+        straightA.MostLinks = uint32_t(free.size());
+        const xenos::CgResult pixA = xenos::TranslateToCg(pixelA->Parsed, straightA);
+        straightB.MostLinks = uint32_t(free.size() - pixA.Links.size());
+        const xenos::CgResult pixB = xenos::TranslateToCg(pixelB->Parsed, straightB);
+        std::vector<xenos::CgLink> linksA = pixA.Links, linksB = pixB.Links;
+        size_t next = 0;
+        for (std::vector<xenos::CgLink>* links : {&linksA, &linksB})
+            for (xenos::CgLink& link : *links)
+                link.Type = free[next++];
+        if (next && pixA.Constants == pixelTextA.Constants && pixB.Constants == pixelTextB.Constants && pixA.ConstantMap == pixelTextA.ConstantMap &&
+            pixB.ConstantMap == pixelTextB.ConstantMap) {
+            xenos::CgVariant withA = vertexVariantA, withB = vertexVariantB;
+            withA.Links = &linksA;
+            withB.Links = &linksB;
+            const xenos::CgResult verA = xenos::TranslateToCg(vertexA->Parsed, withA), verB = xenos::TranslateToCg(vertexB->Parsed, withB);
+            const merge::Parts pa2 = merge::WithoutLinks(merge::Split(pixA.Source)), pb2 = merge::WithoutLinks(merge::Split(pixB.Source));
+            const merge::Parts va2 = merge::WithoutLinks(merge::Split(verA.Source)), vb2 = merge::WithoutLinks(merge::Split(verB.Source));
+            std::string pixel2, vertex2;
+            std::map<int, merge::Place> moved2;
+            // (only for pairs that keep the first one's interpolators where they are)
+            if (movedA.empty() && pa2.Good && pb2.Good && va2.Good && vb2.Good && merge::JoinPixels(pa2, pb2, made.Shaders.Slots, merge::WrittenSizes(vb2), &pixel2, &moved2) &&
+                merge::JoinVertices(va2, vb2, moved2, &vertex2) && merge::FreeSemantics(pixel2) == free) {
+                merge::AddLinks(&pixel2, 'A', linksA, false);
+                merge::AddLinks(&pixel2, 'B', linksB, false);
+                merge::AddLinks(&vertex2, 'A', linksA, true);
+                merge::AddLinks(&vertex2, 'B', linksB, true);
+                pixelText = pixel2;
+                vertexText = vertex2;
+                merge::Straightened++;
+                merge::StraightLinks += uint32_t(next);
+                if (merge::Straightened % 16 == 1)
+                    vita::Log("light in the first draw: %u joined pairs read %u texture coordinates straight", unsigned(merge::Straightened), unsigned(merge::StraightLinks));
+            }
+        }
+    }
 
     // on the console the compiled shaders are in the pack or the draw stays two draws; the texts are kept for the next pack
     const uint64_t vertexName = VITAGL_XXH3_64bits(vertexText.data(), vertexText.size()), pixelName = VITAGL_XXH3_64bits(pixelText.data(), pixelText.size());
@@ -3845,6 +4602,25 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     return &made.Shaders;
 }
 
+// a target that is about to be drawn from edge to edge: what is owed to it (a swapped resolve gave its picture away) is not
+// copied back. EDAY_KEEP_CONTENTS=1: it is
+void Forget(Texture texture)
+{
+    static const bool off = std::getenv("EDAY_KEEP_CONTENTS") != nullptr;
+    HostTexture* const target = static_cast<HostTexture*>(texture);
+    if (target && !target->Owes)
+        GPU_TALLY("gpu/copy", "targets drawn anew that were owed nothing", 1);
+    if (off || !target || !target->Owes)
+        return;
+    HostTexture* const from = target->Owes;
+    from->Owed.erase(std::remove(from->Owed.begin(), from->Owed.end(), target), from->Owed.end());
+    target->Owes = nullptr;
+    target->OwesScale = 1.f;
+    GPU_TALLY("gpu/copy", "targets drawn anew: nothing copied back", 1);
+}
+
+uint32_t TexturesOf(Shader pixel) { return pixel ? static_cast<const HostShader*>(pixel)->Textures : 0xffffu; }
+
 // a pixel shader written for this port, as cg (PortGfx.h OwnPixelShader)
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators)
 {
@@ -3878,7 +4654,10 @@ Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, u
 
 namespace {
 
-Program* ProgramForFull(const DrawState& state)
+// a program with straight reads that cannot be had (the compiler dies on its text, or it is not in the package) is asked for again
+// without them: nothing is left undrawn
+bool GPlainReads, GAskedStraight;
+Program* ProgramForReads(const DrawState& state)
 {
     const HostShader* vertex = static_cast<const HostShader*>(state.VertexShader);
     const HostShader* pixel = static_cast<const HostShader*>(state.PixelShader);
@@ -3915,6 +4694,12 @@ Program* ProgramForFull(const DrawState& state)
         variant.ViewTarget = true;
     const uint32_t views = variant.ViewSamplers | (variant.ViewTarget ? 1u << 31 : 0u);
     variant.BlendConstant = state.State.AlphaBlend && state.PixelShader && BlendFor(state).Shader;
+    variant.Curve = pixel->Hlsl ? xenos::CurveNone : CurveFor(state, pixel->Textures);
+    // texture coordinates worked out by the vertex shader where the pixel shader only scaled or picked an interpolator's
+    // numbers (xenos StraightReads): both shaders are the game's own then. EDAY_STRAIGHT_READS=1 turns it on
+    static const bool straightReads = std::getenv("EDAY_STRAIGHT_READS") && std::atoi(std::getenv("EDAY_STRAIGHT_READS")) != 0;
+    variant.StraightReads = straightReads && !GPlainReads && state.PixelShader && !pixel->Hlsl && !vertex->Hlsl && !vertex->Merged;
+    GAskedStraight = variant.StraightReads;
     for (uint32_t i = 0; !vertex->Hlsl && state.Layout && i < state.Layout->Count; i++) {
         const VertexElement& element = state.Layout->Elements[i];
         const uint32_t format = element.Type & 0x3f;
@@ -3929,7 +4714,7 @@ Program* ProgramForFull(const DrawState& state)
     }
     // (the clip planes in the bits left: 6, 7, 12, 13, 22, 23)
     const uint32_t clipBits = (variant.ClipPlanes & 3u) << 6 | (variant.ClipPlanes >> 2 & 3u) << 12 | (variant.ClipPlanes >> 4 & 3u) << 22;
-    const uint32_t flags = clipBits | (variant.DepthBias ? 32u : 0u) | (variant.BlendConstant ? 1u << 14 : 0u) | variant.AlphaFunc | (variant.ColorScale ? 8u : 0u) | (variant.ScreenSpace ? 16u : 0u) | (uint32_t(variant.ColorMax) & 0x3f) << 16 | (Step() >= 3 && Step() < 9 ? uint32_t(std::max(Step(), 4)) << 8 : 0u);
+    const uint32_t flags = clipBits | (variant.DepthBias ? 32u : 0u) | (variant.BlendConstant ? 1u << 14 : 0u) | variant.AlphaFunc | (variant.ColorScale ? 8u : 0u) | (variant.ScreenSpace ? 16u : 0u) | (uint32_t(variant.ColorMax) & 0x3f) << 16 | variant.Curve << 24 | (variant.StraightReads ? 1u << 27 : 0u) | (Step() >= 3 && Step() < 9 ? uint32_t(std::max(Step(), 4)) << 8 : 0u);
     uint32_t boolValues[8];
     for (uint32_t i = 0; i < 8; i++)
         boolValues[i] = state.BoolConstants[i] & ~BoolsOff(i);
@@ -4091,6 +4876,7 @@ Program* ProgramForFull(const DrawState& state)
             variant.Interpolators = interpolators;
             variant.Links = &links;
             variant.Borrowed = &program.LentMap;
+            variant.PreSkinned = vertex->PreSkinned;
             CENSUS_SCOPE("gpu/program", "vertex shaders translated to cg text");
             const xenos::CgResult result = xenos::TranslateToCg(vertex->Parsed, variant);
             vertexText = result.Source;
@@ -4199,6 +4985,44 @@ Program* ProgramForFull(const DrawState& state)
     vita::Log("program %u: v%u f%u in %u ms%s (%u programs)", unsigned(id), static_cast<unsigned>(vertex->Id), static_cast<unsigned>(pixel->Id),
               static_cast<unsigned>((sceKernelGetProcessTimeWide() - start) / 1000), known ? ", known" : "", static_cast<unsigned>(GPrograms.size()));
     return &program;
+}
+
+// vertices the cpu has skinned are drawn with the short form of their vertex shader when its program can be made, else with the
+// shader itself: the bones it is given move nothing, so the picture is the same and only the gpu's time differs
+uint32_t GPreSkinShort, GPreSkinLong;
+Program* ProgramForOne(const DrawState& state)
+{
+    GAskedStraight = false;
+    Program* const program = ProgramForReads(state);
+    if (program || !GAskedStraight)
+        return program;
+    GPlainReads = true;
+    Program* const plain = ProgramForReads(state);
+    GPlainReads = false;
+    static std::set<const void*> told;
+    if (plain && told.size() < 24 && told.insert(state.PixelShader).second)
+        vita::Log("straight reads: f%u has no such program, drawn with the plain one", unsigned(static_cast<const HostShader*>(state.PixelShader)->Id));
+    return plain;
+}
+
+Program* ProgramForFull(const DrawState& state)
+{
+    Program* found = ProgramForOne(state);
+    const HostShader* const vertex = static_cast<const HostShader*>(state.VertexShader);
+    if (!vertex || !vertex->PreSkinned)
+        return found;
+    if (found) {
+        GPreSkinShort++;
+        return found;
+    }
+    static uint32_t told;
+    if (told < 24 && ++told)
+        vita::Log("cpu skinning: no program for the short form of v%u with f%u: drawn with the long one", unsigned(vertex->Original->Id),
+                  state.PixelShader ? unsigned(static_cast<const HostShader*>(state.PixelShader)->Id) : 0u);
+    GPreSkinLong++;
+    DrawState plain = state;
+    plain.VertexShader = const_cast<HostShader*>(vertex->Original);
+    return ProgramForOne(plain);
 }
 
 // what ProgramForFull reads of the render state, by a number: the same number is the same state, though one state may get another
@@ -5007,10 +5831,106 @@ Program* Prepare(const DrawState& state)
     const RenderState& r = state.State;
     const float width = r.Viewport[2] != 0.f ? r.Viewport[2] : float(GameWidth(target));
     const float height = r.Viewport[3] != 0.f ? r.Viewport[3] : float(GameHeight(target));
-    const uint32_t mask = colour && state.PixelShader ? (Step() >= 4 && Step() < 9 ? 0xf : r.ColorWrite[0]) : 0;
+    uint32_t mask = colour && state.PixelShader ? (Step() >= 4 && Step() < 9 ? 0xf : r.ColorWrite[0]) : 0;
     // the blend factors, and the shader's constants when its program does a constant factor
     xenos::ConstantBlend constantBlend{false, {1.f, 1.f, 1.f, 1.f}, {0.f, 0.f, 0.f, 0.f}, r.SrcBlend, r.DestBlend,
                                        r.SeparateAlpha ? r.SrcBlendAlpha : r.SrcBlend, r.SeparateAlpha ? r.DestBlendAlpha : r.DestBlend};
+    // dev aid: EDAY_WATCH_CONSTANTS=1 names the draws whose pixel shader reads a constant that is no number or out of all
+    // measure (over 50 for a skinned thing, 100,000 for the rest), once for each shader and register
+    static const bool watch = std::getenv("EDAY_WATCH_CONSTANTS") != nullptr;
+    if (__builtin_expect(watch, 0) && state.PixelShader && state.PixelConstants) {
+        const HostShader* const pixel = static_cast<const HostShader*>(state.PixelShader);
+        const HostShader* const vertex = static_cast<const HostShader*>(state.VertexShader);
+        static std::set<std::pair<uint64_t, uint32_t>> told;
+        // (and the small textures of a skinned thing: one whose fine levels never came, with its first bytes)
+        static std::set<std::pair<GLuint, uint32_t>> small;
+        for (uint32_t left = vertex && vertex->PreSkinned ? pixel->Textures & 0xffff : 0; left && small.size() < 80; left &= left - 1) {
+            const uint32_t sampler = uint32_t(__builtin_ctz(left));
+            const HostTexture* const bound = static_cast<const HostTexture*>(state.Textures[sampler]);
+            if (!bound || bound->Desc.RenderTarget || std::max(bound->Desc.Width, bound->Desc.Height) > 64 || !small.insert({bound->Id, bound->Desc.Width}).second)
+                continue;
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, bound->Id);
+            uint32_t words[4] = {};
+            const VglTextureHead* const head = bound->Desc.Cube ? nullptr : HeadOf(vglGetGxmTexture(GL_TEXTURE_2D));
+            if (head && head->Data)
+                std::memcpy(words, head->Data, sizeof(words));
+            GSet.Known = false;
+            vita::Log("small texture on a skinned thing: f%u%s sampler %u: id %u %ux%u f%u levels %u filled %d lent %d, starts %08x %08x %08x %08x", unsigned(pixel->Id),
+                      pixel->Merged ? " joined" : "", unsigned(sampler), unsigned(bound->Id), unsigned(bound->Desc.Width), unsigned(bound->Desc.Height), unsigned(bound->Desc.Format),
+                      unsigned(bound->Desc.Levels), int(bound->Filled), int(bound->Lent != nullptr), unsigned(words[0]), unsigned(words[1]), unsigned(words[2]), unsigned(words[3]));
+        }
+        // EDAY_WATCH_CONSTANTS=2: the first level of every texture a skinned thing is drawn with, a file each (skintex-*.bin: the
+        // memory as the gpu reads it), to be looked at as pictures
+        static const bool dumps = std::atoi(std::getenv("EDAY_WATCH_CONSTANTS")) == 2;
+        static std::set<const void*> written;
+        for (uint32_t left = dumps && vertex && vertex->PreSkinned && GFrame > 600 ? pixel->Textures & 0xffff : 0; left && written.size() < 160; left &= left - 1) {
+            const uint32_t sampler = uint32_t(__builtin_ctz(left));
+            const HostTexture* const bound = static_cast<const HostTexture*>(state.Textures[sampler]);
+            if (!bound || bound->Desc.RenderTarget || bound->Desc.Cube || bound->Desc.Width < 64 || bound->Desc.Width * bound->Desc.Height > 1024 * 1024)
+                continue;
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, bound->Id);
+            GSet.Known = false;
+            const SceGxmTexture* const gxm = vglGetGxmTexture(GL_TEXTURE_2D);
+            const void* const data = gxm ? sceGxmTextureGetData(gxm) : nullptr;
+            if (!data || !written.insert(data).second)
+                continue;
+            const uint32_t format = bound->Desc.Format & 0x3f;
+            const size_t bytes = size_t(bound->Desc.Width) * bound->Desc.Height / (format == 18 ? 2 : 1);
+            char path[128];
+            std::snprintf(path, sizeof(path), "ux0:data/emergenceday/skintex-%u-f%u-s%u-id%u-%ux%u-t%u-g%x.bin", unsigned(GFrame), unsigned(pixel->Id), unsigned(sampler),
+                          unsigned(bound->Id), unsigned(bound->Desc.Width), unsigned(bound->Desc.Height), unsigned(format), unsigned(sceGxmTextureGetFormat(gxm)));
+            if (format == 18 || format == 19 || format == 20 || format == 49)
+                if (std::FILE* const file = std::fopen(path, "wb")) {
+                    std::fwrite(data, 1, bytes, file);
+                    std::fclose(file);
+                }
+        }
+        // EDAY_WATCH_CONSTANTS=3: every draw of one frame in 900 whose thing is skinned and has ten textures or more (the faces): its
+        // constants, and the pictures it reads that were drawn. 4: also takes their parts away by turns of four seconds, all of
+        // them there, then only the first draws, then only the lights that are added
+        static const int faces = std::atoi(std::getenv("EDAY_WATCH_CONSTANTS"));
+        if (faces >= 3 && vertex && (vertex->PreSkinned || pixel->Merged) && __builtin_popcount(pixel->Textures & 0xffff) >= 10) {
+            if (faces == 4 && mask) {
+                static uint64_t turn = ~0ull;
+                const uint64_t now = sceKernelGetProcessTimeWide() / 4000000;
+                if (now != turn) {
+                    turn = now;
+                    vita::Log("face: turn %u, %s", unsigned(now % 3), now % 3 == 0 ? "all" : now % 3 == 1 ? "first draws only" : "added lights only");
+                }
+                if (now % 3 && (r.AlphaBlend != 0) == (now % 3 == 1))
+                    mask = 0;
+            }
+            if (GFrame % 900 == 0) {
+                vita::Log("face: f%u%s (%llx) with v%u, %u constants, textures %x, blend %d %u/%u, stride %u from %p", unsigned(pixel->Id), pixel->Merged ? " joined" : "",
+                          static_cast<unsigned long long>(pixel->Content), unsigned(vertex->Id), unsigned(program->PixelCount), unsigned(pixel->Textures & 0xffff),
+                          int(r.AlphaBlend), unsigned(r.SrcBlend), unsigned(r.DestBlend), unsigned(state.Streams[0].Stride), state.Streams[0].Data);
+                for (uint32_t left = pixel->Textures & 0xffff; left; left &= left - 1) {
+                    const uint32_t sampler = uint32_t(__builtin_ctz(left));
+                    const HostTexture* const bound = static_cast<const HostTexture*>(state.Textures[sampler]);
+                    vita::Log("  face f%u t%u: id %u %ux%u f%u%s", unsigned(pixel->Id), unsigned(sampler), bound ? unsigned(bound->Id) : 0u, bound ? unsigned(bound->Desc.Width) : 0u,
+                              bound ? unsigned(bound->Desc.Height) : 0u, bound ? unsigned(bound->Desc.Format & 0x3f) : 0u, bound && bound->Desc.RenderTarget ? " drawn" : "");
+                }
+                for (uint32_t i = 0; i < program->PixelCount; i++) {
+                    const uint32_t reg = i < program->PixelMap.size() ? program->PixelMap[i] : i;
+                    const float* const v = state.PixelConstants + reg * 4;
+                    vita::Log("  face f%u c[%u] = register %u: %g %g %g %g", unsigned(pixel->Id), unsigned(i), unsigned(reg), double(v[0]), double(v[1]), double(v[2]), double(v[3]));
+                }
+            }
+        }
+        const float most = vertex && vertex->PreSkinned ? 50.f : 100000.f;
+        for (uint32_t i = 0; i < program->PixelCount && told.size() < 120; i++) {
+            const uint32_t reg = program->PixelMap.empty() ? i : i < program->PixelMap.size() ? program->PixelMap[i] : i;
+            const float* const c = state.PixelConstants + reg * 4;
+            bool odd = false;
+            for (int k = 0; k < 4; k++)
+                odd = odd || !(std::fabs(c[k]) <= most);
+            if (odd && told.insert({pixel->Content, reg}).second)
+                vita::Log("odd constant: pixel shader f%u (%llx) with v%u%s, register %u = %g %g %g %g", unsigned(pixel->Id), static_cast<unsigned long long>(pixel->Content),
+                          vertex ? unsigned(vertex->Id) : 0u, vertex && vertex->PreSkinned ? " skinned" : "", unsigned(reg), double(c[0]), double(c[1]), double(c[2]), double(c[3]));
+        }
+    }
     if (r.AlphaBlend && program->BlendScale != -1)
         if (const xenos::ConstantBlend resolved = BlendFor(state); resolved.Shader)
             constantBlend = resolved;
@@ -5347,6 +6267,7 @@ Program* Prepare(const DrawState& state)
             // (a picture drawn once and read for long counts as used by its readers, on this short way too: else its memory is
             // given back under them, DropLongIdleTargets)
             texture->TargetUsed = GFrame;
+            NoteReadOfGivenBack(texture);
             continue;
         }
         // dev aid: EDAY_BLACKOUT=n, from frame n on, in the passes with depth, turns black 0 nothing, 1 the cubes, then
@@ -5394,6 +6315,7 @@ Program* Prepare(const DrawState& state)
         GPU_TALLY("gpu/texture", "textures read by draws from main memory", InMain(texture->Lent));
         GPU_TALLY("gpu/texture", "textures read by draws, one level and over 256 wide", texture->Levels < 2 && texture->Desc.Width > 256);
         texture->TargetUsed = GFrame;
+        NoteReadOfGivenBack(texture);
         if (!fragment)
             BindUnit(unit, texture->Target, texture->Id);
         // (its sampler is set where it is made)
@@ -5439,7 +6361,7 @@ Program* Prepare(const DrawState& state)
         set(GL_TEXTURE_WRAP_T, wrapT, &texture->WrapT);
         set(GL_TEXTURE_MAG_FILTER, mag, &texture->Mag);
         set(GL_TEXTURE_MIN_FILTER, min, &texture->Min);
-        SetGamma(texture, texture->Desc.Gamma || ((texture->Desc.RenderTarget || texture->Desc.ResolveTarget) && IsScene8(texture->Desc.Format)));
+        SetGamma(texture, texture->Desc.Gamma);
         // (after its sampler: the gxm takes the texture's words as they are)
         texture->QuickAt = 0;
         if (fragment) {
@@ -6126,61 +7048,8 @@ void SelfTest()
         vita::Log("hdr target: the scene colour is kept in %s (%s; the 10-bit self test: %s)", GTenBit ? "10-BIT FLOATS, half the bytes" : "half floats",
                   asked ? "EDAY_HDR10" : "not asked for", tenGood ? "good" : "BAD");
     }
-    // the 8 bit scene: a surface the gpu writes through its gamma curve. half of white must be stored as 188, two quarters added
-    // by the blender must come to the same 188 (the blend is done on light, not on the stored bytes), and read back through the
-    // texture's gamma mode it must be half again
-    {
-        GLuint gammaStorage, gammaTarget;
-        glGenTextures(1, &gammaStorage);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, gammaStorage);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glGenFramebuffers(1, &gammaTarget);
-        glBindFramebuffer(GL_FRAMEBUFFER, gammaTarget);
-        vglSetNextFramebufferGamma(GL_TRUE);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gammaStorage, 0);
-        vglSetNextFramebufferGamma(GL_FALSE);
-        const uint8_t white[4] = {255, 255, 255, 255};
-        const GLuint whiteTexture = texture(0, white, 4, false);
-        const auto red = [] {
-            uint8_t got[4] = {};
-            glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got);
-            return int(got[0]);
-        };
-        glBindFramebuffer(GL_FRAMEBUFFER, gammaTarget);
-        glDisable(GL_BLEND);
-        clearTo(0.f, 0.f, 0.f, 0.f);
-        draw(whiteTexture, 0.5f);
-        const int written = red();
-        clearTo(0.f, 0.f, 0.f, 0.f);
-        draw(whiteTexture, 0.25f);
-        glEnable(GL_BLEND);
-        glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
-        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-        draw(whiteTexture, 0.25f);
-        glDisable(GL_BLEND);
-        const int blended = red();
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, gammaStorage);
-        sceGxmTextureSetGammaMode(vglGetGxmTexture(GL_TEXTURE_2D), SCE_GXM_TEXTURE_GAMMA_BGR);
-        glBindFramebuffer(GL_FRAMEBUFFER, plain);
-        clearTo(0.f, 0.f, 0.f, 0.f);
-        draw(gammaStorage, 1.f);
-        const int readBack = red();
-        const bool gammaGood = std::abs(written - 188) <= 3 && std::abs(blended - 188) <= 3 && std::abs(readBack - 128) <= 3;
-        const char* const asked = std::getenv("EDAY_SCENE8");
-        // (asked for only: the emulator cannot show it, so no picture of it has been seen yet)
-        GScene8 = asked && std::atoi(asked) != 0;
-        vita::Log("selftest gamma surface: %s (half written as %d, want 188; two quarters blended to %d, want 188; read back as %d, want 128)", gammaGood ? "good" : "BAD",
-                  written, blended, readBack);
-        vita::Log("scene colour: kept in %s (%s)", GScene8 ? "8 BITS, written through the gpu's gamma" : "half floats", asked ? "EDAY_SCENE8" : "EDAY_SCENE8=1 turns the 8 bits on");
-        glBindFramebuffer(GL_FRAMEBUFFER, plain);
-        glDeleteFramebuffers(1, &gammaTarget);
-        glDeleteTextures(1, &gammaStorage);
-        glDeleteTextures(1, &whiteTexture);
-    }
+    vita::Log("scene colour: %s", IsOneScene() ? "ONE SCENE: 8 bits as they are shown, every pixel shader ends with the final pass's curve (EDAY_ONE_SCENE)"
+                                          : "half floats and a final pass (EDAY_ONE_SCENE=1 for one scene)");
     // every swizzle mode the compressed formats are given (CompressedGxmFormat), with r, g, b apart: what the console reads
     // against what the table expects. sources r, g, b, a, 0, 1
     glBindFramebuffer(GL_FRAMEBUFFER, plain);
@@ -6442,6 +7311,88 @@ void SelfTest()
                         vita::Log("selftest speed triangles: %d as %s in %d draws took %.2f ms (%.1f million a second)", triangles, names[variant], Draws, took / 1000.,
                                   took ? double(triangles) / took : 0.);
                     }
+                    // what a screen of pixels costs by its pixel shader, four blended screens each (hidden ones are not shaded):
+                    // one texture read with its coordinate straight from the vertices, from the interpolator's second pair,
+                    // and worked out in the shader; then four reads with a short sum, straight, and four worked out with a
+                    // world shader's worth of arithmetic. the gaps say what the translated shaders' worked out reads and
+                    // length cost on the console (nearly all of them have both)
+                    {
+                        static const char* const testVertex =
+                            "uniform float4 u_rect;\n"
+                            "void main(float2 a_at, float4 out v0 : TEXCOORD0, float4 out v1 : TEXCOORD1, float4 out v2 : TEXCOORD2, float4 out v3 : TEXCOORD3,\n"
+                            "          float4 out position : POSITION)\n"
+                            "{\n"
+                            "    float2 at = u_rect.xy + a_at * u_rect.zw;\n"
+                            "    v0 = float4(at, at);\n"
+                            "    v1 = float4(at + 0.01, at);\n"
+                            "    v2 = float4(at + 0.02, at);\n"
+                            "    v3 = float4(at + 0.03, at);\n"
+                            "    position = float4(a_at.x * 2.0 - 1.0, a_at.y * 2.0 - 1.0, 0.0, 1.0);\n"
+                            "}\n";
+                        static const char* const head = "uniform sampler2D t0 : TEXUNIT0;\nuniform float4 u_scale;\n";
+                        static const char* const bodies[5] = {
+                            "float4 main(float4 v0 : TEXCOORD0) : COLOR { return tex2D(t0, v0.xy) * u_scale; }\n",
+                            "float4 main(float4 v0 : TEXCOORD0) : COLOR { return tex2D(t0, v0.zw) * u_scale; }\n",
+                            "float4 main(float4 v0 : TEXCOORD0) : COLOR { return tex2D(t0, v0.xy * u_scale.xy + u_scale.zw) * u_scale; }\n",
+                            "float4 main(float4 v0 : TEXCOORD0, float4 v1 : TEXCOORD1, float4 v2 : TEXCOORD2, float4 v3 : TEXCOORD3) : COLOR\n"
+                            "{\n"
+                            "    float4 a = tex2D(t0, v0.xy), b = tex2D(t0, v1.xy), c = tex2D(t0, v2.xy), d = tex2D(t0, v3.xy);\n"
+                            "    return (a * b + c * d) * u_scale;\n"
+                            "}\n",
+                            "float4 main(float4 v0 : TEXCOORD0, float4 v1 : TEXCOORD1, float4 v2 : TEXCOORD2, float4 v3 : TEXCOORD3) : COLOR\n"
+                            "{\n"
+                            "    float4 a = tex2D(t0, v0.zw * u_scale.xy + u_scale.zw), b = tex2D(t0, v1.xy * u_scale.yx);\n"
+                            "    float3 n = normalize(a.xyz * 2.0 - 1.0 + v2.xyz * u_scale.x);\n"
+                            "    float4 c = tex2D(t0, v2.xy + n.xy * 0.02), d = tex2D(t0, v3.zw + n.yz * u_scale.w);\n"
+                            "    float3 l0 = normalize(v1.xyz - u_scale.xyz), l1 = normalize(v3.xyz + u_scale.yzw), h = normalize(l0 + l1);\n"
+                            "    float3 lit = c.xyz * saturate(dot(n, l0)) + d.xyz * saturate(dot(n, l1)) + b.xyz * pow(saturate(dot(n, h)), 12.0);\n"
+                            "    float3 graded = pow(max(saturate(lit - u_scale.www * 0.01) * u_scale.xyz, 0.00001), u_scale.yyy + 0.5);\n"
+                            "    float fog = saturate(dot(v0.xyz, u_scale.xyz) * 0.5 + length(v2.xy) * u_scale.w);\n"
+                            "    return float4(lerp(graded, u_scale.zzz, fog) * (0.5 + 0.5 * dot(graded, float3(0.3, 0.59, 0.11))), a.w * b.w) * u_scale;\n"
+                            "}\n"};
+                        static const char* const names[5] = {"one read straight from the vertices", "one read from the interpolator's second pair", "one read worked out",
+                                                             "four reads straight and a short sum", "four reads worked out and a world shader's arithmetic"};
+                        GCompileNow = true;
+                        const GLuint vertex = Compile(GL_CG_VERTEX_SHADER_EXT, testVertex, "pixeltest_v");
+                        for (int variant = 0; variant < 5; variant++) {
+                            const std::string text = std::string(head) + bodies[variant];
+                            const GLuint pixel = Compile(GL_CG_FRAGMENT_SHADER_EXT, text.c_str(), "pixeltest_f");
+                            const GLuint program = LinkCorners(vertex, pixel);
+                            if (!program) {
+                                vita::Log("selftest speed pixels: %s: its program is not in the package", names[variant]);
+                                continue;
+                            }
+                            // (twice: the first go pays for the program's first use, the second is the one that counts)
+                            unsigned took = 0;
+                            for (int go = 0; go < 2; go++) {
+                                glFinish();
+                                const unsigned long long start = sceKernelGetProcessTimeWide();
+                                glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+                                glViewport(0, 0, 960, 544);
+                                glDisable(GL_BLEND);
+                                clearTo(0.f, 0.f, 0.f, 0.f);
+                                glEnable(GL_BLEND);
+                                glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+                                glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+                                glUseProgram(program);
+                                const float rect[4] = {0.f, 0.f, 1.f, 1.f};
+                                glUniform4fv(PlaceIn(program, "u_rect"), 1, rect);
+                                glUniform4f(PlaceIn(program, "u_scale"), 0.25f, 0.5f, 0.125f, 0.0625f);
+                                glActiveTexture(GL_TEXTURE0);
+                                glBindTexture(GL_TEXTURE_2D, greenTexture);
+                                for (int i = 0; i < 4; i++)
+                                    DrawCorners();
+                                glDisable(GL_BLEND);
+                                glBindFramebuffer(GL_FRAMEBUFFER, plain);
+                                glFinish();
+                                took = unsigned(sceKernelGetProcessTimeWide() - start);
+                            }
+                            vita::Log("selftest speed pixels: four blended screens of %s took %.2f ms", names[variant], took / 1000.);
+                            glUseProgram(0);
+                            glDeleteProgram(program);
+                        }
+                        GCompileNow = false;
+                    }
                 }
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 FinishAll();
@@ -6479,8 +7430,6 @@ void DrawTexture(HostTexture* from, const float* rect, float scale)
     glUniform4f(GBlitScale, scale, scale, scale, scale);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, from->Id);
-    // (the 8 bit scene's bytes are read as the light they stand for, whatever they are copied into)
-    SetGamma(from, (from->Desc.RenderTarget || from->Desc.ResolveTarget) && IsScene8(from->Desc.Format));
     DrawCorners();
 }
 
@@ -7557,11 +8506,28 @@ void DropIdleTarget(size_t bytes)
 // memory each. the next draw into one makes it anew. EDAY_KEEP_IDLE_TARGETS: they stay
 void DropLongIdleTargets()
 {
-    // off: a picture drawn once and read for long (a mirror's, a screen's in the level) is read through its texture, whose memory is
-    // the target's own, and the target counts as idle all the while: twice its memory was given back under its readers.
-    // EDAY_DROP_IDLE_TARGETS=1 turns it on again
-    static const bool drops = std::getenv("EDAY_DROP_IDLE_TARGETS") != nullptr;
+    // a picture drawn once and read for long (a mirror's, a screen's in the level) is read through its texture, whose memory is
+    // the target's own: every read of a texture counts as a use of the target its picture lies in (the draws' three ways of
+    // setting a texture all stamp it), only the frame's own screen sized pictures are given back at all, and a draw that
+    // reads one that was given back and not drawn since says so in the log (NoteReadOfGivenBack). EDAY_KEEP_IDLE_TARGETS=1: off
+    static const bool drops = DropsIdleTargets();
     constexpr uint32_t Idle = 1800;
+    // (who holds the targets' memory, now and then: the large ones with their size, format and frames since their last use)
+    if (GFrame % 1800 == 900) {
+        char text[900];
+        int at = 0;
+        size_t held = 0;
+        for (HostTexture* target : GTargets) {
+            if (!target->TargetMade || target->NoColour || target->Bytes < 512 * 1024)
+                continue;
+            held += target->Bytes;
+            if (at < int(sizeof(text)) - 60)
+                at += std::snprintf(text + at, sizeof(text) - size_t(at), " | %ux%u f%u%s %u KB, %u frames ago", unsigned(target->Desc.Width), unsigned(target->Desc.Height),
+                                    unsigned(target->Desc.Format), target->DepthData || target->Desc.DepthStencil ? " depth" : target->Screen ? " screen" : "",
+                                    unsigned(target->Bytes / 1024), unsigned(GFrame - target->TargetUsed));
+        }
+        vita::Log("targets held: %u KB%s", unsigned(held / 1024), at ? text : "");
+    }
     if (!drops || GFrame % 120)
         return;
     const std::set<HostTexture*> targets = GTargets;
@@ -7574,6 +8540,7 @@ void DropLongIdleTargets()
         vita::Log("target %ux%u f%u idle for %u frames: its %u KB are given back", unsigned(target->Desc.Width), unsigned(target->Desc.Height), unsigned(target->Desc.Format),
                   unsigned(GFrame - target->TargetUsed), unsigned(target->Bytes / 1024));
         DropColourTarget(target);
+        target->GivenBack = GFrame ? GFrame : 1;
     }
 }
 
@@ -7994,6 +8961,7 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
                 return false;
             textures[i] = texture->QuickTexture;
             const_cast<HostTexture*>(texture)->TargetUsed = GFrame;
+            NoteReadOfGivenBack(texture);
         }
     }
     const VertexForm* const form = GShares.Streams && GChain.Form ? GChain.Form : &FormFor(*program, state);
@@ -8779,13 +9747,27 @@ bool SwapCopy(HostTexture* from, const int32_t* rect, HostTexture* to, uint32_t 
     const bool drawnPart = from->View && rect && rect[0] == 0 && rect[1] == 0 && rect[2] == ViewPixels(int32_t(from->Desc.Width), from->DrawnX) &&
                            rect[3] == ViewPixels(int32_t(from->Desc.Height), from->DrawnY);
     const bool whole = (!rect || drawnPart || (rect[0] == 0 && rect[1] == 0 && rect[2] == int32_t(from->Desc.Width) && rect[3] == int32_t(from->Desc.Height))) && toX == 0 && toY == 0;
+    // the texture has this very picture: the target gave it its storage, and nothing was drawn into either since
+    if (whole && !slice && scale == 1.f && from->Owes == to && from->OwesScale == 1.f && !from->Held && !to->Held) {
+        GPU_TALLY("gpu/copy", "copies of a picture that is there already", 1);
+        return true;
+    }
     int exponent;
     if (!whole || slice || std::frexp(scale, &exponent) != 0.5f || (scale != 1.f && TargetKind(from->Desc.Format) != 1 && TargetKind(from->Desc.Format) != 3) || from->Sampled || from->Owes || !from->Owed.empty() || to->Owes || from->DepthData || to->DepthData ||
         from->Alias || to->Alias || from->Desc.Width != to->Desc.Width || from->Desc.Height != to->Desc.Height || from->Desc.Levels > 1 || to->Desc.Levels > 1 ||
         from->Target != GL_TEXTURE_2D || to->Target != GL_TEXTURE_2D || from->Desc.Cube || to->Desc.Cube || from->Desc.Volume || to->Desc.Volume ||
         from->Compressed || to->Compressed || TargetKind(from->Desc.Format) != TargetKind(to->Desc.Format) || CopyMap(*from, *to, 1.f, rows, add) ||
-        !from->TargetMade || (to->Filled && !to->TargetMade))
+        !from->TargetMade || (to->Filled && !to->TargetMade)) {
+        // (a whole copy of a screen sized picture that is drawn all the same: why, for the first pairs)
+        static std::set<std::pair<const HostTexture*, const HostTexture*>> told;
+        if (whole && !slice && from->Desc.Width == 960 && to->Desc.Width == 960 && from->Desc.Height == to->Desc.Height && told.size() < 12 && told.insert({from, to}).second)
+            vita::Log("copied, not swapped: %ux%u f%u id %u to f%u id %u: sampled %d, owes %d (id %u, %ux%u f%u, shown %d), owed to %u, target owes %d, aliases %d %d, made %d, target filled %d made %d, scale %g",
+                      unsigned(from->Desc.Width), unsigned(from->Desc.Height), unsigned(from->Desc.Format), unsigned(from->Id), unsigned(to->Desc.Format), unsigned(to->Id),
+                      int(from->Sampled), int(from->Owes != nullptr), from->Owes ? unsigned(from->Owes->Id) : 0u, from->Owes ? unsigned(from->Owes->Desc.Width) : 0u,
+                      from->Owes ? unsigned(from->Owes->Desc.Height) : 0u, from->Owes ? unsigned(from->Owes->Desc.Format) : 0u, int(from->Owes && from->Owes->Screen), unsigned(from->Owed.size()), int(to->Owes != nullptr), int(from->Alias != nullptr), int(to->Alias != nullptr),
+                      int(from->TargetMade), int(to->Filled), int(to->TargetMade), double(scale));
         return false;
+    }
     for (const auto& view : GViews)
         if (std::get<0>(view.first) == from || std::get<0>(view.first) == to)
             return false;
@@ -8874,6 +9856,14 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
     Timed all(6);
     HostTexture* from = static_cast<HostTexture*>(fromHandle);
     HostTexture* to = static_cast<HostTexture*>(toHandle);
+    // (a copy is a use of both ends: a picture that is only ever copied into and shown counted as idle, and the idle rule gave
+    // its memory back every two seconds)
+    for (HostTexture* end : {from, to})
+        if (end) {
+            end->TargetUsed = GFrame;
+            if (HostTexture* const stored = Read(end))
+                stored->TargetUsed = GFrame;
+        }
     if (Tracing())
         vita::Log("T copy %u %ux%u f%u -> %u %ux%u f%u slice %u rect %d filled %d scale %g", from ? unsigned(from->Id) : 0u, from ? unsigned(from->Desc.Width) : 0u, from ? unsigned(from->Desc.Height) : 0u,
                   from ? unsigned(from->Desc.Format) : 0u, to ? unsigned(to->Id) : 0u, to ? unsigned(to->Desc.Width) : 0u, to ? unsigned(to->Desc.Height) : 0u, to ? unsigned(to->Desc.Format) : 0u,
@@ -8896,6 +9886,18 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
         to->Alias = from;
         to->Filled = true;
         to->View = from->View;
+        return;
+    }
+    // the one scene frame's picture goes into the one that is shown: drawn whole, the two swap their storage and nothing is
+    // copied. (drawn at a part of its size it is made a whole picture below, copied this once and swapped from then on: the
+    // one scene frame does without the view's scale)
+    // (the scene's picture may lie in its texture already, given there by a swap before the translucent things)
+    if (HostTexture* const scene = from && to && from != to && to->Screen && from->Filled && IsScene8(from->Desc.Format) ? Read(from) : nullptr;
+        scene && scene != to && scene->Desc.Width == to->Desc.Width && scene->Desc.Height == to->Desc.Height && (!scene->View || (scene->DrawnX == 1.f && scene->DrawnY == 1.f)) &&
+        SwapCopy(scene, nullptr, to, 0, 0, 0, 1.f)) {
+        static uint32_t swaps;
+        if (++swaps % 1800 == 1)
+            vita::Log("one scene: the scene's picture reached the shown one by a swap of storage %u times", unsigned(swaps));
         return;
     }
     if (from && to && from != to && to->Screen && !from->Desc.DepthStencil && from->Desc.Width == to->Desc.Width && from->Desc.Height == to->Desc.Height)
@@ -9222,6 +10224,12 @@ void Present(Texture handle, uint32_t width, uint32_t height)
     GUsedProgram = 0;
     GSet.Known = false;
     Open();
+    // (showing a picture is a use of it)
+    if (HostTexture* const shown = static_cast<HostTexture*>(handle)) {
+        shown->TargetUsed = GFrame;
+        if (HostTexture* const stored = Read(shown))
+            stored->TargetUsed = GFrame;
+    }
 #ifdef EDAY_CENSUS
     CensusPresent();
 #endif
@@ -9242,66 +10250,92 @@ void Present(Texture handle, uint32_t width, uint32_t height)
         ShowHeld(Read(front));
     }
     CENSUS_SCOPE("gpu/present", "rest of the present (screen drawn, swap, logs)");
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    GOwnDepth = false;
-    // the screen's depth is read by nobody
-    if (HoldsClears() && !NoDepthModes())
-        vglSetNextSceneDepthMode(GL_FALSE, GL_FALSE);
-    glViewport(0, 0, ScreenWidth, ScreenHeight);
-    static const float ground = std::getenv("EDAY_SHOW_TARGETS") ? 0.3f : 0.f;
-    glClearColor(ground, ground, ground, 1.f);
-    glClearDepthf(1.f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    // dev aid: EDAY_SHOW_TARGETS=n shows every target from frame n on
-    static int showFromValue;
-    static bool showFromRead;
-    if (__builtin_expect(!showFromRead, 0)) {
-        showFromValue = std::getenv("EDAY_SHOW_TARGETS") ? std::atoi(std::getenv("EDAY_SHOW_TARGETS")) : -1;
-        showFromRead = true;
+    // (the system keyboard is drawn by the swap into a display buffer while it is up)
+    const bool dialog = vita::PollTextDialog();
+    // the front's own memory for the display (ShowsDirect): a whole screen of plain bytes, in no dev view
+    void* direct = nullptr;
+    static const bool showsTargets = std::getenv("EDAY_SHOW_TARGETS") != nullptr;
+    if (ShowsDirect() && !dialog && !GShown && !showsTargets && front && front->Filled && !front->View) {
+        HostTexture* const stored = Read(front);
+        if (stored->TargetMade && !stored->Compressed && stored->Desc.Width == uint32_t(ScreenWidth) && stored->Desc.Height == uint32_t(ScreenHeight) &&
+            TargetKind(stored->Desc.Format) == 0) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, stored->Id);
+            direct = HeadOf(vglGetGxmTexture(GL_TEXTURE_2D))->Data;
+            GSet.Known = false;
+            if (!direct || (reinterpret_cast<uintptr_t>(direct) & 255) || !DisplayReads(direct))
+                direct = nullptr;
+        }
     }
-    const int showFrom = showFromValue;
-    static int shown;
-    if (showFrom >= 0 && shown++ >= showFrom && !GFramebuffers.empty()) {
-        // every distinct colour target in a grid, left to right and down in the log's order
-        std::vector<HostTexture*> all;
-        for (const auto& entry : GFramebuffers) {
-            HostTexture* texture = const_cast<HostTexture*>(entry.first.first);
-            if (std::find(all.begin(), all.end(), texture) == all.end())
-                all.push_back(texture);
-        }
-        std::sort(all.begin(), all.end(), [](const HostTexture* x, const HostTexture* y) {
-            return std::make_tuple(y->Desc.Width * y->Desc.Height, y->Id) < std::make_tuple(x->Desc.Width * x->Desc.Height, x->Id);
-        });
-        // the large depth targets first, with EDAY_SHOW_DEPTHS (each needs a cpu mapped copy a frame)
-        static const bool depths = std::getenv("EDAY_SHOW_DEPTHS") != nullptr;
-        for (HostTexture* depth : GDepths)
-            if (depths && depth->Desc.Width >= 400)
-                all.insert(all.begin(), depth);
-        static size_t logged;
-        for (size_t i = 0; i < all.size(); i++) {
-            if (logged != all.size())
-                vita::Log("cell %u: %ux%u format %u id %u%s", unsigned(i), unsigned(all[i]->Desc.Width), unsigned(all[i]->Desc.Height), unsigned(all[i]->Desc.Format), unsigned(all[i]->Id),
-                          all[i] == front ? " (the front)" : "");
-            // pages of 48, ten seconds each
-            const size_t page = size_t(sceKernelGetProcessTimeWide() / 10000000) % ((all.size() + 47) / 48);
-            if (i / 48 != page)
-                continue;
-            glViewport(GLint(i % 8) * 120, ScreenHeight - 90 - GLint(i % 48 / 8) * 90, 118, 88);
-            const float flipped[4] = {0.f, 1.f, 1.f, -1.f};
-            DrawTexture(all[i], flipped, 1.f);
-        }
-        logged = all.size();
-    } else if (GShown) {
-        const float whole[4] = {0.f, 1.f, 1.f, -1.f};
+    static uint32_t directFrames, copiedFrames;
+    (direct ? directFrames : copiedFrames)++;
+    if ((directFrames + copiedFrames) % 600 == 0 && ShowsDirect()) {
+        vita::Log("shown from the picture's own memory in %u of %u frames, the display's last answer %x", unsigned(directFrames), unsigned(directFrames + copiedFrames),
+                  unsigned(vgl_display_result));
+        directFrames = copiedFrames = 0;
+    }
+    if (!direct) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        GOwnDepth = false;
+        // the screen's depth is read by nobody
+        if (HoldsClears() && !NoDepthModes())
+            vglSetNextSceneDepthMode(GL_FALSE, GL_FALSE);
         glViewport(0, 0, ScreenWidth, ScreenHeight);
-        DrawTexture(GShown, whole, 1.f);
-    } else if (front && front->Filled) {
-        // the top row first in the texture, the bottom first on the screen (a screen sized one: its drawn top left part)
-        const float flipped[4] = {0.f, front->View ? ViewV(front) : 1.f, front->View ? ViewU(front) : 1.f, front->View ? -ViewV(front) : -1.f};
-        DrawTexture(Read(front), flipped, 1.f);
-    } else {
-        glClearColor(0.f, 0.f, 0.f, 1.f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        static const float ground = std::getenv("EDAY_SHOW_TARGETS") ? 0.3f : 0.f;
+        glClearColor(ground, ground, ground, 1.f);
+        glClearDepthf(1.f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        // dev aid: EDAY_SHOW_TARGETS=n shows every target from frame n on
+        static int showFromValue;
+        static bool showFromRead;
+        if (__builtin_expect(!showFromRead, 0)) {
+            showFromValue = std::getenv("EDAY_SHOW_TARGETS") ? std::atoi(std::getenv("EDAY_SHOW_TARGETS")) : -1;
+            showFromRead = true;
+        }
+        const int showFrom = showFromValue;
+        static int shown;
+        if (showFrom >= 0 && shown++ >= showFrom && !GFramebuffers.empty()) {
+            // every distinct colour target in a grid, left to right and down in the log's order
+            std::vector<HostTexture*> all;
+            for (const auto& entry : GFramebuffers) {
+                HostTexture* texture = const_cast<HostTexture*>(entry.first.first);
+                if (std::find(all.begin(), all.end(), texture) == all.end())
+                    all.push_back(texture);
+            }
+            std::sort(all.begin(), all.end(), [](const HostTexture* x, const HostTexture* y) {
+                return std::make_tuple(y->Desc.Width * y->Desc.Height, y->Id) < std::make_tuple(x->Desc.Width * x->Desc.Height, x->Id);
+            });
+            // the large depth targets first, with EDAY_SHOW_DEPTHS (each needs a cpu mapped copy a frame)
+            static const bool depths = std::getenv("EDAY_SHOW_DEPTHS") != nullptr;
+            for (HostTexture* depth : GDepths)
+                if (depths && depth->Desc.Width >= 400)
+                    all.insert(all.begin(), depth);
+            static size_t logged;
+            for (size_t i = 0; i < all.size(); i++) {
+                if (logged != all.size())
+                    vita::Log("cell %u: %ux%u format %u id %u%s", unsigned(i), unsigned(all[i]->Desc.Width), unsigned(all[i]->Desc.Height), unsigned(all[i]->Desc.Format), unsigned(all[i]->Id),
+                              all[i] == front ? " (the front)" : "");
+                // pages of 48, ten seconds each
+                const size_t page = size_t(sceKernelGetProcessTimeWide() / 10000000) % ((all.size() + 47) / 48);
+                if (i / 48 != page)
+                    continue;
+                glViewport(GLint(i % 8) * 120, ScreenHeight - 90 - GLint(i % 48 / 8) * 90, 118, 88);
+                const float flipped[4] = {0.f, 1.f, 1.f, -1.f};
+                DrawTexture(all[i], flipped, 1.f);
+            }
+            logged = all.size();
+        } else if (GShown) {
+            const float whole[4] = {0.f, 1.f, 1.f, -1.f};
+            glViewport(0, 0, ScreenWidth, ScreenHeight);
+            DrawTexture(GShown, whole, 1.f);
+        } else if (front && front->Filled) {
+            // the top row first in the texture, the bottom first on the screen (a screen sized one: its drawn top left part)
+            const float flipped[4] = {0.f, front->View ? ViewV(front) : 1.f, front->View ? ViewU(front) : 1.f, front->View ? -ViewV(front) : -1.f};
+            DrawTexture(Read(front), flipped, 1.f);
+        } else {
+            glClearColor(0.f, 0.f, 0.f, 1.f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
     }
     // dev aid: EDAY_DUMP_FRAMES=n writes the presented texture every n seconds (vita3k needs surface sync for it)
     static int dumpEveryValue;
@@ -9343,8 +10377,10 @@ void Present(Texture handle, uint32_t width, uint32_t height)
         // runs past one 30 a second slot costs 17 ms and not 33
         const bool movie = start - GMovieFrameAt.load(std::memory_order_relaxed) < 100000;
         vsync_interval = noVsync ? 0 : movie ? std::min<uint32_t>(1, GPresentInterval.load()) : GPresentInterval.load();
-        // (the system keyboard is drawn by the swap while it is up)
-        vglSwapBuffers(vita::PollTextDialog() ? GL_TRUE : GL_FALSE);
+        if (direct)
+            vglSwapBuffersFrom(direct, DisplaySyncOf(direct));
+        else
+            vglSwapBuffers(dialog ? GL_TRUE : GL_FALSE);
         GPresentFence.store(ScenesEnded(), std::memory_order_release);
         const uint32_t swapped = static_cast<uint32_t>(sceKernelGetProcessTimeWide() - start);
         GSwapTime += swapped;
@@ -9480,6 +10516,9 @@ void Present(Texture handle, uint32_t width, uint32_t height)
                   unsigned(GPoolUse.VertexConstants / 120 / 1024), unsigned(GPoolUse.Whole / 120), unsigned(GPoolUse.PixelConstants / 120 / 1024),
                   unsigned(GPoolUse.Vertices / 120 / 1024), unsigned(GPoolUse.Copies / 120), unsigned(GPoolUse.Indices / 120 / 1024));
         GPoolUse = {};
+        if (GPreSkinShort | GPreSkinLong)
+            vita::Log("cpu skinning in 120 frames: %u kinds of draw took the short form of their vertex shader, %u the long one", unsigned(GPreSkinShort), unsigned(GPreSkinLong));
+        GPreSkinShort = GPreSkinLong = 0;
         vita::Log("vertices not kept in 120 frames: %u in no buffer, %u no room (%u KB kept), %u changed too often, %u no memory", unsigned(GNotKept.NoId), unsigned(GNotKept.NoRoom),
                   unsigned(GBufferBytes / 1024), unsigned(GNotKept.Changed), unsigned(GNotKept.NoMemory));
         GNotKept = {};

@@ -1,4 +1,5 @@
 // draws the sections of a skeletal mesh, its shadow volumes and the helpers of the editor.
+#include <cstdlib>
 #include "UnSkeletalRender.h"
 
 #include <algorithm>
@@ -24,6 +25,22 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkeletalMeshComponent* c
       bDisplayBones(component->bDisplayBones), bTranslucent(component->HasUnlitTranslucency()), bDistortion(component->HasUnlitDistortion()),
       bUsesSceneColor(bTranslucent && component->UsesSceneColor()), bForceWireframe(component->bForceWireframe)
 {
+    // the cpu skins every vertex of a character now, and a 5 inch screen does not show the top level of one that is not the
+    // player's own squad: pawns that are not of the squad, and what they carry, are drawn a level lower than their size asks
+    // for. EDAY_ENEMY_LOD=n levels (1), 0 for none
+    static const INT enemyLevels = std::getenv("EDAY_ENEMY_LOD") ? std::atoi(std::getenv("EDAY_ENEMY_LOD")) : 1;
+    if (MeshObject && enemyLevels > 0 && Owner) {
+        AActor* const owner = const_cast<AActor*>(static_cast<const AActor*>(Owner));
+        AActor* const bearer = owner->GetAPawn() ? owner : owner->Instigator;
+        if (bearer && bearer->GetAPawn()) {
+            const FString name = bearer->Class->GetName();
+            const TCHAR* const text = *name;
+            const bool isPawn = text[0] == 'P' && text[1] == 'a' && text[2] == 'w' && text[3] == 'n' && text[4] == '_';
+            const bool isSquad = isPawn && text[5] == 'C' && text[6] == 'O' && text[7] == 'G';
+            if (isPawn && !isSquad)
+                MeshObject->ExtraLODLevels = enemyLevels;
+        }
+    }
     const TIndirectArray<FStaticLODModel>& models = LODModels(SkeletalMesh);
     LODSections.AddZeroed(models.Num());
     for (INT lod = 0; lod < models.Num(); lod++) {

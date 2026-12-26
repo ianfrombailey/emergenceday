@@ -131,6 +131,7 @@ public:
     // these give the shader to the device when it is used for the first time
     FRHIVertexShader* GetVertexShader(); // 82536238
     FRHIPixelShader* GetPixelShader();   // 82536288
+    const TCHAR* GetTypeName() const { return Type ? Type->Name : nullptr; } // port
 
     void AddRef() { NumRefs++; }
     // the parameter keeps this apart from the virtual FRenderResource::Release, which only gives the device's part back

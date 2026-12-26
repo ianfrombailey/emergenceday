@@ -252,6 +252,11 @@ void FEngineLoop::Tick()
 #endif
     GEngine->Tick(deltaTime);
     FrameCounter++;
+    // dev aid: EDAY_FRAME_MS=n makes every frame at least that long, for faults that only show at the console's frame rate
+    static const FLOAT leastFrame = std::getenv("EDAY_FRAME_MS") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_FRAME_MS"))) * 0.001f : 0.f;
+    if (leastFrame > 0.f)
+        if (const FLOAT spent = static_cast<FLOAT>(appSeconds() - GCurrentTime); spent < leastFrame)
+            appSleep(static_cast<DWORD>((leastFrame - spent) * 1000.f));
 
     const FLOAT maxTickRate = GetEngineMaxTickRate(GEngine);
     if (!GIsBenchmarking && maxTickRate > 0.f) {

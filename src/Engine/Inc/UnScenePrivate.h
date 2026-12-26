@@ -578,6 +578,9 @@ public:
     UBOOL RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& bDrawn);
     void GetVisibleShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup, TArray<FProjectedShadowInfo*>& shadows) const;
     UBOOL RenderModulatedShadows(DWORD depthPriorityGroup); // 825c28b0
+#if defined(__vita__)
+    UBOOL RenderBlobShadows(DWORD depthPriorityGroup); // port: discs under the things whose shadows are left out
+#endif
 
     // clears the depth and fills it with what can hide a lot
     UBOOL RenderDepth(DWORD depthPriorityGroup, UBOOL bDrawOccluders); // 82553ea0
