@@ -49,7 +49,9 @@ UBOOL LineCheckNode(FCheckResult& hit, const UModel& model, const FMatrix* toWor
             // the near side first, then the rest of the line on the far side
             const UBOOL bFront = startDistance > 0.f;
             const FVector middle = start + (start - end) * (startDistance / (endDistance - startDistance));
-            if (!LineCheckNode(hit, model, toWorld, iHit, bFront ? node.iFront : node.iBack, middle, start, bOutside, nodeFlags))
+            // (the near part lies on one side of this node's plane, and what that side is goes with it: 8256f0f4 to 8256f168)
+            const UBOOL bNearOutside = bFront ? bOutside || IsCsg(node, nodeFlags) : bOutside && !IsCsg(node, nodeFlags);
+            if (!LineCheckNode(hit, model, toWorld, iHit, bFront ? node.iFront : node.iBack, middle, start, bNearOutside, nodeFlags))
                 return 0;
             if (bFront)
                 bOutside = bOutside && !IsCsg(node, nodeFlags);

@@ -40,9 +40,16 @@ namespace LightInFirstDraw {
 UBOOL IsOn();
 // a scene's frame starts: nothing is joined yet
 void BeginFrame();
-// the draws that follow are a light's of a primitive: they are kept and not drawn
-void BeginCapture(const void* primitive, const void* light);
+// the draws that follow are a light's of a primitive: they are kept and not drawn. bMore: on top of those kept already
+void BeginCapture(const void* primitive, const void* light, UBOOL bMore = 0);
 void EndCapture();
+// a draw list is about to draw this element (the lists of placed meshes: a light's draws and the first draws go by it)
+void SetElement(const void* element);
+// the draws that follow are first draws of elements: each takes a kept light's draw of the same element with it
+void BeginElements();
+void EndElements();
+// the draws that follow are a light's pass over elements: those already joined are left out
+void BeginLightElements(const void* light);
 // the draws that follow are the primitive's own: each takes the kept draw of the same triangles with it. null ends it
 void SetPrimitive(const void* primitive);
 // the draws that follow are a light's pass over a primitive: those already joined are left out. nulls end it

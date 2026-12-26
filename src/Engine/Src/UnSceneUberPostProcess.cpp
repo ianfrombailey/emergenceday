@@ -1,5 +1,7 @@
 // depth of field with bloom, alone and together with the color curves and the gamma of the display.
+#include "EngineXdk.h"
 #include "UnClient.h"
+#include <cstdlib>
 #include "UnScenePostProcess.h"
 #include "UnWorld.h"
 
@@ -146,7 +148,8 @@ void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelS
 UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
 {
     const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
-    if (MaxNearBlurAmount <= 0.f && MaxFarBlurAmount <= 0.f && BloomScale <= 0.f && DrawsInFewScenes())
+    const UBOOL bNothingBlurred = MaxNearBlurAmount <= 0.f && MaxFarBlurAmount <= 0.f && BloomScale <= 0.f && DrawsInFewScenes();
+    if (bNothingBlurred)
         Gather(context, view, smallSizeX, smallSizeY, 1);
     else if (GathersThisFrame())
         Gather(context, view, smallSizeX, smallSizeY);
@@ -163,13 +166,56 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
 
     auto* const vertexShader = GetPostProcessShader<FDOFAndBloomBlendVertexShader>();
     auto* const pixelShader = GetPostProcessShader<FUberPostProcessBlendPixelShader>();
-    SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);
-    SetColorCurves(context, pixelShader);
-    SetGammaParameters(context, pixelShader, view.ColorScale, view.OverlayColor, GEngine->Client->DisplayGamma);
-    pixelShader->SceneTextures.Set(context, view, pixelShader);
-    SetTextureParameter(context, pixelShader, pixelShader->BlurredImage, TStaticSamplerState<SF_Bilinear>::GetRHI(), GFilterColorTexture);
-    static FBoundShaderStateRHIRef boundState; // 82c0d820
-    SetPostProcessShaders(context, boundState, vertexShader, pixelShader);
+    // port (vita): with nothing blurred the disc's shader still reads the depth and the small picture and works out the focus for
+    // every pixel of the screen. the port's own does what is left of it, with the same numbers: the scene's colour, the curves,
+    // the desaturation, the overlay and the gamma. EDAY_FINAL_AS_DISC=1: the disc's
+    FRHIPixelShader* own = nullptr;
+    if (bNothingBlurred) {
+        static const UBOOL bAsDisc = std::getenv("EDAY_FINAL_AS_DISC") != nullptr;
+        static const char* const text =
+            "#define c pixelConstants\n"
+            "uniform float4 c[6];\n"
+            "uniform float4 tv0;\n"
+            "uniform sampler2D t0 : TEXUNIT0;\n"
+            "void main(\n"
+            "    float4 v1 : TEXCOORD1,\n"
+            "    float4 out outColor : COLOR)\n"
+            "{\n"
+            "    float3 scene = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"
+            "    float3 curved = pow(max(saturate(scene - c[0].xyz) * c[1].xyz, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n"
+            "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"
+            "    outColor = float4(pow(max(saturate(mixed * c[4].xyz), float3(1.0e-30, 1.0e-30, 1.0e-30)), c[4].www), 0.0);\n"
+            "}\n";
+        if (!bAsDisc)
+            own = Xdk::GetOwnPixelShader(text, 6, 1, 2);
+    }
+    if (own) {
+        const FLOAT opacity = 1.f - view.OverlayColor.A, gamma = GEngine->Client->DisplayGamma;
+        const FLOAT scale[3] = {view.ColorScale.R * opacity, view.ColorScale.G * opacity, view.ColorScale.B * opacity};
+        const FLOAT values[6][4] = {
+            {SceneShadows.X, SceneShadows.Y, SceneShadows.Z, 1.f - SceneDesaturation},
+            {1.f / SceneHighLights.X, 1.f / SceneHighLights.Y, 1.f / SceneHighLights.Z, 0.f},
+            {SceneMidTones.X, SceneMidTones.Y, SceneMidTones.Z, 1.f},
+            {SceneDesaturation * 0.3f, SceneDesaturation * 0.59f, SceneDesaturation * 0.11f, 0.f},
+            {scale[0], scale[1], scale[2], 1.f / gamma},
+            {view.OverlayColor.R / scale[0] * view.OverlayColor.A, view.OverlayColor.G / scale[1] * view.OverlayColor.A, view.OverlayColor.B / scale[2] * view.OverlayColor.A, 0.f}};
+        static FBoundShaderStateRHIRef ownState;
+        if (!ownState) {
+            const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};
+            ownState = RHICreateBoundShaderState(GetFilterVertexDeclaration(), strides, vertexShader->GetVertexShader(), own);
+        }
+        RHISetBoundShaderState(context, ownState);
+        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, 0, values[0], 6);
+        RHISetSamplerState(context, own, 0, TStaticSamplerState<>::GetRHI(), GSceneColorTexture);
+    } else {
+        SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);
+        SetColorCurves(context, pixelShader);
+        SetGammaParameters(context, pixelShader, view.ColorScale, view.OverlayColor, GEngine->Client->DisplayGamma);
+        pixelShader->SceneTextures.Set(context, view, pixelShader);
+        SetTextureParameter(context, pixelShader, pixelShader->BlurredImage, TStaticSamplerState<SF_Bilinear>::GetRHI(), GFilterColorTexture);
+        static FBoundShaderStateRHIRef boundState; // 82c0d820
+        SetPostProcessShaders(context, boundState, vertexShader, pixelShader);
+    }
 
     if (bTerminatesPostProcessChain) {
         // the view has another place in the target than in the picture of the scene

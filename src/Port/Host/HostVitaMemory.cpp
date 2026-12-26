@@ -640,7 +640,7 @@ size_t TargetBytes()
 {
     static const size_t bytes = [] {
         const char* const megabytes = std::getenv("EDAY_TARGET_BUDGET_MB");
-        return megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte : std::getenv("EDAY_TARGETS_IN_MAIN") ? 0 : 24 * Megabyte;
+        return megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte : std::getenv("EDAY_TARGETS_IN_MAIN") ? 0 : 30 * Megabyte;
     }();
     return bytes;
 }

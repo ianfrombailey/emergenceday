@@ -101,7 +101,10 @@ UBOOL FSceneRenderer::RenderLight(const FLightSceneInfo* light, DWORD depthPrior
         RHISetDepthState(Context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
         RHISetStencilState(Context, FUnshadowedStencilState::GetRHI());
 
+        // (the placed meshes whose first draw took this light with it are left out)
+        LightInFirstDraw::BeginLightElements(light);
         drawn |= light->GetDPGInfo(depthPriorityGroup)->DrawStaticMeshes(Context, view, view.StaticMeshVisibilityMap);
+        LightInFirstDraw::BeginLightElements(nullptr);
         {
             // 825c2c88
             TDynamicPrimitiveDrawer<FMeshLightingDrawingPolicyFactory> drawer(Context, view, depthPriorityGroup, light, 1);

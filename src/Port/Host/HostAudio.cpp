@@ -168,6 +168,7 @@ struct Xdk::XAudioVoice {
     FChannels Mix{}; // what a submix took in
     bool Fed = false;    // something was added to it in this block
     u32 UnheardBlocks = 0; // blocks an unheard voice has not been moved on for yet
+    bool CutByCap = false; // left out of the last block because more voices played than are decoded
     u32 QuietBlocks = 0; // blocks in a row with nothing coming in
 
     u32 SampleType = 0;
@@ -422,6 +423,8 @@ void SkipXma(XAudioVoice& voice, FPacketState& packet)
 }
 
 std::atomic<u32> GMixedBlocks, GMixedVoices, GHeardVoices, GSkippedVoices, GMixMicros, GDecodeMicros, GSubmixMicros;
+// voices the cap on decoded voices left out, of them those that were said or fired once (not loops), and blocks faded to nothing
+std::atomic<u32> GCutVoices, GCutOnce, GFadedOut;
 u32 MicrosSince(std::chrono::steady_clock::time_point start)
 {
     return static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
@@ -587,7 +590,8 @@ float LoudestRoute(const XAudioVoice& voice)
     return loudest;
 }
 
-void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels)
+// (toSilence: the voice is about to be left out, its block goes down to nothing so that it does not end in a step)
+void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels, bool toSilence = false)
 {
     CENSUS_SCOPE("audio/mix", "voices added to their outputs");
     static constexpr float counts[4] = {1.f, 2.f, 3.f, 4.f};
@@ -597,7 +601,7 @@ void AddToOutputs(XAudioVoice& voice, const FChannels& samples, u32 channels)
         const u32 numOutputs = output.Target ? output.Target->Channels : NumSpeakers;
         for (FRoute& route : output.Routes) {
             // a new volume is reached over the block
-            const float before = route.Applied, target = LoadVolume(route) * gain, step = (target - before) / BlockSize;
+            const float before = route.Applied, target = toSilence ? 0.f : LoadVolume(route) * gain, step = (target - before) / BlockSize;
             route.Applied = target;
             if ((before == 0.f && target == 0.f) || route.Input >= channels || route.Output >= numOutputs)
                 continue;
@@ -691,20 +695,28 @@ void MixBlock(float (&out)[BlockSize * 2])
             lastStage = std::max(lastStage, voice->Stage);
         }
     }
-    // a decoded voice costs about 0.4 ms a block on the console: past so many, the quietest are treated as unheard.
-    // EDAY_MAX_VOICES=n, 0 for all
+    // a decoded voice costs about 0.4 ms a block on the console: past so many, the least of them are treated as unheard.
+    // what is said or fired once counts four times as loud as a loop (the ambience goes first, a line of speech last), and a voice
+    // that played in the last block counts half as loud again, so that two of a kind do not take turns. EDAY_MAX_VOICES=n, 0 for all
     static const u32 mostVoices = std::getenv("EDAY_MAX_VOICES") ? static_cast<u32>(std::atoi(std::getenv("EDAY_MAX_VOICES"))) : 10;
-    float quietest = 0.f;
+    const auto weightOf = [](XAudioVoice& voice) {
+        const float level = LoudestRoute(voice);
+        const bool loops = !voice.Queue.empty() && voice.Queue.front().Loops != 0;
+        return level * (loops ? 1.f : 4.f) * (voice.CutByCap ? 1.f : 1.5f);
+    };
+    float least = 0.f;
     if (mostVoices) {
-        static auto& levels = *new std::vector<float>;
-        levels.clear();
+        static auto& weights = *new std::vector<float>;
+        weights.clear();
         for (XAudioVoice* voice : held)
-            if (!voice->IsSubmix && voice->Running.load(std::memory_order_acquire) && voice->SampleType == XAudioSampleTypeXma)
-                if (const float level = LoudestRoute(*voice); level > 0.f)
-                    levels.push_back(level);
-        if (levels.size() > mostVoices) {
-            std::nth_element(levels.begin(), levels.begin() + (mostVoices - 1), levels.end(), std::greater<float>());
-            quietest = levels[mostVoices - 1];
+            if (!voice->IsSubmix && voice->Running.load(std::memory_order_acquire) && voice->SampleType == XAudioSampleTypeXma) {
+                const FGuard guard(voice->Own);
+                if (const float weight = weightOf(*voice); weight > 0.f)
+                    weights.push_back(weight);
+            }
+        if (weights.size() > mostVoices) {
+            std::nth_element(weights.begin(), weights.begin() + (mostVoices - 1), weights.end(), std::greater<float>());
+            least = weights[mostVoices - 1];
         }
     }
     for (XAudioVoice* voice : held) {
@@ -713,14 +725,31 @@ void MixBlock(float (&out)[BlockSize * 2])
         const FGuard guard(voice->Own);
         CENSUS_ADD("audio/mix", "voices that play", 1);
         FChannels samples;
-        const bool isHeard = IsHeard(*voice) && !(voice->SampleType == XAudioSampleTypeXma && LoudestRoute(*voice) < quietest);
+        const bool isXma = voice->SampleType == XAudioSampleTypeXma;
+        const bool isCut = isXma && least > 0.f && weightOf(*voice) < least;
+        // a voice that sounded in the last block and is left out from now on plays one more block, down to nothing; one that comes
+        // back starts from nothing (its routes are at 0) and is up within a block. without both, every change was a step: a pop
+        bool sounds = false;
+        for (const FOutput& output : voice->Outputs)
+            for (const FRoute& route : output.Routes)
+                sounds = sounds || route.Applied != 0.f;
+        const bool fadesOut = isCut && sounds && IsHeard(*voice);
+        voice->CutByCap = isCut;
+        GCutVoices.fetch_add(isCut, std::memory_order_relaxed);
+        GCutOnce.fetch_add(isCut && !(!voice->Queue.empty() && voice->Queue.front().Loops != 0), std::memory_order_relaxed);
+        GFadedOut.fetch_add(fadesOut, std::memory_order_relaxed);
+        const bool isHeard = IsHeard(*voice) && (!isCut || fadesOut);
         GMixedVoices.fetch_add(1, std::memory_order_relaxed);
         GHeardVoices.fetch_add(isHeard, std::memory_order_relaxed);
-        const bool skips = voice->SampleType == XAudioSampleTypeXma && SkipsUnheard();
+        const bool skips = isXma && SkipsUnheard();
         GSkippedVoices.fetch_add(!isHeard && skips, std::memory_order_relaxed);
         // a voice nobody hears is moved on once in eight blocks, for all eight: most of the playing voices are of that kind, and the
         // walk over them was the mixer's largest part. its packets end up to 43 ms late
         if (!isHeard && skips && voice->Running) {
+            if (isCut)
+                for (FOutput& output : voice->Outputs)
+                    for (FRoute& route : output.Routes)
+                        route.Applied = 0.f;
             if (++voice->UnheardBlocks >= 8) {
                 Resample(*voice, samples, false, voice->UnheardBlocks);
                 voice->UnheardBlocks = 0;
@@ -732,7 +761,7 @@ void MixBlock(float (&out)[BlockSize * 2])
             voice->UnheardBlocks = 0;
         }
         if (voice->Running && Resample(*voice, samples, isHeard))
-            AddToOutputs(*voice, samples, voice->Channels);
+            AddToOutputs(*voice, samples, voice->Channels, fadesOut);
     }
     const auto submixStart = std::chrono::steady_clock::now();
     for (u32 stage = 0; stage <= lastStage; stage++) {
@@ -1229,8 +1258,9 @@ bool port::DescribeAudio(char* text, unsigned size)
         return false;
     std::snprintf(text, size,
                   "audio mix: %u blocks, %.1f voices a block, %.1f heard, %.1f not decoded; %.2f ms a block (a block is %.2f ms of sound): decoding %.2f, submixes and effects "
-                  "%.2f, the rest (rates, volumes) %.2f",
+                  "%.2f, the rest (rates, volumes) %.2f; left out by the cap %.1f a block (%.2f of them not loops), %u blocks faded out",
                   unsigned(blocks), double(voices) / blocks, double(heard) / blocks, double(skipped) / blocks, micros / 1000. / blocks, BlockSize * 1000. / MixRate,
-                  decode / 1000. / blocks, submix / 1000. / blocks, (double(micros) - decode - submix) / 1000. / blocks);
+                  decode / 1000. / blocks, submix / 1000. / blocks, (double(micros) - decode - submix) / 1000. / blocks, double(GCutVoices.exchange(0)) / blocks,
+                  double(GCutOnce.exchange(0)) / blocks, unsigned(GFadedOut.exchange(0)));
     return true;
 }

@@ -7,6 +7,7 @@
 struct FCommandContextRHI;
 struct FRHIBuffer;
 struct FRHIShader;
+struct FRHIPixelShader;
 
 namespace Xdk {
 
@@ -14,6 +15,8 @@ FCommandContextRHI* CreateDevice(); // 8223a840
 FRHITexture2D* CreatePicture(const void* file, DWORD size); // 827abee0, null when it is no picture
 // a small shader made from its text, 82618278
 void CompileShader(const char* source, const char* profile, TArray<BYTE>& code);
+// port (vita): a pixel shader of the port's own, from cg text that stays; null where it cannot be had (PortGfx.h OwnPixelShader)
+::FRHIPixelShader* GetOwnPixelShader(const char* cgText, DWORD constants, DWORD textures, DWORD interpolators);
 
 // the type is that of the console: 4 a list of triangles, 5 a fan, 6 a strip, 2 lines, 8 rectangles and 13 quads
 void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT count); // 8222da48

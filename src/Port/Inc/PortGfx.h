@@ -248,6 +248,10 @@ void WarmLevel(const char* map);
 void LevelShown();
 // a movie frame was decoded: presents in the next 100 ms wait for the next refresh only
 void MovieFrame();
+// a pixel shader written for this port, given as cg text that stays (the pointer names it): it reads c[0] to c[constants - 1]
+// from the registers of those numbers, the samplers of the textures mask, and the interpolator slots of that mask. null when its
+// compiled form is not there (not in the pack on the console, or the compiler did not take it): the caller draws the old way
+Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators);
 // two pairs of shaders as one, for a mesh drawn once where the console draws it twice (its own colour, then a light added). the
 // second pair's pixel samplers take other slots of the draw, and its constants the registers from SecondRegister on
 struct MergedShaders {

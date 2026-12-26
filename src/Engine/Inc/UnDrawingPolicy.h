@@ -252,6 +252,9 @@ void TStaticMeshDrawList<Policy>::FElementLink::Remove()
     }
 }
 
+namespace LightInFirstDraw {
+void SetElement(const void* element); // UnSceneRenderTargets.h
+}
 template <class Policy>
 UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap) const
 {
@@ -274,6 +277,7 @@ UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, cons
                 shared = 1;
                 CENSUS_ADD("render/lists", "policies that drew (their shared state set)", 1);
             }
+            LightInFirstDraw::SetElement(element.Mesh);
             for (INT backFace = 0; backFace < (policy.bIsTwoSided ? 2 : 1); backFace++) {
                 policy.SetMeshRenderState(context, view, element.Mesh->PrimitiveSceneInfo, *element.Mesh, backFace, element.ElementData);
                 policy.DrawMesh(context, *element.Mesh);

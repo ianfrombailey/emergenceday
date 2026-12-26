@@ -1164,6 +1164,7 @@ void DestroyShader(Shader) {}
 // every program is shipped compiled, so there is nothing to do ahead
 void CompileAhead(Shader, bool) {}
 uint32_t ShaderTextures(Shader shader) { return gpu::ShaderTextures(shader); }
+Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators) { return gpu::OwnPixelShader(text, constants, textures, interpolators); }
 // (made on the thread that records the draws: it reads only what a shader is from its making on)
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures)
 {

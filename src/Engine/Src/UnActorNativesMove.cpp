@@ -8,6 +8,8 @@
 #include "UnTraceHitInfo.h"
 #include "UnWorld.h"
 #include <cmath>
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 // the native indices that poll a latent function
@@ -396,6 +398,66 @@ void SetTraceHitInfo(const FCheckResult& hit, FTraceHitInfo& info)
 // the bits a script sets in ExtraTraceFlags
 enum { SCRIPTTRACE_Bullet = 1, SCRIPTTRACE_PhysicsVolumes = 2, SCRIPTTRACE_ComplexCollision = 4 };
 
+#if defined(__vita__)
+// port dev aid, EDAY_PROBE_PAWNS=1: every five seconds a grid of lines is sent past each pawn near the player, with the flags of a
+// shot, and what stops on the pawn says how far its collision reaches from where it stands (a man is about 35 wide and 90 high)
+static void ProbePawns(AActor* player, DWORD traceFlags)
+{
+    static const UBOOL bOn = std::getenv("EDAY_PROBE_PAWNS") != nullptr;
+    static FLOAT nextAt;
+    if (!bOn || GWorld->GetTimeSeconds() < nextAt)
+        return;
+    nextAt = GWorld->GetTimeSeconds() + 5.f;
+    for (APawn* pawn = GWorld->GetWorldInfo()->PawnList; pawn; pawn = pawn->NextPawn) {
+        const FVector at = pawn->Location;
+        const FLOAT x = at.X - player->Location.X, y = at.Y - player->Location.Y, z = at.Z - player->Location.Z;
+        if (pawn == player || x * x + y * y + z * z > 1000.f * 1000.f)
+            continue;
+        // lines along x that pass it at every sideways and upward offset, then the same along y
+        for (INT along = 0; along < 2; along++) {
+            FLOAT leastSide = 1e9f, mostSide = -1e9f, leastUp = 1e9f, mostUp = -1e9f, leastDepth = 1e9f, mostDepth = -1e9f;
+            INT hits = 0, direct = 0;
+            FName widest;
+            for (INT side = -200; side <= 200; side += 10)
+                for (INT up = -120; up <= 120; up += 20) {
+                    // (a little off the axis: a line exactly along one is a special case of its own in the tests)
+                    const FVector start = along ? MakeVector(at.X + side - 3.f, at.Y - 400.f, at.Z + up - 2.f) : MakeVector(at.X - 400.f, at.Y + side - 3.f, at.Z + up - 2.f);
+                    const FVector end = along ? MakeVector(at.X + side + 3.f, at.Y + 400.f, at.Z + up + 2.f) : MakeVector(at.X + 400.f, at.Y + side + 3.f, at.Z + up + 2.f);
+                    // (asked of the mesh itself as well: a line the mesh stops and the world's search does not find is lost on the
+                    // way to it, in the tree of bounds)
+                    if (pawn->Mesh) {
+                        FCheckResult own;
+                        direct += !pawn->Mesh->LineCheck(own, end, start, MakeVector(0.f, 0.f, 0.f), traceFlags);
+                    }
+                    FCheckResult hit;
+                    GWorld->SingleLineCheck(hit, nullptr, end, start, traceFlags, MakeVector(0.f, 0.f, 0.f));
+                    if (hit.Actor != pawn)
+                        continue;
+                    hits++;
+                    const FLOAT depth = along ? hit.Location.Y - at.Y : hit.Location.X - at.X;
+                    if (static_cast<FLOAT>(std::abs(side)) > std::max(std::fabs(leastSide), std::fabs(mostSide)) || hits == 1)
+                        widest = hit.BoneName;
+                    leastSide = std::min(leastSide, static_cast<FLOAT>(side));
+                    mostSide = std::max(mostSide, static_cast<FLOAT>(side));
+                    leastUp = std::min(leastUp, static_cast<FLOAT>(up));
+                    mostUp = std::max(mostUp, static_cast<FLOAT>(up));
+                    leastDepth = std::min(leastDepth, depth);
+                    mostDepth = std::max(mostDepth, depth);
+                }
+            if (pawn->Mesh && !along) {
+                const FBoxSphereBounds& bounds = pawn->Mesh->Bounds;
+                GLog->Logf(TEXT("probe %s: its mesh's bounds lie %d %d %d from where it stands, half sizes %d %d %d"), *pawn->GetName(),
+                           static_cast<INT>(bounds.Origin.X - at.X), static_cast<INT>(bounds.Origin.Y - at.Y), static_cast<INT>(bounds.Origin.Z - at.Z),
+                           static_cast<INT>(bounds.BoxExtent.X), static_cast<INT>(bounds.BoxExtent.Y), static_cast<INT>(bounds.BoxExtent.Z));
+            }
+            GLog->Logf(TEXT("probe %s along %s: %d lines stop on it (%d when its mesh is asked itself); sideways %d to %d, up %d to %d, first met %d to %d before its middle; widest at bone %s"),
+                       *pawn->GetName(), along ? TEXT("y") : TEXT("x"), hits, direct, static_cast<INT>(leastSide), static_cast<INT>(mostSide), static_cast<INT>(leastUp),
+                       static_cast<INT>(mostUp), static_cast<INT>(leastDepth), static_cast<INT>(mostDepth), *widest.ToString());
+        }
+    }
+}
+#endif
+
 // 8236bf50: a controller traces for its pawn
 void AActor::execTrace(FFrame& Stack, RESULT_DECL)
 {
@@ -427,6 +489,22 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
     GWorld->SingleLineCheck(hit, source, traceEnd, traceStart, traceFlags, extent);
 #if defined(__vita__)
     // port: what a line of the player's (a shot) stops at when that is close by, a line a second at most
+    if (controller && const_cast<AController*>(controller)->IsLocalPlayerController() && (extraTraceFlags & SCRIPTTRACE_Bullet))
+        ProbePawns(source, traceFlags);
+    // port: who is alive, every 20 seconds (a fight that does not end has someone left in it: where, and when last seen)
+    if (controller && const_cast<AController*>(controller)->IsLocalPlayerController()) {
+        static FLOAT nextList;
+        if (GWorld->GetTimeSeconds() >= nextList) {
+            nextList = GWorld->GetTimeSeconds() + 20.f;
+            INT listed = 0;
+            for (APawn* pawn = GWorld->GetWorldInfo()->PawnList; pawn && listed < 16; pawn = pawn->NextPawn, listed++)
+                GLog->Logf(TEXT("alive: %s (%s) at %d %d %d, health %d, physics %d, hidden %d, drawn %d ms ago, controller %s"), *pawn->GetName(),
+                           *pawn->Class->GetName(), static_cast<INT>(pawn->Location.X), static_cast<INT>(pawn->Location.Y), static_cast<INT>(pawn->Location.Z),
+                           pawn->Health, static_cast<INT>(pawn->Physics), static_cast<INT>(pawn->bHidden),
+                           static_cast<INT>((GWorld->GetTimeSeconds() - pawn->LastRenderTime) * 1000.f),
+                           pawn->Controller ? *pawn->Controller->Class->GetName() : TEXT("none"));
+        }
+    }
     if (hit.Actor && controller && const_cast<AController*>(controller)->IsLocalPlayerController() && extent.X == 0.f && extent.Z == 0.f) {
         const FLOAT x = hit.Location.X - traceStart.X, y = hit.Location.Y - traceStart.Y, z = hit.Location.Z - traceStart.Z;
         const FLOAT distanceSquared = x * x + y * y + z * z;
@@ -440,6 +518,22 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
                        hit.Component ? *hit.Component->Class->GetName() : TEXT("none"),
                        meshComponent && meshComponent->StaticMesh ? *meshComponent->StaticMesh->GetName() : TEXT("none"), static_cast<INT>(hit.Actor->bHidden),
                        static_cast<unsigned>(traceFlags), static_cast<unsigned>(extraTraceFlags), hit.Item);
+            // (a pawn in the way: where it stands, where its mesh and its bounds are, where the line began and hit, which bone,
+            // and when it was last drawn. a hit far from where it stands is a body that is not where the pawn is)
+            if (hit.Component && hit.Actor->GetAPawn()) {
+                const FBoxSphereBounds& bounds = hit.Component->Bounds;
+                const FMatrix& toWorld = hit.Component->LocalToWorld;
+                const FVector& from = source ? source->Location : traceStart;
+                GLog->Logf(TEXT("  it stands at %d %d %d, its mesh at %d %d %d, its bounds at %d %d %d (radius %d); the hit at %d %d %d on bone %s, the line from %d %d %d, the one who fires at %d %d %d; drawn %d ms ago (its mesh %d ms ago)"),
+                           static_cast<INT>(hit.Actor->Location.X), static_cast<INT>(hit.Actor->Location.Y), static_cast<INT>(hit.Actor->Location.Z),
+                           static_cast<INT>(toWorld.WPlane.X), static_cast<INT>(toWorld.WPlane.Y), static_cast<INT>(toWorld.WPlane.Z),
+                           static_cast<INT>(bounds.Origin.X), static_cast<INT>(bounds.Origin.Y), static_cast<INT>(bounds.Origin.Z), static_cast<INT>(bounds.SphereRadius),
+                           static_cast<INT>(hit.Location.X), static_cast<INT>(hit.Location.Y), static_cast<INT>(hit.Location.Z), *hit.BoneName.ToString(),
+                           static_cast<INT>(traceStart.X), static_cast<INT>(traceStart.Y), static_cast<INT>(traceStart.Z),
+                           static_cast<INT>(from.X), static_cast<INT>(from.Y), static_cast<INT>(from.Z),
+                           static_cast<INT>((GWorld->GetTimeSeconds() - hit.Actor->LastRenderTime) * 1000.f),
+                           static_cast<INT>((GWorld->GetTimeSeconds() - hit.Component->LastRenderTime) * 1000.f));
+            }
         }
     }
 #endif

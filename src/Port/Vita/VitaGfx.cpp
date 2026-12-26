@@ -51,6 +51,8 @@ extern size_t (*vgl_foreign_size)(void* ptr);
 // vitaGL's own
 // vitaGL's swap interval (its display callback waits this many refreshes); the present interval below
 extern "C" uint32_t vsync_interval;
+// (this project's vitaGL: the next colour attachment is a surface written through the gamma curve)
+extern "C" void vglSetNextFramebufferGamma(GLboolean gamma);
 extern std::atomic<uint32_t> GPresentInterval;
 extern std::atomic<uint64_t> GMovieFrameAt;
 extern "C" {
@@ -477,6 +479,7 @@ struct HostShader {
     bool Merged = false;
     std::atomic<bool> Broken{false}; // it did not compile: the pairs are drawn apart again
     uint32_t MergedConstants = 0, MergedAttributes = 0, MergedSizes = 0;
+    uint32_t MergedInterpolators = 0; // a pixel shader's: the slots its vertex shader must fill (0: as ProgramForFull finds)
     std::vector<uint16_t> MergedMap;
     // the bool constants it reads (known once it was drawn with)
     bool BoolsKnown = false;
@@ -1508,9 +1511,18 @@ GLenum CompressedFormat(uint32_t format)
     }
 }
 
+// the scene colour (format 63) kept in 8 bits that the gpu writes through its gamma curve and reads back through it: what
+// blends into it adds up as light does, and the dark end keeps its steps. a scene into it costs less than half of one into half
+// floats (1.9 against 4.4 ms cleared), and it is 2 MB where they are 4. values past 1 are lost: bright lights clip sooner.
+// the console's boot test of such a surface says whether it can be (SelfTest). off until a picture of it was seen: EDAY_SCENE8=1
+bool GScene8;
+bool IsScene8(uint32_t format) { return format == 63 && GScene8; }
+
 // a target whose values go past 1
 bool IsFloatTarget(uint32_t format)
 {
+    if (IsScene8(format))
+        return false;
     switch (format) {
     case 13: case 21: case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 36: case 37: case 63: return true;
     default: return false;
@@ -1543,7 +1555,8 @@ bool IsTenBit(uint32_t format) { return format == 63 && GTenBit; }
 // a target's storage: 0 four bytes, 1 four half floats, 2 one 32-bit float, 3 10-bit floats (storage is swapped only within a kind)
 int TargetKind(uint32_t format)
 {
-    return SingleFloatTarget(format) ? 2 : IsTenBit(format) ? 3 : IsFloatTarget(format) ? 1 : 0;
+    // (4: the 8 bit scene, apart from the other 8 bit targets so that storage is not swapped between a gamma surface and a plain one)
+    return SingleFloatTarget(format) ? 2 : IsScene8(format) ? 4 : IsTenBit(format) ? 3 : IsFloatTarget(format) ? 1 : 0;
 }
 
 // bytes a texel of a target's storage
@@ -1556,7 +1569,7 @@ uint32_t TargetTexel(uint32_t format)
 void TargetGlFormat(uint32_t format, GLint* internal, GLenum* layout, GLenum* type)
 {
     const int kind = TargetKind(format);
-    *internal = kind == 2 ? GL_R32F : kind == 3 ? GL_RGB10F_A2_VGL : kind ? GL_RGBA16F : GL_RGBA;
+    *internal = kind == 2 ? GL_R32F : kind == 3 ? GL_RGB10F_A2_VGL : kind == 1 ? GL_RGBA16F : GL_RGBA;
     *layout = kind == 2 ? GL_RED : GL_RGBA;
     // (the 10-bit floats are given as four bytes a texel)
     *type = kind == 2 ? GL_FLOAT : kind == 1 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE;
@@ -3144,7 +3157,10 @@ bool BindTargets(HostTexture* colour, HostTexture* depth)
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     if ((!ownDepth || depth->Unkept) && !NoDepthModes())
         vglSetNextSceneDepthMode(GL_FALSE, GL_FALSE);
+    if (IsScene8(colour->Desc.Format))
+        vglSetNextFramebufferGamma(GL_TRUE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colour->Id, 0);
+    vglSetNextFramebufferGamma(GL_FALSE);
     SetScissor(nullptr);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
@@ -3317,8 +3333,9 @@ xenos::ConstantBlend BlendFor(const DrawState& state)
 // gpu here pays for every triangle it is given, so the two draws are made one: the cg texts of the two vertex shaders become two
 // functions of one vertex shader, those of the two pixel shaders two functions of one pixel shader that adds their colours.
 // the second pair's constants lie behind the first's (registers from SecondRegister on), its samplers take the slots the first
-// leaves free, counted down from the last. the two pairs share the interpolators both read that every pass of a mesh fills
-// alike (the texture coordinates and the three rows of the tangent basis); the second pair's other ones move to free ones.
+// leaves free, counted down from the last. each pair keeps its own interpolators: a slot of one number holds another thing in a
+// light's shaders than in the mesh's own (slot 7: a tangent row there, the screen position here), so nothing is shared, and the
+// second pair's move to the semantics the first leaves free. a pair that needs more than the gpu's ten stays two draws.
 
 // whether the pack has a compiled shader of that name (no read: for the threads that record draws)
 bool IsPacked(bool vertex, uint64_t name)
@@ -3327,7 +3344,11 @@ bool IsPacked(bool vertex, uint64_t name)
     for (auto at = found; at != GPack.Entries.end() && at->Name == name; ++at)
         if (bool(at->Vertex) == vertex)
             return true;
-    return false;
+    // (or in the cache's files: where the compile list puts a shader before the next pack is made)
+    char path[128];
+    std::snprintf(path, sizeof(path), "%s/v2/%s/%02X/%llX.gxp", ShaderCache, vertex ? "v" : "f", unsigned(name >> 56), static_cast<unsigned long long>(name));
+    SceIoStat seen;
+    return sceIoGetstat(path, &seen) >= 0 && seen.st_size > 16;
 }
 
 namespace merge {
@@ -3415,8 +3436,6 @@ int SlotOf(const std::string& semantic)
         return semantic[8] - '0';
     return -1;
 }
-// what every pass of a mesh fills alike: its texture coordinates (0 to 3) and its tangent basis (5 to 7)
-bool IsOfTheMesh(int slot) { return (slot >= 0 && slot <= 3) || (slot >= 5 && slot <= 7); }
 
 // the second pair's text with its samplers at their new slots and its constants behind the first's
 std::string Moved(const std::string& text, const uint8_t* slots, uint32_t constantsBefore)
@@ -3544,10 +3563,9 @@ bool JoinPixels(const Parts& a, const Parts& b, const uint8_t* slots, std::strin
         }
         const int slot = SlotOf(p.Semantic);
         const auto shared = bySemantic.find(p.Semantic);
-        if (shared != bySemantic.end() && (slot < 0 || IsOfTheMesh(slot))) {
+        // (only what is no interpolator is one thing for both: the window position, the face)
+        if (shared != bySemantic.end() && slot < 0) {
             callB.push_back(shared->second);
-            if (slot >= 0)
-                (*moved)[slot] = "";
             continue;
         }
         std::string semantic = p.Semantic;
@@ -3827,6 +3845,37 @@ const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, S
     return &made.Shaders;
 }
 
+// a pixel shader written for this port, as cg (PortGfx.h OwnPixelShader)
+Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators)
+{
+    static std::mutex lock;
+    static std::unordered_map<const char*, HostShader*> made;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (const auto found = made.find(text); found != made.end())
+        return found->second && !found->second->Broken ? found->second : nullptr;
+    HostShader*& shader = made[text];
+    const size_t size = std::strlen(text);
+    if (!vita::IsCompilerOpen() && !IsPacked(false, VITAGL_XXH3_64bits(text, size))) {
+        vita::KeepMissingShader(text, size, false);
+        vita::Log("a pixel shader of the port itself is not in the package: the disc's own is drawn in its place");
+        return nullptr;
+    }
+    static uint32_t ids = 0x20000;
+    shader = new HostShader;
+    shader->Pixel = shader->Hlsl = shader->Merged = shader->Valid = true;
+    shader->Id = ++ids;
+    shader->Text = text;
+    shader->Textures = textures;
+    shader->MergedConstants = constants;
+    for (uint32_t i = 0; i < constants; i++)
+        shader->MergedMap.push_back(uint16_t(i));
+    shader->MergedInterpolators = interpolators;
+    shader->Content = ContentOf(*shader);
+    const std::lock_guard<std::mutex> shaders(GShadersLock);
+    GShaders.push_back(shader);
+    return shader;
+}
+
 namespace {
 
 Program* ProgramForFull(const DrawState& state)
@@ -3992,6 +4041,8 @@ Program* ProgramForFull(const DrawState& state)
             program.PixelMap = pixel->MergedMap;
             program.Textures = pixel->Textures;
             sizes = pixel->MergedSizes;
+            if (pixel->MergedInterpolators)
+                interpolators = pixel->MergedInterpolators;
         } else if (pixel->Hlsl) {
             pixelText = pixel->Text;
             // (four rows of constants turn a movie's planes into colours)
@@ -4056,7 +4107,7 @@ Program* ProgramForFull(const DrawState& state)
         if (!vertexObject || !pixelObject) {
             // (a joined pair the compiler does not take is drawn as two again from the next frame on)
             // (also when the compiler has no memory to run in, or the compiled shader is not there: never a thing left undrawn)
-            if (pixel->Merged && vertex->Merged) {
+            if (pixel->Merged) {
                 const_cast<HostShader*>(pixel)->Broken = true;
                 vita::Log("light in the first draw: joined shaders v%u f%u cannot be made (%s): drawn as two again", unsigned(vertex->Id), unsigned(pixel->Id),
                           GCompileRefused ? "no memory for the compiler" : vita::IsCompilerOpen() ? "they do not compile" : "not in the package");
@@ -4130,6 +4181,11 @@ Program* ProgramForFull(const DrawState& state)
     program.ViewInv = variant.ViewTarget ? glGetUniformLocation(id, "u_viewInv") : -1;
     glUseProgram(id);
     GUsedProgram = 0;
+    // (a text of the port's own scales every fetch by tv<sampler>: for a picture that is drawn whole that is no change)
+    for (uint32_t i = 0; pixel->Merged && i < 16; i++)
+        if ((program.Textures >> i & 1) && !(variant.ViewSamplers >> i & 1))
+            if (const GLint at = glGetUniformLocation(id, ("tv" + std::to_string(i)).c_str()); at != -1)
+                glUniform4f(at, 1.f, 1.f, 1.f, 1.f);
     for (uint32_t i = 0; i < MaxSamplers; i++)
         if (program.Textures >> i & 1) {
             const GLint at = glGetUniformLocation(id, ("t" + std::to_string(i)).c_str());
@@ -5288,6 +5344,9 @@ Program* Prepare(const DrawState& state)
             if (program->Gxm->Units[i] >= 0)
                 sceGxmSetFragmentTexture(gxm_context, static_cast<unsigned>(program->Gxm->Units[i]), texture->QuickTexture);
             GPU_TALLY("gpu/direct", "textures given as they were before", 1);
+            // (a picture drawn once and read for long counts as used by its readers, on this short way too: else its memory is
+            // given back under them, DropLongIdleTargets)
+            texture->TargetUsed = GFrame;
             continue;
         }
         // dev aid: EDAY_BLACKOUT=n, from frame n on, in the passes with depth, turns black 0 nothing, 1 the cubes, then
@@ -5380,7 +5439,7 @@ Program* Prepare(const DrawState& state)
         set(GL_TEXTURE_WRAP_T, wrapT, &texture->WrapT);
         set(GL_TEXTURE_MAG_FILTER, mag, &texture->Mag);
         set(GL_TEXTURE_MIN_FILTER, min, &texture->Min);
-        SetGamma(texture, texture->Desc.Gamma);
+        SetGamma(texture, texture->Desc.Gamma || ((texture->Desc.RenderTarget || texture->Desc.ResolveTarget) && IsScene8(texture->Desc.Format)));
         // (after its sampler: the gxm takes the texture's words as they are)
         texture->QuickAt = 0;
         if (fragment) {
@@ -6067,6 +6126,61 @@ void SelfTest()
         vita::Log("hdr target: the scene colour is kept in %s (%s; the 10-bit self test: %s)", GTenBit ? "10-BIT FLOATS, half the bytes" : "half floats",
                   asked ? "EDAY_HDR10" : "not asked for", tenGood ? "good" : "BAD");
     }
+    // the 8 bit scene: a surface the gpu writes through its gamma curve. half of white must be stored as 188, two quarters added
+    // by the blender must come to the same 188 (the blend is done on light, not on the stored bytes), and read back through the
+    // texture's gamma mode it must be half again
+    {
+        GLuint gammaStorage, gammaTarget;
+        glGenTextures(1, &gammaStorage);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, gammaStorage);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glGenFramebuffers(1, &gammaTarget);
+        glBindFramebuffer(GL_FRAMEBUFFER, gammaTarget);
+        vglSetNextFramebufferGamma(GL_TRUE);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gammaStorage, 0);
+        vglSetNextFramebufferGamma(GL_FALSE);
+        const uint8_t white[4] = {255, 255, 255, 255};
+        const GLuint whiteTexture = texture(0, white, 4, false);
+        const auto red = [] {
+            uint8_t got[4] = {};
+            glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got);
+            return int(got[0]);
+        };
+        glBindFramebuffer(GL_FRAMEBUFFER, gammaTarget);
+        glDisable(GL_BLEND);
+        clearTo(0.f, 0.f, 0.f, 0.f);
+        draw(whiteTexture, 0.5f);
+        const int written = red();
+        clearTo(0.f, 0.f, 0.f, 0.f);
+        draw(whiteTexture, 0.25f);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        draw(whiteTexture, 0.25f);
+        glDisable(GL_BLEND);
+        const int blended = red();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, gammaStorage);
+        sceGxmTextureSetGammaMode(vglGetGxmTexture(GL_TEXTURE_2D), SCE_GXM_TEXTURE_GAMMA_BGR);
+        glBindFramebuffer(GL_FRAMEBUFFER, plain);
+        clearTo(0.f, 0.f, 0.f, 0.f);
+        draw(gammaStorage, 1.f);
+        const int readBack = red();
+        const bool gammaGood = std::abs(written - 188) <= 3 && std::abs(blended - 188) <= 3 && std::abs(readBack - 128) <= 3;
+        const char* const asked = std::getenv("EDAY_SCENE8");
+        // (asked for only: the emulator cannot show it, so no picture of it has been seen yet)
+        GScene8 = asked && std::atoi(asked) != 0;
+        vita::Log("selftest gamma surface: %s (half written as %d, want 188; two quarters blended to %d, want 188; read back as %d, want 128)", gammaGood ? "good" : "BAD",
+                  written, blended, readBack);
+        vita::Log("scene colour: kept in %s (%s)", GScene8 ? "8 BITS, written through the gpu's gamma" : "half floats", asked ? "EDAY_SCENE8" : "EDAY_SCENE8=1 turns the 8 bits on");
+        glBindFramebuffer(GL_FRAMEBUFFER, plain);
+        glDeleteFramebuffers(1, &gammaTarget);
+        glDeleteTextures(1, &gammaStorage);
+        glDeleteTextures(1, &whiteTexture);
+    }
     // every swizzle mode the compressed formats are given (CompressedGxmFormat), with r, g, b apart: what the console reads
     // against what the table expects. sources r, g, b, a, 0, 1
     glBindFramebuffer(GL_FRAMEBUFFER, plain);
@@ -6365,7 +6479,8 @@ void DrawTexture(HostTexture* from, const float* rect, float scale)
     glUniform4f(GBlitScale, scale, scale, scale, scale);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, from->Id);
-    SetGamma(from, false);
+    // (the 8 bit scene's bytes are read as the light they stand for, whatever they are copied into)
+    SetGamma(from, (from->Desc.RenderTarget || from->Desc.ResolveTarget) && IsScene8(from->Desc.Format));
     DrawCorners();
 }
 
@@ -7442,9 +7557,12 @@ void DropIdleTarget(size_t bytes)
 // memory each. the next draw into one makes it anew. EDAY_KEEP_IDLE_TARGETS: they stay
 void DropLongIdleTargets()
 {
-    static const bool keeps = std::getenv("EDAY_KEEP_IDLE_TARGETS") != nullptr;
+    // off: a picture drawn once and read for long (a mirror's, a screen's in the level) is read through its texture, whose memory is
+    // the target's own, and the target counts as idle all the while: twice its memory was given back under its readers.
+    // EDAY_DROP_IDLE_TARGETS=1 turns it on again
+    static const bool drops = std::getenv("EDAY_DROP_IDLE_TARGETS") != nullptr;
     constexpr uint32_t Idle = 1800;
-    if (keeps || GFrame % 120)
+    if (!drops || GFrame % 120)
         return;
     const std::set<HostTexture*> targets = GTargets;
     for (HostTexture* target : targets) {
@@ -7875,6 +7993,7 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
                 texture->QuickSampler != (uint32_t(sampler.AddressU) | uint32_t(sampler.AddressV) << 8 | uint32_t(sampler.MagFilter) << 16 | uint32_t(sampler.MinFilter) << 24))
                 return false;
             textures[i] = texture->QuickTexture;
+            const_cast<HostTexture*>(texture)->TargetUsed = GFrame;
         }
     }
     const VertexForm* const form = GShares.Streams && GChain.Form ? GChain.Form : &FormFor(*program, state);

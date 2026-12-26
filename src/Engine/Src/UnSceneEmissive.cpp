@@ -87,9 +87,38 @@ UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
         if (depthPriorityGroup == SDPG_World)
             RHIAddSampleOffset();
 
+        // port (vita): the lights' draws of the placed meshes are made and kept first, so that each mesh's first draw takes its
+        // light with it. a light whose shadows are drawn this frame is left to its pass: its shadow picture is not there yet,
+        // and without it nothing would fall on the floor
+        UBOOL bElements = 0;
+        if (LightInFirstDraw::IsOn() && depthPriorityGroup == SDPG_World && (ViewFamily.ShowFlags & SHOW_Lit)) {
+            const FCommandContextRHI before = *Context;
+            const UBOOL bWasValid = GLightAttenuationIsValid;
+            GLightAttenuationIsValid = 0;
+            for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {
+                const FLightSceneInfo* const light = Scene->Lights(*it);
+                const FLinearColor& color = light->Color;
+                if (!(color.R * color.R >= 1e-5f || color.G * color.G >= 1e-5f || color.B * color.B >= 1e-5f)
+                    || view.VisibleLightInfos(light->Id).DPGInfo[depthPriorityGroup].NumVisiblePrimitives <= 0)
+                    continue;
+                const UBOOL bShadows = (ViewFamily.ShowFlags & SHOW_DynamicShadows) && light->LightShadowMode != LightShadow_Modulate;
+                if (NeedsLightFunction(light, depthPriorityGroup) || (bShadows && NeedsProjectedShadows(light, depthPriorityGroup)))
+                    continue;
+                LightInFirstDraw::BeginCapture(nullptr, light, bElements);
+                light->GetDPGInfo(depthPriorityGroup)->DrawStaticMeshes(Context, view, view.StaticMeshVisibilityMap);
+                LightInFirstDraw::EndCapture();
+                bElements = 1;
+            }
+            GLightAttenuationIsValid = bWasValid;
+            *Context = before;
+        }
+        if (bElements)
+            LightInFirstDraw::BeginElements();
         drawn |= group.EmissiveDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
         drawn |= group.EmissiveVertexLightMapDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
         drawn |= group.EmissiveLightMapTextureDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
+        if (bElements)
+            LightInFirstDraw::EndElements();
         // the lines of a drawer come at the end of its scope
         FEmissiveDrawer drawer(Context, view, depthPriorityGroup, {}, 1);
         static FFirstLights firstLights;

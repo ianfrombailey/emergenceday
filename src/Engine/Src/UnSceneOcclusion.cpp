@@ -408,7 +408,7 @@ std::unordered_map<QWORD, FBakedNode> GBakedNodes;
 std::unordered_map<DWORD, DWORD> GKnownThings; // the epoch each was first tested in
 DWORD GBakeEpoch = 1, GTakenSerial;
 struct {
-    DWORD Pictures, Hidden, Unknown, Frames, With, Micros, Hurried;
+    DWORD Pictures, Hidden, Unknown, Frames, With, Micros, Hurried, Floors;
 } GBakeCounts;
 
 // what the nodes around the camera saw, kept while they stay the same
@@ -792,21 +792,29 @@ void BakeVisibilityStep(const FScene& scene, const FViewInfo& view)
                 break;
             spent += bake(*next);
         }
-    } else if ((frames & 1) == 0) {
-        // (covered: every second frame, a picture takes the render thread some milliseconds on the console)
-        if (FBakedNode* const next = pick())
-            bake(*next);
+    } else {
+        // covered: the rest of the map in the background. the render thread waits for the gpu most of a slow frame, so a frame of
+        // 45 ms or more takes a picture every frame and one of 90 ms two; a fast one every second frame as before
+        static QWORD lastCall;
+        const QWORD now = sceKernelGetProcessTimeWide();
+        const QWORD frame = lastCall ? now - lastCall : 0;
+        lastCall = now;
+        const INT pictures = frame >= 90000 ? 2 : frame >= 45000 || (frames & 1) == 0 ? 1 : 0;
+        for (INT i = 0; i < pictures; i++)
+            if (FBakedNode* const next = pick())
+                bake(*next);
     }
     if (++GBakeCounts.Frames >= 600) {
         size_t done = 0;
         for (const auto& entry : GBakedNodes)
             done += entry.second.Epoch != 0;
         SaveBaked(false);
-        std::fprintf(stderr, "baked visibility in 600 frames: %u path nodes, %u with their pictures, %u pictures drawn (%.1f ms each), %u things known; hidden by it %u a frame in %u frames, unknown to the nodes %u a frame, %u frames with pictures in a hurry\n",
+        std::fprintf(stderr, "baked visibility in 600 frames: %u path nodes, %u with their pictures, %u pictures drawn (%.1f ms each), %u things known; hidden by it %u a frame in %u frames, unknown to the nodes %u a frame, %u frames with pictures in a hurry, floors left alone %u a frame\n",
                      static_cast<unsigned>(GBakedNodes.size()), static_cast<unsigned>(done), static_cast<unsigned>(GBakeCounts.Pictures),
                      GBakeCounts.Pictures ? GBakeCounts.Micros / 1000. / GBakeCounts.Pictures : 0., static_cast<unsigned>(GKnownThings.size()),
                      static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Hidden / GBakeCounts.With : 0), static_cast<unsigned>(GBakeCounts.With),
-                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Unknown / GBakeCounts.With : 0), static_cast<unsigned>(GBakeCounts.Hurried));
+                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Unknown / GBakeCounts.With : 0), static_cast<unsigned>(GBakeCounts.Hurried),
+                     static_cast<unsigned>(GBakeCounts.With ? GBakeCounts.Floors / GBakeCounts.With : 0));
         GBakeCounts = {};
     }
 }
@@ -852,6 +860,13 @@ void FSceneRenderer::HideByBakedVisibility(FViewInfo& view)
         const FLOAT reach = bounds.SphereRadius + KeepNear;
         if (DistanceSquaredTo(bounds.Origin, view.ViewOrigin) < reach * reach)
             continue;
+        // a floor is never hidden by the nodes: their pictures are taken from a man's height at the node, where a low wall hides
+        // the ground behind it, and the camera stands higher and farther back and sees that ground (a courtyard's floor went
+        // black behind its cover). a floor: a thing far wider than it is high
+        if (bounds.BoxExtent.Z * 6.f < std::max(bounds.BoxExtent.X, bounds.BoxExtent.Y)) {
+            GBakeCounts.Floors++;
+            continue;
+        }
         const DWORD key = ThingKey(bounds);
         const auto known = GKnownThings.find(key);
         if (known == GKnownThings.end() || known->second > GAround.Epoch) {

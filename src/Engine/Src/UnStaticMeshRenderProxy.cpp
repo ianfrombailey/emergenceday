@@ -1,4 +1,5 @@
 // what the renderer draws of a static mesh component: its levels of detail, decals, collision shapes and shadow volumes.
+#include <cstdlib>
 #include "UnDecalRender.h"
 #include "UnHitProxies.h"
 #include "UnMatrix.h"
@@ -242,7 +243,9 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* pd
             FLOAT from = least;
             for (INT level = 0; level < ThinLevelCount && from < most; level++) {
                 const FThinLevel* const thin = FindThinLevel(&StaticMesh->LODModels(lod).Elements(i), level);
-                const FLOAT thinFrom = Bounds.SphereRadius * ThinLevelFrom[level] / GetDetailBias();
+                // (EDAY_THIN_NEAR=n: every level from 1/n of its distance)
+                static const FLOAT nearer = std::getenv("EDAY_THIN_NEAR") ? std::max(static_cast<FLOAT>(std::atof(std::getenv("EDAY_THIN_NEAR"))), 0.25f) : 1.f;
+                const FLOAT thinFrom = Bounds.SphereRadius * ThinLevelFrom[level] / (GetDetailBias() * nearer);
                 if (!thin || thinFrom >= most)
                     continue;
                 // (what is drawn up to this level's distance: the mesh's own, or the level before)

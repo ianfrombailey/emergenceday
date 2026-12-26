@@ -431,6 +431,11 @@ const void* LightPrimitive;
 const void* LightOfDraws;
 std::vector<FLightDraw> LightDraws;
 size_t NumLightDraws;
+// (a kept draw is 8.6 KB: the registers of both stages. the most a frame keeps is 0.8 MB of main memory, taken once)
+constexpr size_t MostLightDraws = 96;
+// a bit for each kept draw's primitive or element, by its address: most first draws have no kept draw and are done at once
+QWORD KeptMarks[16];
+size_t MarkOf(const void* primitive) { return (reinterpret_cast<size_t>(primitive) >> 4) * 2654435761u >> 22 & 1023; }
 std::vector<FJoinedDraw> JoinedDraws;
 struct {
     DWORD Frames, Kept, Joined, Apart, Skipped;
@@ -453,8 +458,11 @@ bool TakeLightDraw(const FCommandContextRHI* context, const FRHIBuffer* indices,
         return false;
     if (count <= 0 || !indices || NeedsTriangles(type) || type == Prim_RectList || !context->VertexShader || !context->PixelShader)
         return true;
-    if (NumLightDraws == LightDraws.size())
-        LightDraws.emplace_back();
+    if (NumLightDraws >= MostLightDraws)
+        return true;
+    if (LightDraws.empty())
+        LightDraws.resize(MostLightDraws);
+    KeptMarks[MarkOf(LightPrimitive) >> 6] |= 1ull << (MarkOf(LightPrimitive) & 63);
     FLightDraw& kept = LightDraws[NumLightDraws++];
     kept.Primitive = LightPrimitive;
     kept.Light = LightOfDraws;
@@ -475,7 +483,7 @@ bool TakeLightDraw(const FCommandContextRHI* context, const FRHIBuffer* indices,
 // a primitive's own draw: with a kept light's draw of the same triangles it becomes one draw of both pairs of shaders
 void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRHIBuffer* indices, INT firstIndex, INT count, INT baseVertex)
 {
-    if (LightMode != ELightMode::Taking)
+    if (LightMode != ELightMode::Taking || !(KeptMarks[MarkOf(LightPrimitive) >> 6] >> (MarkOf(LightPrimitive) & 63) & 1))
         return;
     for (size_t i = 0; i < NumLightDraws; i++) {
         FLightDraw& kept = LightDraws[i];
@@ -543,12 +551,27 @@ void LightInFirstDraw::BeginFrame()
         LightCounts = {};
     }
 }
-void LightInFirstDraw::BeginCapture(const void* primitive, const void* light)
+void LightInFirstDraw::BeginCapture(const void* primitive, const void* light, UBOOL bMore)
 {
     LightMode = ELightMode::Capturing;
     LightPrimitive = primitive;
     LightOfDraws = light;
+    if (!bMore) {
+        NumLightDraws = 0;
+        std::memset(KeptMarks, 0, sizeof(KeptMarks));
+    }
+}
+void LightInFirstDraw::SetElement(const void* element) { LightPrimitive = element; }
+void LightInFirstDraw::BeginElements() { LightMode = ELightMode::Taking; }
+void LightInFirstDraw::EndElements()
+{
+    LightMode = ELightMode::None;
     NumLightDraws = 0;
+}
+void LightInFirstDraw::BeginLightElements(const void* light)
+{
+    LightMode = light ? ELightMode::LightPass : ELightMode::None;
+    LightOfDraws = light;
 }
 void LightInFirstDraw::EndCapture() { LightMode = ELightMode::None; }
 void LightInFirstDraw::SetPrimitive(const void* primitive)
@@ -567,7 +590,11 @@ void LightInFirstDraw::SetLightPass(const void* light, const void* primitive)
 #else
 UBOOL LightInFirstDraw::IsOn() { return 0; }
 void LightInFirstDraw::BeginFrame() {}
-void LightInFirstDraw::BeginCapture(const void*, const void*) {}
+void LightInFirstDraw::BeginCapture(const void*, const void*, UBOOL) {}
+void LightInFirstDraw::SetElement(const void*) {}
+void LightInFirstDraw::BeginElements() {}
+void LightInFirstDraw::EndElements() {}
+void LightInFirstDraw::BeginLightElements(const void*) {}
 void LightInFirstDraw::EndCapture() {}
 void LightInFirstDraw::SetPrimitive(const void*) {}
 void LightInFirstDraw::SetLightPass(const void*, const void*) {}
@@ -588,6 +615,31 @@ void CompileShader(const char* source, const char*, TArray<BYTE>& code)
     const DWORD sizes[2] = {__builtin_bswap32(headerSize), __builtin_bswap32(textSize)};
     std::memcpy(&code(4), sizes, sizeof(sizes));
     std::memcpy(&code(headerSize), source, textSize);
+}
+
+FRHIPixelShader* GetOwnPixelShader([[maybe_unused]] const char* cgText, [[maybe_unused]] DWORD constants, [[maybe_unused]] DWORD textures,
+                                   [[maybe_unused]] DWORD interpolators)
+{
+#if defined(__vita__)
+    const gfx::Shader shader = gfx::OwnPixelShader(cgText, constants, textures, interpolators);
+    if (!shader)
+        return nullptr;
+    static std::unordered_map<const char*, FRHIPixelShader*> made;
+    FRHIPixelShader*& kept = made[cgText];
+    if (!kept) {
+        // (the object the renderer binds; its device shader is there already, so nothing is made from the stand-in code)
+        TArray<BYTE> code;
+        CompileShader("own", nullptr, code);
+        kept = new FRHIPixelShader(code);
+        FSharedShader* const shared = new FSharedShader;
+        shared->Shader = shader;
+        shared->Users = 1;
+        kept->DeviceShader = shared;
+    }
+    return kept;
+#else
+    return nullptr;
+#endif
 }
 
 void ReleaseShader(FRHIShader& shader)
