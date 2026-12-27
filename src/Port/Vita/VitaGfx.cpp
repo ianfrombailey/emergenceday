@@ -2773,6 +2773,16 @@ void ShowHeld(HostTexture* texture)
     DropHeld(texture);
 }
 
+// the same for a target about to be read as a texture. a depth is only read after a resolve, which did the clears before it: one that
+// waits now came later (the foreground group's), and what the texture shows is the depth from before it. true when a scene was made
+bool ShowHeldToRead(HostTexture* texture)
+{
+    if (!texture || !texture->Held || texture->Desc.DepthStencil)
+        return false;
+    ShowHeld(texture);
+    return true;
+}
+
 // what the scene in hand does with the depth of its own that its targets have: not loaded until something tests it, not stored until
 // something writes it. a draw that needs more begins the scene again, and those targets load and store from the start for a while
 struct DepthUse {
@@ -3324,13 +3334,13 @@ bool DropsIdleTargets()
 }
 // a draw read a picture whose memory was given back as idle and that nothing has drawn since: what it shows is not that picture
 uint32_t GReadsOfGivenBack;
-void NoteReadOfGivenBack(const HostTexture* texture)
+void NoteReadOfGivenBack(const HostTexture* texture, const DrawState& state, uint32_t sampler)
 {
     if (__builtin_expect(!texture->GivenBack, 1))
         return;
     if (GReadsOfGivenBack++ < 16)
-        vita::Log("READ OF A TARGET GIVEN BACK: %ux%u f%u, given back at frame %u, read at %u", unsigned(texture->Desc.Width), unsigned(texture->Desc.Height),
-                  unsigned(texture->Desc.Format), unsigned(texture->GivenBack), unsigned(GFrame));
+        vita::Log("READ OF A TARGET GIVEN BACK: %ux%u f%u, given back at frame %u, read at %u by sampler %u of v%u f%u", unsigned(texture->Desc.Width), unsigned(texture->Desc.Height),
+                  unsigned(texture->Desc.Format), unsigned(texture->GivenBack), unsigned(GFrame), unsigned(sampler), unsigned(uintptr_t(state.VertexShader)), unsigned(uintptr_t(state.PixelShader)));
 }
 
 HostTexture* Read(HostTexture* texture)
@@ -5805,10 +5815,8 @@ Program* Prepare(const DrawState& state)
     if (__builtin_expect(program && GHeldCount, 0))
         for (uint32_t i = 0; i < MaxSamplers; i++)
             if (i >= 16 || (program->Textures >> i & 1))
-                if (HostTexture* const read = Read(static_cast<HostTexture*>(state.Textures[i])); read && read->Held && read != colour) {
-                    ShowHeld(read);
+                if (HostTexture* const read = Read(static_cast<HostTexture*>(state.Textures[i])); read && read != colour && ShowHeldToRead(read))
                     targetsSame = same = false;
-                }
     // (another scene has none of the vertices the last one was given)
     if (!targetsSame)
         GChain.Form = nullptr;
@@ -6267,7 +6275,7 @@ Program* Prepare(const DrawState& state)
             // (a picture drawn once and read for long counts as used by its readers, on this short way too: else its memory is
             // given back under them, DropLongIdleTargets)
             texture->TargetUsed = GFrame;
-            NoteReadOfGivenBack(texture);
+            NoteReadOfGivenBack(texture, state, i);
             continue;
         }
         // dev aid: EDAY_BLACKOUT=n, from frame n on, in the passes with depth, turns black 0 nothing, 1 the cubes, then
@@ -6315,7 +6323,7 @@ Program* Prepare(const DrawState& state)
         GPU_TALLY("gpu/texture", "textures read by draws from main memory", InMain(texture->Lent));
         GPU_TALLY("gpu/texture", "textures read by draws, one level and over 256 wide", texture->Levels < 2 && texture->Desc.Width > 256);
         texture->TargetUsed = GFrame;
-        NoteReadOfGivenBack(texture);
+        NoteReadOfGivenBack(texture, state, i);
         if (!fragment)
             BindUnit(unit, texture->Target, texture->Id);
         // (its sampler is set where it is made)
@@ -8961,7 +8969,7 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
                 return false;
             textures[i] = texture->QuickTexture;
             const_cast<HostTexture*>(texture)->TargetUsed = GFrame;
-            NoteReadOfGivenBack(texture);
+            NoteReadOfGivenBack(texture, state, i);
         }
     }
     const VertexForm* const form = GShares.Streams && GChain.Form ? GChain.Form : &FormFor(*program, state);
@@ -9861,9 +9869,15 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
     for (HostTexture* end : {from, to})
         if (end) {
             end->TargetUsed = GFrame;
-            if (HostTexture* const stored = Read(end))
+            // (not by Read: that brings a picture scaled as it went back first, a copy of the whole screen)
+            if (HostTexture* const stored = end->Owes ? end->Owes : end->Alias)
                 stored->TargetUsed = GFrame;
         }
+    // the same resolve once more with nothing drawn in between: the texture has this very picture, scaled the same
+    if (from && to && from != to && from->Owes == to && !rect && !slice && !toX && !toY && from->OwesScale * scale == 1.f && !from->Held && !to->Held) {
+        GPU_TALLY("gpu/copy", "copies of a picture that is there already", 1);
+        return;
+    }
     if (Tracing())
         vita::Log("T copy %u %ux%u f%u -> %u %ux%u f%u slice %u rect %d filled %d scale %g", from ? unsigned(from->Id) : 0u, from ? unsigned(from->Desc.Width) : 0u, from ? unsigned(from->Desc.Height) : 0u,
                   from ? unsigned(from->Desc.Format) : 0u, to ? unsigned(to->Id) : 0u, to ? unsigned(to->Desc.Width) : 0u, to ? unsigned(to->Desc.Height) : 0u, to ? unsigned(to->Desc.Format) : 0u,
@@ -9877,7 +9891,9 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
                 vita::Log("depth %ux%u resolved to another place or size (%ux%u): read as it lies", unsigned(from->Desc.Width), unsigned(from->Desc.Height),
                           unsigned(to->Desc.Width), unsigned(to->Desc.Height));
         }
-        ShowHeld(from);
+        // (a clear of the stencil alone goes on waiting: nobody reads that)
+        if (from->Held != GL_STENCIL_BUFFER_BIT)
+            ShowHeld(from);
         // (what the scene in hand wrote is in memory once it ended)
         if (GBoundDepth == from && in_use_framebuffer == active_write_fb)
             dirty_framebuffer = GL_TRUE;
@@ -10055,7 +10071,7 @@ void WriteDepth(Texture depthHandle, Texture fromHandle, float offset)
     }
     if (!program)
         return;
-    ShowHeld(from);
+    ShowHeldToRead(from);
     if (!BindTargets(nullptr, depth))
         return;
     SceneDepth(true, true);
@@ -10469,6 +10485,10 @@ void Present(Texture handle, uint32_t width, uint32_t height)
     if (frames++ % 120 == 0) {
         CENSUS_SCOPE("gpu/present", "the port's own logs every 120 frames (targets map, strings)");
         vita::LogMemory("running");
+#ifdef EDAY_CENSUS
+        for (int i = 0; i < 6; i++)
+            host::LookAtStacks();
+#endif
     vita::Log("gpu memory: lent to textures %u KB", unsigned(GLentBytes / 1024));
     vita::Log("gpu memory: textures %u KB, targets %u KB, buffers %u KB", static_cast<unsigned>(GTextureBytes / 1024),
                   static_cast<unsigned>(GTargetBytes / 1024), static_cast<unsigned>(GBufferBytes / 1024));

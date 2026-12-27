@@ -334,7 +334,8 @@ add_library(Engine STATIC
     Src/UnSceneUberPostProcess.cpp
     Src/UnSceneDistortion.cpp
     Src/UnSceneOcclusion.cpp
-    Src/UnSceneSeenTriangles.cpp
+    Src/UnLevelBake.cpp
+    Src/UnLevelBakeExport.cpp
     Src/UnSceneLights.cpp
     Src/UnBatchedElements.cpp
     Src/UnDownloadedContent.cpp

@@ -43,19 +43,9 @@ void UStaticMesh::PostLoad()
 // size. each element that is large enough gets a thinned index list when its mesh is set up: edges are collapsed onto vertices the
 // mesh has, within a distance of 1.5% of its radius, so that the vertex buffer stays as it is. the first load of a chapter
 // takes longer for it, once. EDAY_THIN=0: none, EDAY_THIN_ERROR=percent
-struct FThinLevels {
-    FThinLevel Levels[ThinLevelCount];
-};
-static std::unordered_map<const FStaticMeshElement*, FThinLevels> GThinLevels;
 static struct {
     DWORD Meshes, Elements, Before, After[ThinLevelCount], Micros;
 } GThinTotals;
-
-const FThinLevel* FindThinLevel(const FStaticMeshElement* element, INT level)
-{
-    const auto found = GThinLevels.find(element);
-    return found == GThinLevels.end() || !found->second.Levels[level].NumTriangles ? nullptr : &found->second.Levels[level];
-}
 
 // what the thinning gave is kept on the card, a record for each element by what it is made of, so that a mesh is thinned once
 // and not at every load: `ux0:data/emergenceday/thin.bin`
@@ -110,10 +100,10 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
     const auto start = std::chrono::steady_clock::now();
     UBOOL bAny = 0;
     for (INT e = 0; e < model.Elements.Num(); e++) {
-        const FStaticMeshElement& element = model.Elements(e);
+        FStaticMeshElement& element = model.Elements(e);
         const INT first = element.MinVertexIndex, count = element.MaxVertexIndex - element.MinVertexIndex + 1;
         if (element.NumTriangles < LeastTriangles || count < 3 || count > MostVertices || first < 0 || element.MaxVertexIndex >= vertices.Num()
-            || element.FirstIndex < 0 || element.FirstIndex + element.NumTriangles * 3 > model.IndexBuffer.Indices.Num() || GThinLevels.count(&element))
+            || element.FirstIndex < 0 || element.FirstIndex + element.NumTriangles * 3 > model.IndexBuffer.Indices.Num() || FindThinLevel(&element) || FindThinLevel(&element, 1) || FindThinLevel(&element, 2))
             continue;
         // the element's own vertices, counted from its first. the texture coordinates weigh as much as a move across the mesh
         std::vector<FLOAT> places(static_cast<size_t>(count) * 3), others(static_cast<size_t>(count) * 2);
@@ -150,7 +140,6 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
         static const INT levels = std::getenv("EDAY_THIN_LEVELS") ? std::min(std::max(std::atoi(std::getenv("EDAY_THIN_LEVELS")), 1), ThinLevelCount) : ThinLevelCount;
         static const UBOOL bKeepSeams = std::getenv("EDAY_THIN_KEEP_SEAMS") != nullptr;
         constexpr FLOAT coarser[ThinLevelCount] = {1.f, 3.3333f, 10.f};
-        FThinLevels made = {};
         UBOOL bMade = 0;
         // (the list a level starts from, counted from the element's first vertex)
         std::vector<uint32_t> source = indices;
@@ -189,17 +178,14 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
             const INT firstIndex = model.IndexBuffer.Indices.Num();
             for (const WORD index : list)
                 model.IndexBuffer.Indices.AddItem(index);
-            made.Levels[level] = {firstIndex, static_cast<INT>(list.size() / 3)};
+            element.Thin[level] = {firstIndex, static_cast<INT>(list.size() / 3)};
             GThinTotals.After[level] += static_cast<DWORD>(list.size() / 3);
             bMade = 1;
             source.resize(list.size());
             for (size_t i = 0; i < list.size(); i++)
                 source[i] = static_cast<uint32_t>(list[i]) - static_cast<uint32_t>(first);
         }
-        if (bMade) {
-            GThinLevels[&element] = made;
-            bAny = 1;
-        }
+        bAny = bAny || bMade;
     }
     GThinTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     GThinTotals.Meshes++;
@@ -335,8 +321,6 @@ static void PackVertices(FStaticMeshVertexBuffer& buffer)
                      static_cast<unsigned>(GPackTotals.HalfPairs), static_cast<unsigned>(GPackTotals.FloatPairs), static_cast<double>(range),
                      static_cast<unsigned>(GPackTotals.Kept));
 }
-#else
-const FThinLevel* FindThinLevel(const FStaticMeshElement*, INT) { return nullptr; }
 #endif
 
 void FStaticMeshRenderData::InitResources(const UStaticMesh* owner)

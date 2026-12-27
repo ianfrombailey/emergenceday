@@ -29,14 +29,14 @@ FStaticMesh::FStaticMesh(const FMeshElement& mesh, FLOAT minDrawDistance, FLOAT 
 {
 }
 #if defined(__vita__)
-void SeenTrianglesMeshChanged(const FStaticMesh* mesh, bool leaves); // UnSceneSeenTriangles.cpp, which keeps pointers to them
+void BakedMeshChanged(FStaticMesh* mesh, bool leaves); // UnLevelBake.cpp, which keeps pointers to them
 #endif
 
 FStaticMesh::~FStaticMesh()
 {
 #if defined(__vita__)
     if (Id != INDEX_NONE)
-        SeenTrianglesMeshChanged(this, true);
+        BakedMeshChanged(this, true);
 #endif
     PrimitiveSceneInfo->Scene->StaticMeshes.Remove(Id);
     // each one takes itself out of the list
@@ -266,7 +266,7 @@ void FScene::AddPrimitive_RenderThread(FPrimitiveSceneInfo* primitive)
         FStaticMesh* mesh = primitive->StaticMeshes(i);
         mesh->Id = StaticMeshes.Add(mesh);
 #if defined(__vita__)
-        SeenTrianglesMeshChanged(mesh, false);
+        BakedMeshChanged(mesh, false);
 #endif
         if (!IsOpaqueOrMasked(mesh))
             continue;

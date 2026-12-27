@@ -642,6 +642,9 @@ struct BufferUse {
     uint64_t End = 0; // of the last command that reads it where it is
     // locks that found the gpu thread still to read it while it was read in place; from MostLockWaits on it is copied
     uint32_t LockWaits = 0;
+    // of an index buffer: the highest index in it, once looked for in these contents
+    uint32_t Highest = 0;
+    bool HighestKnown = false;
 };
 constexpr uint32_t MostLockWaits = 3;
 std::unordered_map<uint64_t, BufferUse> GBuffers;
@@ -667,6 +670,7 @@ BufferUse& UseOf(uint64_t id, uint32_t generation)
     }
     if (held.Use->Generation != generation) {
         held.Use->Generation = generation;
+        held.Use->HighestKnown = false;
         held.Use->Changes++;
         WRITER_TALLY("gpu/writer", "buffers changed since their last draw", 1);
     }
@@ -792,8 +796,32 @@ struct DrawStreams {
             Copied |= 1u << n;
         }
     }
+    // whether a stream the gpu would read where it is ends before this vertex: past the end lies other memory, or none at all
+    // and the gpu stops with a page fault
+    bool EndsBefore(uint32_t vertex) const
+    {
+        for (uint32_t left = Layout ? Layout->Streams & ~(Copied | InPlace) : 0; left; left &= left - 1) {
+            const Stream& s = Streams[__builtin_ctz(left)];
+            if (s.Data && s.Stride && size_t(vertex) * s.Stride >= s.Size)
+                return true;
+        }
+        return false;
+    }
+    // all vertices copied, those past a stream's end left out (the gpu thread makes them zero)
+    void CopyAll()
+    {
+        KeptCount = ReadCount = 0;
+        InPlace = Copied = 0;
+        for (uint32_t left = Layout ? Layout->Streams : 0; left; left &= left - 1)
+            if (const uint32_t n = static_cast<uint32_t>(__builtin_ctz(left)); Streams[n].Data)
+                Copied |= 1u << n;
+    }
     void Measure(uint32_t first, uint32_t count)
     {
+        if (count && EndsBefore(first + count - 1)) {
+            TellPastEnd(first, count);
+            CopyAll();
+        }
         for (uint32_t mask = Copied; mask; mask &= mask - 1) {
             const uint32_t n = __builtin_ctz(mask);
             const Stream& s = Streams[n];
@@ -809,6 +837,21 @@ struct DrawStreams {
             WRITER_TALLY("gpu/writer", "bytes of vertices read in place (not copied into the ring)", s.Stride ? std::min(size_t(count) * s.Stride, s.Size - from) : s.Size);
         }
 #endif
+    }
+    void TellPastEnd(uint32_t first, uint32_t count) const
+    {
+        static unsigned told;
+        if (++told > 24 && (told & (told - 1)))
+            return;
+        char line[400];
+        int at = std::snprintf(line, sizeof(line), "draw past its vertices (time %u): vertices %u to %u;", told, unsigned(first), unsigned(first + count - 1));
+        for (uint32_t left = Layout->Streams; left && at < static_cast<int>(sizeof(line)); left &= left - 1) {
+            const uint32_t n = static_cast<uint32_t>(__builtin_ctz(left));
+            const Stream& s = Streams[n];
+            at += std::snprintf(line + at, sizeof(line) - at, " stream %u: buffer %llu at %p, %u bytes, %u a vertex%s;", unsigned(n), static_cast<unsigned long long>(s.Id), s.Data,
+                                unsigned(s.Size), unsigned(s.Stride), s.Turns ? ", takes turns" : "");
+        }
+        vita::Log("%s", line);
     }
     // (into the ring, or a draw's heap block)
     template <class To>
@@ -1378,6 +1421,49 @@ bool WriteWidened(const DrawState& state, uint32_t primitive, const IndexSource&
 
 }
 
+namespace {
+
+uint32_t HighestOf(const IndexSource& source, size_t start, size_t count)
+{
+    uint32_t most = 0;
+    if (source.Bytes == 4) {
+        const uint32_t* const values = static_cast<const uint32_t*>(source.Data) + start;
+        for (size_t i = 0; i < count; i++)
+            most = std::max(most, values[i]);
+    } else {
+        const uint16_t* const values = static_cast<const uint16_t*>(source.Data) + start;
+        if (source.BigEndian)
+            for (size_t i = 0; i < count; i++)
+                most = std::max<uint32_t>(most, __builtin_bswap16(values[i]));
+        else
+            for (size_t i = 0; i < count; i++)
+                most = std::max<uint32_t>(most, values[i]);
+    }
+    return most;
+}
+
+// whether a draw's indices stay inside its vertices. the whole index buffer's highest answers for nearly all; the draw's own
+// part is looked through where that one is too high, and kept
+bool StaysInside(const DrawStreams& streams, BufferUse& use, const IndexSource& source, uint32_t startIndex, uint32_t count, int32_t baseVertex)
+{
+    if (!use.HighestKnown) {
+        use.Highest = HighestOf(source, 0, source.Size / source.Bytes);
+        use.HighestKnown = true;
+    }
+    if (!streams.EndsBefore(use.Highest + static_cast<uint32_t>(baseVertex)))
+        return true;
+    static struct {
+        uint64_t Id;
+        uint32_t Generation, Start, Count, Highest;
+    } parts[512];
+    auto& part = parts[(source.Id * 31 + startIndex) % 512];
+    if (part.Id != source.Id || part.Generation != source.Generation || part.Start != startIndex || part.Count != count)
+        part = {source.Id, source.Generation, startIndex, count, HighestOf(source, startIndex, count)};
+    return !streams.EndsBefore(part.Highest + static_cast<uint32_t>(baseVertex));
+}
+
+}
+
 bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSource& source, uint32_t startIndex, uint32_t count,
                        int32_t baseVertex)
 {
@@ -1415,6 +1501,12 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
         if (WidenInRing())
             return WriteWidened(state, primitive, source, startIndex, count, baseVertex, &streams);
         return false;
+    }
+    if (!StaysInside(streams, indices, source, startIndex, count, baseVertex)) {
+        // (32 bit indices go through DrawIndexed, which looks at the same)
+        if (wide)
+            return false;
+        return WriteWidened(state, primitive, source, startIndex, count, baseVertex, &streams);
     }
     {
         Writer to(Op::DrawBuffer, sizeof(BufferCommand) + MostState);

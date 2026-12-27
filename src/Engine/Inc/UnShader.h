@@ -175,6 +175,10 @@ struct FCommandContextRHI {
         FRHISamplerState State;
     };
     FSampler Samplers[16];
+    // port: another number for every change of the states above, and a bit for each sampler whose state changed since the device layer
+    // made it, so that a draw like the one before costs no look at them
+    DWORD StateStamp = 1;
+    mutable DWORD ChangedSamplers = ~0u;
     const FRHIVertexDeclaration* Declaration = nullptr;
     const FRHIVertexShader* VertexShader = nullptr;
     const FRHIPixelShader* PixelShader = nullptr;

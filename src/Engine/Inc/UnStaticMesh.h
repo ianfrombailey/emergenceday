@@ -75,6 +75,15 @@ public:
     void InitRHI() override;
 };
 
+// thinned copies of an element's triangles, behind the mesh's own in its index buffer: the same vertices, fewer triangles, each
+// level coarser than the one before. drawn when the mesh is small on screen. no triangles when the element has none of that level
+struct FThinLevel {
+    INT FirstIndex, NumTriangles;
+};
+constexpr INT ThinLevelCount = 3;
+// radii of the mesh from which each level is drawn, before the detail bias
+constexpr FLOAT ThinLevelFrom[ThinLevelCount] = {6.f, 16.f, 40.f};
+
 struct FStaticMeshElement {
     UMaterialInstance* Material; // 0x00
     UBOOL EnableCollision;       // 0x10
@@ -83,6 +92,9 @@ struct FStaticMeshElement {
     INT NumTriangles;            // 0x1c
     INT MinVertexIndex;          // 0x20
     INT MaxVertexIndex;          // 0x24
+#if defined(__vita__)
+    FThinLevel Thin[ThinLevelCount]; // port: made when the mesh is set up
+#endif
 };
 
 // an edge and the triangles at its sides
@@ -126,15 +138,15 @@ struct FStaticMeshRenderData {
     void InitResources(const UStaticMesh* owner); // 82450e58
 };
 
-// thinned copies of an element's triangles, behind the mesh's own in its index buffer: the same vertices, fewer triangles, each
-// level coarser than the one before. drawn when the mesh is small on screen. null when the element has none of that level
-struct FThinLevel {
-    INT FirstIndex, NumTriangles;
-};
-constexpr INT ThinLevelCount = 3;
-// radii of the mesh from which each level is drawn, before the detail bias
-constexpr FLOAT ThinLevelFrom[ThinLevelCount] = {6.f, 16.f, 40.f};
-const FThinLevel* FindThinLevel(const FStaticMeshElement* element, INT level = 0);
+// null when the element has none of that level
+inline const FThinLevel* FindThinLevel([[maybe_unused]] const FStaticMeshElement* element, [[maybe_unused]] INT level = 0)
+{
+#if defined(__vita__)
+    if (element->Thin[level].NumTriangles)
+        return &element->Thin[level];
+#endif
+    return nullptr;
+}
 
 struct FStaticMeshLODElement {
     UMaterialInstance* Material;

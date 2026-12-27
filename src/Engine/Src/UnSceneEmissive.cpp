@@ -1,5 +1,6 @@
 // the first passes of a depth group: the depth of what hides a lot, then every opaque mesh with what it shows without a light.
 #include "PortCensus.h"
+#include "PortStages.h"
 #include "UnScenePrivate.h"
 #include "UnSceneRenderTargets.h"
 #include "UnShaderShadow.h"
@@ -92,6 +93,7 @@ UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
         // and without it nothing would fall on the floor
         UBOOL bElements = 0;
         if (LightInFirstDraw::IsOn() && depthPriorityGroup == SDPG_World && (ViewFamily.ShowFlags & SHOW_Lit)) {
+            STAGE_SCOPE("first pass: lights' draws kept");
             const FCommandContextRHI before = *Context;
             const UBOOL bWasValid = GLightAttenuationIsValid;
             GLightAttenuationIsValid = 0;
@@ -114,11 +116,15 @@ UBOOL FSceneRenderer::RenderEmissive(DWORD depthPriorityGroup)
         }
         if (bElements)
             LightInFirstDraw::BeginElements();
-        drawn |= group.EmissiveDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
-        drawn |= group.EmissiveVertexLightMapDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
-        drawn |= group.EmissiveLightMapTextureDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
+        {
+            STAGE_SCOPE("first pass: placed meshes");
+            drawn |= group.EmissiveDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
+            drawn |= group.EmissiveVertexLightMapDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
+            drawn |= group.EmissiveLightMapTextureDrawList.DrawVisible(Context, view, view.StaticMeshVisibilityMap);
+        }
         if (bElements)
             LightInFirstDraw::EndElements();
+        STAGE_SCOPE("first pass: moving things");
         // the lines of a drawer come at the end of its scope
         FEmissiveDrawer drawer(Context, view, depthPriorityGroup, {}, 1);
         static FFirstLights firstLights;

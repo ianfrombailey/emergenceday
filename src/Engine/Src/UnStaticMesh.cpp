@@ -10,6 +10,10 @@ static FArchive& operator<<(FArchive& ar, FMeshEdge& e) { return ar << e.Vertice
 static FArchive& operator<<(FArchive& ar, FStaticMeshElement& e) // 82457078
 {
     SerializeObject(ar, e.Material);
+#if defined(__vita__)
+    if (ar.ArIsLoading)
+        std::memset(e.Thin, 0, sizeof(e.Thin));
+#endif
     return ar << e.EnableCollision << e.OldEnableCollision << e.FirstIndex << e.NumTriangles << e.MinVertexIndex << e.MaxVertexIndex;
 }
 

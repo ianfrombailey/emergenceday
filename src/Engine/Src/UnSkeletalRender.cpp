@@ -4,6 +4,9 @@
 #endif
 #include "PortStages.h"
 #include "UnSkeletalRender.h"
+#if defined(__vita__)
+#include "UnBakeTour.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -254,6 +257,10 @@ void FSkeletalMeshObjectCPUSkin::FLOD::InitResources()
 // the pose of the reference until the first update
 void FSkeletalMeshObjectCPUSkin::FSkinVertexBuffer::InitRHI()
 {
+#if defined(__vita__)
+    if (IsTourUndrawn())
+        return;
+#endif
     const FStaticLODModel& model = LODModels(SkeletalMesh)(LODIndex);
     SetBufferRHI(VertexBufferRHI, RHICreateVertexBuffer(model.NumVertices * sizeof(FFinalVertex)));
     auto* buffer = static_cast<FRHIBuffer*>(VertexBufferRHI);
@@ -448,6 +455,10 @@ UBOOL FSkeletalMeshObjectGPUSkin::IsPreSkinOn()
 
 void FPreSkinnedVertexBuffer::InitRHI()
 {
+#if defined(__vita__)
+    if (IsTourUndrawn())
+        return;
+#endif
     const DWORD size = static_cast<DWORD>(NumVertices) * sizeof(FVertex);
     for (FBufferRHIRef& buffer : Buffers) {
         buffer = RHICreateVertexBuffer(size);
@@ -485,12 +496,19 @@ namespace {
 // the sum. a tangent keeps its fourth byte (the side its basis is on)
 void SkinChunk(const FSoftSkinVertex* source, INT count, const FMatrix* bones, const WORD* boneMap, FPreSkinnedVertexBuffer::FVertex* out)
 {
-    const float32x4_t toFloat = vdupq_n_f32(1.f / 127.5f), one = vdupq_n_f32(1.f), half = vdupq_n_f32(127.5f), most = vdupq_n_f32(255.f), none = vdupq_n_f32(0.f);
+    const float32x4_t none = vdupq_n_f32(0.f);
+    // a tangent's number is a byte b for (2 b - 255) / 255. turned by rows with 14 bits behind the point it is a sum with 14 bits
+    // too many, half of it plus 127.5 is the byte again
+    const int16x8_t middle = vdupq_n_s16(255);
+    const int32x4_t bias = vdupq_n_s32(255 << 14);
+    const uint8x8_t side = vreinterpret_u8_u32(vdup_n_u32(0xff000000u));
+    int16x4_t turnX = vdup_n_s16(0), turnY = turnX, turnZ = turnX;
     DWORD lastBones = 0, lastWeights = 0;
     bool any = false;
     float32x4_t x = none, y = none, z = none, w = none;
     for (INT i = 0; i < count; i++, source++, out++) {
         __builtin_prefetch(source + 4);
+        __builtin_prefetch(out + 6, 1);
         // (every vertex goes by its weights, the ones with a single bone too: the four bone bytes lie last first in the
         // buffer, so "the first bone" is not at a fixed place, and a bone and its weight keep the same place either way)
         // (vertices beside each other mostly hang on the same bones by the same weights: the sum is kept from one to the next)
@@ -520,22 +538,28 @@ void SkinChunk(const FSoftSkinVertex* source, INT count, const FMatrix* bones, c
                 z = vmlaq_n_f32(z, vld1q_f32(m + 8), weight);
                 w = vmlaq_n_f32(w, vld1q_f32(m + 12), weight);
             }
+            turnX = vqmovn_s32(vcvtq_n_s32_f32(x, 14));
+            turnY = vqmovn_s32(vcvtq_n_s32_f32(y, 14));
+            turnZ = vqmovn_s32(vcvtq_n_s32_f32(z, 14));
         }
         const float32x4_t place =
             vaddq_f32(vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(x, source->Position.X), y, source->Position.Y), z, source->Position.Z), w);
         // (the fourth number lands on the first tangent, which is written next)
         vst1q_f32(&out->Position.X, place);
-        for (INT t = 0; t < 3; t++) {
-            const DWORD packed = source->Tangents[t];
-            const uint16x8_t wide = vmovl_u8(vcreate_u8(packed));
-            const float32x4_t v = vsubq_f32(vmulq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(wide))), toFloat), one);
-            const float32x2_t low = vget_low_f32(v);
-            const float32x4_t turned = vmlaq_n_f32(vmlaq_lane_f32(vmulq_lane_f32(x, low, 0), y, low, 1), z, vgetq_lane_f32(v, 2));
-            const float32x4_t scaled = vminq_f32(vmaxq_f32(vmlaq_f32(half, turned, half), none), most);
-            const uint16x4_t narrow = vmovn_u32(vcvtq_u32_f32(scaled));
-            const DWORD bytes = vget_lane_u32(vreinterpret_u32_u8(vmovn_u16(vcombine_u16(narrow, narrow))), 0);
-            out->Tangents[t] = (bytes & 0x00ffffffu) | (packed & 0xff000000u);
-        }
+        // (nothing goes from the vector unit back to the core here: each such move stalls it for some twenty cycles)
+        const uint8x8_t packed = vreinterpret_u8_u32(vld1_u32(reinterpret_cast<const uint32_t*>(source->Tangents)));
+        const uint8x8_t packedLast = vreinterpret_u8_u32(vld1_dup_u32(reinterpret_cast<const uint32_t*>(source->Tangents + 2)));
+        const auto numbers = [&](uint8x8_t bytes) { return vsubq_s16(vreinterpretq_s16_u16(vshll_n_u8(bytes, 1)), middle); };
+        const auto turn = [&](int16x4_t v) {
+            const int32x4_t sum = vmlal_lane_s16(vmlal_lane_s16(vmlal_lane_s16(bias, turnX, v, 0), turnY, v, 1), turnZ, v, 2);
+            return vqshrun_n_s32(sum, 15);
+        };
+        const int16x8_t two = numbers(packed);
+        const uint8x8_t turned = vqmovn_u16(vcombine_u16(turn(vget_low_s16(two)), turn(vget_high_s16(two))));
+        const uint16x4_t last = turn(vget_low_s16(numbers(packedLast)));
+        const uint8x8_t turnedLast = vqmovn_u16(vcombine_u16(last, last));
+        vst1_u32(reinterpret_cast<uint32_t*>(out->Tangents), vreinterpret_u32_u8(vbsl_u8(side, packed, turned)));
+        vst1_lane_u32(reinterpret_cast<uint32_t*>(out->Tangents + 2), vreinterpret_u32_u8(vbsl_u8(side, packedLast, turnedLast)), 0);
     }
 }
 

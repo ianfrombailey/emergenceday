@@ -334,6 +334,10 @@ struct FPrimitiveSceneInfo final : FDeferredCleanupInterface {
     FPrimitiveSceneInfo* ShadowParent;               // 0x88
     FPrimitiveSceneInfo* FirstShadowChild = nullptr; // 0x8c
     FPrimitiveSceneInfo* NextShadowChild = nullptr;  // 0x90
+#if defined(__vita__)
+    mutable DWORD BakeSerial = 0; // the baked file BakeThing is a thing of (UnLevelBake.cpp)
+    mutable INT BakeThing = -1;
+#endif
 };
 // takes the meshes of a primitive that never change
 struct FStaticPrimitiveDrawInterface {

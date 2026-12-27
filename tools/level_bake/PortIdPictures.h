@@ -37,7 +37,8 @@ public:
     void Coarsen();
     // whether a box (its low and high corner in world space) lies behind what the faces showed at the last Coarsen.
     // never true for a box the eye is in or one that crosses the near distance of a face it is on
-    bool Hidden(const float low[3], const float high[3]) const;
+    // around: texels to each side of the box that count as its own
+    bool Hidden(const float low[3], const float high[3], float around = 0.f) const;
     // the number on each texel (one up, 0 for none) and its depth, six faces one after the other
     const std::vector<uint32_t>& Ids() const { return Id; }
     const std::vector<float>& Depths() const { return Depth; }

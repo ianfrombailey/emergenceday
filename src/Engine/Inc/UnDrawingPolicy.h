@@ -38,6 +38,9 @@ struct FStaticMesh : FMeshElement {
     INT HitProxyId;                                            // 0x10c
     INT Id;                                                    // 0x110, in the scene
     TArray<TRefCountPtr<FDrawListElementLink>> DrawListLinks; // 0x114
+#if defined(__vita__)
+    INT SeenCopy = -1; // its place among the meshes with a baked triangle list (UnLevelBake.cpp)
+#endif
 
     FStaticMesh(const FMeshElement& mesh, FLOAT minDrawDistance, FLOAT maxDrawDistance, const FPrimitiveSceneInfo* primitive, INT hitProxyId);
     ~FStaticMesh(); // 825c3dc0
@@ -255,6 +258,23 @@ void TStaticMeshDrawList<Policy>::FElementLink::Remove()
 namespace LightInFirstDraw {
 void SetElement(const void* element); // UnSceneRenderTargets.h
 }
+#if defined(__vita__)
+// what the draw of a mesh reads of it, and then of its primitive and its index buffer
+inline void PrefetchMesh(const FStaticMesh* mesh)
+{
+    const char* const at = reinterpret_cast<const char*>(mesh);
+    for (const INT line : {0x00, 0x20, 0x40, 0x60, 0x80, 0xe0, 0x100})
+        __builtin_prefetch(at + line);
+}
+inline void PrefetchMeshParts(const FStaticMesh& mesh)
+{
+    if (mesh.PrimitiveSceneInfo) {
+        __builtin_prefetch(&mesh.PrimitiveSceneInfo->UpperSkyColor);
+        __builtin_prefetch(&mesh.PrimitiveSceneInfo->LowerSkyColor.A);
+    }
+    __builtin_prefetch(mesh.IndexBuffer);
+}
+#endif
 template <class Policy>
 UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap) const
 {
@@ -268,10 +288,32 @@ UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, cons
         // (the id of a free element is -1)
         const FElement* const elements = link.Elements.GetData();
         const INT* const ids = link.MeshIds.GetData();
+#if defined(__vita__)
+        // the next visible one's mesh is fetched while this one is drawn, and what it points to while the one before is: a draw reads
+        // some fifteen cache lines that no draw before it had
+        const auto nextVisible = [&](INT j, INT num) {
+            for (j++; j < num && (ids[j] < 0 || !visibilityMap.IsSet(ids[j]));)
+                j++;
+            return j;
+        };
+        const INT count = link.Elements.Num();
+        INT near = nextVisible(-1, count), far = near < count ? nextVisible(near, count) : count;
+        if (near < count)
+            PrefetchMesh(elements[near].Mesh);
+#endif
         for (INT j = 0, num = link.Elements.Num(); j < num; j++) {
             if (ids[j] < 0 || !visibilityMap.IsSet(ids[j]))
                 continue;
             const FElement& element = elements[j];
+#if defined(__vita__)
+            near = far;
+            if (near < count) {
+                PrefetchMeshParts(*elements[near].Mesh);
+                far = nextVisible(near, count);
+                if (far < count)
+                    PrefetchMesh(elements[far].Mesh);
+            }
+#endif
             if (!shared) {
                 policy.DrawShared(context, view, link.BoundShaderState);
                 shared = 1;

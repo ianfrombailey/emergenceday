@@ -90,6 +90,7 @@ struct FRenderTargetsRHI {
     FLOAT ViewportOffsetY = 0.f;            // in 0x2894
     INT ScissorRect[4]{};                   // 0x3070, left, top, right and bottom
     UBOOL bScissorEnabled = 0;              // 0x2d40
+    DWORD Stamp = 1;                        // port: another number for every change
 };
 extern FRenderTargetsRHI GRenderTargets;
 void RHISetRenderTarget(FRHISurface* surface); // 8222b068, sets the viewport to all of it

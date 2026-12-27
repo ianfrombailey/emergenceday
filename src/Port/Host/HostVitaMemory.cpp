@@ -79,6 +79,10 @@ public:
         SystemPages::Base = first - PageSize;
         EndPage = static_cast<DWORD>(std::min<size_t>((Start + Bytes - first) / PageSize + 1, MaxPages));
         PutFree(1, EndPage - 1);
+        // the last pages are only ever newlib's: the gpu reads none of them, so an index too high for its vertices ends in mapped
+        // memory and not in a page fault
+        if (Bytes >= 96 * Megabyte)
+            Guard = TakePages(GuardPages, OWNER_Newlib, 0, 1, true);
         GEnd = reinterpret_cast<uintptr_t>(Start) + Bytes;
         GStart = reinterpret_cast<uintptr_t>(Start);
     }
@@ -162,6 +166,39 @@ public:
         const DWORD page = PageOf(memory);
         return (Info[page] & KindMask) == KIND_Span ? AddressOf(page - (Info[page] & 0xff)) : nullptr;
     }
+    // a pool of newlib's small blocks, from the pages behind all that the gpu reads while there are any
+    BYTE* AllocateNewlibSpan()
+    {
+        DWORD page;
+        if (GuardFreed) {
+            page = GuardFreed;
+            GuardFreed = LinksOf(page).Next;
+        } else if (Guard && GuardUsed + NewlibSpanPages <= GuardPages) {
+            page = Guard + GuardUsed;
+            GuardUsed += NewlibSpanPages;
+        } else {
+            page = TakePages(NewlibSpanPages, OWNER_Newlib, 0, 1, true);
+        }
+        if (!page)
+            return nullptr;
+        for (DWORD i = 0; i < NewlibSpanPages; i++)
+            Info[page + i] = KIND_Span | NewlibSpanPages << 8 | i;
+        Heads[page] = OWNER_Newlib + 1;
+        return AddressOf(page);
+    }
+    void FreeNewlibSpan(BYTE* span)
+    {
+        const DWORD page = PageOf(span);
+        if (Guard && page >= Guard) {
+            LinksOf(page).Next = GuardFreed;
+            GuardFreed = page;
+        } else {
+            FreeSpan(span, NewlibSpanPages);
+        }
+    }
+    bool IsNewlibSpan(const BYTE* span) const { return Heads[PageOf(span)] == OWNER_Newlib + 1; }
+    static constexpr DWORD NewlibSpanPages = 4;
+
     size_t SpanBytes(const BYTE* span) const { return ((Info[PageOf(span)] & ~KindMask) >> 8) * PageSize; }
 
     void Report(const char* when)
@@ -195,6 +232,8 @@ public:
 
 private:
     static constexpr DWORD MaxPages = LargestBlock / PageSize + 2;
+    // (as far as an index of 16 bits reaches with 48 bytes a vertex)
+    static constexpr DWORD GuardPages = 768;
     // what a page is: an end of a free piece or of a block, with its length, or a page of a pool, with the way back to its start.
     // the pages between two ends say nothing
     static constexpr DWORD KindMask = 0xc0000000, KIND_Free = 0x40000000, KIND_Taken = 0x80000000, KIND_Span = 0xc0000000;
@@ -314,6 +353,7 @@ private:
     }
 
     size_t FreeAtStart = 0;
+    DWORD Guard = 0, GuardUsed = 0, GuardFreed = 0; // the first page, how many were ever used, a list of pools given back
     DWORD EndPage = 1;
     DWORD Used = 0, Peak = 0; // pages
     DWORD OwnedPages[OWNER_Max] = {};
@@ -328,6 +368,105 @@ FPageRange& PageRange()
     static auto& range = *new (std::calloc(1, sizeof(FPageRange))) FPageRange;
     return range;
 }
+
+// newlib's small blocks once its heap is full, many to a page. a request came to a whole page before, and some six thousand of
+// 24 bytes took 24 MB
+class FNewlibPools {
+public:
+    static constexpr DWORD MostBytes = 1024;
+
+    void* Get(size_t bytes)
+    {
+        FPageRange& range = PageRange();
+        const std::lock_guard<port::RecursiveLock> lock(range.Lock);
+        const DWORD index = IndexOf(static_cast<DWORD>(std::max<size_t>(bytes, 1)));
+        FPool* pool = WithRoom[index];
+        if (!pool) {
+            BYTE* const start = range.AllocateNewlibSpan();
+            if (!start)
+                return nullptr;
+            pool = PoolAt(start);
+            *pool = {nullptr, nullptr, nullptr, start, 0, index};
+            Link(pool);
+        }
+        void* memory = pool->Free;
+        if (memory) {
+            pool->Free = *static_cast<void**>(memory);
+        } else {
+            memory = pool->Fresh;
+            pool->Fresh += SizeOf(index);
+        }
+        pool->Taken++;
+        if (IsFull(*pool))
+            Unlink(pool);
+        return memory;
+    }
+    void Give(void* memory, BYTE* start)
+    {
+        FPool* const pool = PoolAt(start);
+        const bool wasFull = IsFull(*pool);
+        *static_cast<void**>(memory) = pool->Free;
+        pool->Free = memory;
+        if (wasFull)
+            Link(pool);
+        // (the last pool of a size stays)
+        if (!--pool->Taken && (pool->Next || pool->Previous)) {
+            Unlink(pool);
+            PageRange().FreeNewlibSpan(start);
+        }
+    }
+    static size_t Held(BYTE* start) { return SizeOf(PoolAt(start)->Index); }
+
+private:
+    // stands behind the last block of a pool
+    struct FPool {
+        void* Free;
+        FPool *Next, *Previous; // of the pools with room
+        BYTE* Fresh;            // from here on no block was ever given out
+        DWORD Taken, Index;
+    };
+    static constexpr DWORD NumSizes = 28;
+
+    // steps of 8 up to 64, then four sizes to a doubling, and a last one for the rest
+    static DWORD IndexOf(DWORD bytes)
+    {
+        if (bytes <= 64)
+            return (bytes + 7) / 8 - 1;
+        const DWORD top = 31 - __builtin_clz(bytes - 1);
+        return 8 + (top - 6) * 4 + ((bytes - 1) >> (top - 2) & 3);
+    }
+    static DWORD SizeOf(DWORD index)
+    {
+        if (index < 8)
+            return (index + 1) * 8;
+        const DWORD doubling = (index - 8) / 4, step = (index - 8) % 4;
+        return (64u << doubling) + ((16u << doubling) * (step + 1));
+    }
+    static FPool* PoolAt(BYTE* start) { return reinterpret_cast<FPool*>(start + FPageRange::NewlibSpanPages * FPageRange::PageSize) - 1; }
+    static bool IsFull(FPool& pool) { return !pool.Free && pool.Fresh + SizeOf(pool.Index) > reinterpret_cast<BYTE*>(&pool); }
+    void Link(FPool* pool)
+    {
+        FPool*& first = WithRoom[pool->Index];
+        pool->Previous = nullptr;
+        pool->Next = first;
+        if (first)
+            first->Previous = pool;
+        first = pool;
+    }
+    void Unlink(FPool* pool)
+    {
+        if (pool->Next)
+            pool->Next->Previous = pool->Previous;
+        if (pool->Previous)
+            pool->Previous->Next = pool->Next;
+        else
+            WithRoom[pool->Index] = pool->Next;
+        pool->Next = pool->Previous = nullptr;
+    }
+
+    FPool* WithRoom[NumSizes] = {};
+};
+FNewlibPools GNewlibPools;
 
 }
 
@@ -483,6 +622,11 @@ private:
     void Give(void* original)
     {
         BYTE* const start = Range.SpanOf(original);
+        // (made by newlib's malloc and freed by the game's)
+        if (start && Range.IsNewlibSpan(start)) {
+            host::FreeLastResort(original);
+            return;
+        }
         Untag(original, Held(original));
         if (!start) {
             if (!Range.Free(original))
@@ -705,19 +849,33 @@ void* OverflowBlock(size_t size, size_t alignment)
 }
 
 // what newlib's heap could not give (VitaApp.cpp)
-void* LastResortBlock(size_t size)
+void* LastResortBlock(size_t size, size_t alignment)
 {
-    void* const block = PageRange().Allocate(size, OWNER_Newlib);
+    void* const block = size <= FNewlibPools::MostBytes && alignment <= 8 ? GNewlibPools.Get(size) : PageRange().Allocate(size, OWNER_Newlib, 0, alignment);
     if (block)
         GNewlibBlocks++;
     return block;
 }
-size_t LastResortSize(void* block) { return InBlock(block) ? PageRange().SizeOf(block) : 0; }
+size_t LastResortSize(void* block)
+{
+    if (!InBlock(block))
+        return 0;
+    FPageRange& range = PageRange();
+    const std::lock_guard<port::RecursiveLock> lock(range.Lock);
+    BYTE* const span = range.SpanOf(block);
+    return span && range.IsNewlibSpan(span) ? FNewlibPools::Held(span) : range.SizeOf(block);
+}
 bool FreeLastResort(void* block)
 {
     if (!InBlock(block))
         return false;
-    if (PageRange().Free(block)) {
+    FPageRange& range = PageRange();
+    const std::lock_guard<port::RecursiveLock> lock(range.Lock);
+    BYTE* const span = range.SpanOf(block);
+    if (span && range.IsNewlibSpan(span)) {
+        GNewlibPools.Give(block, span);
+        GNewlibBlocks--;
+    } else if (range.Free(block)) {
         GNewlibBlocks--;
     } else {
         // newlib would break its heap with it

@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 
+#if defined(__vita__)
+#include "UnBakeTour.h"
+#endif
 #include "UnClass.h"
 #include "UnConfig.h"
 #include "UnMisc.h"
@@ -124,6 +127,11 @@ INT FStreamingManagerTexture::GetWantedMips(UTexture2D* texture) const
             wanted = lastRender.GetWantedMips(texture, GStreamingViewInfos, FudgeFactor, maxMips);
         }
     }
+#if defined(__vita__)
+    // (the bake tour shows no textures: their memory goes to the levels)
+    if (BakeTourOn())
+        wanted = INDEX_NONE;
+#endif
     const INT least = std::min(maxMips, MinResidentMips);
     wanted = wanted < least ? least : std::min(wanted, std::min(maxMips, MaxResidentMips));
     // the mips of the tail are one block

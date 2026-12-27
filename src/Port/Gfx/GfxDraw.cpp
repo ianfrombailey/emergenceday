@@ -226,31 +226,11 @@ gfx::DrawState& NewDraw()
 // whether what SetRenderState reads differs from the last draw's
 bool HasOtherState(const FCommandContextRHI& context)
 {
-    const FRHISurface* const target = GRenderTargets.RenderTarget;
-    struct FInputs {
-        BYTE Blend[sizeof(FRHIBlendState)], Depth[sizeof(FRHIDepthState)], Rasterizer[sizeof(FRHIRasterizerState)], Stencil[sizeof(FRHIStencilState)];
-        BYTE Viewport[sizeof(FViewportRHI)], Scissor[sizeof(GRenderTargets.ScissorRect)];
-        float OffsetX, OffsetY;
-        DWORD Mask, Format, HasScissor;
-    } now;
-    std::memcpy(now.Blend, &context.BlendState, sizeof(now.Blend));
-    std::memcpy(now.Depth, &context.DepthState, sizeof(now.Depth));
-    std::memcpy(now.Rasterizer, &context.RasterizerState, sizeof(now.Rasterizer));
-    std::memcpy(now.Stencil, &context.StencilState, sizeof(now.Stencil));
-    std::memcpy(now.Viewport, &GRenderTargets.Viewport, sizeof(now.Viewport));
-    std::memcpy(now.Scissor, &GRenderTargets.ScissorRect, sizeof(now.Scissor));
-    now.OffsetX = static_cast<float>(GRenderTargets.ViewportOffsetX);
-    now.OffsetY = static_cast<float>(GRenderTargets.ViewportOffsetY);
-    now.Mask = context.ColorWriteMask;
-    now.Format = target ? target->DeviceFormat : ~0u;
-    now.HasScissor = GRenderTargets.bScissorEnabled != 0;
-    static FInputs last;
-    static bool isKnown = false;
-    // (bytes between the members may count as a difference, that only makes the state again)
-    if (isKnown && !std::memcmp(&now, &last, sizeof(now)))
+    static DWORD state, targets;
+    if (state == context.StateStamp && targets == GRenderTargets.Stamp)
         return false;
-    std::memcpy(&last, &now, sizeof(now));
-    isKnown = true;
+    state = context.StateStamp;
+    targets = GRenderTargets.Stamp;
     return true;
 }
 
@@ -268,12 +248,14 @@ bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
     const uint32_t textures = state.PixelShader ? gfx::ShaderTextures(state.PixelShader) : 0;
     for (uint32_t i = 0; i < std::size(context.Samplers); i++) {
         const FCommandContextRHI::FSampler& sampler = context.Samplers[i];
-        state.Textures[i] = textures >> i & 1 ? GetDeviceTexture(sampler.Texture) : nullptr;
+        const gfx::Texture texture = textures >> i & 1 ? GetDeviceTexture(sampler.Texture) : nullptr;
 #if defined(__vita__)
-        if (!(textures >> i & 1))
-            continue;
-#endif
+        // (marks stay until a draw is written: the backend takes them then)
+        state.TexturesSet |= static_cast<uint32_t>(texture != state.Textures[i]) << i;
+#else
         SetSampler(sampler.State, state.Samplers[i]);
+#endif
+        state.Textures[i] = texture;
     }
     state.VertexConstants = context.VertexShaderConstants[0];
     state.PixelConstants = context.PixelShaderConstants[0];
@@ -288,9 +270,31 @@ bool SetDrawState(const FCommandContextRHI& context, gfx::DrawState& state)
     static_assert(sizeof(uint64_t) == sizeof(QWORD));
     state.VertexChanged = reinterpret_cast<uint64_t*>(context.ChangedVertexConstants);
     state.PixelChanged = reinterpret_cast<uint64_t*>(context.ChangedPixelConstants);
-    state.TexturesSet = (1u << gfx::MaxSamplers) - 1;
-    // (the samplers of slots the shader does not read are nobody's)
-    state.SamplersSet = textures;
+    // (the samplers of slots the shader does not read are nobody's: theirs stay marked until one does)
+    const DWORD samplers = textures & context.ChangedSamplers;
+    for (DWORD left = samplers; left; left &= left - 1) {
+        const INT i = __builtin_ctz(left);
+        SetSampler(context.Samplers[i].State, state.Samplers[i]);
+    }
+    context.ChangedSamplers &= ~samplers;
+    state.SamplersSet |= samplers;
+    // dev aid: EDAY_CHECK_STAMPS=1 makes everything anew and says what the marks missed
+    static const bool checks = std::getenv("EDAY_CHECK_STAMPS") != nullptr;
+    if (checks) {
+        static gfx::DrawState fresh;
+        static DWORD told;
+        SetRenderState(context, fresh.State);
+        bool same = !std::memcmp(&fresh.State, &state.State, sizeof(state.State));
+        for (DWORD left = textures & 0xffff; left; left &= left - 1) {
+            const INT i = __builtin_ctz(left);
+            SetSampler(context.Samplers[i].State, fresh.Samplers[i]);
+            same = same && !std::memcmp(&fresh.Samplers[i], &state.Samplers[i], sizeof(gfx::SamplerState));
+        }
+        static DWORD draws;
+        draws++;
+        if (!same ? ++told <= 24 : draws % 100000 == 0)
+            std::fprintf(stderr, "state marks: %s after %u draws, %u missed\n", same ? "good" : "MISSED", static_cast<unsigned>(draws), static_cast<unsigned>(told));
+    }
 #else
     SetRenderState(context, state.State);
 #endif
@@ -529,6 +533,7 @@ void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRH
                 continue;
             state.Textures[slot] = textures[s];
             SetSampler(kept.Samplers[s].State, state.Samplers[slot]);
+            context->ChangedSamplers |= 1u << slot;
             state.SamplersSet |= 1u << slot;
             state.TexturesSet |= 1u << slot;
         }
@@ -762,10 +767,21 @@ void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT 
 // 8222de50
 void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count, INT baseVertex)
 {
+    if (count <= 0 || !indices)
+        return;
+    // (past the end of the list lies other memory, whose numbers would send the gpu far outside the vertices)
+    if (firstIndex < 0 || (static_cast<QWORD>(firstIndex) + static_cast<QWORD>(count)) * indices->Stride > indices->Size) {
+        static DWORD told;
+        if (++told <= 24 || !(told & (told - 1)))
+            std::fprintf(stderr, "draw past its indices, left out (time %u): %d from %d, buffer %llu has %u bytes, %u an index\n", static_cast<unsigned>(told),
+                         static_cast<int>(count), static_cast<int>(firstIndex), static_cast<unsigned long long>(indices->Id), static_cast<unsigned>(indices->Size),
+                         static_cast<unsigned>(indices->Stride));
+        return;
+    }
     if (TakeLightDraw(context, indices, type, firstIndex, count, baseVertex))
         return;
     gfx::DrawState& state = NewDraw();
-    if (count <= 0 || !indices || !SetDrawState(*context, state) || !SetStreams(*context, GetLayout(context->Declaration), state))
+    if (!SetDrawState(*context, state) || !SetStreams(*context, GetLayout(context->Declaration), state))
         return;
     if (type == Prim_RectList)
         return ReportPrimitive("rectangles with indices");

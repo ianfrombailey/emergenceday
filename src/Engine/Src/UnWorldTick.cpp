@@ -386,7 +386,7 @@ static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
 }
 
 #if defined(__vita__)
-void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId); // UnSceneOcclusion.cpp
+void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId); // UnLevelBake.cpp
 
 // (every chapter runs under the one map of the address: the level it streams in is what the baked files belong to)
 DWORD GetBakedMapId()

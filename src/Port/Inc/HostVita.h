@@ -27,6 +27,9 @@ size_t SoundBytes();
 // EDAY_TARGETS_IN_MAIN: none, EDAY_TARGET_BUDGET_MB: another size
 size_t TargetBytes();
 void ReportMemory(const char* when);
+#ifdef EDAY_CENSUS
+void LookAtStacks(); // one thread's a call
+#endif
 // what is free of the game's own memory at this moment, in all its pieces
 size_t FreeGameMemory();
 #ifdef EDAY_CENSUS
@@ -42,7 +45,7 @@ void* OverflowBlock(size_t size, size_t alignment);
 extern void (*GTakeBackVideo)();
 
 // memory of it in place of newlib's, when that is full
-void* LastResortBlock(size_t size);
+void* LastResortBlock(size_t size, size_t alignment = 8);
 size_t LastResortSize(void* block); // 0 when it is not one
 bool FreeLastResort(void* block);   // true when newlib must leave it alone
 unsigned LastResortBlocks();

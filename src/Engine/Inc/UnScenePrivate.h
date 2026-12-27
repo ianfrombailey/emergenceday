@@ -627,6 +627,6 @@ private:
 #if defined(__vita__)
 // the places of the path network's nodes, from the game thread whenever they change
 void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId);
-// one picture from a node, on the rendering thread once a frame's own visibility is settled
-void BakeVisibilityStep(const class FScene& scene, const FViewInfo& view);
+// the baked triangle lists, on the rendering thread once a frame's own visibility is settled
+void LevelBakeStep(class FScene& scene, const FViewInfo& view);
 #endif

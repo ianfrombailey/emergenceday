@@ -1,4 +1,5 @@
 // animations and their sets: raw and compressed tracks, the pose at a time, and which track moves which bone of a mesh.
+#include <cstdlib>
 #include <cmath>
 #include "Decomp.h"
 #include "UnAnim.h"
@@ -184,6 +185,11 @@ void UAnimSequence::GetBoneAtom(FBoneAtom& outAtom, INT trackIndex, UBOOL bLoopi
     }
 
     outAtom.Scale = 1.f;
+    if (trackIndex >= RawAnimData.Num()) {
+        outAtom.Rotation = QuatIdentity;
+        outAtom.Translation = MakeVector(0.f, 0.f, 0.f);
+        return;
+    }
     const FRawAnimSequenceTrack& track = RawAnimData(trackIndex);
     const TArray<FVector>& positions = track.PosKeys;
     const TArray<FQuat>& rotations = track.RotKeys;
@@ -283,6 +289,15 @@ static void LoadTracks(UAnimSequence* sequence, FArchive& ar, UBOOL bPadded)
     TArray<BYTE> bytes;
     bytes.AddZeroed(numBytes);
     ar.Serialize(bytes.GetData(), numBytes);
+#if defined(__vita__)
+    // the bake tour poses nobody, and with the animations of all its levels it runs out of memory
+    static const bool bTour = std::getenv("EDAY_TOUR") != nullptr;
+    if (bTour) {
+        sequence->CompressedTrackOffsets.Empty();
+        sequence->CompressedByteStream.Empty();
+        return;
+    }
+#endif
     // these packages were written with an other packing
     if (ar.ArVer == 0x123 && sequence->RotationCompressionFormat == ACF_Fixed48NoW) {
         sequence->CompressedTrackOffsets.Empty();

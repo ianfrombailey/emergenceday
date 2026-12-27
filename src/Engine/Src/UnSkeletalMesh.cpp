@@ -1,5 +1,8 @@
 #include "UnSkeletalMesh.h"
 #include "UnSkeletalRender.h"
+#if defined(__vita__)
+#include "UnBakeTour.h"
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -153,6 +156,16 @@ void FStaticLODModel::Serialize(FArchive& ar, UObject* owner)
         BuildVertexBuffer();
     else
         ar << VertexBufferGPUSkin.Vertices; // 8257f510
+#if defined(__vita__)
+    if (ar.ArIsLoading && IsTourUndrawn()) {
+        VertexBufferGPUSkin.Vertices.Empty();
+        IndexBuffer.Indices.Empty();
+        for (INT i = 0; i < Chunks.Num(); i++) {
+            Chunks(i).RigidVertices.Empty();
+            Chunks(i).SoftVertices.Empty();
+        }
+    }
+#endif
 }
 
 // 82476ad0

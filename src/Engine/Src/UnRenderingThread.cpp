@@ -3,11 +3,15 @@
 #include "PortThread.h"
 
 #include <thread>
+#include <utility>
 
 #include "UnInit.h"
 #include "UnMisc.h"
 #include "UnTickable.h"
 
+#if defined(__vita__)
+extern "C" unsigned int _pthread_stack_default_user;
+#endif
 extern std::thread* GRenderingThread;
 extern UBOOL GIsRenderingSuspended;
 static UBOOL GHasReleasedThreadOwnership; // 82bfaa1c
@@ -60,7 +64,14 @@ static void RenderingThreadMain()
 void StartRenderingThread()
 {
     GIsThreadedRendering = 1;
+#if defined(__vita__)
+    // (the passes nest frames of 17 KB: twice the stack the other threads get)
+    const unsigned int others = std::exchange(_pthread_stack_default_user, 512u * 1024);
+#endif
     GRenderingThread = new std::thread(RenderingThreadMain);
+#if defined(__vita__)
+    _pthread_stack_default_user = others;
+#endif
 }
 
 void StopRenderingThread()

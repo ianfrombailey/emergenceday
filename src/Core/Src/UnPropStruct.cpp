@@ -279,8 +279,9 @@ void UArrayProperty::ClearValue(BYTE* data, DWORD portFlags) const
 // 82436148
 void UArrayProperty::DestroyValue(void* dest) const
 {
-    // the original leaves an array at the start of anything alone
-    if (!Offset)
+    // (no member of an object lies at its start. the original leaves the first array of a struct alone as well, and loses it: a
+    // block for each fire link of a level's cover each time the level goes)
+    if (!Offset && Outer && Outer->IsA(UClass::StaticClass()))
         return;
     FArray& array = As<FArray>(dest);
     if (Inner->PropertyFlags & CPF_NeedCtorLink)

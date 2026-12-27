@@ -60,7 +60,7 @@ UBOOL FSceneRenderer::RenderFog()
         RHISetBlendState(Context, TStaticBlendState<BO_Add, BF_One, BF_SourceAlpha>::GetRHI());
         vertexShader->SetParameters(Context, view);
         pixelShader->SetParameters(Context, view);
-        Context->ColorWriteMask = 7;
+        RHISetColorWriteMask(Context, 7);
         DrawViewportQuad(Context);
         RHISetColorWriteEnable(Context, 1);
     }

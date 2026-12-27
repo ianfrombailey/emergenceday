@@ -4,9 +4,13 @@
 #include "UnRenderTarget.h"
 #include "UnSceneCapture.h"
 #include "UnScenePrivate.h"
+#if defined(__vita__)
+#include "UnBakeTour.h"
+#endif
 #include "UnSceneRenderTargets.h"
 #include "UnShaderShadow.h"
 
+#include <cstdlib>
 #include <algorithm>
 
 std::mutex GActorVisibilityMutex;
@@ -117,6 +121,12 @@ void FSceneRenderer::Render()
         STAGE_SCOPE("render: views set up");
         InitViews();
     }
+#if defined(__vita__)
+    // (the bake tour has what it wants of the world by now, and the memory for drawing it goes to the levels.
+    // EDAY_TOUR_DRAWS=1: drawn all the same, a test of levels that come and go fast)
+    if (IsTourUndrawn())
+        return;
+#endif
     if (!GUseLastFrameOcclusion) {
         GOcclusionQueryPool2.NumUsed = 0;
         GOcclusionQueryPool.NumUsed = 0;

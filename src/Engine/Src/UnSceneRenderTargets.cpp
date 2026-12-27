@@ -123,6 +123,7 @@ FSurfaceRHIRef RHICreateTargetableSurface(DWORD sizeX, DWORD sizeY, BYTE format,
 void RHISetRenderTarget(FRHISurface* surface)
 {
     GRenderTargets.RenderTarget = surface;
+    GRenderTargets.Stamp++;
     if (surface)
         RHISetViewport({0, 0, surface->SizeX, surface->SizeY, 0.f, 1.f});
 }
@@ -130,6 +131,7 @@ void RHISetDepthStencil(FRHISurface* surface) { GRenderTargets.DepthStencil = su
 void RHISetViewport(const FViewportRHI& viewport)
 {
     GRenderTargets.Viewport = viewport;
+    GRenderTargets.Stamp++;
     GRenderTargets.ViewportOffsetX = GRenderTargets.ViewportOffsetY = 0.f;
 }
 TRefCountPtr<FRHISurface> GBackBufferSurface;
@@ -147,8 +149,17 @@ void RHIClear(FCommandContextRHI* context, UBOOL bClearColor, const FLinearColor
     RHIClear(context, flags, 0, GInvertZ ? 1.f - depth : depth,
              {QuantizeChannel(color.R), QuantizeChannel(color.G), QuantizeChannel(color.B), QuantizeChannel(color.A)});
 }
-void RHISetColorWriteMask(FCommandContextRHI* context, DWORD mask) { context->ColorWriteMask = mask; }
-void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable) { context->ColorWriteMask = bEnable ? 0xf : 0; }
+// a state of the device put in its place, with a new stamp when it is another one
+template <class T>
+static void SetState(FCommandContextRHI* context, T& state, const T& now)
+{
+    if (!std::memcmp(&state, &now, sizeof(T)))
+        return;
+    state = now;
+    context->StateStamp++;
+}
+void RHISetColorWriteMask(FCommandContextRHI* context, DWORD mask) { SetState(context, context->ColorWriteMask, mask); }
+void RHISetColorWriteEnable(FCommandContextRHI* context, UBOOL bEnable) { RHISetColorWriteMask(context, bEnable ? 0xf : 0); }
 // 8254e848
 void RHISetViewport(DWORD minX, DWORD minY, DWORD maxX, DWORD maxY)
 {
@@ -157,6 +168,7 @@ void RHISetViewport(DWORD minX, DWORD minY, DWORD maxX, DWORD maxY)
 // off in a tiled screenshot, the tiles do not know where they are in the picture
 void RHISetScissorRect(FCommandContextRHI*, UBOOL bEnable, INT minX, INT minY, INT maxX, INT maxY)
 {
+    GRenderTargets.Stamp++;
     GRenderTargets.bScissorEnabled = bEnable && !GIsTiledScreenshot;
     if (GRenderTargets.bScissorEnabled) {
         GRenderTargets.ScissorRect[0] = minX;
@@ -335,6 +347,7 @@ void RHIBeginMultiSampledRendering()
 }
 void RHIAddSampleOffset()
 {
+    GRenderTargets.Stamp++;
     GRenderTargets.ViewportOffsetX += -0.25f; // 82bb6b68
     GRenderTargets.ViewportOffsetY += 0.25f;  // 82bb6b7c
 }
@@ -529,7 +542,7 @@ void RHICopyFromResolveTarget(const FSurfaceRHIRef& source)
 }
 
 // 8254ed40
-void RHISetBlendState(FCommandContextRHI* context, const FRHIBlendState* state) { context->BlendState = *state; }
+void RHISetBlendState(FCommandContextRHI* context, const FRHIBlendState* state) { SetState(context, context->BlendState, *state); }
 
 void RHISetOpaqueBlendState(FCommandContextRHI* context) { RHISetBlendState(context, TStaticBlendState<>::GetRHI()); }
 
@@ -542,9 +555,10 @@ static DWORD InvertCompare(DWORD function)
 // 8254eb30
 void RHISetDepthState(FCommandContextRHI* context, const FRHIDepthState* state)
 {
-    context->DepthState = *state;
-    context->DepthState.ZEnable = state->ZEnable && GRenderTargets.DepthStencil;
-    context->DepthState.ZFunc = InvertCompare(state->ZFunc);
+    FRHIDepthState now = *state;
+    now.ZEnable = state->ZEnable && GRenderTargets.DepthStencil;
+    now.ZFunc = InvertCompare(state->ZFunc);
+    SetState(context, context->DepthState, now);
 }
 // 8254ebc8
 void RHIBeginHiStencilRecord(FCommandContextRHI* context) { context->HiStencil = FCommandContextRHI::HS_Record; }
@@ -552,23 +566,29 @@ void RHIBeginHiStencilPlayback(FCommandContextRHI* context) { context->HiStencil
 void RHIEndHiStencil(FCommandContextRHI* context) { context->HiStencil = FCommandContextRHI::HS_Off; }
 void RHISetStencilState(FCommandContextRHI* context, const FRHIStencilState* state)
 {
-    context->StencilState = *state;
-    context->StencilState.StencilEnable = state->StencilEnable && GRenderTargets.DepthStencil;
+    FRHIStencilState now = *state;
+    now.StencilEnable = state->StencilEnable && GRenderTargets.DepthStencil;
+    SetState(context, context->StencilState, now);
 }
 // 8254e7a0
 void RHISetRasterizerState(FCommandContextRHI* context, const FRHIRasterizerState* state)
 {
-    context->RasterizerState = *state;
+    FRHIRasterizerState now = *state;
     if (GInvertZ) {
-        context->RasterizerState.DepthBias = -state->DepthBias;
-        context->RasterizerState.SlopeScaleDepthBias = -state->SlopeScaleDepthBias;
+        now.DepthBias = -state->DepthBias;
+        now.SlopeScaleDepthBias = -state->SlopeScaleDepthBias;
     }
+    SetState(context, context->RasterizerState, now);
 }
 // 8254e9e0
 void RHISetSamplerState(FCommandContextRHI* context, FRHIPixelShader*, INT index, const FRHISamplerState* state, const FRHITexture* texture)
 {
-    context->Samplers[index].Texture = texture;
-    context->Samplers[index].State = *state;
+    FCommandContextRHI::FSampler& sampler = context->Samplers[index];
+    sampler.Texture = texture;
+    if (std::memcmp(&sampler.State, state, sizeof(sampler.State))) {
+        sampler.State = *state;
+        context->ChangedSamplers |= 1u << index;
+    }
 }
 void SetTextureParameter(FCommandContextRHI* context, FRHIPixelShader* shader, const FShaderParameter& parameter, FTexture* texture)
 {

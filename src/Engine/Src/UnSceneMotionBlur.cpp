@@ -117,5 +117,8 @@ FPostProcessSceneProxy* UMotionBlurEffect::CreateSceneProxy(const FPostProcessSe
 {
     if (settings && !settings->bEnableMotionBlur)
         return nullptr;
+    // port: an effect that never draws must not be the chain's last, the one before it draws to the target of the family then
+    if (!KeepsEffect("motionblur"))
+        return nullptr;
     return new FMotionBlurSceneProxy(*this, settings);
 }

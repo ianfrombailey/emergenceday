@@ -248,11 +248,11 @@ struct InsideScope {
     ~InsideScope() { Mine->store(0, std::memory_order_relaxed); }
 };
 
-static void* LastResort(struct _reent* reent, size_t size, const void* from)
+static void* LastResort(struct _reent* reent, size_t size, const void* from, size_t alignment = 8)
 {
     // the game's block first. what the graphics borrowed comes back only when it has no such piece either (not from the gpu's
     // own thread: it waits for that one): taking it back throws the depth targets and the lent textures out
-    void* memory = host::LastResortBlock(size);
+    void* memory = host::LastResortBlock(size, alignment);
     static std::atomic<bool> asking;
     static std::atomic<unsigned> tookBack;
     if (!memory && host::GTakeBackVideo && sceKernelGetThreadId() != port::gfx::GpuThreadId && !asking.exchange(true)) {
@@ -261,9 +261,9 @@ static void* LastResort(struct _reent* reent, size_t size, const void* from)
         const unsigned times = ++tookBack;
         if ((times & (times - 1)) == 0)
             port::vita::Log("malloc: the memory lent to the graphics was taken back for %u bytes (time %u)", unsigned(size), times);
-        memory = __real__malloc_r(reent, size);
+        memory = alignment <= 8 ? __real__malloc_r(reent, size) : nullptr;
         if (!memory)
-            memory = host::LastResortBlock(size);
+            memory = host::LastResortBlock(size, alignment);
     }
     static std::atomic<unsigned> blocks, bytes, failed;
     static std::atomic<bool> telling;
@@ -357,8 +357,7 @@ extern "C" void* __wrap__memalign_r(struct _reent* reent, size_t alignment, size
         if (void* const memory = __real__memalign_r(reent, alignment, size))
             return memory;
     }
-    // (whole pages of 64 KB, which begin at a multiple of that)
-    return alignment <= (64 << 10) ? LastResort(reent, size ? size : 1, __builtin_return_address(0)) : nullptr;
+    return LastResort(reent, size ? size : 1, __builtin_return_address(0), alignment);
 }
 
 // the library's, telling who asked for what could not be had

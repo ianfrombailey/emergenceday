@@ -26,6 +26,11 @@ struct NotedThread {
     unsigned long long LastRun;
     std::atomic<const void*> Stack; // where its last wait began
     std::atomic<const uint32_t*> SleepsFor; // the lock it sleeps for
+#ifdef EDAY_CENSUS
+    uint32_t* StackBase; // painted from here up to where the thread was when it was noted
+    uint32_t Painted;    // words
+    uint32_t Least;      // bytes never used, at the last look
+#endif
 };
 constexpr int MostNoted = 128;
 // (read without a lock: a wait or an allocation can ask for a name)
@@ -38,6 +43,9 @@ NotedThread* FindNoted(SceUID id)
             return &noted;
     return nullptr;
 }
+#ifdef EDAY_CENSUS
+constexpr uint32_t StackPaint = 0x5ac5c5a5;
+#endif
 bool GetInfo(SceUID id, SceKernelThreadInfo& info)
 {
     std::memset(&info, 0, sizeof(info));
@@ -66,8 +74,20 @@ void NoteThread(const char* name)
 {
     const SceUID id = sceKernelGetThreadId();
     NotedThread* noted = FindNoted(id);
-    if (!noted)
+    if (!noted) {
         noted = NewNoted(id);
+#ifdef EDAY_CENSUS
+        SceKernelThreadInfo info;
+        if (noted && GetInfo(id, info)) {
+            noted->StackBase = static_cast<uint32_t*>(info.stack);
+            const intptr_t free = static_cast<char*>(__builtin_frame_address(0)) - static_cast<char*>(info.stack) - 1024;
+            noted->Painted = free > 0 && free < info.stackSize ? static_cast<uint32_t>(free) / 4 : 0;
+            for (volatile uint32_t *at = noted->StackBase, *const end = at + noted->Painted; at < end; at++)
+                *at = StackPaint;
+            noted->Least = noted->Painted * 4;
+        }
+#endif
+    }
     if (noted && name)
         std::snprintf(noted->Name, sizeof(noted->Name), "%s", name);
     // the kernel leaves a thread on the core it began on: the game and the render thread shared one while another stood idle. the
@@ -81,6 +101,30 @@ void NoteThread(const char* name)
         if (pins && name && !std::strcmp(name, place.Name))
             sceKernelChangeThreadCpuAffinityMask(id, place.Mask);
 }
+
+#ifdef EDAY_CENSUS
+// the next thread's stack: how much of it was never used, in the log when that got less
+void LookAtStacks()
+{
+    static int next;
+    for (int looks = 0; looks < MostNoted; looks++) {
+        NotedThread& noted = GNoted[next = (next + 1) % MostNoted];
+        const SceUID id = noted.Id.load(std::memory_order_acquire);
+        SceKernelThreadInfo info;
+        if (id <= 0 || !noted.Painted || !GetInfo(id, info) || info.stack != noted.StackBase)
+            continue;
+        uint32_t words = 0;
+        while (words < noted.Painted && noted.StackBase[words] == StackPaint)
+            words++;
+        if (words * 4 + 4096 <= noted.Least || (words * 4 < 32 * 1024 && words * 4 < noted.Least)) {
+            noted.Least = words * 4;
+            std::fprintf(stderr, "stack of %s (0x%08x): %u of %u KB never used%s\n", noted.Name[0] ? noted.Name : info.name, static_cast<unsigned>(id),
+                         static_cast<unsigned>(words / 256), static_cast<unsigned>(info.stackSize / 1024), words * 4 < 32 * 1024 ? ", LOW" : "");
+        }
+        return;
+    }
+}
+#endif
 
 static bool GWatched;
 void NoteWait()

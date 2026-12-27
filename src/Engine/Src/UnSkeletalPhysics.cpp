@@ -13,6 +13,9 @@
 
 #include "NxCooking.h"
 
+#if defined(__vita__)
+#include "UnBakeTour.h"
+#endif
 #include <cmath>
 
 // calls the function with every body there is, and with its number
@@ -306,6 +309,11 @@ static NxClothMesh* GetClothMeshForScale(USkeletalMesh* mesh, FLOAT scale)
             return static_cast<NxClothMesh*>(mesh->ClothMesh(i));
     if (!mesh->ClothToGraphicsVertMap.Num())
         return nullptr;
+#if defined(__vita__)
+    // (such a tour keeps no vertices to make it from)
+    if (IsTourUndrawn())
+        return nullptr;
+#endif
 
     TArray<NxVec3> vertices;
     const TArray<FSkelMeshChunk>& chunks = LODModels(mesh)(0).Chunks;

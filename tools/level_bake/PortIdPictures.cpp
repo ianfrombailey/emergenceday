@@ -484,6 +484,11 @@ void IdPictures::Coarsen()
         float* const far = Far.data() + size_t(face) * blocks * blocks;
         for (uint32_t by = 0; by < blocks; by++)
             for (uint32_t bx = 0; bx < blocks; bx++) {
+                // (nothing written since its farthest depth was worked out)
+                uint8_t& written = Written[size_t(face) * blocks * blocks + size_t(by) * blocks + bx];
+                if (!written)
+                    continue;
+                written = 0;
                 float least = depths[size_t(by) * 8 * Side + size_t(bx) * 8];
                 for (uint32_t y = 0; y < 8 && least > 0.f; y++) {
                     const float* const row = depths + (size_t(by) * 8 + y) * Side + size_t(bx) * 8;
@@ -495,7 +500,7 @@ void IdPictures::Coarsen()
     }
 }
 
-bool IdPictures::Hidden(const float low[3], const float high[3]) const
+bool IdPictures::Hidden(const float low[3], const float high[3], float around) const
 {
     if (Eye[0] >= low[0] && Eye[0] <= high[0] && Eye[1] >= low[1] && Eye[1] <= high[1] && Eye[2] >= low[2] && Eye[2] <= high[2])
         return false;
@@ -529,10 +534,10 @@ bool IdPictures::Hidden(const float low[3], const float high[3]) const
         // a corner behind the near distance while another is ahead: the box may cover anything of the face
         if (ahead != 8)
             return false;
-        lowX = std::max(lowX, 0.f);
-        lowY = std::max(lowY, 0.f);
-        highX = std::min(highX, side);
-        highY = std::min(highY, side);
+        lowX = std::max(lowX - around, 0.f);
+        lowY = std::max(lowY - around, 0.f);
+        highX = std::min(highX + around, side);
+        highY = std::min(highY + around, side);
         if (lowX > highX || lowY > highY)
             continue;
         const uint32_t x0 = std::min(uint32_t(lowX) / 8, blocks - 1), x1 = std::min(uint32_t(highX) / 8, blocks - 1);
