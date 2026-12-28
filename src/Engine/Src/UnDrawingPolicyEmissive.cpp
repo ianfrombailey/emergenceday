@@ -41,14 +41,20 @@ void TEmissiveDrawingPolicy<LightMapPolicy>::DrawShared(FCommandContextRHI* cont
     }
     RHISetBoundShaderState(context, state);
 }
+template <class LightMapPolicy>
+void TEmissiveDrawingPolicy<LightMapPolicy>::SetMeshStreams([[maybe_unused]] FCommandContextRHI* context, [[maybe_unused]] const ElementDataType& elementData) const
+{
+    if constexpr (LightMapPolicy::bVertex)
+        VertexFactory->SetVertexLight(context, elementData.VertexLightMap);
+}
 // 82556bb0, 82556c68, 82556ec8 with 82550080. the sky is set in 82556fc8 and 82557240.
 template <class LightMapPolicy>
 void TEmissiveDrawingPolicy<LightMapPolicy>::SetMeshRenderState(FCommandContextRHI* context, const FSceneView&, const FPrimitiveSceneInfo* primitive, const FMeshElement& mesh,
                                                                 UBOOL bBackFace, const ElementDataType& elementData) const
 {
+    SetMeshStreams(context, elementData);
     if constexpr (LightMapPolicy::bVertex) {
         const FLightMap1D* lightMap = elementData.VertexLightMap;
-        VertexFactory->SetVertexLight(context, lightMap);
         FLOAT scale[NUM_DIRECTIONAL_LIGHTMAP_COEFFICIENTS][4];
         for (INT i = 0; i < NUM_DIRECTIONAL_LIGHTMAP_COEFFICIENTS; i++) {
             const FVector& vector = lightMap->ScaleVectors[i];

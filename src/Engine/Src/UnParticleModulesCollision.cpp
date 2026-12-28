@@ -9,7 +9,7 @@
 struct FParticleCollisionPayload {
     FVector DampingFactor;
     FVector DampingFactorRotation;
-    FLOAT MaxCollisions; // how many are left
+    INT MaxCollisions; // how many are left
 };
 
 static FParticleCollisionPayload& GetPayload(FBaseParticle& particle, INT offset)
@@ -32,7 +32,7 @@ void UParticleModuleCollision::Spawn(FEmitterInstance* owner, INT offset, FLOAT)
     FParticleCollisionPayload& payload = GetPayload(*owner->GetNewParticle(), offset);
     payload.DampingFactor = GetValue(DampingFactor, owner->EmitterTime, owner->Component);
     payload.DampingFactorRotation = GetValue(DampingFactorRotation, owner->EmitterTime, owner->Component);
-    payload.MaxCollisions = GetValue(MaxCollisions, owner->EmitterTime, owner->Component);
+    payload.MaxCollisions = static_cast<INT>(GetValue(MaxCollisions, owner->EmitterTime, owner->Component));
 }
 // 824e6fb8
 void UParticleModuleCollision::SpawnLOD(FEmitterInstance* owner, INT offset, FLOAT, UParticleModule* lower, FLOAT multiplier)
@@ -43,7 +43,7 @@ void UParticleModuleCollision::SpawnLOD(FEmitterInstance* owner, INT offset, FLO
     FParticleCollisionPayload& payload = GetPayload(*owner->GetNewParticle(), offset);
     payload.DampingFactor = BlendedValue(DampingFactor, low->DampingFactor, time, data, multiplier);
     payload.DampingFactorRotation = BlendedValue(DampingFactorRotation, low->DampingFactorRotation, time, data, multiplier);
-    payload.MaxCollisions = BlendedValue(MaxCollisions, low->MaxCollisions, time, data, multiplier);
+    payload.MaxCollisions = static_cast<INT>(BlendedValue(MaxCollisions, low->MaxCollisions, time, data, multiplier));
 }
 
 // if the hit uses up one of the particle's collisions
@@ -91,7 +91,7 @@ void UParticleModuleCollision::Update(FEmitterInstance* owner, INT offset, FLOAT
         if (component->SingleLineCheck(hit, component->Owner, traceEnd, start, 0x20ff, FVector{}))
             continue;
 
-        if (payload.MaxCollisions > 0.f) {
+        if (payload.MaxCollisions > 0) {
             const bool counts = CountsAsCollision(*this, hit);
 
             const FVector oldVelocity = localSpace ? TransformNormal(toWorld, particle.Velocity) : particle.Velocity;
@@ -118,7 +118,7 @@ void UParticleModuleCollision::Update(FEmitterInstance* owner, INT offset, FLOAT
                     AddImpulseToInstance((newVelocity - oldVelocity) * -mass, hit.Location, 0, body);
             }
             if (counts)
-                payload.MaxCollisions -= 1.f;
+                payload.MaxCollisions--;
             continue;
         }
 

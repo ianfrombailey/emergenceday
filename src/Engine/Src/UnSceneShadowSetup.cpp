@@ -5,6 +5,7 @@
 #include "UnMatrix.h"
 #include "UnWorld.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 
@@ -57,6 +58,18 @@ void FSceneRenderer::CreateProjectedShadow(const FLightPrimitiveInteraction* int
     if (!bRelevant)
         return;
 
+#if defined(__vita__)
+    // port: a moved piece of the level (a door, a gate) is large and won the frame's one shadow whenever no character was near: a
+    // black box on the ground that came and went. EDAY_PROP_SHADOWS=1: they cast too
+    static const bool props = std::getenv("EDAY_PROP_SHADOWS") && std::atoi(std::getenv("EDAY_PROP_SHADOWS"));
+    if (!props && subject->Owner && subject->Owner->IsA(AInterpActor::StaticClass()))
+        return;
+    // what the level throws on a character is never drawn while the shadows of a frame are capped (CutShadows), and finding what
+    // casts it goes through all still things of the light
+    static const bool preShadows = std::getenv("EDAY_MAX_SHADOWS") && !std::atoi(std::getenv("EDAY_MAX_SHADOWS"));
+#else
+    constexpr bool preShadows = true;
+#endif
     FBoxSphereBounds bounds = subject->Bounds;
     for (const FPrimitiveSceneInfo* child = subject->FirstShadowChild; child; child = child->NextShadowChild)
         bounds = UnionBounds(bounds, child->Bounds);
@@ -90,7 +103,7 @@ void FSceneRenderer::CreateProjectedShadow(const FLightPrimitiveInteraction* int
     for (const FPrimitiveSceneInfo* child = subject->FirstShadowChild; child && !bVisible; child = child->NextShadowChild)
         bVisible = IsVisibleInAnyView(Views, child);
     FProjectedShadowInfo* preShadow = nullptr;
-    if (bVisible) {
+    if (bVisible && preShadows) {
         preShadow = new FProjectedShadowInfo(light, subject, initializer, 1, resolution >> 1, fadeAlpha);
         ProjectedShadows.AddItem(preShadow);
         outPreShadows.AddItem(preShadow);

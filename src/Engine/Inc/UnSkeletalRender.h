@@ -37,7 +37,8 @@ public:
 };
 
 // port: the places and tangents of a mesh as the cpu skinned them, which the gpu skin factories read in place of the mesh's own
-// (the rest of a vertex stays in the mesh's buffer). a few buffers in turn: a new pose never writes what the gpu still draws from
+// (the rest of a vertex stays in the mesh's buffer). a new pose never writes what the gpu still draws from: on the vita each pose
+// takes a buffer from a pool all meshes share, elsewhere a mesh has a few in turn
 class FPreSkinnedVertexBuffer final : public FVertexBuffer {
 public:
     struct FVertex {
@@ -48,15 +49,28 @@ public:
 
     void InitRHI() override;
     void ReleaseRHI() override;
-    // the next buffer becomes the one that is drawn from; its memory, null before the device made it
+    // another buffer becomes the one that is drawn from; its memory, null before the device is there. none is held before the first
+    // turn: most levels of detail are never drawn
     FVertex* Turn();
+    // whether there is a buffer. the pool takes it from a mesh that is not drawn, and its pose with it
+    UBOOL Holds() const { return Buffer != nullptr; }
+    // the pose they turned to was drawn from. without that the same buffer takes the next pose as well
+    bool bDrawn = false;
+    bool bReady = false;
 
     INT NumVertices = 0;
     TArray<struct FSkinJob*>* Jobs = nullptr; // what helper threads write into the buffers: over before these go
 
 private:
-    FBufferRHIRef Buffers[NumBuffers];
+    friend struct FSkinBufferPool;
+    void GiveBack();
+
+    FBufferRHIRef Buffer;              // the one drawn from
+    FBufferRHIRef Buffers[NumBuffers]; // without the pool
     INT Current = 0;
+    QWORD TurnedAt = 0; // how far the device's commands went when its buffer was taken or last drawn from
+public:
+    void NoteDrawn();
 };
 void SetVertexFactoryData(FGPUSkinVertexFactory* factory, const FGPUSkinVertexFactory::FDataType& data); // 825808c0
 
@@ -190,6 +204,7 @@ private:
         // the chunks a helper thread has or is about to skin for the pose in hand, and the pose each was last drawn at
         TArray<struct FSkinJob*> Jobs;
         TArray<DWORD> DrawnPose;
+        DWORD LastDrawn = 0; // the last pose any of them was drawn at
         ~FLOD() { SettleJobs(); }
         void TurnBuffers();
         void SettleJobs(); // no helper thread reads or writes for this lod after it

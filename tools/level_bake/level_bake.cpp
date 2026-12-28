@@ -5,7 +5,8 @@
 // all files of one map are taken together, a bake-<map>.bin each.
 // build: clang++ -O3 -std=c++20 -ffp-contract=off level_bake.cpp PortIdPictures.cpp -o level_bake
 // settings: THREADS (8), SIZE of a picture's side (256), LEAST percent of a copy's triangles to leave out (20), CHECKS random
-// camera places a node (2), MOST nodes to do (all, for a trial), VERBOSE
+// camera places a node (2), CLOSE how near a node every triangle stays (700, 0 off), MOST nodes to do (all, for a trial), EYES a folder with a <map>.txt of places the camera really was at on
+// hardware ("x y z" a line, hwseen.py makes them from logs), VERBOSE
 #include "PortIdPictures.h"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ uint64_t NodeKey(const Vec& p)
 constexpr uint32_t BoxRun = 32;
 struct Mesh {
     uint64_t Key;
-    uint32_t Triangles, Points, IndexSum, Hides;
+    uint32_t Triangles, Points, IndexSum, Hides, Place = 0;
     int32_t Drops;
     Vec Origin, Extent;
     float Radius, From, To;
@@ -57,6 +58,18 @@ struct Mesh {
     std::vector<float> Boxes; // six a run of BoxRun triangles: its low and its high corner
     std::vector<uint8_t> Nodes; // a bit a finished node: it was done with this mesh in the world
 };
+// (as PlaceOf and IsSamePlace in UnBakeTour.h, the points stand in the world already)
+uint32_t PlaceOf(const Mesh& mesh)
+{
+    const float *const a = &mesh.Places[size_t(mesh.Corners[0]) * 3], *const b = &mesh.Places[size_t(mesh.Corners[1]) * 3], *const c = &mesh.Places[size_t(mesh.Corners[2]) * 3];
+    const auto part = [&](size_t axis) { return uint32_t(int32_t(std::floor((a[axis] + b[axis] + c[axis]) / 3.f + 0.5f))) & 1023u; };
+    return part(0) | part(1) << 10 | part(2) << 20;
+}
+bool IsSamePlace(uint32_t a, uint32_t b)
+{
+    const auto near = [&](uint32_t shift) { return (((a >> shift) - (b >> shift) + 2u) & 1023u) <= 4u; };
+    return near(0) && near(10) && near(20);
+}
 struct Thing {
     uint32_t Key;
     Vec Origin, Extent;
@@ -77,16 +90,18 @@ struct Cell {
     std::vector<std::vector<uint8_t>> Seen;  // by mesh: a bit a triangle, written by all threads
     std::vector<std::vector<uint8_t>> Kept;  // the same with the neighbours of those seen
     std::vector<uint32_t> KeptCount;
+    std::vector<std::vector<uint8_t>> Close; // the triangles kept because they are close to one of Core, seen or not
 };
 
 struct Level {
     std::vector<Vec> Places;                      // by finished node
+    std::unordered_map<uint32_t, std::vector<Vec>> Cameras; // by finished node, for one that is no path node: the cutscene cameras there
     std::vector<Cell> Cells;
     std::vector<uint32_t> CellOf;                 // by finished node
     std::vector<std::vector<uint32_t>> CellsWith; // by finished node: the cells it is a member of
     std::unordered_set<uint64_t> States;
     std::vector<std::unique_ptr<Mesh>> Meshes;
-    std::unordered_map<uint64_t, uint32_t> MeshAt;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> MeshesAt; // by key, which parts of the level's surfaces can share
     std::vector<Thing> Things;
     std::unordered_map<uint32_t, uint32_t> ThingAt;
     std::vector<Batch> Batches;
@@ -133,20 +148,29 @@ bool Read(Level& level, const std::vector<uint8_t>& data, const std::string& nam
             get(mesh->Radius);
             get(mesh->From);
             get(mesh->To);
-            const auto made = level.MeshAt.try_emplace(mesh->Key, uint32_t(level.Meshes.size()));
-            meshes.push_back(made.first->second);
-            if (made.second) {
-                mesh->Places.resize(size_t(mesh->Points) * 3);
-                std::memcpy(mesh->Places.data(), from, mesh->Places.size() * 4);
-                from += mesh->Places.size() * 4;
-                if (mesh->Points) {
-                    mesh->Corners.resize(size_t(mesh->Triangles) * 3);
-                    for (uint32_t& corner : mesh->Corners) {
-                        uint16_t value;
-                        get(value);
-                        corner = value;
-                    }
+            mesh->Places.resize(size_t(mesh->Points) * 3);
+            std::memcpy(mesh->Places.data(), from, mesh->Places.size() * 4);
+            from += mesh->Places.size() * 4;
+            if (mesh->Points) {
+                mesh->Corners.resize(size_t(mesh->Triangles) * 3);
+                for (uint32_t& corner : mesh->Corners) {
+                    uint16_t value;
+                    get(value);
+                    corner = value;
                 }
+                mesh->Place = PlaceOf(*mesh);
+            }
+            // (parts of the level's surfaces can share a key: their indices and their places tell them apart)
+            std::vector<uint32_t>& same = level.MeshesAt[mesh->Key];
+            const auto there = std::find_if(same.begin(), same.end(), [&](uint32_t n) {
+                const Mesh& other = *level.Meshes[n];
+                return !other.Points || !mesh->Points || (other.IndexSum == mesh->IndexSum && IsSamePlace(other.Place, mesh->Place));
+            });
+            if (there != same.end()) {
+                meshes.push_back(*there);
+            } else {
+                meshes.push_back(uint32_t(level.Meshes.size()));
+                same.push_back(meshes.back());
                 level.Meshes.push_back(std::move(mesh));
             }
         } else if (head[0] == 2) {
@@ -399,6 +423,8 @@ void Spread(const Mesh& mesh, uint32_t number, Cell& cell)
                 kept[t / 8] |= uint8_t(1u << (t % 8));
         }
     }
+    for (size_t i = 0; i < cell.Close[number].size(); i++)
+        kept[i] |= cell.Close[number][i];
     for (uint32_t t = 0; t < mesh.Triangles; t++)
         count += kept[t / 8] >> (t % 8) & 1;
     // (a copy that is never seen keeps one triangle: a list is never empty)
@@ -415,6 +441,71 @@ void SpreadAll(Level& level, int threads)
         if (level.Meshes[mesh]->Points)
             Spread(*level.Meshes[mesh], uint32_t(mesh), level.Cells[i / level.Meshes.size()]);
     });
+}
+// a hole of many texels is one close to the eye, and the eye points can miss what lies there: a triangle within CLOSE of a cell's
+// nodes stays when any place round the node looks at its front
+void FindClose(Level& level, int threads)
+{
+    const float reach = float(Setting("CLOSE", 700));
+    if (reach <= 0.f)
+        return;
+    std::atomic<uint64_t> found{0};
+    OnThreads(level.Cells.size(), threads, [&](size_t c, int) {
+        Cell& cell = level.Cells[c];
+        uint64_t mine = 0;
+        for (size_t m = 0; m < level.Meshes.size(); m++) {
+            const Mesh& mesh = *level.Meshes[m];
+            if (!mesh.Points)
+                continue;
+            for (const Vec& core : cell.Core) {
+                const float node[3] = {core.X, core.Y, core.Z + 100.f}, origin[3] = {mesh.Origin.X, mesh.Origin.Y, mesh.Origin.Z}, extent[3] = {mesh.Extent.X, mesh.Extent.Y, mesh.Extent.Z};
+                // (the camera's places round a node: as far as its boom, from the knees to well over the head)
+                constexpr float round[3] = {200.f, 200.f, 80.f};
+                float away = 0.f, middle = 0.f;
+                for (int k = 0; k < 3; k++) {
+                    const float gap = std::max(std::fabs(origin[k] - node[k]) - extent[k], 0.f), to = origin[k] - node[k];
+                    away += gap * gap;
+                    middle += to * to;
+                }
+                middle = std::sqrt(middle);
+                if (away > reach * reach || middle > mesh.To + RangeMargin || middle < mesh.From - RangeMargin)
+                    continue;
+                for (uint32_t t = 0; t < mesh.Triangles; t++) {
+                    std::vector<uint8_t>& close = cell.Close[m];
+                    if (!close.empty() && close[t / 8] >> (t % 8) & 1)
+                        continue;
+                    const float* p[3];
+                    for (uint32_t k = 0; k < 3; k++)
+                        p[k] = &mesh.Places[size_t(mesh.Corners[size_t(t) * 3 + k]) * 3];
+                    float distance = 0.f, a[3], b[3];
+                    for (int k = 0; k < 3; k++) {
+                        const float low = std::min({p[0][k], p[1][k], p[2][k]}), high = std::max({p[0][k], p[1][k], p[2][k]});
+                        const float gap = std::max({low - node[k], node[k] - high, 0.f});
+                        distance += gap * gap;
+                        a[k] = p[1][k] - p[0][k];
+                        b[k] = p[2][k] - p[0][k];
+                    }
+                    if (distance > reach * reach)
+                        continue;
+                    if (mesh.Drops) {
+                        const float normal[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+                        float turned = 0.f, most = 0.f;
+                        for (int k = 0; k < 3; k++) {
+                            turned += normal[k] * (p[0][k] - node[k]);
+                            most += std::fabs(normal[k]) * round[k];
+                        }
+                        if (turned * float(mesh.Drops) + most <= 0.f)
+                            continue;
+                    }
+                    close.resize((mesh.Triangles + 7) / 8, 0);
+                    close[t / 8] |= uint8_t(1u << (t % 8));
+                    mine++;
+                }
+            }
+        }
+        found += mine;
+    });
+    std::printf("  close to the nodes: %.0f triangles a cell stay, seen or not\n", double(found.load()) / double(std::max<size_t>(level.Cells.size(), 1)));
 }
 bool HasList(const Mesh& mesh, uint32_t kept, uint32_t least)
 {
@@ -453,6 +544,46 @@ void MakeCells(Level& level)
             cell.Seen.emplace_back((mesh->Triangles + 7) / 8, 0);
         cell.Kept.resize(level.Meshes.size());
         cell.KeptCount.assign(level.Meshes.size(), 0);
+        cell.Close.resize(level.Meshes.size());
+    }
+}
+
+// a cutscene's camera flies where no path node is: its places far from every node get nodes of their own, one for all within
+// CameraReach, with the pictures of every state the nearest path node was drawn in
+constexpr float CameraReach = 130.f;
+void AddCameraNodes(Level& level, const std::vector<Vec>& cameras)
+{
+    const auto squared = [](const Vec& a, const Vec& b) { return (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z); };
+    const size_t paths = level.Places.size(), units = level.Units.size();
+    for (const Vec& eye : cameras) {
+        uint32_t best = 0;
+        for (uint32_t n = 1; n < paths; n++)
+            if (squared(level.Places[n], eye) < squared(level.Places[best], eye))
+                best = n;
+        if (!paths || squared(level.Places[best], eye) <= 900.f * 900.f)
+            continue;
+        size_t own = paths;
+        while (own < level.Places.size() && squared(level.Places[own], eye) > CameraReach * CameraReach)
+            own++;
+        if (own < level.Places.size()) {
+            level.Cameras[uint32_t(own)].push_back(eye);
+            continue;
+        }
+        const uint32_t number = uint32_t(level.Done.size());
+        if (!level.Done.try_emplace(NodeKey(eye), number).second)
+            continue;
+        level.Nodes[NodeKey(eye)] = NodeKey(eye);
+        level.Places.push_back(eye);
+        level.Cameras[number].push_back(eye);
+        for (size_t u = 0; u < units; u++)
+            if (level.Units[u].Done == best) {
+                const uint32_t batch = level.Units[u].Batch;
+                level.Units.push_back({batch, number, eye});
+                for (const uint32_t m : level.Batches[batch].Meshes)
+                    SetBit(level.Meshes[m]->Nodes, number);
+                for (const uint32_t t : level.Batches[batch].Things)
+                    SetBit(level.Things[t].Nodes, number);
+            }
     }
 }
 
@@ -490,12 +621,25 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
     std::printf("%08x: %zu nodes, %zu with pictures, in %zu states over %zu batches; %zu meshes with %llu triangles, %zu things\n", map, level.Nodes.size(), level.Done.size(),
                 level.Units.size(), level.Batches.size(), level.Meshes.size(), static_cast<unsigned long long>(triangles), level.Things.size());
     std::fflush(stdout);
+    std::vector<Vec> cameras;
+    if (const char* const folderOfEyes = std::getenv("EYES")) {
+        char path[1024];
+        std::snprintf(path, sizeof(path), "%s/%08x.txt", folderOfEyes, map);
+        if (std::FILE* const file = std::fopen(path, "r")) {
+            Vec eye;
+            while (std::fscanf(file, "%f %f %f", &eye.X, &eye.Y, &eye.Z) == 3)
+                cameras.push_back(eye);
+            std::fclose(file);
+        }
+    }
+    AddCameraNodes(level, cameras);
     MakeCells(level);
-    std::printf("  %zu cells\n", level.Cells.size());
+    std::printf("  %zu cells, %zu nodes for cutscene cameras\n", level.Cells.size(), level.Cameras.size());
     OnThreads(level.Meshes.size(), Setting("THREADS", 8), [&](size_t i, int) {
         FindEdges(*level.Meshes[i]);
         FindBoxes(*level.Meshes[i]);
     });
+    FindClose(level, threads);
     level.Sees.assign(level.Done.size(), std::vector<uint8_t>(level.Things.size(), 0));
     std::vector<std::unique_ptr<Work>> works;
     for (int t = 0; t < threads; t++)
@@ -519,6 +663,13 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
             eyes++;
         };
         const Vec& p = unit.Place;
+        if (const auto own = level.Cameras.find(unit.Done); own != level.Cameras.end()) {
+            for (const Vec& c : own->second)
+                for (const Vec& off : {Vec{0.f, 0.f, 0.f}, Vec{48.f, 0.f, 0.f}, Vec{-48.f, 0.f, 0.f}, Vec{0.f, 48.f, 0.f}, Vec{0.f, -48.f, 0.f}, Vec{0.f, 0.f, 48.f}, Vec{0.f, 0.f, -48.f}})
+                    look({c.X + off.X, c.Y + off.Y, c.Z + off.Z});
+            free[i].fill(0.f);
+            return;
+        }
         look({p.X, p.Y, p.Z + 40.f});
         // (up to a ceiling: above it the whole level would be in sight)
         const float up[3] = {1.f, 1.f, 400.f};
@@ -547,6 +698,78 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
     });
     std::printf("  %llu eye points in %.0f s\n", static_cast<unsigned long long>(eyes.load()), seconds());
 
+    // the places where the camera was in a player's hands: what they see and the eye points did not is counted, then put in
+    if (!cameras.empty()) {
+        // (seen from the nearest node, in every state of the world that node was drawn in)
+        std::vector<std::pair<uint32_t, uint32_t>> jobs;
+        uint32_t far = 0;
+        for (uint32_t c = 0; c < cameras.size(); c++) {
+            uint32_t best = 0;
+            float nearest = 1.e30f;
+            for (uint32_t n = 0; n < level.Places.size(); n++) {
+                const float dx = level.Places[n].X - cameras[c].X, dy = level.Places[n].Y - cameras[c].Y, dz = level.Places[n].Z - cameras[c].Z;
+                if (const float distance = dx * dx + dy * dy + dz * dz; distance < nearest) {
+                    nearest = distance;
+                    best = n;
+                }
+            }
+            if (nearest > 900.f * 900.f) {
+                far++;
+                continue;
+            }
+            for (uint32_t u = 0; u < level.Units.size(); u++)
+                if (level.Units[u].Done == best)
+                    jobs.push_back({c, u});
+        }
+        SpreadAll(level, threads);
+        std::atomic<uint64_t> met{0}, leftOut{0}, holes{0}, large{0}, thingsLeft{0};
+        OnThreads(jobs.size(), threads, [&](size_t i, int t) {
+            Work& w = *works[size_t(t)];
+            const Unit& unit = level.Units[jobs[i].second];
+            const Batch& batch = level.Batches[unit.Batch];
+            const Cell& cell = level.Cells[level.CellOf[unit.Done]];
+            const Vec& eye = cameras[jobs[i].first];
+            w.Draw(level, batch, eye);
+            uint64_t mine = 0, missing = 0, shown = 0;
+            std::vector<uint8_t> gone;
+            for (const Work::Item& item : w.Items) {
+                if (!HasList(*item.Of, cell.KeptCount[item.Number], least))
+                    continue;
+                for (uint32_t k = 0; k < item.Of->Triangles; k++) {
+                    if (!w.Seen[item.First + k])
+                        continue;
+                    mine++;
+                    if (cell.Kept[item.Number][k / 8] >> (k % 8) & 1)
+                        continue;
+                    missing++;
+                    gone.resize(w.Seen.size(), 0);
+                    gone[item.First + k] = 1;
+                }
+            }
+            if (missing)
+                for (const uint32_t id : w.Pictures.Ids())
+                    shown += id && gone[id - 1];
+            met += mine;
+            leftOut += missing;
+            holes += missing != 0;
+            large += shown >= 8;
+            w.Keep(level, unit.Done);
+            std::vector<uint8_t>& sees = level.Sees[unit.Done];
+            for (const uint32_t number : batch.Things) {
+                const Thing& thing = level.Things[number];
+                const float low[3] = {thing.Origin.X - thing.Extent.X, thing.Origin.Y - thing.Extent.Y, thing.Origin.Z - thing.Extent.Z};
+                const float high[3] = {thing.Origin.X + thing.Extent.X, thing.Origin.Y + thing.Extent.Y, thing.Origin.Z + thing.Extent.Z};
+                thingsLeft += !sees[number] && !w.Pictures.Hidden(low, high);
+            }
+            w.SeeThings(level, batch, sees);
+        });
+        std::printf("  hardware: %zu camera places (%u far from every node), %zu pictures: %llu triangles of listed copies met, %llu left out (in %llu pictures, 8 texels or more in %llu), %llu things not known; "
+                    "put in, %.0f s\n",
+                    cameras.size(), far, jobs.size(), static_cast<unsigned long long>(met.load()), static_cast<unsigned long long>(leftOut.load()), static_cast<unsigned long long>(holes.load()),
+                    static_cast<unsigned long long>(large.load()), static_cast<unsigned long long>(thingsLeft.load()), seconds());
+        std::fflush(stdout);
+    }
+
     // the proof: pictures from places between the eye points, where a camera may be as well. what they show and a list leaves
     // out would be a hole on the screen. it is counted and put in, the next two rounds look closer round the nodes that had
     // one, and the ones after look all over, until one meets no large hole (ROUNDS at the most)
@@ -574,12 +797,17 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
             const float angle = (float(way) + Random(state) * 0.4f - 0.2f) * 0.78539816f, far = std::max(free[at][way], 0.f) * Random(state);
             const Vec from = {unit.Place.X, unit.Place.Y, unit.Place.Z + 40.f};
             Vec eye = {from.X + std::cos(angle) * far, from.Y + std::sin(angle) * far, from.Z + Random(state) * 60.f};
+            const auto own = level.Cameras.find(unit.Done);
+            if (own != level.Cameras.end()) {
+                const Vec& c = own->second[size_t(Random(state) * float(own->second.size())) % own->second.size()];
+                eye = {c.X + Random(state) * 128.f - 64.f, c.Y + Random(state) * 128.f - 64.f, c.Z + Random(state) * 128.f - 64.f};
+            }
             const Cell& cell = level.Cells[level.CellOf[unit.Done]];
             const Batch& batch = level.Batches[unit.Batch];
             // (never through a wall or a ceiling: up to what the node itself sees that way)
             const float to[3] = {eye.X - from.X, eye.Y - from.Y, eye.Z - from.Z};
             const float length = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
-            if (length > 1.f) {
+            if (length > 1.f && own == level.Cameras.end()) {
                 w.Draw(level, batch, from);
                 const float part = std::clamp((w.Pictures.Distance(to) - WallGap) / length, 0.f, 1.f);
                 eye = {from.X + to[0] * part, from.Y + to[1] * part, from.Z + to[2] * part};
@@ -658,7 +886,11 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
         if (round >= 3 && !large)
             break;
         if (round >= 2) {
+            // (all over once more, and sixteen times as close where there was a hole)
             looked = every;
+            for (size_t u = 0; u < hadHole.size(); u++)
+                if (hadHole[u])
+                    looked.insert(looked.end(), 16, u);
             continue;
         }
         looked.clear();
@@ -685,7 +917,7 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
     };
     struct FileNode {
         uint64_t Key;
-        uint32_t Done, Unused;
+        uint32_t Done, Camera;
     };
     struct FileDone {
         uint32_t At, Bytes, Cell, Unused;
@@ -695,7 +927,7 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
     };
     struct FileCopy {
         uint64_t Key;
-        uint32_t Triangles, Set, IndexSum, Unused;
+        uint32_t Triangles, Set, IndexSum, Place;
     };
     struct FileCell {
         uint32_t Page, Bytes, Parts, Set;
@@ -706,7 +938,7 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
     std::vector<FileNode> nodes;
     for (const auto& node : level.Nodes)
         if (const auto done = level.Done.find(node.second); done != level.Done.end())
-            nodes.push_back({node.first, done->second, 0});
+            nodes.push_back({node.first, done->second, level.Cameras.count(done->second) ? 1u : 0u});
     std::vector<uint32_t> order(level.Things.size()), number(level.Things.size());
     for (uint32_t i = 0; i < order.size(); i++)
         order[i] = i;
@@ -742,7 +974,7 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
     std::sort(listed.begin(), listed.end(), [&](uint32_t a, uint32_t b) { return level.Meshes[a]->Key < level.Meshes[b]->Key; });
     std::vector<FileCopy> copies;
     for (const uint32_t m : listed)
-        copies.push_back({level.Meshes[m]->Key, level.Meshes[m]->Triangles, setOf(level.Meshes[m]->Nodes), level.Meshes[m]->IndexSum, 0});
+        copies.push_back({level.Meshes[m]->Key, level.Meshes[m]->Triangles, setOf(level.Meshes[m]->Nodes), level.Meshes[m]->IndexSum, level.Meshes[m]->Place});
     std::vector<FileCell> cells;
     std::vector<uint8_t> pages; // the cells' one after the other, their places counted from the end of what stays in memory
     size_t numParts = 0;
@@ -797,7 +1029,7 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
         cell.Page += resident;
         largest = std::max(largest, cell.Bytes);
     }
-    const uint32_t head[12] = {0x3142564c, 3, uint32_t(nodes.size()), uint32_t(done.size()), uint32_t(sets.size()), setBytes, uint32_t(things.size()), uint32_t(copies.size()),
+    const uint32_t head[12] = {0x3142564c, 4, uint32_t(nodes.size()), uint32_t(done.size()), uint32_t(sets.size()), setBytes, uint32_t(things.size()), uint32_t(copies.size()),
                                uint32_t(cells.size()), uint32_t(seen.size()), resident, largest};
     std::vector<uint8_t> out;
     const auto put = [&](const void* data, size_t size) {

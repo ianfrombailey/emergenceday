@@ -9268,6 +9268,7 @@ class USkeletalMeshComponent : public UMeshComponent
     void SetFaceFXRegisterEx(const FString& regName, BYTE regOp, FLOAT firstValue, FLOAT firstInterpDuration, FLOAT nextValue, FLOAT nextInterpDuration); // 823f0120
     void Attach() override; // 823ebcd8
     void Detach() override; // 823ec658
+    void FinishDestroy() override; // port: UnSkeletalPhysics.cpp
     void BeginPlay() override; // 823ebea0
     void Tick(FLOAT deltaTime) override; // 823ec880
     void SetParentToWorld(const FMatrix& parentToWorld) override; // 823ecf10
@@ -12408,6 +12409,7 @@ class UPhysicalMaterial : public UObject
 {
     DECLARE_CLASS(UPhysicalMaterial, UObject, UObject, 0x0, "Engine", "Engine")
 
+    void FinishDestroy() override; // port: UnPhysicsScene.cpp
     void PostEditChange(UProperty* property) override; // 8245c6a8
     UBOOL Rename(const TCHAR* newName = nullptr, UObject* newOuter = nullptr, DWORD flags = 0) override; // 0x68, 8245c800
     INT MaterialIndex;

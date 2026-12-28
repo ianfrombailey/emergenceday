@@ -14,7 +14,9 @@
 #include <mutex>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
+#include "EngineXdk.h"
 #include "UnAnim.h"
 #include "UnAnimUnwritten.h"
 #include "UnMatrix.h"
@@ -23,6 +25,10 @@
 #if defined(__vita__)
 #include "PortThread.h"
 #include <psp2/kernel/threadmgr.h>
+
+namespace host {
+void* SkinMemory(size_t bytes); // HostVita.h
+}
 #endif
 
 FLOAT GetDetailBias(); // UnSceneRenderTargets.cpp
@@ -459,31 +465,190 @@ void FPreSkinnedVertexBuffer::InitRHI()
     if (IsTourUndrawn())
         return;
 #endif
-    const DWORD size = static_cast<DWORD>(NumVertices) * sizeof(FVertex);
-    for (FBufferRHIRef& buffer : Buffers) {
-        buffer = RHICreateVertexBuffer(size);
-        static_cast<FRHIBuffer*>(buffer)->bPreSkinned = true;
-        // (a chunk that is drawn before its first pose shows nothing)
-        std::memset(static_cast<FRHIBuffer*>(buffer)->Data, 0, size);
-    }
-    Current = 0;
-    SetBufferRHI(VertexBufferRHI, Buffers[Current]);
+    bReady = true;
 }
 void SettleSkinJobs(TArray<FSkinJob*>& jobs);
 void FPreSkinnedVertexBuffer::ReleaseRHI()
 {
     if (Jobs)
         SettleSkinJobs(*Jobs);
+    GiveBack();
     FVertexBuffer::ReleaseRHI();
     for (FBufferRHIRef& buffer : Buffers)
         buffer = nullptr;
+    bReady = bDrawn = false;
+}
+
+#if defined(__vita__)
+// the skinned vertices of all meshes in one block of uncached memory. a pose takes a buffer the gpu is done with, and the one before
+// it goes back with the place its last draw stands at in the device's commands. with buffers of its own for every mesh and level of
+// detail the block fills with ones nobody draws, and cached memory is no place for the rest: the gpu may read it before the cache has
+// reached it, and draws a body from two poses. only the rendering thread comes here. EDAY_SKIN_RING=1: three buffers a mesh
+struct FSkinBufferPool {
+    struct FSpare {
+        FBufferRHIRef Buffer;
+        QWORD Place;
+    };
+    std::vector<FSpare> Spares;
+    std::vector<FPreSkinnedVertexBuffer*> Holders;
+    struct {
+        DWORD Turns, Made, TakenBack, Copied;
+    } Counts{};
+
+    static bool IsOn()
+    {
+        static const bool off = std::getenv("EDAY_SKIN_RING") != nullptr;
+        return !off;
+    }
+    // (the last word holds the number of the pose's writing, for the device's check: VitaSubmit.cpp)
+    static DWORD SizeFor(INT numVertices) { return (static_cast<DWORD>(numVertices) * sizeof(FPreSkinnedVertexBuffer::FVertex) + 4 + 0xfff) & ~0xfffu; }
+
+    FBufferRHIRef Make(DWORD size)
+    {
+        void* const memory = host::SkinMemory(size);
+        if (!memory)
+            return nullptr;
+        FBufferRHIRef buffer = RHICreateVertexBuffer(size, memory);
+        static_cast<FRHIBuffer*>(buffer)->bPreSkinned = true;
+        Counts.Made++;
+        return buffer;
+    }
+    FBufferRHIRef Take(DWORD size)
+    {
+        Counts.Turns++;
+        size_t best = Spares.size();
+        for (size_t i = 0; i < Spares.size(); i++) {
+            const DWORD has = static_cast<FRHIBuffer*>(Spares[i].Buffer)->Size;
+            if (has >= size && has <= size * 2 && (best == Spares.size() || has < static_cast<FRHIBuffer*>(Spares[best].Buffer)->Size) &&
+                Xdk::IsDevicePast(Spares[i].Place))
+                best = i;
+        }
+        if (best != Spares.size()) {
+            FBufferRHIRef buffer = Spares[best].Buffer;
+            std::swap(Spares[best], Spares.back());
+            Spares.pop_back();
+            return buffer;
+        }
+        if (FBufferRHIRef buffer = Make(size))
+            return buffer;
+        // the spares of other sizes, then what meshes hold that the last frames did not draw
+        if (DropSpares())
+            if (FBufferRHIRef buffer = Make(size))
+                return buffer;
+        for (;;) {
+            FPreSkinnedVertexBuffer* oldest = nullptr;
+            for (FPreSkinnedVertexBuffer* const holder : Holders)
+                if ((!oldest || holder->TurnedAt < oldest->TurnedAt) && !static_cast<FRHIBuffer*>(holder->Buffer)->bCopiedToDraw)
+                    oldest = holder;
+            if (!oldest || !Xdk::IsDevicePast(oldest->TurnedAt))
+                return nullptr;
+            oldest->GiveBack();
+            Counts.TakenBack++;
+            DropSpares();
+            if (FBufferRHIRef buffer = Make(size))
+                return buffer;
+        }
+    }
+    bool DropSpares()
+    {
+        bool any = false;
+        for (size_t i = Spares.size(); i-- > 0;)
+            if (Xdk::IsDevicePast(Spares[i].Place)) {
+                std::swap(Spares[i], Spares.back());
+                Spares.pop_back();
+                any = true;
+            }
+        return any;
+    }
+    void Report()
+    {
+        DWORD held = 0, spare = 0;
+        for (const FPreSkinnedVertexBuffer* const holder : Holders)
+            held += static_cast<FRHIBuffer*>(holder->Buffer)->Size / 1024;
+        for (const FSpare& s : Spares)
+            spare += static_cast<FRHIBuffer*>(s.Buffer)->Size / 1024;
+        std::fprintf(stderr, "skinned buffers: %u meshes hold %u KB, %u spare with %u KB; of %u turns %u made one, %u took one back from a mesh not drawn, %u found no "
+                             "room (their draws take copies)\n", static_cast<unsigned>(Holders.size()), static_cast<unsigned>(held), static_cast<unsigned>(Spares.size()),
+                     static_cast<unsigned>(spare), static_cast<unsigned>(Counts.Turns), static_cast<unsigned>(Counts.Made), static_cast<unsigned>(Counts.TakenBack),
+                     static_cast<unsigned>(Counts.Copied));
+        Counts = {};
+    }
+};
+static FSkinBufferPool& SkinPool()
+{
+    static FSkinBufferPool& pool = *new FSkinBufferPool;
+    return pool;
+}
+#endif
+
+// the buffer goes to the next pose that asks, once the gpu is past its draws
+void FPreSkinnedVertexBuffer::GiveBack()
+{
+    if (!Buffer)
+        return;
+#if defined(__vita__)
+    if (FSkinBufferPool::IsOn()) {
+        if (Jobs)
+            SettleSkinJobs(*Jobs);
+        FSkinBufferPool& pool = SkinPool();
+        if (!static_cast<FRHIBuffer*>(Buffer)->bCopiedToDraw)
+            pool.Spares.push_back({Buffer, TurnedAt});
+        pool.Holders.erase(std::remove(pool.Holders.begin(), pool.Holders.end(), this), pool.Holders.end());
+        SetBufferRHI(VertexBufferRHI, nullptr);
+    }
+#endif
+    Buffer = nullptr;
+}
+void FPreSkinnedVertexBuffer::NoteDrawn()
+{
+    bDrawn = true;
+#if defined(__vita__)
+    // (the draw itself follows, inside the same frame. a write waits for the end of the last draw on its own all the same)
+    TurnedAt = Xdk::GetDevicePlace() + 1;
+#endif
 }
 FPreSkinnedVertexBuffer::FVertex* FPreSkinnedVertexBuffer::Turn()
 {
-    if (!VertexBufferRHI)
+    if (!bReady)
         return nullptr;
+#if defined(__vita__)
+    if (FSkinBufferPool::IsOn()) {
+        FSkinBufferPool& pool = SkinPool();
+        GiveBack();
+        const DWORD size = FSkinBufferPool::SizeFor(NumVertices);
+        Buffer = pool.Take(size);
+        if (!Buffer) {
+            Buffer = RHICreateVertexBuffer(size);
+            static_cast<FRHIBuffer*>(Buffer)->bPreSkinned = static_cast<FRHIBuffer*>(Buffer)->bCopiedToDraw = true;
+            pool.Counts.Copied++;
+        }
+        pool.Holders.push_back(this);
+        TurnedAt = Xdk::GetDevicePlace();
+        bDrawn = false;
+        FRHIBuffer* const buffer = Buffer;
+        SetBufferRHI(VertexBufferRHI, buffer);
+        auto* const vertices = static_cast<FVertex*>(RHILockVertexBuffer(buffer, 0, 0));
+        *reinterpret_cast<DWORD*>(buffer->Data + buffer->Size - 4) = buffer->Generation;
+        return vertices;
+    }
+#endif
+    if (!Buffers[0]) {
+        const DWORD size = static_cast<DWORD>(NumVertices) * sizeof(FVertex);
+        for (FBufferRHIRef& buffer : Buffers) {
+#if defined(__vita__)
+            buffer = RHICreateVertexBuffer(size, host::SkinMemory(size));
+#else
+            buffer = RHICreateVertexBuffer(size);
+#endif
+            static_cast<FRHIBuffer*>(buffer)->bPreSkinned = true;
+            // (a chunk that is drawn before its first pose shows nothing)
+            std::memset(static_cast<FRHIBuffer*>(buffer)->Data, 0, size);
+        }
+    }
+    bDrawn = false;
     Current = (Current + 1) % NumBuffers;
-    FRHIBuffer* const buffer = Buffers[Current];
+    Buffer = Buffers[Current];
+    FRHIBuffer* const buffer = Buffer;
     SetBufferRHI(VertexBufferRHI, buffer);
     // (waits only when the gpu has not read what was drawn from it three poses ago)
     return static_cast<FVertex*>(RHILockVertexBuffer(buffer, 0, 0));
@@ -566,6 +731,8 @@ void SkinChunk(const FSoftSkinVertex* source, INT count, const FMatrix* bones, c
 // how much the cpu skins, every 600 poses turned: vertices and the time for them
 struct {
     DWORD Turns, Chunks, Vertices, Micros;
+    DWORD Again; // poses that took the last one's buffer, which nothing had been drawn from
+    DWORD OtherLOD; // draws of another level of detail than the bones in hand are for
     DWORD Ready, Taken, Waited, WaitMicros; // chunks a helper had done in time, not begun yet, and in the middle of
 } GPreSkinCounts;
 
@@ -700,17 +867,37 @@ void FSkeletalMeshObjectGPUSkin::FLOD::SettleJobs() { SettleSkinJobs(Jobs); }
 void FSkeletalMeshObjectGPUSkin::FLOD::TurnBuffers()
 {
 #if defined(__ARM_NEON)
-    if (TurnedFor == Pose)
-        return;
+    if (PreSkinned.Holds()) {
+        if (TurnedFor == Pose)
+            return;
+        // (a pose that another one followed before anything was drawn: the gpu was given nothing of its buffer)
+        if (Writing && TurnedFor && !PreSkinned.bDrawn) {
+            TurnedFor = Pose;
+            GPreSkinCounts.Again++;
+            return;
+        }
+    } else {
+        // (nothing of any pose is left when the buffer was taken away)
+        for (INT c = 0; c < ChunkPose.Num(); c++)
+            ChunkPose(c) = 0;
+    }
     Writing = PreSkinned.Turn();
     TurnedFor = Pose;
     if (++GPreSkinCounts.Turns >= 600) {
         std::fprintf(stderr, "cpu skinning in 600 poses: %u chunks, %u vertices, %.2f ms a pose in the rendering thread (%.0f ns a vertex); %u chunks ready from the "
-                             "helpers, %u not begun, %u waited for (%.2f ms a pose)\n", static_cast<unsigned>(GPreSkinCounts.Chunks),
+                             "helpers, %u not begun, %u waited for (%.2f ms a pose); %u poses made anew before they were drawn\n", static_cast<unsigned>(GPreSkinCounts.Chunks),
                      static_cast<unsigned>(GPreSkinCounts.Vertices), GPreSkinCounts.Micros / 1000. / GPreSkinCounts.Turns,
                      GPreSkinCounts.Vertices ? GPreSkinCounts.Micros * 1000. / GPreSkinCounts.Vertices : 0., static_cast<unsigned>(GPreSkinCounts.Ready),
-                     static_cast<unsigned>(GPreSkinCounts.Taken), static_cast<unsigned>(GPreSkinCounts.Waited), GPreSkinCounts.WaitMicros / 1000. / GPreSkinCounts.Turns);
+                     static_cast<unsigned>(GPreSkinCounts.Taken), static_cast<unsigned>(GPreSkinCounts.Waited), GPreSkinCounts.WaitMicros / 1000. / GPreSkinCounts.Turns,
+                     static_cast<unsigned>(GPreSkinCounts.Again));
+        if (GPreSkinCounts.OtherLOD)
+            std::fprintf(stderr, "cpu skinning: %u draws of a level of detail that is not the pose's, with the vertices of an older one\n",
+                         static_cast<unsigned>(GPreSkinCounts.OtherLOD));
         GPreSkinCounts = {};
+#if defined(__vita__)
+        if (FSkinBufferPool::IsOn())
+            SkinPool().Report();
+#endif
     }
 #endif
 }
@@ -720,10 +907,14 @@ void FSkeletalMeshObjectGPUSkin::PreSkinChunk(INT lodIndex, INT chunkIndex)
 #if defined(__ARM_NEON)
     FLOD& lod = LODs(lodIndex);
     // (the bones in hand are those of the lod they were made for: another lod keeps what it had)
-    if (!DynamicData || DynamicData->LODIndex != lodIndex || chunkIndex >= lod.ChunkPose.Num())
+    if (!DynamicData || DynamicData->LODIndex != lodIndex || chunkIndex >= lod.ChunkPose.Num()) {
+        GPreSkinCounts.OtherLOD += DynamicData && DynamicData->LODIndex != lodIndex;
+        lod.PreSkinned.NoteDrawn();
         return;
+    }
     lod.TurnBuffers();
-    lod.DrawnPose(chunkIndex) = lod.Pose;
+    lod.PreSkinned.NoteDrawn();
+    lod.DrawnPose(chunkIndex) = lod.LastDrawn = lod.Pose;
     if (!lod.Writing || lod.ChunkPose(chunkIndex) == lod.Pose)
         return;
     STAGE_SCOPE("render: skinning not done by the helpers");
@@ -765,7 +956,7 @@ void FSkeletalMeshObjectGPUSkin::FLOD::InitResources(FSkeletalMeshObjectGPUSkin*
         Jobs.AddZeroed(model.Chunks.Num());
         DrawnPose.Empty();
         DrawnPose.AddZeroed(model.Chunks.Num());
-        TurnedFor = 0;
+        TurnedFor = LastDrawn = 0;
         Writing = nullptr;
         BeginInitResource(&PreSkinned);
     }
@@ -849,10 +1040,12 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData(FDynamicSkelMeshObjectData* d
     FLOD& lod = LODs(data->LODIndex);
     lod.Pose++;
 #if defined(__ARM_NEON)
-    // what was drawn at the last pose will be at this one: the helpers begin on it now
+    // what was drawn at the last pose that was drawn will be at this one: the helpers begin on it now. (a thing a scene moves gets
+    // two poses before each draw, one as it is moved and one with its animation)
+    constexpr DWORD mostUndrawn = 4;
     bool begins = false;
-    for (INT c = 0; c < lod.DrawnPose.Num() && c < model.Chunks.Num() && lod.PreSkinned.VertexBufferRHI && IsPreSkinOn(); c++) {
-        if (lod.DrawnPose(c) + 1 != lod.Pose || !HasSkinThreads())
+    for (INT c = 0; c < lod.DrawnPose.Num() && c < model.Chunks.Num() && lod.PreSkinned.bReady && IsPreSkinOn(); c++) {
+        if (!lod.LastDrawn || lod.DrawnPose(c) != lod.LastDrawn || lod.Pose - lod.LastDrawn > mostUndrawn || !HasSkinThreads())
             continue;
         const FSkelMeshChunk& chunk = model.Chunks(c);
         const INT count = chunk.NumRigidVertices + chunk.NumSoftVertices;

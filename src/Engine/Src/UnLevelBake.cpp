@@ -45,6 +45,7 @@ namespace {
 constexpr FLOAT ThingReach = 500.f;   // the nodes this near to the camera speak for things
 constexpr FLOAT CameraReach = 400.f;  // and these for triangles: all of them have to be in the file
 constexpr FLOAT OutsideReach = 900.f; // a camera farther than this from every node is outside the baked space
+constexpr FLOAT CutsceneReach = 200.f; // a cutscene camera's place speaks for one this near only
 constexpr FLOAT KeepNear = 600.f;     // a thing this near is never hidden
 constexpr FLOAT ListReach = 400.f, ListLeave = 1500.f; // a copy gets its list this far before its range, and loses it this far behind
 
@@ -75,20 +76,27 @@ DWORD GNodeSerial, GNodeMap, GTakenSerial;
 struct FNode {
     FVector Place;
     INT Done; // -1 for one the file does not know
+    bool bCamera; // the file's own, where a cutscene's camera was
 };
 TArray<FNode> GNodes;
 
 // a mesh of the scene that has a record
+// (what every look at the copies needs stands here: the meshes themselves are not in the cache)
 struct FSeenCopy {
     FStaticMesh* Mesh;
-    const FLevelBakeCopy* Record;
+    INT Record; // its number
+    DWORD Set;  // the record's
+    FVector Origin;
+    FLOAT From, To; // the distances it is drawn between
     FSeenIndexBuffer* List;
     // what the mesh had before the list was put in
     const FIndexBuffer* OwnBuffer;
     DWORD OwnFirst, OwnCount;
     INT ListCell;   // the cell the list was made for
     DWORD ListSame; // which bits it was made from
-    bool bRefused; // its triangles are not those of the file
+    bool bTwins;   // several records have its key: the right one is still to be found
+    bool bSettled; // its triangles are those of its record
+    bool bRefused; // they are those of none
 };
 TArray<FSeenCopy> GCopies;
 // lists out of use that the gpu may still read
@@ -226,7 +234,7 @@ bool GThingsValid, GOutside = true, GCopiesChanged;
 struct {
     DWORD Frames, With, Hidden, Unknown, Floors, Outside, Waited, Met, MetKnown;
 } GCounts;
-DWORD GListBytes, GRefused;
+DWORD GListBytes, GRefused, GNoRecord;
 
 bool HidesThings()
 {
@@ -317,7 +325,10 @@ void AddCopy(FStaticMesh* mesh)
     if (!record || record->Triangles != mesh->NumPrimitives)
         return;
     GCounts.MetKnown++;
-    mesh->SeenCopy = GCopies.AddItem({mesh, record, nullptr, nullptr, 0, 0, -1, 0, false});
+    const bool twins = record + 1 != GBake.Copies + GBake.Head->Copies && record[1].Key == record->Key;
+    mesh->SeenCopy = GCopies.AddItem({mesh, static_cast<INT>(record - GBake.Copies), record->Set, mesh->PrimitiveSceneInfo->Bounds.Origin,
+                                      std::sqrt(std::max(mesh->MinDrawDistanceSquared, 0.f)), std::sqrt(std::min(mesh->MaxDrawDistanceSquared, 1.e12f)), nullptr, nullptr, 0, 0, -1, 0,
+                                      twins, false, false});
     GCopiesChanged = true;
 }
 void RemoveCopy(FStaticMesh* mesh)
@@ -335,18 +346,69 @@ void RemoveCopy(FStaticMesh* mesh)
     GCopies.Remove(last);
 }
 
+// a mesh's own indices, with what they count from. null when they cannot be had
+const WORD* GetIndices(const FStaticMesh& mesh, FOccluderTriangles& from)
+{
+    return mesh.NumPrimitives && mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from) && !from.b32Bit && mesh.FirstIndex + mesh.NumPrimitives * 3 <= static_cast<DWORD>(from.NumIndices)
+               ? static_cast<const WORD*>(from.Indices) + mesh.FirstIndex
+               : nullptr;
+}
+// finds which of the records with its key a copy is, by its indices and by where its first triangle stands. the bits of a record
+// are for one order of one part's triangles: with any other they would leave holes, so a copy that is none of them stays whole.
+// EDAY_BAKE_ANY_PLACE=1: the first record of the key does, as long as the indices agree
+void SettleCopy(FSeenCopy& copy)
+{
+    static const bool anyPlace = Setting("EDAY_BAKE_ANY_PLACE", 0) != 0;
+    const FStaticMesh& mesh = *copy.Mesh;
+    copy.bTwins = false;
+    FOccluderTriangles from;
+    const WORD* const indices = GetIndices(mesh, from);
+    const DWORD count = mesh.NumPrimitives, sum = indices ? SumOfIndices(indices, count * 3) : 0;
+    DWORD place = 0;
+    const auto corner = [&](DWORD i) { return from.Vertices + size_t(indices[i] + static_cast<DWORD>(from.BaseVertex)) * static_cast<size_t>(from.Stride); };
+    if (indices)
+        place = PlaceOf(mesh.LocalToWorld, corner(0), corner(1), corner(2));
+    const QWORD key = GBake.Copies[copy.Record].Key;
+    const FLevelBakeCopy* moved = nullptr;
+    INT found = -1;
+    for (DWORD i = static_cast<DWORD>(copy.Record); indices && i < GBake.Head->Copies && GBake.Copies[i].Key == key && found < 0; i++) {
+        const FLevelBakeCopy& record = GBake.Copies[i];
+        if (record.Triangles != count)
+            continue;
+        const bool here = anyPlace || IsSamePlace(record.Place, place);
+        if (here && record.IndexSum == sum)
+            found = static_cast<INT>(i);
+        else if (here)
+            moved = &record;
+    }
+    if (found >= 0) {
+        copy.Record = found;
+        copy.Set = GBake.Copies[found].Set;
+        copy.bSettled = true;
+        return;
+    }
+    copy.bRefused = true;
+    // (a part whose neighbour alone has a record is no fault. one at its record's place with other indices is)
+    if (indices && !moved) {
+        GNoRecord++;
+        return;
+    }
+    if (++GRefused <= 48) {
+        const FLevelBakeCopy& record = moved ? *moved : GBake.Copies[copy.Record];
+        std::fprintf(stderr, "bake refused %08x: record %08x%08x at %.0f %.0f %.0f, %u triangles from index %u (the file has %u), sum %08x for %08x, place %08x for %08x\n", static_cast<unsigned>(GMap),
+                     static_cast<unsigned>(key >> 32), static_cast<unsigned>(key), copy.Origin.X, copy.Origin.Y, copy.Origin.Z, static_cast<unsigned>(count), static_cast<unsigned>(mesh.FirstIndex),
+                     static_cast<unsigned>(record.Triangles), static_cast<unsigned>(sum), static_cast<unsigned>(record.IndexSum), static_cast<unsigned>(place), static_cast<unsigned>(record.Place));
+    }
+}
+
 // the mesh's own index list with the triangles left out that no node of the cell saw. the mesh has its own range back
 void MakeList(FSeenCopy& copy, INT place)
 {
     const FStaticMesh& mesh = *copy.Mesh;
-    const FLevelBakeCopy& record = *copy.Record;
     FOccluderTriangles from;
     const DWORD first = mesh.FirstIndex, count = mesh.NumPrimitives;
-    const WORD* const indices = mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from) && !from.b32Bit && first + count * 3 <= static_cast<DWORD>(from.NumIndices)
-                                    ? static_cast<const WORD*>(from.Indices) + first
-                                    : nullptr;
-    // (the bits are for one order of the triangles: another one would leave holes)
-    if (!indices || SumOfIndices(indices, count * 3) != record.IndexSum) {
+    const WORD* const indices = GetIndices(mesh, from);
+    if (!indices) {
         copy.bRefused = true;
         GRefused++;
         return;
@@ -398,7 +460,7 @@ void LetGo()
     GBake.Head = nullptr;
     GBake.Bytes.Empty();
     GBakeSerial++;
-    GRefused = GCounts.Met = GCounts.MetKnown = 0;
+    GRefused = GNoRecord = GCounts.Met = GCounts.MetKnown = 0;
 }
 void LoadMap(FScene& scene, DWORD map)
 {
@@ -467,6 +529,21 @@ void LoadMap(FScene& scene, DWORD map)
                  static_cast<unsigned>(head.Copies), static_cast<unsigned>(head.Cells), static_cast<unsigned>(GCounts.MetKnown), static_cast<unsigned>(GCounts.Met));
 }
 // the nodes the game thread handed over
+// a node's record by its place. the tour's places carry two digits: a node at the edge of a key's cube may stand in the next one
+const FLevelBakeNode* FindNode(const FVector& place)
+{
+    if (const FLevelBakeNode* const node = FindRecord(GBake.Nodes, GBake.Head->Nodes, NodeKey(place)))
+        return node;
+    constexpr FLOAT Rounding = 0.01f;
+    for (INT i = 0; i < 27; i++) {
+        const FVector near = MakeVector(place.X + static_cast<FLOAT>(i % 3 - 1) * Rounding, place.Y + static_cast<FLOAT>(i / 3 % 3 - 1) * Rounding, place.Z + static_cast<FLOAT>(i / 9 - 1) * Rounding);
+        if (NodeKey(near) != NodeKey(place))
+            if (const FLevelBakeNode* const node = FindRecord(GBake.Nodes, GBake.Head->Nodes, NodeKey(near)))
+                return node;
+    }
+    return nullptr;
+}
+
 void TakeNodes(FScene& scene)
 {
     DWORD map;
@@ -483,13 +560,23 @@ void TakeNodes(FScene& scene)
     if (!GBake.Head)
         return;
     const std::lock_guard<std::mutex> lock(GNodeLock);
-    DWORD known = 0;
+    DWORD known = 0, unknown = 0;
     for (INT i = 0; i < GNodePlaces.Num(); i++) {
-        const FLevelBakeNode* const node = FindRecord(GBake.Nodes, GBake.Head->Nodes, NodeKey(GNodePlaces(i)));
+        const FLevelBakeNode* const node = FindNode(GNodePlaces(i));
+        // (the map that holds the chapters has one start for players, at the origin and in no level: it speaks for nothing)
+        if (!node && GNodePlaces(i).X == 0.f && GNodePlaces(i).Y == 0.f && GNodePlaces(i).Z == 0.f)
+            continue;
         known += node != nullptr;
-        GNodes.AddItem({GNodePlaces(i), node ? static_cast<INT>(node->Done) : -1});
+        GNodes.AddItem({GNodePlaces(i), node ? static_cast<INT>(node->Done) : -1, false});
+        if (!node && unknown++ < 4)
+            std::fprintf(stderr, "level bake: no path node in the file at %.2f %.2f %.2f\n", GNodePlaces(i).X, GNodePlaces(i).Y, GNodePlaces(i).Z);
     }
-    std::fprintf(stderr, "level bake: %u of %d path nodes in the world are in the file\n", static_cast<unsigned>(known), GNodes.Num());
+    const INT paths = GNodes.Num();
+    const auto part = [](QWORD key, INT shift) { return (static_cast<FLOAT>(static_cast<INT>(static_cast<DWORD>(key >> shift) << 11) >> 11) + 0.5f) * 16.f; };
+    for (DWORD i = 0; i < GBake.Head->Nodes; i++)
+        if (const FLevelBakeNode& node = GBake.Nodes[i]; node.Camera)
+            GNodes.AddItem({MakeVector(part(node.Key, 0), part(node.Key, 21), part(node.Key, 42)), static_cast<INT>(node.Done), true});
+    std::fprintf(stderr, "level bake: %u of %d path nodes in the world are in the file, and %d places of cutscene cameras\n", static_cast<unsigned>(known), paths, GNodes.Num() - paths);
 }
 
 // the finished nodes within a reach of the camera, sorted, each once. false when one there has no pictures: it could see more
@@ -501,6 +588,8 @@ bool NodesAround(const FVector& camera, FLOAT reach, TArray<DWORD>& around, FLOA
     nearest = 1.e30f;
     for (INT i = 0; i < GNodes.Num(); i++) {
         const FLOAT distance = DistanceSquaredTo(GNodes(i).Place, camera);
+        if (GNodes(i).bCamera && distance > CutsceneReach * CutsceneReach)
+            continue;
         if (distance < nearest) {
             nearest = distance;
             if (at)
@@ -519,6 +608,36 @@ bool NodesAround(const FVector& camera, FLOAT reach, TArray<DWORD>& around, FLOA
         around.Remove(count, around.Num() - count);
     }
     return all;
+}
+// the camera stands in the cell of its lists: the page of the one it walks to is read before it gets there.
+// EDAY_BAKE_AHEAD=<frames>: how far ahead, 0 for none
+void ReadAhead(const FVector& eye)
+{
+    constexpr DWORD Every = 8;
+    static const INT ahead = Setting("EDAY_BAKE_AHEAD", 40);
+    static FVector last;
+    if (ahead <= 0 || GFrame % Every)
+        return;
+    const FVector step = {eye.X - last.X, eye.Y - last.Y, eye.Z - last.Z};
+    last = eye;
+    const FLOAT size = std::sqrt(step.X * step.X + step.Y * step.Y + step.Z * step.Z), times = static_cast<FLOAT>(ahead) / static_cast<FLOAT>(Every);
+    // (a cut, or a camera that stands)
+    if (size < 8.f || size > 500.f)
+        return;
+    const FVector there = {eye.X + step.X * times, eye.Y + step.Y * times, eye.Z + step.Z * times};
+    FLOAT nearest = OutsideReach * OutsideReach;
+    INT node = -1;
+    for (INT i = 0; i < GNodes.Num(); i++) {
+        const FLOAT distance = DistanceSquaredTo(GNodes(i).Place, there);
+        if (distance < nearest) {
+            nearest = distance;
+            node = GNodes(i).Done;
+        }
+    }
+    if (node < 0)
+        return;
+    if (const INT cell = static_cast<INT>(GBake.Done[node].Cell); cell != GCell && GPages.Bad != cell)
+        HasPage(cell);
 }
 bool IsSame(const TArray<DWORD>& a, const TArray<DWORD>& b)
 {
@@ -590,12 +709,43 @@ void AskThings(const FScene& scene)
     SetUnseen(unseen);
 }
 
+// the places the camera is at, for the next bake to look from (scratch/hwseen.py reads the lines): one for each cube of 64 units
+// that it comes to, twelve to a line. EDAY_BAKE_EYES=0: none
+void NoteEye(const FVector& eye)
+{
+    static const bool on = Setting("EDAY_BAKE_EYES", 1) != 0;
+    static DWORD met[4096], map; // by hash: a place that lost its slot is only told again
+    static char line[400];
+    static INT length, count;
+    const auto tell = [] {
+        if (count)
+            std::fprintf(stderr, "bake eyes %08x:%s\n", static_cast<unsigned>(map), line);
+        length = count = 0;
+    };
+    if (!on)
+        return;
+    if (map != GMap) {
+        tell();
+        map = GMap;
+        std::memset(met, 0, sizeof(met));
+    }
+    const auto step = [](FLOAT place) { return static_cast<DWORD>(static_cast<INT>(std::floor(place * (1.f / 64.f)))); };
+    const DWORD hash = (step(eye.X) * 73856093u ^ step(eye.Y) * 19349663u ^ step(eye.Z) * 83492791u) | 1u;
+    DWORD& slot = met[(hash * 2654435761u) >> 20];
+    if (slot == hash)
+        return;
+    slot = hash;
+    length += std::snprintf(line + length, sizeof(line) - static_cast<size_t>(length), " %.0f %.0f %.0f;", eye.X, eye.Y, eye.Z);
+    if (++count == 12)
+        tell();
+}
+
 void Report()
 {
     DWORD lists = 0, own = 0, kept = 0, wanted = 0;
     for (INT i = 0; i < GCopies.Num(); i++) {
         const FSeenCopy& copy = GCopies(i);
-        wanted += !GOutside && GCopyNodes.Num() && GSetKnown(static_cast<INT>(copy.Record->Set)) && GCell >= 0 && GPartOf(static_cast<INT>(copy.Record - GBake.Copies)) != -1;
+        wanted += !GOutside && GCopyNodes.Num() && GSetKnown(static_cast<INT>(copy.Set)) && GCell >= 0 && GPartOf(copy.Record) != -1;
         if (!copy.List || copy.Mesh->IndexBuffer != copy.List)
             continue;
         lists++;
@@ -603,11 +753,11 @@ void Report()
         kept += copy.Mesh->NumPrimitives;
     }
     std::fprintf(stderr, "level bake in %u frames: %u things hidden a frame in %u frames, %u unknown, %u floors left alone; %u of %u meshes met have a record, %u with a list from here, "
-                         "%u drawn by their lists (%u of %u triangles, %u KB), %u REFUSED for other triangles; outside the baked space in %u; %u pages read, whole while waiting for one in %u\n",
+                         "%u drawn by their lists (%u of %u triangles, %u KB), %u REFUSED for other triangles, %u whose neighbour alone has a record; outside the baked space in %u; %u pages read, whole while waiting for one in %u\n",
                  static_cast<unsigned>(GCounts.Frames), static_cast<unsigned>(GCounts.With ? GCounts.Hidden / GCounts.With : 0), static_cast<unsigned>(GCounts.With),
                  static_cast<unsigned>(GCounts.With ? GCounts.Unknown / GCounts.With : 0), static_cast<unsigned>(GCounts.With ? GCounts.Floors / GCounts.With : 0),
                  static_cast<unsigned>(GCounts.MetKnown), static_cast<unsigned>(GCounts.Met), static_cast<unsigned>(wanted), static_cast<unsigned>(lists),
-                 static_cast<unsigned>(kept), static_cast<unsigned>(own), static_cast<unsigned>(GListBytes / 1024), static_cast<unsigned>(GRefused),
+                 static_cast<unsigned>(kept), static_cast<unsigned>(own), static_cast<unsigned>(GListBytes / 1024), static_cast<unsigned>(GRefused), static_cast<unsigned>(GNoRecord),
                  static_cast<unsigned>(GCounts.Outside), static_cast<unsigned>(GPagesRead), static_cast<unsigned>(GCounts.Waited));
     const DWORD met = GCounts.Met, known = GCounts.MetKnown;
     GCounts = {};
@@ -708,6 +858,7 @@ void LevelBakeStep(FScene& scene, const FViewInfo& view)
         return;
     if (BakeTourOn())
         return BakeTourStep(scene, view);
+    NoteEye(view.ViewOrigin);
     if (!GBake.Head)
         return;
     CENSUS_SCOPE("render/occlusion", "level bake: triangle lists looked after");
@@ -752,6 +903,8 @@ void LevelBakeStep(FScene& scene, const FViewInfo& view)
             for (DWORD i = 0; i < now.Parts; i++)
                 GPartOf(static_cast<INT>(GPages.Parts[i].Copy)) = static_cast<INT>(i);
         }
+        if (cell == GCell)
+            ReadAhead(view.ViewOrigin);
     }
     const bool cellHolds = !outside && holds(GCell);
     // all copies when something changed or lists are still to be made, else a sixteenth of them: those that come near and go far
@@ -765,19 +918,22 @@ void LevelBakeStep(FScene& scene, const FViewInfo& view)
         if (++cursor >= count)
             cursor = 0;
         FSeenCopy& copy = GCopies(cursor);
-        const bool known = !outside && GSetKnown(static_cast<INT>(copy.Record->Set));
+        if (copy.bTwins)
+            SettleCopy(copy);
+        const bool known = !outside && GSetKnown(static_cast<INT>(copy.Set));
         if (copy.List && !(known && holds(copy.ListCell)))
             PutOwnBack(copy);
-        const FBoxSphereBounds& bounds = copy.Mesh->PrimitiveSceneInfo->Bounds;
-        const FLOAT distance = std::sqrt(DistanceSquaredTo(bounds.Origin, view.ViewOrigin));
-        const FLOAT from = std::sqrt(std::max(copy.Mesh->MinDrawDistanceSquared, 0.f)), to = std::sqrt(std::min(copy.Mesh->MaxDrawDistanceSquared, 1.e12f));
+        const INT place = known && !copy.bRefused && cellHolds && GCell >= 0 ? GPartOf(copy.Record) : -1;
+        // (without a list and with none to make: most of them)
+        if (!copy.List && place == -1)
+            continue;
+        const FLOAT distance = std::sqrt(DistanceSquaredTo(copy.Origin, view.ViewOrigin)), from = copy.From, to = copy.To;
         if (copy.List && (distance > to + ListLeave || distance < from - ListLeave)) {
             DropList(copy);
             continue;
         }
         if (!known || copy.bRefused || !cellHolds)
             continue;
-        const INT place = GCell >= 0 ? GPartOf(static_cast<INT>(copy.Record - GBake.Copies)) : -1;
         if (copy.List && copy.ListCell != GCell) {
             if (place == -1) {
                 if (!holds(copy.ListCell))
@@ -791,9 +947,13 @@ void LevelBakeStep(FScene& scene, const FViewInfo& view)
             if (makes <= 0) {
                 GCopiesChanged = true;
             } else if (GListBytes + kept * 6 <= mostBytes) {
+                makes--;
+                if (!copy.bSettled)
+                    SettleCopy(copy);
+                if (copy.bRefused)
+                    continue;
                 DropList(copy);
                 MakeList(copy, place);
-                makes--;
             }
         }
         if (copy.List && copy.Mesh->IndexBuffer != copy.List && holds(copy.ListCell)) {

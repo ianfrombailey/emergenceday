@@ -83,7 +83,7 @@ UBOOL USeqEvent_Touch::CheckTouchActivate(AActor* originator, AActor* instigator
         TArray<INT> outputs;
         outputs.AddItem(0);
         ActivateEvent(originator, instigator, &outputs);
-        TouchedList.AddUniqueItem(instigator);
+        TouchedList.AddItem(instigator); // one entry for each touch, each end of a touch takes one out
     }
     return 1;
 }

@@ -660,9 +660,9 @@ UObject* ULinkerLoad::CreateExport(INT index)
 static const char* GetClassText(const UClass* c)
 {
     static std::mutex mutex;
-    static std::map<const UClass*, std::string> texts;
+    static std::map<INT, std::string> texts; // by the number of the name: a class can be collected
     const std::lock_guard<std::mutex> lock(mutex);
-    std::string& text = texts[c];
+    std::string& text = texts[c->GetFName().Index];
     if (text.empty()) {
         const FString name = c->GetName();
         for (const TCHAR* at = *name; *at; at++)

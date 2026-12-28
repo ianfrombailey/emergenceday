@@ -201,7 +201,7 @@ void AController::SetRouteCache(ANavigationPoint* endPath, FLOAT startDist, FLOA
 
     endPath->nextOrdered = nullptr;
     ANavigationPoint* path = endPath;
-    for (INT i = 1; i < MaxRouteSteps && path->previousPath; i++) {
+    for (INT i = 0; i < MaxRouteSteps && path->previousPath; i++) {
         path->previousPath->nextOrdered = path;
         path = path->previousPath;
     }
@@ -214,7 +214,7 @@ void AController::SetRouteCache(ANavigationPoint* endPath, FLOAT startDist, FLOA
         else if (IsCloseToNext(Pawn, path, next) && CanSkipTo(this, next))
             path = next;
     }
-    for (INT i = 1; i < MaxRouteSteps && path; i++, path = path->nextOrdered)
+    for (INT i = 0; i < MaxRouteSteps && path; i++, path = path->nextOrdered)
         RouteCache_AddItem(path);
     SetNextPathRadius(this);
 }
@@ -332,7 +332,7 @@ struct FPathStep {
         if (nav) {
             if (nav != goal)
                 Estimate = Distance(nav, goal);
-            Path.AddUniqueItem(nav);
+            Path.AddItem(nav);
         }
         return static_cast<FLOAT>(static_cast<INT>(Cost)) < maxLength;
     }

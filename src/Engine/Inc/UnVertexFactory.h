@@ -90,6 +90,9 @@ struct FRHIBuffer : FRHIResource {
     DWORD Generation = 1;
     // port: vertices the cpu has skinned; the device draws them with the short form of a skinned vertex shader
     bool bPreSkinned = false;
+    // port: in memory the cpu caches, written right before its draws: the device takes a copy with each draw, as the gpu may read
+    // that memory before the cache has reached it
+    bool bCopiedToDraw = false;
 
     FRHIBuffer(DWORD size, DWORD stride, void* externalData);
     ~FRHIBuffer() override;
@@ -101,7 +104,7 @@ FBufferRHIRef RHICreateVertexBuffer(DWORD size, void* externalData = nullptr);  
 FBufferRHIRef RHICreateIndexBuffer(DWORD stride, DWORD size, void* externalData = nullptr); // 8259ca20
 void* RHILockVertexBuffer(FRHIBuffer* buffer, DWORD offset, DWORD size); // 825912b8
 void* RHILockIndexBuffer(FRHIBuffer* buffer, DWORD offset, DWORD size);  // 8259cbd8
-inline void RHIUnlockBuffer(FRHIBuffer*) {} // the console writes its cache back here
+void RHIUnlockBuffer(FRHIBuffer* buffer); // the console writes its cache back here
 // puts a buffer in the untyped member of a resource, which holds a reference. null gives the old one back.
 void SetBufferRHI(void*& member, FRHIBuffer* buffer); // 823ebc40
 void RHISetStreamSource(FCommandContextRHI* context, INT stream, const FVertexBuffer* buffer, DWORD stride); // 8222ae20

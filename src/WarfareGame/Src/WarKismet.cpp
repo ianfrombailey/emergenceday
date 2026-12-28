@@ -453,7 +453,7 @@ UBOOL USeqAct_Speak::UpdateOp(FLOAT deltaTime)
     } else {
         SoundDuration -= deltaTime;
     }
-    return SoundDuration <= 0.f;
+    return SoundDuration <= 0.f && IsSpeechOver(PlaySound, SoundDuration, ExtraDelay);
 }
 
 // 82201438

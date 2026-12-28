@@ -177,7 +177,7 @@ void FPrimitiveOctreeNode::GetIntersectingPrimitives(const FBox& box, TArray<UPr
 {
     for (INT i = 0; i < Primitives.Num(); i++)
         if (TagPrimitive(Primitives(i)) && Intersects(box, GetBox(Primitives(i)->Bounds)))
-            AddUniqueItem(primitives, Primitives(i));
+            primitives.AddItem(Primitives(i));
     if (!Children)
         return;
     INT children[8];

@@ -70,6 +70,8 @@ class FRBPhysScene {
 public:
     // 82483168: the number the scenes have for a material, made at the first use
     u16 FindPhysMaterialIndex(UPhysicalMaterial* material);
+    // port: for a material that is about to be freed
+    void ForgetPhysMaterial(const UPhysicalMaterial* material);
     // 82579560 with the index of this scene
     NxScene* GetNxScene(INT scene) const;
 

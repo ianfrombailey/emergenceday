@@ -398,7 +398,10 @@ void FStaticMeshSceneProxy::DrawDecalElements(FCommandContextRHI* context, FPrim
         mesh.NumPrimitives = data.NumTriangles;
         mesh.MaxVertexIndex = data.Vertices.Num() - 1;
         mesh.DepthBias = state.DepthBias;
+#if !defined(__vita__)
+        // (the vita's slope offset speckles: RenderDecals pulls them instead)
         mesh.SlopeScaleDepthBias = state.SlopeScaleDepthBias;
+#endif
         mesh.DepthPriorityGroup = depthPriorityGroup;
         FPrimitiveDrawInterface* pdi = translucentPDI;
         if (!(state.Flags & 0x02)) {

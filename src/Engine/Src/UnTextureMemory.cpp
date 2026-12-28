@@ -141,7 +141,7 @@ static UBOOL GIsPoolInDeviceMemory;
 // the sounds and the render targets have a part of the pool's memory, for which as much of the textures may go to main memory: the
 // streaming has the same room with them there
 static std::unordered_map<const BYTE*, DWORD> GTexturesBesidePool;
-static INT GTextureBytesBesidePool;
+INT GTextureBytesBesidePool;
 
 // port: all the room the streaming has (0 before the pool is made): the pool with the shares counted beside it
 INT GetTextureMemoryRoom()

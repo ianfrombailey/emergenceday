@@ -167,14 +167,20 @@ UBOOL FSceneRenderer::RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& b
     constexpr INT mostLights = 0;
 #endif
     if (mostLights > 0 && lights.Num() > mostLights && Views.Num()) {
+        // (a light on a moving thing always stays: it is measured at the camera, and a character went black when a turn of the
+        // camera made its light the weakest. EDAY_CUT_CHARACTER_LIGHTS=1: it can be cut)
+        static const bool cutsCharacters = std::getenv("EDAY_CUT_CHARACTER_LIGHTS") != nullptr;
+        // (the lights of the frame before, compared only: they hold their place until another is clearly stronger)
+        static std::vector<const FLightSceneInfo*> keptBefore;
         const FVector eye = Views(0).ViewOrigin;
         const auto strength = [&](const FLitLight& lit) {
             const FLOAT radius = lit.Light->GetRadius();
-            if (radius <= 0.f)
+            if (radius <= 0.f || (!cutsCharacters && GetVisibleLightInfo(Views(0), lit.Light, depthPriorityGroup).VisibleDynamicPrimitives.Num() > 0))
                 return 1e30f;
+            const FLOAT hold = std::find(keptBefore.begin(), keptBefore.end(), lit.Light) != keptBefore.end() ? 1.5f : 1.f;
             const FLinearColor& color = lit.Light->Color;
             const FLOAT x = lit.Light->Origin.X - eye.X, y = lit.Light->Origin.Y - eye.Y, z = lit.Light->Origin.Z - eye.Z;
-            return std::max(color.R, std::max(color.G, color.B)) * radius * radius / std::max(x * x + y * y + z * z, radius * radius * 0.25f);
+            return hold * std::max(color.R, std::max(color.G, color.B)) * radius * radius / std::max(x * x + y * y + z * z, radius * radius * 0.25f);
         };
         TArray<FLitLight> sorted = lights;
         std::sort(&sorted(0), &sorted(0) + sorted.Num(), [&](const FLitLight& a, const FLitLight& b) { return strength(a) > strength(b); });
@@ -182,12 +188,22 @@ UBOOL FSceneRenderer::RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& b
         INT kept = 0, pictures = 0;
         TArray<FLitLight> left;
         for (INT i = 0; i < lights.Num(); i++)
-            if (strength(lights(i)) >= least && kept < mostLights) {
+            if (strength(lights(i)) >= least && (kept < mostLights || strength(lights(i)) >= 1e30f)) {
                 FLitLight lit = lights(i);
                 lit.Picture = lit.bAttenuation && pictures < NumLightAttenuations ? pictures++ : -1;
                 left.AddItem(lit);
                 kept++;
             }
+        std::vector<const FLightSceneInfo*> now;
+        for (INT i = 0; i < left.Num(); i++)
+            now.push_back(left(i).Light);
+        // (event line: how often the set of lights changes while some are left out)
+        static DWORD capped, changed;
+        changed += now != keptBefore;
+        if (++capped % 600 == 0)
+            std::fprintf(stderr, "light cap: in %u frames with lights left out the ones kept changed %u times; now %d of %d kept\n", static_cast<unsigned>(capped),
+                         static_cast<unsigned>(changed), left.Num(), lights.Num());
+        keptBefore = now;
         lights = left;
     }
     CENSUS_SCOPE("render/pass", "all lights, attenuation ahead");

@@ -205,7 +205,7 @@ UBOOL ACoverLink_Dynamic::AddMyMarker(AActor*)
 {
     for (INT i = 0; i < Slots.Num(); i++) {
         ACoverSlotMarker* const marker = Cast<ACoverSlotMarker>(
-            GWorld->SpawnActor(ACoverSlotMarker_Dynamic::StaticClass(), NAME_None, GetSlotLocation(i), GetSlotRotation(i), nullptr, 1));
+            GWorld->SpawnActor(ACoverSlotMarker_Dynamic::StaticClass(), NAME_None, GetSlotLocation(i), GetSlotRotation(i), nullptr, 1, 0, this));
         Slots(i).SlotMarker = marker;
         if (marker) {
             marker->OwningSlot.Link = this;

@@ -51,6 +51,7 @@ void UXeAudioDevice::StaticConstructor()
 void UXeAudioDevice::Teardown()
 {
     Flush();
+    FXeSoundSource::ReleaseEnds(nullptr, 1);
     for (INT i = 0; i < Sources.Num(); i++)
         delete static_cast<FXeSoundSource*>(Sources(i));
     Sources.Empty();
@@ -108,6 +109,7 @@ FLOAT UXeAudioDevice::GetReverbFade() const
 void UXeAudioDevice::Update(UBOOL bRealtime)
 {
     Super::Update(bRealtime);
+    FXeSoundSource::ReleaseEnds(nullptr);
     constexpr FLOAT fadeIsDone = 3.f, fadeIsOpen = 2.f;
     FLOAT fade = GetReverbFade();
     if (fade <= 1.f) {
@@ -135,6 +137,11 @@ void UXeAudioDevice::FreeResource(USoundNodeWave* wave)
     if (!wave->ResourceID)
         return;
     FXeSoundBuffer* const buffer = WaveBufferMap.FindRef(wave->ResourceID);
+    // port: a voice may still read the wave when the collector takes the two in one go
+    const FSoundStopReason reason(TEXT("its wave was collected"));
+    FXeSoundSource::ReleaseEnds(buffer);
+    for (INT i = 0; buffer && i < Sources.Num(); i++)
+        static_cast<FXeSoundSource*>(Sources(i))->StopIfPlaying(buffer);
     for (INT i = Buffers.Num() - 1; i >= 0; i--)
         if (Buffers(i) == buffer)
             Buffers.Remove(i);

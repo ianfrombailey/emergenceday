@@ -5,7 +5,9 @@
 
 #include "VitaPort.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -22,6 +24,8 @@ extern "C" uint32_t vgl_framecount;
 
 namespace port::gfx::gpu {
 void TellPair(const SceGxmProgram* vertex, const SceGxmProgram* pixel);
+// scenes begun anew because a draw read the depth the scene was writing, since the last call
+uint32_t TakeDepthReadBreaks();
 }
 
 namespace {
@@ -171,6 +175,36 @@ struct BeginWaits {
     uint32_t Waits = 0, SmallWaits = 0, Frame = 0;
     unsigned long long Time = 0, SmallTime = 0;
 } GBeginWaits;
+// the scenes begun, by the size and format of their picture (0 for depth alone), for the log
+struct SceneKind {
+    uint32_t Width, Height, Format, Count;
+};
+SceneKind GSceneKinds[12];
+uint32_t GSceneKindsFrom;
+void CountScene(const SceGxmColorSurface* colour)
+{
+    const bool drawn = colour && sceGxmColorSurfaceGetData(colour);
+    const SceneKind kind = {drawn ? sceGxmColorSurfaceGetStrideInPixels(colour) : 0u, 0u, drawn ? uint32_t(sceGxmColorSurfaceGetFormat(colour)) : 0u, 1u};
+    for (SceneKind& known : GSceneKinds) {
+        if (known.Count && (known.Width != kind.Width || known.Format != kind.Format))
+            continue;
+        const uint32_t before = known.Count;
+        known = kind;
+        known.Count = before + 1;
+        break;
+    }
+    const uint32_t frames = vgl_framecount - GSceneKindsFrom;
+    if (frames < 600)
+        return;
+    char line[512];
+    int at = 0;
+    for (const SceneKind& known : GSceneKinds)
+        if (known.Count && at < int(sizeof(line)) - 48)
+            at += std::snprintf(line + at, sizeof(line) - size_t(at), " | %u wide %08x: %.1f", unsigned(known.Width), unsigned(known.Format), double(known.Count) / frames);
+    port::vita::Log("scenes a frame in %u frames%s; begun again to read their depth %.1f", unsigned(frames), at ? line : "", double(port::gfx::gpu::TakeDepthReadBreaks()) / frames);
+    std::fill(std::begin(GSceneKinds), std::end(GSceneKinds), SceneKind{});
+    GSceneKindsFrom = vgl_framecount;
+}
 
 bool Spreads()
 {
@@ -294,6 +328,7 @@ int __wrap_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const Sc
     lastPicture = picture;
     CENSUS_SCOPE("gpu/scene", "scenes begun");
 #endif
+    CountScene(colour);
     bool small = false;
     target = SpreadTarget(target, &small);
     const SceUInt64 begun = sceKernelGetProcessTimeWide();

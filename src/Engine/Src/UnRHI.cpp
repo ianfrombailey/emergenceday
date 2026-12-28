@@ -6,6 +6,8 @@
 #include "UnSceneRenderTargets.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 FPixelFormatInfo GPixelFormats[NumPixelFormats] = {
@@ -42,10 +44,13 @@ static DWORD RoundUpToPowerOfTwo(DWORD value)
         power *= 2;
     return power;
 }
-// the first mip with a side of 16 pixels or less, it and all smaller ones share one tile. a single mip is never packed.
+// the first mip with a side of 16 pixels or less, it and all smaller ones share one tile. a single mip is packed too, like the
+// terrain's small weight maps. targets and linear pictures are not, they are written from their corner.
+// EDAY_SINGLE_MIP_CORNER=1: every single mip starts at its corner
 static DWORD GetTailMip(const FRHITexture& texture)
 {
-    if (texture.NumMips == 1)
+    static const bool corner = std::getenv("EDAY_SINGLE_MIP_CORNER") != nullptr;
+    if (texture.NumMips == 1 && (corner || texture.Flags & (TexCreate_ResolveTargetable | TexCreate_Linear)))
         return 1;
     DWORD mip = 0;
     for (DWORD size = RoundUpToPowerOfTwo(std::min(texture.SizeX, texture.SizeY)); size > 16; size /= 2)
@@ -102,6 +107,12 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
         MemorySource = TM_Own;
         return;
     }
+    if (NumMips == 1 && !GetTailMip(*this)) {
+        static INT told;
+        if (told++ < 40)
+            std::fprintf(stderr, "small picture with one mip: %ux%u format %u, read from the packed place\n", static_cast<unsigned>(sizeX),
+                         static_cast<unsigned>(sizeY), static_cast<unsigned>(format));
+    }
     if (const DWORD deviceSize = Xdk::GetDeviceTextureSize(*this, numFaces)) {
         bHasDeviceLayout = 1;
         size = deviceSize;
@@ -132,7 +143,7 @@ FRHITexture::FMip FRHITexture::GetMipTiles(DWORD face, DWORD mip) const
 
     // inside the tile the first three mips lie beside each other, the smaller ones along the other side
     const DWORD level = mip - tail;
-    const bool wide = SizeX > SizeY;
+    const bool wide = RoundUpToPowerOfTwo(SizeX) > RoundUpToPowerOfTwo(SizeY);
     DWORD x = 0;
     DWORD y = 0;
     if (level > 2) {
@@ -274,12 +285,16 @@ static DWORD GetDeviceBlend(EBlendFactor factor)
 static DWORD GetDeviceBlendOp(EBlendOperation operation) { return operation <= BO_Max ? operation : 0; }
 
 // 8257bc38
+void FillRasterizerState(FRHIRasterizerState& state, const FRasterizerStateInitializerRHI& initializer)
+{
+    state.CullMode = initializer.CullMode == CM_CW ? 2 : initializer.CullMode == CM_CCW ? 6 : 0;
+    state.FillMode = initializer.FillMode == FM_Point ? 1 : initializer.FillMode == FM_Wireframe ? 0x25 : 0;
+    state.SlopeScaleDepthBias = initializer.SlopeScaleDepthBias;
+}
 FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& initializer)
 {
     FRasterizerStateRHIRef state = new FRHIRasterizerState;
-    state->CullMode = initializer.CullMode == CM_CW ? 2 : initializer.CullMode == CM_CCW ? 6 : 0;
-    state->FillMode = initializer.FillMode == FM_Point ? 1 : initializer.FillMode == FM_Wireframe ? 0x25 : 0;
-    state->SlopeScaleDepthBias = initializer.SlopeScaleDepthBias;
+    FillRasterizerState(*state, initializer);
     return state;
 }
 // 8257be88

@@ -29,8 +29,7 @@ FSoundSource* SourceAt(const TArray<void*>& sources, INT i) { return static_cast
 
 UAudioDevice* GetDevice() { return GEngine && GEngine->Client ? GEngine->Client->GetAudioDevice() : nullptr; }
 
-// a line of speech: the dialogue groups are the ones with a share in the center voice
-bool IsSpeech(const FWaveInstance& wave) { return wave.VoiceCenterChannelVolume > 0.f && !wave.bLoopingSound; }
+bool IsSpeech(const FWaveInstance& wave) { return IsSpeechWave(wave) != 0; }
 
 // speech keeps its voice before anything else when more waves play than there are voices: under fire a line is among the
 // quietest waves and lost its voice mid sentence. EDAY_SPEECH_AS_DISC=1: ranked by its priority alone, as the disc does
@@ -38,22 +37,6 @@ FLOAT RankOf(const FWaveInstance& wave)
 {
     static const bool asDisc = std::getenv("EDAY_SPEECH_AS_DISC") != nullptr;
     return wave.PlayPriority + (!asDisc && IsSpeech(wave) ? 100.f : 0.f);
-}
-
-// when each source's wave got its voice
-DOUBLE GSourceStart[64];
-
-// a line of speech whose voice ends well before the wave's length is named with what ended it
-void NoteSpeechEnd(const FSoundSource& source, INT index, const TCHAR* why, INT numWaves, INT numVoices)
-{
-    const FWaveInstance* const wave = source.WaveInstance;
-    if (!wave || !IsSpeech(*wave) || !wave->WaveData || index >= INT(sizeof(GSourceStart) / sizeof(GSourceStart[0])))
-        return;
-    const FLOAT played = static_cast<FLOAT>(appSeconds() - GSourceStart[index]) * std::max(wave->Pitch, 0.5f), length = wave->WaveData->Duration;
-    if (played >= length * 0.85f - 0.25f)
-        return;
-    GLog->Logf(TEXT("speech ended early: %s after %.2f of %.2f s: %s (%d waves for %d voices, volume %.2f, rank %.2f)"), *wave->WaveData->GetName(), played,
-               length, why, numWaves, numVoices, wave->Volume, wave->PlayPriority);
 }
 
 // a looping sound that lost its voice may come back
@@ -74,6 +57,66 @@ void RestartWaves(UAudioComponent& component)
 void CountOut(USoundCue& cue) { cue.CurrentPlayCount = std::max(cue.CurrentPlayCount - 1, 0); }
 
 } // namespace
+
+const TCHAR* FSoundStopReason::Current = nullptr;
+UBOOL IsSpeechWave(const FWaveInstance& wave) { return wave.VoiceCenterChannelVolume > 0.f && !wave.bLoopingSound; }
+void NoteSpeechEnd(const FWaveInstance& wave, FLOAT played, UBOOL bPlaysOn)
+{
+    if (!IsSpeechWave(wave) || !wave.WaveData)
+        return;
+    const FLOAT length = wave.WaveData->Duration;
+    constexpr FLOAT small = 0.06f;
+    if (played < length - small)
+        GLog->Logf(TEXT("speech ended early: %s after %.2f of %.2f s: %s%s (volume %.2f, rank %.2f, cue %s)"), *wave.WaveData->GetName(), played, length,
+                   FSoundStopReason::Current ? FSoundStopReason::Current : TEXT("its component was stopped"), bPlaysOn ? TEXT(", the rest is let play") : TEXT(""),
+                   wave.Volume, wave.PlayPriority, wave.AudioComponent && wave.AudioComponent->SoundCue ? *wave.AudioComponent->SoundCue->GetName() : TEXT("none"));
+}
+
+FLOAT GetSpeechSecondsLeft(const USoundCue* cue)
+{
+    const UAudioDevice* const device = GetDevice();
+    FLOAT left = 0.f;
+    for (INT i = 0; device && cue && i < device->Sources.Num(); i++) {
+        const FSoundSource* const source = SourceAt(device->Sources, i);
+        const FWaveInstance* const wave = source->WaveInstance;
+        if (wave && wave->WaveData && wave->AudioComponent && wave->AudioComponent->SoundCue == cue && IsSpeechWave(*wave))
+            left = std::max(left, (wave->WaveData->Duration - source->GetPlayedSeconds()) / std::max(wave->Pitch, 0.5f));
+    }
+    return left;
+}
+
+FSpokenLine GetSpokenLine(const UAudioComponent* component)
+{
+    UAudioDevice* const device = GetDevice();
+    FSpokenLine line;
+    UBOOL bListed = 0;
+    for (INT i = 0; device && component && i < device->AudioComponents.Num() && !bListed; i++)
+        bListed = device->AudioComponents(i) == component;
+    if (!bListed || !component->bWasPlaying || component->bFinished || !component->SoundCue)
+        return line;
+    for (INT i = 0; i < device->Sources.Num(); i++) {
+        const FSoundSource* const source = SourceAt(device->Sources, i);
+        const FWaveInstance* const wave = source->WaveInstance;
+        if (!wave || wave->AudioComponent != component || !wave->WaveData || !IsSpeechWave(*wave))
+            continue;
+        const FLOAT played = source->GetPlayedSeconds();
+        line.bSpeaks = 1;
+        line.Played = std::max(line.Played, played);
+        line.Left = std::max(line.Left, (wave->WaveData->Duration - played) / std::max(wave->Pitch, 0.5f));
+    }
+    if (line.bSpeaks)
+        return line;
+    // its voice comes with the next update of the device
+    constexpr FLOAT longestStart = 0.5f, all = 1e6f;
+    typedef TMap<FName, FSoundGroupProperties> FPropertiesMap;
+    const FSoundGroupProperties* const group =
+        reinterpret_cast<FPropertiesMap&>(device->NameToPropagatedSoundGroupPropertiesMap).Find(component->SoundCue->SoundGroup);
+    if (group && group->VoiceCenterChannelVolume > 0.f && component->PlaybackTime < longestStart) {
+        line.bSpeaks = 1;
+        line.Left = all;
+    }
+    return line;
+}
 
 // 822e4ae0: the voice is free again and the sound hears that its wave is over
 void FSoundSource::Stop()
@@ -144,6 +187,7 @@ void UAudioDevice::Flush()
 // 822e4538
 void UAudioDevice::StopAllSounds(UBOOL bStopUISounds)
 {
+    const FSoundStopReason reason(TEXT("all sounds were stopped"));
     for (INT i = 0; i < Sources.Num(); i++) {
         FSoundSource* const source = SourceAt(Sources, i);
         if (!source->IsGameOnly() && !bStopUISounds)
@@ -194,7 +238,7 @@ void UAudioDevice::Update(UBOOL bRealtime)
     }
     for (INT i = 0; i < Sources.Num(); i++)
         if (SourceAt(Sources, i)->IsFinished()) {
-            NoteSpeechEnd(*SourceAt(Sources, i), i, TEXT("its voice ran out"), 0, MaxChannels);
+            const FSoundStopReason reason(TEXT("its voice ran out"));
             SourceAt(Sources, i)->Stop();
         }
 
@@ -223,12 +267,10 @@ void UAudioDevice::Update(UBOOL bRealtime)
     for (INT i = 0; i < Sources.Num(); i++) {
         FSoundSource* const source = SourceAt(Sources, i);
         if (source->LastUpdate != tick || (source->WaveInstance && source->WaveInstance->bIsRequestingRestart)) {
-            if (source->WaveInstance && source->LastUpdate != tick) {
-                bool listed = false;
-                for (INT k = 0; k < firstActive && !listed; k++)
-                    listed = waves(k) == source->WaveInstance;
-                NoteSpeechEnd(*source, i, listed ? TEXT("lost its voice to louder waves") : TEXT("stopped by the game"), waves.Num(), MaxChannels);
-            }
+            bool listed = false;
+            for (INT k = 0; k < firstActive && !listed; k++)
+                listed = waves(k) == source->WaveInstance;
+            const FSoundStopReason reason(source->LastUpdate == tick ? TEXT("it was started again") : listed ? TEXT("lost its voice to louder waves") : TEXT("its cue did not ask for it any more"));
             source->Stop();
         }
     }
@@ -247,11 +289,13 @@ void UAudioDevice::Update(UBOOL bRealtime)
         FSoundSource* const source = SourceAt(FreeSources, lastFree);
         FreeSources.Remove(lastFree);
         if (source->Init(wave)) {
-            if (const INT index = Sources.FindItem(source); index >= 0 && index < INT(sizeof(GSourceStart) / sizeof(GSourceStart[0])))
-                GSourceStart[index] = appSeconds();
+            if (IsSpeech(*wave) && wave->WaveData)
+                GLog->Logf(TEXT("speech begins: %s, %.2f s, volume %.2f"), *wave->WaveData->GetName(), wave->WaveData->Duration, wave->Volume);
             SourceMap(this).Set(wave, source);
             source->Play();
         } else {
+            if (IsSpeech(*wave) && wave->WaveData)
+                GLog->Logf(TEXT("speech got no voice: %s has no data"), *wave->WaveData->GetName());
             wave->bIsFinished = IsDoneWithoutVoice(*wave);
             FreeSources.AddItem(source);
         }
@@ -299,6 +343,7 @@ void UAudioComponent::Attach()
 void UAudioComponent::Detach()
 {
     Super::Detach();
+    const FSoundStopReason reason(TEXT("its component was taken off its owner"));
     if (!Owner || bStopWhenOwnerDestroyed)
         Cleanup();
 }
@@ -306,6 +351,7 @@ void UAudioComponent::Detach()
 // 822e4d98
 void UAudioComponent::FinishDestroy()
 {
+    const FSoundStopReason reason(TEXT("its component was collected"));
     Cleanup();
     Super::FinishDestroy();
 }
@@ -348,6 +394,10 @@ void UAudioComponent::Play()
     else if (SoundCue)
         SoundCue->CurrentPlayCount++;
     PlaybackTime = 0.f;
+    // port: a fade out asked for after the last sound had ended was kept, and ended the next one in its middle
+    FadeOutStartTime = 0.f;
+    FadeOutStopTime = -1.f;
+    FadeOutTargetVolume = 1.f;
     bFinished = 0;
     bWasPlaying = 1;
     if (UAudioDevice* const device = GetDevice())
@@ -396,7 +446,11 @@ void UAudioComponent::UpdateWaveInstances(FLOAT deltaTime, UAudioDevice* device,
 {
     if (!CueFirstNode || !SoundCue)
         return;
-    PlaybackTime += deltaTime;
+    // port: the sound begins now, not a frame ago: at a low frame rate its time ran ahead of its voice, and what follows the time (fades,
+    // faces) was over before the voice. EDAY_SPEECH_CUTS=1: as on the disc
+    static const bool asDisc = std::getenv("EDAY_SPEECH_CUTS") != nullptr;
+    constexpr FLOAT begun = 0.001f;
+    PlaybackTime += PlaybackTime == 0.f && !asDisc ? std::min(deltaTime, begun) : deltaTime;
     CurrentVolume = CurrentPitch = 1.f;
     CurrentNotifyBufferFinishedHook = nullptr;
     CurrentUseSpatialization = CurrentUseSeamlessLooping = 0;
@@ -440,8 +494,10 @@ void UAudioComponent::UpdateWaveInstances(FLOAT deltaTime, UAudioDevice* device,
     bFinished = 1;
     if (FadeOutStopTime == -1.f || PlaybackTime <= FadeOutStopTime)
         CueFirstNode->ParseNodes(nullptr, 0, this, waves);
-    if (bFinished)
+    if (bFinished) {
+        const FSoundStopReason reason(FadeOutStopTime != -1.f && PlaybackTime > FadeOutStopTime ? TEXT("its fade out was over") : TEXT("its cue was over"));
         Stop();
+    }
 }
 
 static FAudioComponentParam* FindOrAddParameter(UAudioComponent& component, FName name)

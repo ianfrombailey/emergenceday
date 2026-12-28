@@ -737,8 +737,9 @@ void FFullScreenMovieBink::DrawFrame(const TCHAR* subtitle)
     if (!GEngine || !GEngine->Client)
         return;
     const UBOOL bIsLoading = MovieMode == MF_LoopedSupplied;
-    const UBOOL bHasSubtitle = subtitle && *subtitle && GEngine->bSubtitlesEnabled;
-    if (!bIsLoading && !bHasSubtitle)
+    const UBOOL bHasSubtitle = subtitle && *subtitle;
+    // the text of a loading movie shows with the subtitles off too
+    if (!bIsLoading && !(bHasSubtitle && GEngine->bSubtitlesEnabled))
         return;
     FScreenRenderTarget screen;
     const FVector2D layout = GetLayoutSize(screen);

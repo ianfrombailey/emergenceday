@@ -44,7 +44,7 @@ UBOOL AController::WantsLedgeCheck()
     if (!Pawn)
         return 0;
     if (!Pawn->bCanJump || !MoveTarget || StateFrame->LatentAction != AI_PollMoveToward)
-        return 1;
+        return !Pawn->bCanFly;
     if (CurrentPath && CurrentPath->End.Nav == MoveTarget) {
         const FVector start = CurrentPath->Start->Location;
         const FVector closest = start + CurrentPathDir * Dot(CurrentPathDir, Pawn->Location - start);
@@ -52,9 +52,9 @@ UBOOL AController::WantsLedgeCheck()
             return 0;
     }
     if (MoveTarget->Physics == PHYS_Falling)
-        return 1;
+        return !Pawn->bCanFly;
     FVector velocity = {};
-    return !Pawn->SuggestJumpVelocity(velocity, MoveTarget->Location, Pawn->Location);
+    return !Pawn->SuggestJumpVelocity(velocity, MoveTarget->Location, Pawn->Location) && !Pawn->bCanFly;
 }
 
 // 82396510
@@ -352,7 +352,7 @@ void AController::RouteCache_Empty() { RouteCache.Empty(); }
 void AController::RouteCache_AddItem(ANavigationPoint* nav)
 {
     if (nav)
-        AddUniqueItem(RouteCache, nav);
+        RouteCache.AddItem(nav);
 }
 
 // 8239b5e8

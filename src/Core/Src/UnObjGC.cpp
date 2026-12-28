@@ -119,11 +119,13 @@ static void MarkReachableObjects(QWORD keepFlags)
                 at += 2;
                 ends = 0;
                 break;
-            case UClass::ReferenceInterface: {
-                FScriptInterface& value = At<FScriptInterface>(data, token);
+            case UClass::ReferenceDelegate: {
+                // one without an object calls the function of its owner and keeps its name. only one that loses its object here is emptied
+                FScriptDelegate& value = At<FScriptDelegate>(data, token);
+                const UBOOL bHadObject = value.Object != nullptr;
                 MarkOrClear(objects, value.Object);
-                if (!value.Object)
-                    value.Interface = nullptr;
+                if (bHadObject && !value.Object)
+                    value.FunctionName = FName(NAME_None);
                 break;
             }
             case UClass::ReferenceEnd:

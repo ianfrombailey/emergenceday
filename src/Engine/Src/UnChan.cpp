@@ -482,7 +482,7 @@ UBOOL UActorChannel::ReceiveActor(FInBunch& bunch, UBOOL& bSpawned)
         if (actor->bNetInitialRotation)
             SerializeCompressed(bunch, rotation);
         bSpawned = 1;
-        actor = GWorld->SpawnActor(actor->Class, NAME_None, location, rotation, actor, 1, 1);
+        actor = GWorld->SpawnActor(actor->Class, NAME_None, location, rotation, actor, 1, 1, nullptr, nullptr, 1);
     }
     SetChannelActor(actor);
 

@@ -3,7 +3,9 @@
 #if defined(__vita__)
 
 #include <malloc.h>
+#include <psp2/kernel/dmac.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
 
 #include <algorithm>
 #include <atomic>
@@ -19,6 +21,10 @@
 #include "UnMalloc.h"
 
 extern "C" unsigned int _newlib_heap_size_user; // (VitaApp.cpp)
+
+namespace port::gfx {
+extern int GpuThreadId; // (VitaSubmit.cpp)
+}
 
 namespace {
 
@@ -41,6 +47,86 @@ bool InBlock(const void* memory)
 constexpr size_t LeftForOthers = 55 * Megabyte;
 constexpr size_t LargestBlock = 260 * Megabyte;
 
+// a block of memory of its own, given out by pages. nothing in it is made or freed by the allocators it stands beside
+template <DWORD MaxPages>
+class FSideBlock {
+public:
+    static constexpr size_t PageSize = 0x1000;
+
+    void Take(const char* name, SceKernelMemBlockType type, size_t bytes)
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
+        if (Asked)
+            return;
+        Asked = true;
+        const SceUID block = bytes && bytes <= MaxPages * PageSize ? sceKernelAllocMemBlock(name, type, static_cast<SceSize>(bytes), nullptr) : -1;
+        void* base = nullptr;
+        if (block < 0 || sceKernelGetMemBlockBase(block, &base) < 0)
+            return;
+        Base = static_cast<BYTE*>(base);
+        Pages = static_cast<DWORD>(bytes / PageSize);
+    }
+    void* Allocate(size_t bytes)
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
+        const DWORD wanted = static_cast<DWORD>((std::max<size_t>(bytes, 1) + PageSize - 1) / PageSize);
+        // (the first place it fits in, from where the last one was found)
+        for (DWORD round = 0; round < 2 && Ready; round++) {
+            for (DWORD page = round ? 0 : Next, room = 0; page < Pages;) {
+                if (Length[page]) {
+                    page += Length[page];
+                    room = 0;
+                    continue;
+                }
+                page++;
+                if (++room < wanted)
+                    continue;
+                const DWORD first = page - wanted;
+                Length[first] = static_cast<u16>(wanted);
+                Used += wanted;
+                Peak = std::max(Peak, Used);
+                Next = page < Pages ? page : 0;
+                return Base + first * PageSize;
+            }
+        }
+        Refused += wanted;
+        return nullptr;
+    }
+    bool Free(void* memory)
+    {
+        BYTE* const at = static_cast<BYTE*>(memory);
+        if (!Base || at < Base || at >= Base + Pages * PageSize)
+            return false;
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
+        const DWORD page = static_cast<DWORD>((at - Base) / PageSize);
+        Used -= Length[page];
+        Length[page] = 0;
+        // (a place found from the middle of a taken block would lie inside it)
+        Next = 0;
+        return true;
+    }
+    void Report(const char* what) const
+    {
+        std::fprintf(stderr, "memory: %s %u of %u KB used, peak %u, %u KB in all found no room there\n", what, unsigned(Used * 4), unsigned(Pages * 4), unsigned(Peak * 4),
+                     unsigned(Refused * 4));
+    }
+
+    BYTE* Base = nullptr;
+    DWORD Pages = 0;
+    std::atomic<bool> Ready{false};
+
+private:
+    port::RecursiveLock Lock;
+    bool Asked = false;
+    DWORD Next = 0, Used = 0, Peak = 0, Refused = 0;
+    u16 Length[MaxPages] = {}; // of the block that begins at a page
+};
+// (the contiguous memory is 26 MB and only targets that found no other room use it: they keep 6)
+constexpr size_t SoundBlockBytes = 20 * Megabyte, SkinBlockBytes = 6 * Megabyte;
+// (used by the first malloc, before anything is constructed)
+__constinit FSideBlock<SoundBlockBytes / 0x1000> GSoundBlock;
+__constinit FSideBlock<SkinBlockBytes / 0x1000> GSkinBlock;
+
 class FPageRange {
 public:
     static constexpr size_t PageSize = 0x1000;
@@ -54,6 +140,10 @@ public:
         // emulator's, so 1 takes nothing: the block is the console's 259 MB)
         if (const char* const asVita = std::getenv("EDAY_AS_VITA"); asVita && std::atoi(asVita) > 1)
             sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, static_cast<SceSize>(std::atoi(asVita)) * Megabyte, nullptr);
+        // (before the graphics start, which take all that is left of it. EDAY_SOUND_BLOCK=0: they keep it)
+        if (const char* const sounds = std::getenv("EDAY_SOUND_BLOCK"); !sounds || std::atoi(sounds))
+            GSoundBlock.Take("sounds", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, SoundBlockBytes);
+        GSoundBlock.Ready = GSoundBlock.Base != nullptr;
         SceKernelFreeMemorySizeInfo free = {};
         free.size = sizeof(free);
         sceKernelGetFreeMemorySize(&free);
@@ -502,9 +592,15 @@ public:
     UBOOL IsInternallyThreadSafe() const override { return 1; }
     void* Malloc(DWORD count, DWORD alignment) override
     {
-        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
-        NOTE_CALLER();
-        return Get(count, alignment, false);
+        for (DWORD tries = 0;; tries++) {
+            {
+                const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+                NOTE_CALLER();
+                if (void* const memory = Get(count, alignment, false))
+                    return memory;
+            }
+            MakeRoom(count, alignment, tries);
+        }
     }
     void Free(void* original) override
     {
@@ -515,35 +611,32 @@ public:
     }
     void* Realloc(void* original, DWORD count, DWORD alignment) override
     {
-        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
-        NOTE_CALLER();
-        if (!original)
-            return Get(count, alignment, false);
         if (!count) {
-            Give(original);
-            return nullptr;
+            Free(original);
+            return original ? nullptr : Malloc(count, alignment);
         }
-        const DWORD held = Held(original);
-        if (BYTE* const pool = Range.SpanOf(original)) {
-            if (count + TagBytes <= held && Sizes[IndexOf(count + TagBytes)] == held)
-                return Retag(original, held, count);
-        } else if (count + TagBytes > MaxPooled) {
-            Untag(original, held);
-            if (Range.Resize(original, count + TagBytes))
-                return Tag(original, Held(original), count);
-            Tag(original, held, held - TagBytes);
+        for (DWORD tries = 0;; tries++) {
+            {
+                const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+                NOTE_CALLER();
+                if (void* const memory = original ? Move(original, count, alignment) : Get(count, alignment, false))
+                    return memory;
+            }
+            MakeRoom(count, alignment, tries);
         }
-        void* const moved = Get(count, alignment, false);
-        std::memcpy(moved, original, std::min(count, held - TagBytes));
-        Give(original);
-        return moved;
     }
-    void* PhysicalAlloc(DWORD count, DWORD) override
+    void* PhysicalAlloc(DWORD count, DWORD alignment) override
     {
-        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
-        NOTE_CALLER();
         // (the gpu wants some of what it reads on 16 bytes)
-        return Get((count + TagBytes + 15 & ~15u) - TagBytes, 16, true);
+        for (DWORD tries = 0;; tries++) {
+            {
+                const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+                NOTE_CALLER();
+                if (void* const memory = Get((count + TagBytes + 15 & ~15u) - TagBytes, 16, true))
+                    return memory;
+            }
+            MakeRoom(count, alignment, tries);
+        }
     }
     void PhysicalFree(void* original) override { Free(original); }
     void OutOfMemory(DWORD size, DWORD alignment) override
@@ -594,6 +687,54 @@ private:
     static DWORD PoolPages(DWORD size) { return size <= 1024 ? 4 : 16; }
     DWORD PoolBytes(DWORD index) const { return PoolPages(Sizes[index]) * FPageRange::PageSize; }
 
+    // makes a block longer or shorter, elsewhere when it must be. null when there is no room, the block is as it was then
+    void* Move(void* original, DWORD count, DWORD alignment)
+    {
+        const DWORD held = Held(original);
+        if (BYTE* const pool = Range.SpanOf(original)) {
+            if (count + TagBytes <= held && Sizes[IndexOf(count + TagBytes)] == held)
+                return Retag(original, held, count);
+        } else if (count + TagBytes > MaxPooled) {
+            Untag(original, held);
+            if (Range.Resize(original, count + TagBytes))
+                return Tag(original, Held(original), count);
+            Tag(original, held, held - TagBytes);
+        }
+        void* const moved = Get(count, alignment, false);
+        if (!moved)
+            return nullptr;
+        std::memcpy(moved, original, std::min(count, held - TagBytes));
+        Give(original);
+        return moved;
+    }
+
+    // a request that found no piece of its size: what can be given back is, step by step, before the game ends for want of it.
+    // the lock is not held here, the other threads free memory meanwhile
+    void MakeRoom(DWORD count, DWORD alignment, DWORD step)
+    {
+        static thread_local bool making;
+        if (making || step >= 3)
+            OutOfMemory(count, alignment);
+        making = true;
+        static std::atomic<unsigned> told;
+        const bool tells = told++ < 32;
+        const size_t before = Range.FreeBytes();
+        if (tells && !step)
+            Range.Report("no piece for a request");
+        const bool gpuThread = sceKernelGetThreadId() == port::gfx::GpuThreadId;
+        if (step == 0 && host::GTakeBackVideo && !gpuThread)
+            host::GTakeBackVideo();
+        else if (step == 1 && host::GMakeRoom)
+            host::GMakeRoom(count);
+        else
+            sceKernelDelayThread(100000);
+        if (tells)
+            std::fprintf(stderr, "memory: no piece of %u KB, step %u: %u KB free before, %u after\n", unsigned(count / 1024), unsigned(step), unsigned(before / 1024),
+                         unsigned(Range.FreeBytes() / 1024));
+        making = false;
+    }
+
+    // null when there is no room
     void* Get(DWORD count, DWORD alignment, bool forGpu)
     {
         DWORD bytes = count + TagBytes;
@@ -603,13 +744,13 @@ private:
         if (bytes > MaxPooled || alignment > 16) {
             void* const memory = Range.Allocate(bytes, forGpu ? OWNER_Physical : OWNER_Game, 0, alignment);
             if (!memory)
-                OutOfMemory(count, alignment);
+                return nullptr;
             return Tag(memory, Held(memory), count);
         }
         const DWORD index = IndexOf(bytes);
         FPool* pool = WithRoom[index];
-        if (!pool)
-            pool = MakePool(index);
+        if (!pool && !(pool = MakePool(index)))
+            return nullptr;
         // blocks are taken from the end of a run
         FFreeRun* const run = pool->Free;
         BYTE* const memory = reinterpret_cast<BYTE*>(run) + --run->Blocks * Sizes[index];
@@ -664,7 +805,7 @@ private:
         const DWORD pages = PoolPages(Sizes[index]);
         BYTE* const start = Range.AllocateSpan(pages);
         if (!start)
-            OutOfMemory(Sizes[index], 8);
+            return nullptr;
         FPool* const pool = reinterpret_cast<FPool*>(start + pages * FPageRange::PageSize) - 1;
         *pool = {reinterpret_cast<FFreeRun*>(start), nullptr, nullptr, start, 0, static_cast<u16>(index), {}};
         *pool->Free = {nullptr, static_cast<DWORD>((pages * FPageRange::PageSize - sizeof(FPool)) / Sizes[index])};
@@ -778,6 +919,7 @@ void SystemPages::FreePhysical(void* memory) { Free(memory); }
 namespace host {
 
 void (*GTakeBackVideo)() = nullptr;
+void (*GMakeRoom)(size_t) = nullptr;
 
 void GameBlock(void** base, size_t* size)
 {
@@ -831,9 +973,39 @@ size_t SoundBytes()
 #ifdef EDAY_CENSUS
 thread_local const char* GMemoryTag;
 #endif
+void* SoundMemory(size_t bytes) { return GSoundBlock.Allocate(bytes); }
+bool FreeSoundMemory(void* memory) { return GSoundBlock.Free(memory); }
+void* SkinMemory(size_t bytes) { return GSkinBlock.Allocate(bytes); }
+bool FreeSkinMemory(void* memory) { return GSkinBlock.Free(memory); }
+void TakeSkinBlock(void** base, size_t* size)
+{
+    // EDAY_SKIN_BLOCK=0: the skinned vertices stay in the game's block
+    if (const char* const asked = std::getenv("EDAY_SKIN_BLOCK"); !asked || std::atoi(asked))
+        GSkinBlock.Take("skinned vertices", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, SkinBlockBytes);
+    *base = GSkinBlock.Base;
+    *size = GSkinBlock.Pages * GSkinBlock.PageSize;
+}
+void SkinBlockReady() { GSkinBlock.Ready = true; }
+bool GWritesBack = false;
+void CopyByEngine(const void* from, size_t bytes)
+{
+    constexpr size_t Piece = 0x10000;
+    // (what is copied is of no use, only that it was read)
+    static void* const to = [] {
+        void* base = nullptr;
+        const SceUID block = sceKernelAllocMemBlock("cache write back", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, Piece, nullptr);
+        return block >= 0 && sceKernelGetMemBlockBase(block, &base) >= 0 ? base : nullptr;
+    }();
+    if (!to || !InBlock(from))
+        return;
+    for (size_t at = 0; at < bytes; at += Piece)
+        sceDmacMemcpy(to, static_cast<const BYTE*>(from) + at, static_cast<SceSize>(std::min(Piece, bytes - at)));
+}
 void ReportMemory(const char* when)
 {
     PageRange().Report(when);
+    GSoundBlock.Report("long sounds");
+    GSkinBlock.Report("skinned vertices");
     if (GVitaMalloc)
         GVitaMalloc->ReportPools();
 }

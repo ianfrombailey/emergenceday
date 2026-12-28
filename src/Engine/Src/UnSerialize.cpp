@@ -7,6 +7,7 @@
 #include "EngineEnums.h"
 #include "UnLinker.h"
 #include "UnMap.h"
+#include "UnSoundPieces.h"
 
 bool operator==(const FGuid& a, const FGuid& b) { return a.A == b.A && a.B == b.B && a.C == b.C && a.D == b.D; }
 
@@ -96,7 +97,7 @@ void USoundNodeWave::Serialize(FArchive& ar)
     ar << FileType;
     if (ar.ArVer < 0x10a)
         RawData.SerializeLazyArray(ar, this);
-    else
+    else if (!LoadSoundPieces(ar, this))
         RawData.Serialize(ar, this);
     if (ar.ArVer > 0x146)
         CachedCookedXbox360Data.Serialize(ar, this);

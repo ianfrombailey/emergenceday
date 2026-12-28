@@ -209,7 +209,7 @@ void AActor::SetBase(AActor* newBase, FVector newFloor, UBOOL bNotifyActor, USke
     }
 
     if (Base && !Base->bWorldGeometry) {
-        AddUniqueItem<AActor*>(Base->Attached, this);
+        Base->Attached.AddItem(this);
         notifyBase(ENGINE_Attach);
     }
     if (bNotifyActor && IsProbing(ENGINE_BaseChange))

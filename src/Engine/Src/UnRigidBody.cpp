@@ -57,6 +57,7 @@ static void SetUpMass(NxActor* actor, const URB_BodySetup* setup)
 void URB_BodyInstance::InitBody(URB_BodySetup* setup, const FMatrix& transform, const FVector& scale3D, UBOOL bInFixed, UPrimitiveComponent* component,
                                 FRBPhysScene* scene)
 {
+    OwnerComponent = component;
     if (BodyData[PHYS_SCENE_Software] || !scene || IsNearlyZero(scale3D))
         return;
     const NxActorDesc* const shapes = FindShapes(setup, scale3D, component);
@@ -148,10 +149,13 @@ UBOOL URB_BodyInstance::TermBody(FRBPhysScene* scene)
         if (owner && !owner->IsPendingKill())
             owner->PreTermRigidBody(BodyData[i]);
         if (NxScene* const nxScene = FindNxScene(SceneIndex, i)) {
-            if (GWorld && GWorld->InTick && GWorld->TickGroup == TG_DuringAsyncWork)
+            if (GWorld && GWorld->InTick && GWorld->TickGroup == TG_DuringAsyncWork) {
+                // (stays in the scene until the next frame, and this instance can be collected before that)
+                BodyData[i]->userData = nullptr;
                 GPendingKillActors.AddItem(BodyData[i]);
-            else
+            } else {
                 nxScene->releaseActor(*BodyData[i]);
+            }
         }
         BodyData[i] = nullptr;
     }

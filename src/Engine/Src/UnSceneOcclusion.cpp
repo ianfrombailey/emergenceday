@@ -386,12 +386,13 @@ void FSceneRenderer::HideOccludedShadows()
 namespace {
 struct {
     QWORD RestUntil = 0;             // left out until then, in microseconds: a time, so that it is as short at a low frame rate
+    QWORD Rest = 0;                  // the last one; each that a poor picture follows is twice as long
     INT Poor = 0;                    // pictures in a row that did not pay
     DWORD Drawn = 0, Left = 0, Frames = 0;
     DOUBLE Cost = 0., Worth = 0.;    // microseconds since the last line
 } GOcclusionPays;
 constexpr INT PoorPictures = 4;
-constexpr QWORD RestMicros = 500000;
+constexpr QWORD RestMicros = 500000, LongestRest = 2000000;
 
 DOUBLE WorthOf(const FViewInfo& view, const FPrimitiveSceneInfo& primitive, INT id)
 {
@@ -462,7 +463,10 @@ void FSceneRenderer::HideOccluded(FViewInfo& view)
     if (GOcclusionPays.Poor >= PoorPictures) {
         // (one good picture after the rest and it is drawn every frame again)
         GOcclusionPays.Poor = PoorPictures - 1;
-        GOcclusionPays.RestUntil = sceKernelGetProcessTimeWide() + RestMicros;
+        GOcclusionPays.Rest = std::clamp(GOcclusionPays.Rest * 2, RestMicros, LongestRest);
+        GOcclusionPays.RestUntil = sceKernelGetProcessTimeWide() + GOcclusionPays.Rest;
+    } else if (!GOcclusionPays.Poor) {
+        GOcclusionPays.Rest = 0;
     }
 }
 #endif

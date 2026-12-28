@@ -7,6 +7,7 @@
 
 #if defined(__vita__)
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 // a node's name in the baked files: its place in steps of 16 units
@@ -47,6 +48,25 @@ inline DWORD SumOfIndices(const WORD* indices, DWORD count)
         sum = (sum ^ indices[i]) * 16777619u;
     return sum;
 }
+// parts of a level's own surfaces can share a box, a range and even a list of indices. the middle of the first triangle in the
+// world tells them apart, in whole units, ten bits an axis
+inline DWORD PlaceOf(const FMatrix& m, const BYTE* a, const BYTE* b, const BYTE* c)
+{
+    FLOAT p[3][3];
+    std::memcpy(p[0], a, sizeof(p[0]));
+    std::memcpy(p[1], b, sizeof(p[1]));
+    std::memcpy(p[2], c, sizeof(p[2]));
+    const FLOAT x = (p[0][0] + p[1][0] + p[2][0]) / 3.f, y = (p[0][1] + p[1][1] + p[2][1]) / 3.f, z = (p[0][2] + p[1][2] + p[2][2]) / 3.f;
+    const auto part = [](FLOAT value) { return static_cast<DWORD>(static_cast<INT>(std::floor(value + 0.5f))) & 1023u; };
+    return part(x * m.XPlane.X + y * m.YPlane.X + z * m.ZPlane.X + m.WPlane.X) | part(x * m.XPlane.Y + y * m.YPlane.Y + z * m.ZPlane.Y + m.WPlane.Y) << 10
+        | part(x * m.XPlane.Z + y * m.YPlane.Z + z * m.ZPlane.Z + m.WPlane.Z) << 20;
+}
+// (the last bits of a place are not the same on every machine either: two units of play)
+inline bool IsSamePlace(DWORD a, DWORD b)
+{
+    const auto near = [&](DWORD shift) { return (((a >> shift) - (b >> shift) + 2u) & 1023u) <= 4u; };
+    return near(0) && near(10) && near(20);
+}
 // a mesh that stands still in the world and is drawn from an index list: the only kind that has a record
 bool IsBakedKind(const struct FStaticMesh* mesh);
 
@@ -72,14 +92,15 @@ DWORD GetStreamingVolumeSum(const FVector& place);
 
 // bake-<map>.bin, all of it little endian and each part at a multiple of 8. nodes, things and copies are sorted by key. the first
 // Resident bytes stay in memory, up to the seen things. after them comes a page for each cell, read when the camera gets there
-constexpr DWORD LevelBakeMagic = 0x3142564c, LevelBakeVersion = 3; // "LVB1"
+constexpr DWORD LevelBakeMagic = 0x3142564c, LevelBakeVersion = 4; // "LVB1"
 struct FLevelBakeHead {
     DWORD Magic, Version, Nodes, Done, Sets, SetBytes, Things, Copies, Cells, SeenBytes, Resident, LargestPage;
 };
-// a path node, and the number of the node whose pictures stand for it
+// a path node, and the number of the node whose pictures stand for it. Camera: 1 for a place far from every path node where a
+// cutscene's camera was, which the game does not hand over
 struct FLevelBakeNode {
     QWORD Key;
-    DWORD Done, Unused;
+    DWORD Done, Camera;
 };
 // the things a finished node saw, by number, each as its step from the last in sevens of bits, and the cell it lies in
 struct FLevelBakeDone {
@@ -89,9 +110,10 @@ struct FLevelBakeDone {
 struct FLevelBakeThing {
     DWORD Key, Set;
 };
+// (copies with the same Key stand next to each other: IndexSum and Place say which is which)
 struct FLevelBakeCopy {
     QWORD Key;
-    DWORD Triangles, Set, IndexSum, Unused;
+    DWORD Triangles, Set, IndexSum, Place;
 };
 // nodes close to each other, with those around them: Set. its page: a bit a copy for those of which it sees nothing, at the next
 // multiple of 8 its parts, sorted by copy, then their bits

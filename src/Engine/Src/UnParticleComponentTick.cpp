@@ -432,20 +432,22 @@ namespace {
 // a thing ticked once in so many ticks, for the time of all of them: false for a tick that is passed over (its time is kept),
 // true with deltaTime made the sum. no time is lost: at a low frame rate its turn comes as soon as a tenth of a second is kept.
 // things that begin together get their turns in different ticks
-bool TakeTurn(const void* who, FLOAT& deltaTime, INT every)
+bool TakeTurn(const UObject* who, FLOAT& deltaTime, INT every)
 {
     GPortTurns[1].Asked++;
     GPortTurns[1].Later += every > 1;
     struct FPending {
         FLOAT Time = 0.f;
         INT Ticks = 0;
+        FName Name; // whose it is: an address is used again
     };
-    static std::unordered_map<const void*, FPending> pending;
+    static std::unordered_map<const UObject*, FPending> pending;
     if (every <= 1) {
         if (pending.empty())
             return true;
         if (const auto found = pending.find(who); found != pending.end()) {
-            deltaTime += found->second.Time;
+            if (found->second.Name == who->GetFName())
+                deltaTime += found->second.Time;
             pending.erase(found);
         }
         return true;
@@ -453,16 +455,19 @@ bool TakeTurn(const void* who, FLOAT& deltaTime, INT every)
     // (things that are gone stay in the list, so a long one is emptied: what is there loses a tenth of a second at most)
     if (pending.size() >= 1024)
         pending.clear();
-    const auto [place, bNew] = pending.try_emplace(who);
-    FPending& kept = place->second;
-    if (bNew)
+    FPending& kept = pending[who];
+    if (kept.Name != who->GetFName()) {
+        kept = {};
+        kept.Name = who->GetFName();
         kept.Ticks = static_cast<INT>((reinterpret_cast<std::uintptr_t>(who) >> 6) % static_cast<DWORD>(every));
+    }
     kept.Time += deltaTime;
     if (++kept.Ticks < every && kept.Time < 0.1f)
         return false;
     // (kept in the list: its next turn is a whole round away)
     deltaTime = kept.Time;
-    kept = {};
+    kept.Time = 0.f;
+    kept.Ticks = 0;
     return true;
 }
 }

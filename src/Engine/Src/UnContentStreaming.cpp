@@ -23,6 +23,7 @@
 #if defined(__vita__)
 namespace host {
 size_t FreeGameMemory(); // HostVita.h
+extern void (*GMakeRoom)(size_t bytes);
 }
 #endif
 // UnSceneOcclusion.cpp
@@ -31,7 +32,9 @@ void TakeUnseenCounts(DWORD& asked, DWORD& passed);
 
 FStreamingManagerCollection* GStreamingManager;
 
-INT GetTextureMemoryRoom(); // UnTextureMemory.cpp
+// UnTextureMemory.cpp
+INT GetTextureMemoryRoom();
+extern INT GTextureBytesBesidePool;
 
 namespace {
 
@@ -54,6 +57,31 @@ void WaitForRenderThread()
     BeginFence(fence);
     WaitForFence(fence);
 }
+
+#if defined(__vita__)
+thread_local bool GIsStreamingThread; // the game's
+
+// a level of detail less for every texture that has one to give, waited for
+void GiveTextureRoom(size_t bytes)
+{
+    if (!GIsStreamingThread || !GStreamingManager)
+        return;
+    GStreamingManager->BlockTillAllRequestsFinished();
+    INT count = 0, given = 0;
+    for (auto* link = GStreamableTextures; link; link = static_cast<FTextureLinkedListMirror*>(link->Next)) {
+        UTexture2D* const texture = static_cast<UTexture2D*>(link->Element);
+        const INT least = std::max(MinResidentMips, texture->Mips.Num() - texture->MipTailBaseIdx);
+        if (!texture->bIsStreamable || texture->NeverStream || !texture->Resource || texture->PendingMipChangeRequestStatus.Value != 0 || texture->ResidentMips <= least)
+            continue;
+        texture->RequestedMips = texture->ResidentMips - 1;
+        given += texture->GetSize(texture->ResidentMips) - texture->GetSize(texture->RequestedMips);
+        static_cast<FTexture2DResource*>(texture->Resource)->BeginUpdateMipCount();
+        count++;
+    }
+    GStreamingManager->BlockTillAllRequestsFinished();
+    std::fprintf(stderr, "texture streaming: %d textures gave up a level of detail (%d KB) for a request of %u KB\n", count, given / 1024, static_cast<unsigned>(bytes / 1024));
+}
+#endif
 
 } // namespace
 
@@ -181,6 +209,20 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
     if (keep)
         spare = static_cast<INT>(std::min<size_t>(host::FreeGameMemory(), 0x7fffffff)) - keep;
 #endif
+#if defined(__vita__)
+    GIsStreamingThread = true;
+    host::GMakeRoom = GiveTextureRoom;
+    // the textures that lie in the game's memory give up detail before the last of it is gone (a level that comes in while the
+    // old one is still there takes it)
+    constexpr size_t low = 18 * 1024 * 1024;
+    static INT lowTicks;
+    if (keep && GTextureBytesBesidePool > 0 && host::FreeGameMemory() < low) {
+        available = std::min(available, DropMipLevelsLimit);
+        if (lowTicks++ % 300 == 0)
+            std::fprintf(stderr, "texture streaming: %u KB free in the game's memory, detail drops (%d KB of textures lie there)\n",
+                         static_cast<unsigned>(host::FreeGameMemory() / 1024), GTextureBytesBesidePool / 1024);
+    }
+#endif
     static INT held;
     if (RemainingTicksToDisregardWorldTextures > 0)
         RemainingTicksToDisregardWorldTextures--;
@@ -231,7 +273,7 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
             continue;
 
         const INT wantedMips = GetWantedMips(texture);
-        if (available <= StopStreamingLimit)
+        if (available < StopStreamingLimit)
             RemainingTicksToSuspendActivity = 3;
         const UBOOL bIsActive = RemainingTicksToSuspendActivity == 0;
         const UBOOL bIsReady = !texture->UpdateStreamingStatus();

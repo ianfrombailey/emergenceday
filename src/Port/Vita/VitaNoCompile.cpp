@@ -20,7 +20,7 @@ bool IsCompilerOpen()
     return open;
 }
 
-void KeepMissingShader(const char* text, size_t size, bool isVertex)
+void KeepMissingShader(const char* text, size_t size, bool isVertex, bool joined)
 {
     // (the same text is asked for again and again: it counts once)
     static std::mutex lock;
@@ -40,7 +40,8 @@ void KeepMissingShader(const char* text, size_t size, bool isVertex)
             Log("shaders not in the package: %u so far, only the first %u were kept", number + 1, most);
         return;
     }
-    Log("shader %u is not in the package: what it draws is left out (%u bytes of text)", number, unsigned(size));
+    Log("%s shader %u is not in the package: %s (%u bytes of text)", isVertex ? "vertex" : "pixel", number,
+        joined ? "a joined pair, drawn as two" : "a plain one stands in, or its draws are left out", unsigned(size));
     sceIoMkdir("ux0:data/emergenceday/missing", 0777);
     char path[64];
     std::snprintf(path, sizeof(path), "ux0:data/emergenceday/missing/%c%04u.cg", isVertex ? 'v' : 'f', number);

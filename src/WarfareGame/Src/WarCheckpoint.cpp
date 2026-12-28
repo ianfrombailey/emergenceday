@@ -22,6 +22,7 @@ void FlushRenderingCommands();       // 824453f8
 void NotifyStreamingOfLevelChange(); // slot 0xc of 82be81e4
 #if defined(__vita__)
 void StartBakeTour(AWarCheckpointManager* manager); // WarBakeTour.cpp
+void StartWaves(); // the same, dev builds only
 #endif
 
 DOUBLE GCheckpointWarmupEnd = 0.0; // 82bed098
@@ -627,6 +628,10 @@ void StartGameFromOptions()
 #if defined(__vita__)
         if (BakeTourOn())
             StartBakeTour(manager);
+#if defined(EDAY_CENSUS)
+        if (std::getenv("EDAY_START_WAVES"))
+            StartWaves();
+#endif
 #endif
         GCheckpointWarmupEnd = static_cast<DOUBLE>(appCycles()) * GSecondsPerCycle + manager->CurrCheckpoint->ChapterLoadTextureWarmupPause + 10.0;
     }
@@ -685,8 +690,6 @@ UBOOL AWarCheckpointManager::GenerateCheckpointData()
                 }
                 continue;
             }
-            if (pc)
-                continue;
             pawn = marcus;
         }
         if (!pawn || !pawn->InvManager)

@@ -2,6 +2,8 @@
 #include "UnMaterial.h"
 #include "UnParticleRender.h"
 #include "UnWorld.h"
+#include "UnScenePrivate.h"
+#include <algorithm>
 #include <cmath>
 
 // the resources of the copied data belong to the rendering thread as well
@@ -237,6 +239,31 @@ static void SortParticles(const FDynamicSpriteEmitterDataBase& data, const FScen
     if (order.Num())
         Sort(&order(0), order.Num(), [](const FParticleOrder& a, const FParticleOrder& b) { return a.Z < b.Z ? 1 : -1; });
 }
+#if defined(__vita__)
+// the part of the screen each sprite covers, summed
+static FLOAT GetCoverage(const FDynamicSpriteEmitterDataBase& data, const FMatrix& localToWorld, const FSceneView& view)
+{
+    const FMatrix& m = view.ViewProjectionMatrix;
+    const FLOAT scaleX = std::sqrt(m.XPlane.X * m.XPlane.X + m.YPlane.X * m.YPlane.X + m.ZPlane.X * m.ZPlane.X);
+    const FLOAT scaleY = std::sqrt(m.XPlane.Y * m.XPlane.Y + m.YPlane.Y * m.YPlane.Y + m.ZPlane.Y * m.ZPlane.Y);
+    FLOAT screens = 0.f;
+    for (INT i = 0; i < data.ActiveParticles; i++) {
+        const auto& particle = *reinterpret_cast<const FBaseParticle*>(data.ParticleData + data.ParticleIndices[i] * data.ParticleStride);
+        const FVector p = data.bUseLocalSpace ? TransformPoint(localToWorld, particle.Location) : particle.Location;
+        const FLOAT w = p.X * m.XPlane.W + p.Y * m.YPlane.W + p.Z * m.ZPlane.W + m.WPlane.W;
+        if (w < 1.f)
+            continue;
+        const FLOAT x = (p.X * m.XPlane.X + p.Y * m.YPlane.X + p.Z * m.ZPlane.X + m.WPlane.X) / w;
+        const FLOAT y = (p.X * m.XPlane.Y + p.Y * m.YPlane.Y + p.Z * m.ZPlane.Y + m.WPlane.Y) / w;
+        const FLOAT sizeX = std::fabs(particle.Size.X * data.Scale.X), sizeY = data.ScreenAlignment == PSA_Square ? sizeX : std::fabs(particle.Size.Y * data.Scale.Y);
+        const FLOAT halfX = sizeX * 0.5f * scaleX / w, halfY = sizeY * 0.5f * scaleY / w;
+        const FLOAT width = std::min(x + halfX, 1.f) - std::max(x - halfX, -1.f), height = std::min(y + halfY, 1.f) - std::max(y - halfY, -1.f);
+        if (width > 0.f && height > 0.f)
+            screens += width * height * 0.25f;
+    }
+    return screens;
+}
+#endif
 template<class T, class VertexType>
 void FParticleSystemSceneProxy::RenderQuads(T& data, FPrimitiveDrawInterface* pdi, const FSceneView* view, BYTE dpg, BYTE particleType)
 {
@@ -253,6 +280,11 @@ void FParticleSystemSceneProxy::RenderQuads(T& data, FPrimitiveDrawInterface* pd
     element.ParticleType = particleType;
     element.NumPrimitives = data.ActiveParticles;
     element.MaxVertexIndex = data.VertexCount - 1;
+#if defined(__vita__)
+    if (const FMaterial* const material = data.Material ? data.Material->GetMaterial() : nullptr;
+        material && material->GetLightingModel() == MLM_Unlit && (material->GetBlendMode() == BLEND_Translucent || material->GetBlendMode() == BLEND_Additive))
+        NoteSpriteCoverage(PrimitiveSceneInfo, GetCoverage(data, LocalToWorld, *view));
+#endif
     DrawParticleElement(pdi, element, *this);
 }
 // 8258a8c0

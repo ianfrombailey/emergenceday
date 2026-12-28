@@ -1,6 +1,7 @@
 #include "XeAudioEqualizer.h"
 
 #include <algorithm>
+#include <arm_neon.h>
 #include <cmath>
 #include <mutex>
 #include <new>
@@ -21,6 +22,66 @@ FEqualizerSettings Blend(FLOAT amount, const FEqualizerSettings& from, const FEq
     for (INT i = 0; i < FEqualizerSettings::Count; i++)
         result[i] = (to[i] - from[i]) * amount + from[i];
     return result;
+}
+
+// port: four samples at a time. the filters feed on their own output, so the terms of the last three are written out
+
+// state = in - coefficient * the last state; the band is what an allpass takes away (high) or adds (low)
+void RunShelf(FLOAT* samples, INT count, FLOAT coefficient, FLOAT mix, bool isHigh, FLOAT& state)
+{
+    const FLOAT a = -coefficient, powers[4] = {a, a * a, a * a * a, a * a * a * a};
+    const float32x4_t fromLast = vld1q_f32(powers), none = vdupq_n_f32(0.f);
+    float32x4_t last = vdupq_n_f32(state);
+    INT i = 0;
+    for (; i + 4 <= count; i += 4) {
+        const float32x4_t in = vld1q_f32(samples + i);
+        float32x4_t states = vmlaq_n_f32(in, vextq_f32(none, in, 3), powers[0]);
+        states = vmlaq_n_f32(states, vextq_f32(none, in, 2), powers[1]);
+        states = vmlaq_n_f32(states, vextq_f32(none, in, 1), powers[2]);
+        states = vmlaq_lane_f32(states, fromLast, vget_high_f32(last), 1);
+        const float32x4_t passed = vmlaq_n_f32(vextq_f32(last, states, 3), states, coefficient);
+        const float32x4_t band = isHigh ? vsubq_f32(in, passed) : vaddq_f32(in, passed);
+        vst1q_f32(samples + i, vmlaq_n_f32(in, band, mix));
+        last = states;
+    }
+    state = vgetq_lane_f32(last, 3);
+    for (; i < count; i++) {
+        const FLOAT in = samples[i], now = in - coefficient * state, passed = coefficient * now + state;
+        samples[i] = (isHigh ? in - passed : in + passed) * mix + in;
+        state = now;
+    }
+}
+void RunPeak(FLOAT* samples, INT count, FLOAT coefficient, FLOAT shift, FLOAT mix, FLOAT (&inputs)[2], FLOAT (&outputs)[2])
+{
+    // what one step leaves in the next ones
+    const FLOAT h1 = -shift, h2 = h1 * h1 + coefficient, h3 = h1 * h2 + coefficient * h1, h4 = h1 * h3 + coefficient * h2;
+    const FLOAT ones[4] = {h1, h2, h3, h4}, twos[4] = {coefficient, coefficient * h1, coefficient * h2, coefficient * h3};
+    const float32x4_t fromOne = vld1q_f32(ones), fromTwo = vld1q_f32(twos), none = vdupq_n_f32(0.f);
+    const FLOAT inStart[4] = {0.f, 0.f, inputs[1], inputs[0]}, outStart[4] = {0.f, 0.f, outputs[1], outputs[0]};
+    float32x4_t lastIn = vld1q_f32(inStart), lastOut = vld1q_f32(outStart);
+    INT i = 0;
+    for (; i + 4 <= count; i += 4) {
+        const float32x4_t in = vld1q_f32(samples + i);
+        float32x4_t fed = vmlaq_n_f32(vextq_f32(lastIn, in, 2), vextq_f32(lastIn, in, 3), shift);
+        fed = vmlsq_n_f32(fed, in, coefficient);
+        float32x4_t out = vmlaq_n_f32(fed, vextq_f32(none, fed, 3), h1);
+        out = vmlaq_n_f32(out, vextq_f32(none, fed, 2), h2);
+        out = vmlaq_n_f32(out, vextq_f32(none, fed, 1), h3);
+        out = vmlaq_lane_f32(out, fromOne, vget_high_f32(lastOut), 1);
+        out = vmlaq_lane_f32(out, fromTwo, vget_high_f32(lastOut), 0);
+        vst1q_f32(samples + i, vmlaq_n_f32(in, vsubq_f32(in, out), mix));
+        lastIn = in;
+        lastOut = out;
+    }
+    inputs[0] = vgetq_lane_f32(lastIn, 3), inputs[1] = vgetq_lane_f32(lastIn, 2);
+    outputs[0] = vgetq_lane_f32(lastOut, 3), outputs[1] = vgetq_lane_f32(lastOut, 2);
+    for (; i < count; i++) {
+        const FLOAT in = samples[i];
+        const FLOAT out = outputs[1] * coefficient - (outputs[0] * shift - (shift * inputs[0] - in * coefficient + inputs[1]));
+        inputs[1] = inputs[0], inputs[0] = in;
+        outputs[1] = outputs[0], outputs[0] = out;
+        samples[i] = (in - out) * mix + in;
+    }
 }
 
 } // namespace
@@ -127,32 +188,33 @@ s32 FXeEqualizer::Process(Xdk::XAudioFrame* input, Xdk::XAudioFrame*)
         PeakInputs[0] = PeakInputs[1] = PeakOutputs[0] = PeakOutputs[1] = 0.f;
     const UBOOL bBlend = bHasNewTarget;
     const FEqualizerSettings start = Current;
-    for (INT i = 0; i < numSamples; i++) {
+    // port: a setting that comes in moves on once in 16 samples, its curves cost more than the filters do
+    constexpr INT step = 16;
+    const INT channels = input->ChannelCount;
+    for (INT from = 0; from < numSamples; from += bBlend ? step : numSamples) {
+        const INT count = bBlend ? step : numSamples;
         if (bBlend)
-            SetCoefficients(Blend(i * (1.f / numSamples), start, Target));
-        // all channels run through the same filter state
-        for (INT channel = 0; channel < input->ChannelCount; channel++) {
-            FLOAT& sample = input->Samples[channel * numSamples + i];
-            if (High.bIsOn) {
-                const FLOAT in = sample, state = in - High.Coefficient * HighState;
-                sample = (in - (High.Coefficient * state + HighState)) * High.Mix + in;
-                HighState = state;
-            }
-            if (Peak.bIsOn) {
-                const FLOAT in = sample;
-                const FLOAT out = PeakOutputs[1] * Peak.Coefficient
-                    - (PeakOutputs[0] * Peak.Shift - (Peak.Shift * PeakInputs[0] - in * Peak.Coefficient + PeakInputs[1]));
-                PeakInputs[1] = PeakInputs[0];
-                PeakInputs[0] = in;
-                PeakOutputs[1] = PeakOutputs[0];
-                PeakOutputs[0] = out;
-                sample = (in - out) * Peak.Mix + in;
-            }
-            if (Low.bIsOn) {
-                const FLOAT in = sample, state = in - Low.Coefficient * LowState;
-                sample = (Low.Coefficient * state + LowState + in) * Low.Mix + in;
-                LowState = state;
-            }
+            SetCoefficients(Blend((from + step * 0.5f) * (1.f / numSamples), start, Target));
+        if (!High.bIsOn && !Peak.bIsOn && !Low.bIsOn)
+            continue;
+        // all channels run through the same filter state, a sample of each in turn: one run of numbers for each filter
+        alignas(16) static FLOAT run[numSamples * 16 + 4];
+        const INT total = count * channels;
+        for (INT channel = 0; channel < channels; channel++) {
+            const FLOAT* const samples = input->Samples + channel * numSamples + from;
+            for (INT i = 0; i < count; i++)
+                run[i * channels + channel] = samples[i];
+        }
+        if (High.bIsOn)
+            RunShelf(run, total, High.Coefficient, High.Mix, true, HighState);
+        if (Peak.bIsOn)
+            RunPeak(run, total, Peak.Coefficient, Peak.Shift, Peak.Mix, PeakInputs, PeakOutputs);
+        if (Low.bIsOn)
+            RunShelf(run, total, Low.Coefficient, Low.Mix, false, LowState);
+        for (INT channel = 0; channel < channels; channel++) {
+            FLOAT* const samples = input->Samples + channel * numSamples + from;
+            for (INT i = 0; i < count; i++)
+                samples[i] = run[i * channels + channel];
         }
     }
     if (bBlend) {

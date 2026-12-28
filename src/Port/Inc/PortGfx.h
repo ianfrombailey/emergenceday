@@ -105,6 +105,10 @@ void DestroyShader(Shader shader);
 void CompileAhead(Shader shader, bool isFirst);
 // a bit for each texture slot the shader reads
 uint32_t ShaderTextures(Shader shader);
+// a hash of the shader, the same in every run (vita)
+uint64_t ShaderContent(Shader shader);
+// the number a shader has in the log (vita)
+uint32_t ShaderId(Shader shader);
 
 struct VertexElement {
     uint32_t Stream;
@@ -184,6 +188,27 @@ struct RenderState {
     float ClipPlanes[6][4] = {};
 };
 
+#if defined(__vita__)
+// draws recorded apart from the ring, so that two threads can record at once (VitaSubmit.cpp). a list starts from nothing: its first
+// draw carries all the state it reads. handed in, its draws stand where the ring is then
+struct DrawList {
+    // takes only what was drawn with before: a draw that needs something made refuses the list, and it is drawn again
+    bool OnlyReady = false;
+    bool Refused = false;
+    uint32_t Draws = 0;
+};
+// thread: 0 the one that writes the ring, 1 the second
+DrawList* MakeDrawList(int thread);
+void StartDrawList(DrawList* list, bool onlyReady);
+// no more draws for now: the rest of its memory is free for the next list
+void EndDrawList(DrawList* list);
+// on the ring's thread. draws given to the list after this go into the ring themselves
+void SubmitDrawList(DrawList* list);
+// between these two a list may be open, and what cannot wait for its draws calls settle first (it hands all of them in)
+void OpenDrawLists(void (*settle)());
+void CloseDrawLists();
+#endif
+
 struct DrawState {
     Shader VertexShader;
     Shader PixelShader;
@@ -201,6 +226,8 @@ struct DrawState {
     uint32_t SamplersSet, TexturesSet;
     // another number whenever something of State was written; 0 for not counted (State is compared whole then)
     uint32_t StateAt;
+    // where the draw goes, null for the ring
+    DrawList* List;
 #endif
     RenderState State;
     Texture Targets[MaxTargets];
@@ -266,6 +293,29 @@ struct MergedShaders {
 };
 // first is the draw of the first pair, complete. null when the two cannot be joined, or when the compiled shaders are not there
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures);
+// the same for up to three lights over a mesh's own draw, each number the pairs have in common sent and worked out once
+constexpr uint32_t MostJoinedLights = 3;
+struct LightPair {
+    Shader Vertex, Pixel;
+    const Texture* Textures;
+    // the registers its draw was given, all of each stage
+    const float *VertexConstants, *PixelConstants;
+};
+struct JoinedLights {
+    Shader Vertex = nullptr, Pixel = nullptr;
+    // the slot each light's pixel samplers take in the draw, 0xff for one it does not read
+    uint8_t Slots[MostJoinedLights][PixelSamplers];
+    // a light's register and the one of the draw it is given in
+    struct Register {
+        uint8_t Light;
+        uint16_t From, To;
+    };
+    std::vector<Register> VertexRegisters, PixelRegisters;
+};
+// null when they cannot be joined, or when the compiled shaders are not there: fewer lights may do then, or MergeShaders
+const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count);
+// whether the scene's colour is kept as it is shown, with no final pass (VitaGfx.cpp)
+bool IsOneScene();
 // a vertex shader with bones in the form for vertices the cpu has skinned already (its bones taken as done: a far shorter
 // program). null for a shader without bones. a draw with the form falls back to the shader itself where no program of the form
 // can be made, which is right as long as the bones it is given move nothing

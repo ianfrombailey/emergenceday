@@ -18,10 +18,36 @@ public:
     virtual void Pause() = 0;                        // 0x14
     virtual UBOOL IsFinished() = 0;                  // 0x18
     virtual UBOOL IsGameOnly() const;                // 0x1c, 822e4c70, false for the sounds of menus
+    virtual FLOAT GetPlayedSeconds() const { return 0.f; } // port: how much of its wave was played
 
     UAudioDevice* AudioDevice;             // 0x04
     FWaveInstance* WaveInstance = nullptr; // 0x08
     INT LastUpdate = 0;                    // 0x0c, tick of the device
+};
+
+// port: a line of speech (the dialogue groups are the ones with a share in the center voice)
+UBOOL IsSpeechWave(const FWaveInstance& wave);
+// port: how much of a cue's speech is still to be heard, 0 when none of it plays
+FLOAT GetSpeechSecondsLeft(const USoundCue* cue);
+UBOOL IsSpeechOver(const USoundCue* cue, FLOAT durationLeft, FLOAT extraDelay); // for the actions that wait for a line
+// port: the line a component speaks: how much of it was heard and how much is left. a line whose voice has not begun yet has all of it left
+struct FSpokenLine {
+    UBOOL bSpeaks = 0;
+    FLOAT Played = 0.f, Left = 0.f;
+};
+FSpokenLine GetSpokenLine(const UAudioComponent* component); // (the component may be gone, only its address is looked at)
+// port: a line of speech whose voice ends before its wave does is named in the log, with what ended it (FSoundStopReason)
+void NoteSpeechEnd(const FWaveInstance& wave, FLOAT played, UBOOL bPlaysOn);
+struct FSoundStopReason {
+    // (the outermost one counts)
+    explicit FSoundStopReason(const TCHAR* reason) : Before(Current) { Current = Before ? Before : reason; }
+    ~FSoundStopReason() { Current = Before; }
+    FSoundStopReason(const FSoundStopReason&) = delete;
+    FSoundStopReason& operator=(const FSoundStopReason&) = delete;
+    static const TCHAR* Current;
+
+private:
+    const TCHAR* Before;
 };
 
 // the highest value of a distribution, a baked table starts with the lowest and the highest one

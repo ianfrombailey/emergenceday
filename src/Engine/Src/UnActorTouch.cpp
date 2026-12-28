@@ -43,7 +43,7 @@ UBOOL AActor::BeginTouch(AActor* other, const FVector& hitLocation, const FVecto
         for (INT i = 0; i < GeneratedEvents.Num(); i++)
             if (USeqEvent_Touch* const event = Cast<USeqEvent_Touch>(GeneratedEvents(i)))
                 event->CheckTouchActivate(this, other, 0);
-    AddUniqueItem(Touching, other);
+    Touching.AddItem(other);
     eventTouch(other, hitLocation, hitNormal);
     return Touching.FindItem(other) != -1;
 }
@@ -191,8 +191,8 @@ void AActor::SetVolumes(const TArray<AActor*>& volumes)
         if (!(bBothCollide || physicsVolume || volume->bProcessAllActors) || !volume->Encompasses(Location))
             continue;
         if (bBothCollide) {
-            AddUniqueItem<AActor*>(volume->Touching, this);
-            AddUniqueItem<AActor*>(Touching, volume);
+            volume->Touching.AddItem(this);
+            Touching.AddItem(volume);
         }
         if (physicsVolume && physicsVolume->Priority > PhysicsVolume->Priority)
             PhysicsVolume = physicsVolume;

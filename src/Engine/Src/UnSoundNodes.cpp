@@ -1,6 +1,8 @@
 // the nodes of a sound cue. they are asked every frame what they give, what they remember is kept in the component that plays the cue.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 #include "UnAudio.h"
 #include "UnClient.h"
@@ -9,6 +11,7 @@
 #include "UnMath.h"
 #include "UnNavigation.h"
 #include "UnParticle.h"
+#include "UnSoundPieces.h"
 #include "UnWorld.h"
 
 extern UBOOL GExitPurge; // 82bf7a80
@@ -207,9 +210,107 @@ UBOOL USoundNodeWave::IsLocalizedResource()
     return 0;
 }
 
+#if defined(__vita__)
+namespace host { // HostVita.h
+void* SoundMemory(size_t bytes);
+bool FreeSoundMemory(void* memory);
+}
+#endif
+BYTE* AllocateSoundPiece(INT bytes)
+{
+#if defined(__vita__)
+    if (void* const memory = host::SoundMemory(static_cast<size_t>(bytes)))
+        return static_cast<BYTE*>(memory);
+#endif
+    return static_cast<BYTE*>(appMalloc(bytes));
+}
+void FreeSoundPiece(BYTE* piece)
+{
+#if defined(__vita__)
+    if (host::FreeSoundMemory(piece))
+        return;
+#endif
+    appFree(piece);
+}
+
+FSoundPieces::~FSoundPieces()
+{
+    appFree(Head);
+    for (INT i = 0; i < Pieces.Num(); i++)
+        FreeSoundPiece(Pieces(i));
+    if (Streamed)
+        DeleteStreamedWave(Streamed);
+}
+
+// from the load of a wave to its first use
+static TMap<const USoundNodeWave*, FSoundPieces*>& LoadedPieces()
+{
+    static auto& pieces = *new TMap<const USoundNodeWave*, FSoundPieces*>;
+    return pieces;
+}
+
+UBOOL LoadSoundPieces(FArchive& ar, USoundNodeWave* wave)
+{
+    if (!ar.ArIsLoading || !ar.ArIsPersistent || ar.ArIsObjectReferenceCollector || ar.Field68 || ar.ArAllowLazyLoading || wave->FileType != FName(TEXT("XMA")))
+        return 0;
+    const INT start = ar.Tell();
+    DWORD flags;
+    INT count, sizeOnDisk, offset;
+    ar << flags << count << sizeOnDisk << offset;
+    constexpr INT numSizes = 3, sizesBytes = numSizes * 4;
+    if (!(flags & ~static_cast<DWORD>(BULKDATA_SingleUse)) && count > FSoundPieces::PieceBytes / 4) {
+        BYTE sizes[sizesBytes];
+        ar.Serialize(sizes, sizesBytes);
+        INT parts[numSizes];
+        for (INT i = 0; i < numSizes; i++)
+            parts[i] = static_cast<INT>(static_cast<DWORD>(sizes[i * 4]) << 24 | sizes[i * 4 + 1] << 16 | sizes[i * 4 + 2] << 8 | sizes[i * 4 + 3]);
+        const INT formatSize = parts[0], seekTableSize = parts[1], dataSize = parts[2];
+        if (formatSize > 0 && seekTableSize >= 0 && dataSize > 0 && formatSize < count && seekTableSize < count &&
+            sizesBytes + formatSize + seekTableSize == count - dataSize) {
+            auto* const pieces = new FSoundPieces;
+            pieces->Head = static_cast<BYTE*>(appMalloc(count - dataSize));
+            std::memcpy(pieces->Head, sizes, sizesBytes);
+            ar.Serialize(pieces->Head + sizesBytes, formatSize + seekTableSize);
+            pieces->DataBytes = dataSize;
+            pieces->Streamed = OpenStreamedWave(ar, wave, pieces->Head, formatSize, seekTableSize, dataSize);
+            if (!pieces->Streamed)
+                pieces->Pieces.Empty((dataSize + FSoundPieces::PieceBytes - 1) / FSoundPieces::PieceBytes);
+            for (INT at = 0; at < dataSize && !pieces->Streamed; at += FSoundPieces::PieceBytes) {
+                const INT bytes = std::min(dataSize - at, FSoundPieces::PieceBytes);
+                BYTE* const piece = AllocateSoundPiece(bytes);
+                ar.Serialize(piece, bytes);
+                pieces->Pieces.AddItem(piece);
+            }
+            wave->RawData.BulkDataFlags = flags | BULKDATA_SingleUse;
+            wave->RawData.ElementCount = count;
+            wave->RawData.BulkDataSizeOnDisk = sizeOnDisk;
+            wave->RawData.BulkDataOffsetInFile = offset;
+            delete TakeSoundPieces(wave);
+            LoadedPieces().Set(wave, pieces);
+            return 1;
+        }
+    }
+    // (a long one that is read whole can still fail for want of one hole of its size)
+    if (count > 1024 * 1024)
+        std::fprintf(stderr, "sound: a wave of %d KB is read in one block (flags %x)\n", count / 1024, static_cast<unsigned>(flags));
+    ar.Seek(start);
+    return 0;
+}
+
+FSoundPieces* TakeSoundPieces(const USoundNodeWave* wave)
+{
+    FSoundPieces* const* const found = LoadedPieces().Find(wave);
+    if (!found)
+        return nullptr;
+    FSoundPieces* const pieces = *found;
+    LoadedPieces().Remove(wave);
+    return pieces;
+}
+
 // 8246f370
 void USoundNodeWave::FinishDestroy()
 {
+    delete TakeSoundPieces(this);
     if (GEngine && !GExitPurge && GEngine->Client)
         if (UAudioDevice* const device = GEngine->Client->GetAudioDevice())
             device->FreeResource(this);

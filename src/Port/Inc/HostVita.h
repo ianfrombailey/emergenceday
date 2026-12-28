@@ -43,6 +43,28 @@ void FreeLentBlock(void* block);
 void* OverflowBlock(size_t size, size_t alignment);
 // set by the graphics: gives back what they borrowed
 extern void (*GTakeBackVideo)();
+// set by the engine: a request found no piece of its size, textures give up detail for it. it does nothing on other threads than the game's
+extern void (*GMakeRoom)(size_t bytes);
+
+// memory beside the game's block. sounds: contiguous memory that the graphics leave unused, for the cpu alone. skinned vertices:
+// memory the cpu does not cache, as the gpu reads them right after a core wrote them and sees nothing of that core's cache.
+// null when there is no room (the game's block then), the frees say whether the memory was theirs
+void* SoundMemory(size_t bytes);
+bool FreeSoundMemory(void* memory);
+void* SkinMemory(size_t bytes);
+bool FreeSkinMemory(void* memory);
+// takes the skinned vertices' block; the graphics map it, then say so
+void TakeSkinBlock(void** base, size_t* size);
+void SkinBlockReady();
+// whether the gpu misses what the cpu cache still holds, found by a test at the start (VitaGfx.cpp TestCache). WriteBack then puts
+// a piece of the game's block into the memory: the kernel cleans the cache of what its copy engine is about to read
+extern bool GWritesBack;
+void CopyByEngine(const void* from, size_t bytes);
+inline void WriteBack(const void* from, size_t bytes)
+{
+    if (GWritesBack)
+        CopyByEngine(from, bytes);
+}
 
 // memory of it in place of newlib's, when that is full
 void* LastResortBlock(size_t size, size_t alignment = 8);

@@ -33,12 +33,13 @@ UBOOL TargetsShareMemory();
 UBOOL DrawsInFewScenes();
 // port (vita), the one scene frame: the scene's picture is the one shown, each pixel shader drawn into it ends with the final
 // pass's curve (the backend's CurveFor) and that pass is a copy. no picture is blurred: no bloom, no depth of field.
-// EDAY_ONE_SCENE=1 turns it on (the backend reads the same switch)
+// the backend says whether the package has the shaders for it, EDAY_ONE_SCENE=0 or 1 decides
 UBOOL IsOneSceneFrame();
 // the final pass's six registers of this frame, kept for the pixel shaders of the next one, and put into the registers they
 // read them from (the last six)
 void KeepSceneCurve(const FLOAT (*values)[4]);
 void SetSceneCurve(struct FCommandContextRHI* context);
+const FLOAT (*GetSceneCurve())[4];
 // effects that cost a scene or more and are left out on a gpu where a scene is dear: "motionblur" (with the velocity pass),
 // "distortion", "lightfunction". 1 when the effect stays. EDAY_KEEP_EFFECTS=name,name or all
 UBOOL KeepsEffect(const char* name);
@@ -52,7 +53,7 @@ void BeginFrame();
 void BeginCapture(const void* primitive, const void* light, UBOOL bMore = 0);
 void EndCapture();
 // a draw list is about to draw this element (the lists of placed meshes: a light's draws and the first draws go by it)
-void SetElement(const void* element);
+void SetElement(const FCommandContextRHI* context, const void* element);
 // the draws that follow are first draws of elements: each takes a kept light's draw of the same element with it
 void BeginElements();
 void EndElements();
@@ -63,6 +64,23 @@ void SetPrimitive(const void* primitive);
 // the draws that follow are a light's pass over a primitive: those already joined are left out. nulls end it
 void SetLightPass(const void* light, const void* primitive);
 }
+#if defined(__vita__)
+// draws that a second thread records together with the rendering thread, in chunks: the chunks reach the gpu in their order, then what
+// the rendering thread draws between Begin and End. EDAY_ONE_RECORDER=1: one thread draws all
+namespace TwoRecorders {
+// draws a chunk with the context given, which has the states of the pass and of the registers nothing. it can be asked for twice
+using FDrawChunk = void (*)(void* of, INT chunk, FCommandContextRHI* context);
+// 0 when there is no second thread: nothing was begun. the context is the one the rendering thread goes on with
+UBOOL Begin(FCommandContextRHI* context, INT numChunks, FDrawChunk draw, void* of);
+// between two of the rendering thread's own draws: hands in what is done
+void Poll();
+void End();
+// the second thread draws only what was drawn with before. 1 when the chunk is given back, and nothing more of it need be drawn
+UBOOL IsGivenBack(const FCommandContextRHI* context);
+// gives the chunk back when a shader is not on the device yet. 1 when it did
+UBOOL GiveBackUnready(const FCommandContextRHI* context, const class FShader* vertexShader, const class FShader* pixelShader);
+}
+#endif
 // with EDAY_GATHER_EVERY_SECOND the small blurred picture of the scene is made every second frame and read from the last one in
 // between. 1 when this frame makes it
 UBOOL GathersThisFrame();

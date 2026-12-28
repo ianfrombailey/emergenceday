@@ -226,21 +226,25 @@ extern FPortTurns GPortTurns[2];
 namespace {
 // a thing ticked once in so many ticks, for the time of all of them: false for a tick that is passed over (its time is kept),
 // true with deltaTime made the sum. no time is lost: at a low frame rate its turn comes as soon as a tenth of a second is kept.
-// things that begin together get their turns in different ticks
-bool TakeTurn(const void* who, FLOAT& deltaTime, INT every)
+// things of different groups that begin together get their turns in different ticks, those of one group in the same
+bool TakeTurn(const UObject* who, const void* group, FLOAT& deltaTime, INT every)
 {
     GPortTurns[0].Asked++;
     GPortTurns[0].Later += every > 1;
     struct FPending {
         FLOAT Time = 0.f;
         INT Ticks = 0;
+        INT Index = -1; // whose it is, with the name: an address is used again
+        FName Name;
+        bool IsOf(const UObject* object) const { return Index == object->Index && Name == object->GetFName(); }
     };
-    static std::unordered_map<const void*, FPending> pending;
+    static std::unordered_map<const UObject*, FPending> pending;
     if (every <= 1) {
         if (pending.empty())
             return true;
         if (const auto found = pending.find(who); found != pending.end()) {
-            deltaTime += found->second.Time;
+            if (found->second.IsOf(who))
+                deltaTime += found->second.Time;
             pending.erase(found);
         }
         return true;
@@ -248,17 +252,61 @@ bool TakeTurn(const void* who, FLOAT& deltaTime, INT every)
     // (things that are gone stay in the list, so a long one is emptied: what is there loses a tenth of a second at most)
     if (pending.size() >= 1024)
         pending.clear();
-    const auto [place, bNew] = pending.try_emplace(who);
-    FPending& kept = place->second;
-    if (bNew)
-        kept.Ticks = static_cast<INT>((reinterpret_cast<std::uintptr_t>(who) >> 6) % static_cast<DWORD>(every));
+    FPending& kept = pending[who];
+    if (!kept.IsOf(who)) {
+        kept = {};
+        kept.Index = who->Index;
+        kept.Name = who->GetFName();
+        kept.Ticks = static_cast<INT>((reinterpret_cast<std::uintptr_t>(group) >> 6) % static_cast<DWORD>(every));
+    }
     kept.Time += deltaTime;
     if (++kept.Ticks < every && kept.Time < 0.1f)
         return false;
     // (kept in the list: its next turn is a whole round away)
     deltaTime = kept.Time;
-    kept = {};
+    kept.Time = 0.f;
+    kept.Ticks = 0;
     return true;
+}
+// whom a mesh belongs to: the character that bears the weapon or the part, which may be an actor of its own
+const AActor* BearerOf(const USkeletalMeshComponent* mesh)
+{
+    const AActor* owner = mesh->Owner;
+    for (INT step = 0; owner && owner->BaseSkelComponent && owner->BaseSkelComponent->Owner && owner->BaseSkelComponent->Owner != owner && step < 4; step++)
+        owner = owner->BaseSkelComponent->Owner;
+    return owner;
+}
+// a character and what it bears take the same turns: with turns of their own its weapon and its parts moved in other ticks than
+// the hands and the head they are on. the largest and the last drawn of them decide
+INT TurnsOf(const AActor* bearer, const USkeletalMeshComponent* mesh)
+{
+    FLOAT factor = 0.f, drawn = 0.f;
+    const auto count = [&](const USkeletalMeshComponent* other) {
+        factor = std::max(factor, other->MaxDistanceFactor);
+        drawn = std::max(drawn, other->LastRenderTime);
+    };
+    count(mesh);
+    const auto countAll = [&](const AActor* actor) {
+        for (INT i = 0; i < actor->AllComponents.Num(); i++)
+            if (const auto* const other = Cast<USkeletalMeshComponent>(actor->AllComponents(i)))
+                count(other);
+    };
+    if (bearer) {
+        // (what a scripted scene moves or animates is looked at)
+        if (bearer->Physics == PHYS_Interpolating)
+            return 1;
+        for (INT i = 0; i < bearer->LatentActions.Num(); i++)
+            if (Cast<USeqAct_Interp>(bearer->LatentActions(i)))
+                return 1;
+        countAll(bearer);
+        for (INT i = 0; i < bearer->Attached.Num(); i++)
+            if (bearer->Attached(i))
+                countAll(bearer->Attached(i));
+    }
+    const FLOAT time = GWorld->GetTimeSeconds();
+    if (drawn <= 0.f)
+        return 1;
+    return drawn <= time - 0.3f ? 4 : factor < 0.02f ? 3 : factor < 0.05f ? 2 : 1;
 }
 }
 #endif
@@ -273,9 +321,8 @@ void USkeletalMeshComponent::Tick(FLOAT deltaTime)
     // anyway. not for bodies the physics moves. EDAY_FAR_ANIM=0: every tick
     static const bool lessOften = !std::getenv("EDAY_FAR_ANIM") || std::atoi(std::getenv("EDAY_FAR_ANIM")) != 0;
     if (lessOften && MeshObject && !bUseSingleBodyPhysics && !(Owner && Owner->Physics == PHYS_RigidBody)) {
-        const UBOOL bDrawn = LastRenderTime > GWorld->GetTimeSeconds() - 0.3f;
-        const INT every = LastRenderTime <= 0.f ? 1 : !bDrawn ? 4 : MaxDistanceFactor < 0.02f ? 3 : MaxDistanceFactor < 0.05f ? 2 : 1;
-        if (!TakeTurn(this, deltaTime, every))
+        const AActor* const bearer = BearerOf(this);
+        if (!TakeTurn(this, bearer ? static_cast<const void*>(bearer) : this, deltaTime, TurnsOf(bearer, this)))
             return;
     }
 #endif
@@ -347,6 +394,36 @@ static void SortBoneIndices(TArray<BYTE>& bones) // 823f6778
 }
 
 // 823f02f8
+#if defined(__vita__)
+// the bones that components and actors are attached to, each once
+static void AddBorneBones(const USkeletalMeshComponent* mesh, TArray<BYTE>& bones)
+{
+    const auto add = [&](FName name) {
+        const INT bone = name != NAME_None ? mesh->SkeletalMesh->MatchRefBone(name) : -1;
+        if (bone >= 0 && bone < 256 && bones.FindItem(static_cast<BYTE>(bone)) < 0)
+            bones.AddItem(static_cast<BYTE>(bone));
+    };
+    for (INT i = 0; i < mesh->Attachments.Num(); i++)
+        if (mesh->Attachments(i).Component)
+            add(mesh->Attachments(i).BoneName);
+    if (mesh->Owner)
+        for (INT i = 0; i < mesh->Owner->Attached.Num(); i++)
+            if (const AActor* const other = mesh->Owner->Attached(i); other && other->BaseSkelComponent == mesh)
+                add(other->BaseBoneName);
+}
+// whether one of them came since the list of posed bones was made
+static UBOOL LacksBorneBone(const USkeletalMeshComponent* mesh)
+{
+    TArray<BYTE> borne;
+    AddBorneBones(mesh, borne);
+    const BYTE* const posed = mesh->RequiredBones.GetData();
+    for (INT i = 0; i < borne.Num(); i++)
+        if (!std::binary_search(posed, posed + mesh->RequiredBones.Num(), borne(i)))
+            return 1;
+    return 0;
+}
+#endif
+
 void USkeletalMeshComponent::RecalcRequiredBones(INT lodIndex)
 {
     RequiredBones = GetLODRequiredBones(SkeletalMesh, lodIndex);
@@ -370,6 +447,14 @@ void USkeletalMeshComponent::RecalcRequiredBones(INT lodIndex)
         SortBoneIndices(bodies);
         MergeBoneIndices(RequiredBones, bodies);
     }
+#if defined(__vita__)
+    // port: the bones that something hangs on are posed at every level of detail. the lower levels leave some of them out, and a
+    // weapon or a helmet then stays at the last pose they had
+    TArray<BYTE> borne;
+    AddBorneBones(this, borne);
+    SortBoneIndices(borne);
+    MergeBoneIndices(RequiredBones, borne);
+#endif
     EnsureParentsPresent(RequiredBones, SkeletalMesh);
 }
 
@@ -500,6 +585,10 @@ void USkeletalMeshComponent::UpdateSkelPose(FLOAT deltaTime, UBOOL bTickFaceFX)
     }
     bNotUpdatingKinematicDueToDistance = bTooFar;
 
+#if defined(__vita__)
+    if (bRequiredBonesUpToDate && PredictedLODLevel > 0 && LacksBorneBone(this))
+        bRequiredBonesUpToDate = 0;
+#endif
     if (!bRequiredBonesUpToDate) {
         RecalcRequiredBones(PredictedLODLevel);
         bRequiredBonesUpToDate = 1;

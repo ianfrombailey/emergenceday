@@ -239,6 +239,133 @@ inline void Interpolate(const float* from, float* out, size_t count, uint32_t fr
     }
 }
 
+// a walk over places a step of 1/2^32 parts apart: the whole samples by carry, no 64 bit product for each
+struct FWalk {
+    uint32_t Whole, Part, Fraction;
+    ptrdiff_t At = 0;
+    FWalk(uint32_t fraction, uint64_t step) : Whole(static_cast<uint32_t>(step >> 32)), Part(static_cast<uint32_t>(step)), Fraction(fraction) {}
+    ptrdiff_t Next()
+    {
+        const ptrdiff_t at = At;
+        const uint32_t sum = Fraction + Part;
+        At += static_cast<ptrdiff_t>(Whole) + (sum < Fraction);
+        Fraction = sum;
+        return at;
+    }
+    // the parts of the next four places, made in the vector unit: words stored by the cpu and loaded there at once wait for each other
+    uint32x4_t Parts() const
+    {
+        static constexpr uint32_t counts[4] = {0, 1, 2, 3};
+        return vmlaq_n_u32(vdupq_n_u32(Fraction), vld1q_u32(counts), Part);
+    }
+};
+
+// a cubic through four samples, t of the way from the second to the third
+inline float32x4_t Curve(float32x4_t p0, float32x4_t p1, float32x4_t p2, float32x4_t p3, float32x4_t t)
+{
+    const float32x4_t cube = vsubq_f32(vaddq_f32(vmulq_n_f32(vsubq_f32(p1, p2), 3.0f), p3), p0);
+    float32x4_t square = vmlaq_n_f32(vsubq_f32(vaddq_f32(p0, p0), p3), p2, 4.0f);
+    square = vmlaq_f32(vmlsq_n_f32(square, p1, 5.0f), t, cube);
+    return vmlaq_f32(p1, vmulq_n_f32(t, 0.5f), vmlaq_f32(vsubq_f32(p2, p0), t, square));
+}
+
+// four rows of the samples round a place each, turned to the four samples of all places
+inline float32x4x4_t Turned(float32x4_t a, float32x4_t b, float32x4_t c, float32x4_t d)
+{
+    const float32x4x2_t x = vtrnq_f32(a, b), y = vtrnq_f32(c, d);
+    return {{vcombine_f32(vget_low_f32(x.val[0]), vget_low_f32(y.val[0])), vcombine_f32(vget_low_f32(x.val[1]), vget_low_f32(y.val[1])),
+             vcombine_f32(vget_high_f32(x.val[0]), vget_high_f32(y.val[0])), vcombine_f32(vget_high_f32(x.val[1]), vget_high_f32(y.val[1]))}};
+}
+
+// count samples (a multiple of four) at places from the fraction on, by the curve. from points at the first place's own frame, a
+// frame before it and two behind the last place must be there
+inline void CurveMono(const float* from, float* out, size_t count, uint32_t fraction, uint64_t step)
+{
+    FWalk walk(fraction, step);
+    for (size_t i = 0; i < count; i += 4) {
+        const float32x4_t t = vcvtq_n_f32_u32(walk.Parts(), 32);
+        const float *a = from + walk.Next() - 1, *b = from + walk.Next() - 1, *c = from + walk.Next() - 1, *d = from + walk.Next() - 1;
+        const float32x4x4_t p = Turned(vld1q_f32(a), vld1q_f32(b), vld1q_f32(c), vld1q_f32(d));
+        vst1q_f32(out + i, Curve(p.val[0], p.val[1], p.val[2], p.val[3], t));
+    }
+}
+inline void CurveStereo(const float* from, float* left, float* right, size_t count, uint32_t fraction, uint64_t step)
+{
+    FWalk walk(fraction, step);
+    for (size_t i = 0; i < count; i += 4) {
+        const float32x4_t t = vcvtq_n_f32_u32(walk.Parts(), 32);
+        const float32x4x2_t a = vld2q_f32(from + (walk.Next() - 1) * 2), b = vld2q_f32(from + (walk.Next() - 1) * 2);
+        const float32x4x2_t c = vld2q_f32(from + (walk.Next() - 1) * 2), d = vld2q_f32(from + (walk.Next() - 1) * 2);
+        const float32x4x4_t l = Turned(a.val[0], b.val[0], c.val[0], d.val[0]), r = Turned(a.val[1], b.val[1], c.val[1], d.val[1]);
+        vst1q_f32(left + i, Curve(l.val[0], l.val[1], l.val[2], l.val[3], t));
+        vst1q_f32(right + i, Curve(r.val[0], r.val[1], r.val[2], r.val[3], t));
+    }
+}
+// six channels: each place's own curve over all of them at once
+inline void CurveSix(const float* from, float* const out[6], size_t count, uint32_t fraction, uint64_t step)
+{
+    FWalk walk(fraction, step);
+    for (size_t i = 0; i < count; i += 4) {
+        const float32x4_t t = vcvtq_n_f32_u32(walk.Parts(), 32);
+        float32x4_t first[4];
+        float32x2_t rest[4];
+        const float32x2_t ts[2] = {vget_low_f32(t), vget_high_f32(t)};
+        for (int k = 0; k < 4; k++) {
+            const float* const at = from + (walk.Next() - 1) * 6;
+            const float32x4_t own = k & 1 ? vdupq_lane_f32(ts[k >> 1], 1) : vdupq_lane_f32(ts[k >> 1], 0);
+            first[k] = Curve(vld1q_f32(at), vld1q_f32(at + 6), vld1q_f32(at + 12), vld1q_f32(at + 18), own);
+            const auto two = [&](int frame) { return vcombine_f32(vld1_f32(at + frame * 6 + 4), vdup_n_f32(0.0f)); };
+            rest[k] = vget_low_f32(Curve(two(0), two(1), two(2), two(3), own));
+        }
+        const float32x4x4_t four = Turned(first[0], first[1], first[2], first[3]);
+        for (int c = 0; c < 4; c++)
+            vst1q_f32(out[c] + i, four.val[c]);
+        const float32x4x2_t two = vuzpq_f32(vcombine_f32(rest[0], rest[1]), vcombine_f32(rest[2], rest[3]));
+        vst1q_f32(out[4] + i, two.val[0]);
+        vst1q_f32(out[5] + i, two.val[1]);
+    }
+}
+// two channels by straight lines
+inline void LineStereo(const float* from, float* left, float* right, size_t count, uint32_t fraction, uint64_t step)
+{
+    FWalk walk(fraction, step);
+    for (size_t i = 0; i < count; i += 4) {
+        const float32x4_t t = vcvtq_n_f32_u32(walk.Parts(), 32);
+        const float *a = from + walk.Next() * 2, *b = from + walk.Next() * 2, *c = from + walk.Next() * 2, *d = from + walk.Next() * 2;
+        const float32x4x4_t p = Turned(vld1q_f32(a), vld1q_f32(b), vld1q_f32(c), vld1q_f32(d));
+        vst1q_f32(left + i, vmlaq_f32(p.val[0], vsubq_f32(p.val[2], p.val[0]), t));
+        vst1q_f32(right + i, vmlaq_f32(p.val[1], vsubq_f32(p.val[3], p.val[1]), t));
+    }
+}
+
+// to += from * a gain that goes from one value to another over the run
+inline void AddRamped(float* to, const float* from, float before, float after, size_t count)
+{
+    if (before == after) {
+        if (after != 0.0f)
+            AddScaled(to, from, after, count);
+        return;
+    }
+    static constexpr float counts[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+    const float step = (after - before) / static_cast<float>(count);
+    float32x4_t volume = vmlaq_n_f32(vdupq_n_f32(before), vld1q_f32(counts), step);
+    const float32x4_t four = vdupq_n_f32(step * 4.0f);
+    for (size_t i = 0; i < count; i += 4) {
+        vst1q_f32(to + i, vmlaq_f32(vld1q_f32(to + i), vld1q_f32(from + i), volume));
+        volume = vaddq_f32(volume, four);
+    }
+}
+
+// the largest sample, whatever its sign. count is a multiple of eight
+inline float Peak(const float* samples, size_t count)
+{
+    float32x4_t most = vdupq_n_f32(0.0f);
+    for (size_t i = 0; i < count; i += 8)
+        most = vmaxq_f32(most, vmaxq_f32(vabsq_f32(vld1q_f32(samples + i)), vabsq_f32(vld1q_f32(samples + i + 4))));
+    const float32x2_t two = vpmax_f32(vget_low_f32(most), vget_high_f32(most));
+    return vget_lane_f32(vpmax_f32(two, two), 0);
+}
+
 // whether every sample is closer to 0 than the limit
 inline bool IsBelow(const float* samples, size_t count, float limit)
 {

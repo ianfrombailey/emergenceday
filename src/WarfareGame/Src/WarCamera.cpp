@@ -276,7 +276,7 @@ UBOOL IsHitIgnored(APawn* pawn, const FCheckResult& hit, APawn* hitPawn)
 }
 
 // what last pulled the camera in, for the line below
-const AActor* GFeelerActor;
+FName GFeelerActor; // (a name: the actor can be collected before the line is written)
 FLOAT GFeelerTime;
 INT GFeelerIndex;
 
@@ -326,7 +326,7 @@ void NoteHiddenViewTarget(AWarPlayerCamera* camera, AWarPawn* pawn, const FVecto
                static_cast<INT>(std::sqrt(x * x + y * y)), static_cast<INT>(location.Z - pawn->Location.Z), static_cast<INT>(radius), static_cast<INT>(height),
                static_cast<INT>(Size(location - worst)), camera->PenetrationBlockedPct, camera->WorstLocBlockedPct, deltaTime * 1000.f,
                static_cast<INT>(pawn->bIsTargeting), camera->CurrentCamMode ? *camera->CurrentCamMode->GetName() : TEXT("none"), GFeelerIndex,
-               GFeelerActor ? *GFeelerActor->GetName() : TEXT("nothing"), GFeelerTime);
+               GFeelerActor != FName() ? *GFeelerActor.ToString() : TEXT("nothing"), GFeelerTime);
 }
 
 void ShowActor(AWarPlayerCamera* camera, const AActor* actor)
@@ -603,7 +603,7 @@ void AWarPlayerCamera::PreventCameraPenetration(APawn* p, FVector& worstLocation
             const FLOAT hitBlocked = (1.f - hit.Time) * (1.f - weight) + hit.Time;
             if (hitBlocked - blocked < 0.f) {
                 blocked = hitBlocked;
-                GFeelerActor = hit.Actor;
+                GFeelerActor = hit.Actor ? hit.Actor->GetFName() : FName();
                 GFeelerTime = hit.Time;
                 GFeelerIndex = i;
             }

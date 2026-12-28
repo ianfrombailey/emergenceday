@@ -23,7 +23,7 @@ constexpr DWORD TraceSpawnSpot = 0x209f;
 constexpr FLOAT RetryDelay = 0.25f;
 
 // event log: what stood on the last place a factory was refused, and how often a factory may say so
-const AActor* GLastInTheWay;
+FName GLastInTheWay; // (a name: the actor can be collected before the line is written)
 DOUBLE GNextWaitLine;
 constexpr INT MaxVariablesPerLink = 255;
 constexpr INT NoSlot = -1;
@@ -416,8 +416,14 @@ void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
                         }
                     GLog->Logf(TEXT("factory waits: %s finds no free place for a %s among %d (%d spawners, %d of them on); %d of %d spawned, %d alive; last in the way: %s"),
                                *factory->GetName(), *set.WarPawnClass->GetName(), factory->SpawnPoints.Num(), spawners, active, set.SpawnedCount, set.SpawnTotal,
-                               set.WatchList.Num(), GLastInTheWay ? *GLastInTheWay->GetName() : TEXT("nothing"));
-                    GLastInTheWay = nullptr;
+                               set.WatchList.Num(), GLastInTheWay != FName() ? *GLastInTheWay.ToString() : TEXT("nothing"));
+                    // a hole gives places once it is open (2). one that stays at 1 past 9.3 lost the calls that open it
+                    for (INT k = 0; k < factory->SpawnPoints.Num(); k++)
+                        if (const AWarSpawner_EmergenceHole* const hole = Cast<AWarSpawner_EmergenceHole>(factory->SpawnPoints(k)))
+                            GLog->Logf(TEXT("emergence hole: %s status %d, opening for %.1f, %d timed calls, last named %s"), *hole->GetName(),
+                                       static_cast<INT>(hole->HoleStatus), hole->CurrentFXTime, hole->OpenDelegates.Num(),
+                                       hole->OpenDelegates.Num() ? *hole->OpenDelegates(hole->OpenDelegates.Num() - 1).Delegate.FunctionName.ToString() : TEXT("none"));
+                    GLastInTheWay = FName();
                 }
             } else {
                 bFailed = !SpawnPawn(factory, set, point, spawner, slot, location, rotation);
@@ -598,7 +604,7 @@ UBOOL USeqAct_AIFactory::CanSpawnAtLocation(FVector& chkLocation, FVector chkExt
     for (const FCheckResult* hit = GWorld->MultiPointCheck(GMem, chkLocation, chkExtent, TraceSpawnSpot); hit && !bHasPawn; hit = hit->Next) {
         bHasPawn = hit->Actor && hit->Actor->IsA(APawn::StaticClass());
         if (bHasPawn)
-            GLastInTheWay = hit->Actor;
+            GLastInTheWay = hit->Actor->GetFName();
     }
     mark.Pop();
     if (bHasPawn)
@@ -664,6 +670,11 @@ void USeqAct_AIFactory::DeActivated()
 {
     GLog->Logf(TEXT("factory ends: %s, %d dead, all spawned %d, all dead %d, stopped %d"), *GetName(), DeadCount, static_cast<INT>(bAllSpawned),
                static_cast<INT>(bAllDead), static_cast<INT>(bAbortSpawns));
+    // (what the death of all sets off: a gate that stays shut after its wave is behind one of these)
+    const FSeqOpOutputLink& dead = OutputLinks(OUTPUT_AllDead);
+    for (INT i = 0; bAllDead && i < dead.Links.Num() && i < 6; i++)
+        GLog->Logf(TEXT("factory ends: %s starts %s (output off %d, suppressed %d)"), *GetName(), dead.Links(i).LinkedOp ? *dead.Links(i).LinkedOp->GetName() : TEXT("nothing"),
+                   static_cast<INT>(dead.bDisabled), static_cast<INT>(bSuppressAllDead));
     NotifySpawners(this, TEXT("UnRegisterFactory"), TEXT("UnRegisterAIFactory"));
     USequenceAction::DeActivated();
 }

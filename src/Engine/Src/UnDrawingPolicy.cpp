@@ -2,6 +2,112 @@
 
 #include "UnParticleRender.h"
 
+#if defined(__vita__)
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+constexpr DWORD Untouched = FCommandContextRHI::UntouchedRegister;
+constexpr INT MostRegisters = 256;
+constexpr size_t MostKeptBytes = 768 * 1024;
+constexpr INT NumRecorders = 3; // FCommandContextRHI::Recorder
+std::atomic<size_t> GKeptBytes{0};
+// (by whom, so that no two threads write one number at every draw)
+struct alignas(64) FKeptCounts {
+    std::atomic<DWORD> Set{0}, Made{0};
+} GKept[NumRecorders];
+FCommandContextRHI& GetBlankContext(INT recorder)
+{
+    static FCommandContextRHI* blank[NumRecorders];
+    if (!blank[recorder])
+        blank[recorder] = new FCommandContextRHI;
+    return *blank[recorder];
+}
+void ReadSky(const FPrimitiveSceneInfo* primitive, FLOAT (&sky)[8])
+{
+    if (!primitive) {
+        std::memset(sky, 0, sizeof(sky));
+        return;
+    }
+    std::memcpy(sky, &primitive->UpperSkyColor, 16);
+    std::memcpy(sky + 4, &primitive->LowerSkyColor, 16);
+}
+}
+FKeptMeshRegisters::~FKeptMeshRegisters()
+{
+    if (Registers) {
+        GKeptBytes.fetch_sub(sizeof(FRegister) * static_cast<size_t>(NumVertex + NumPixel), std::memory_order_relaxed);
+        delete[] Registers;
+    }
+}
+bool FKeptMeshRegisters::IsFor(const FPrimitiveSceneInfo* primitive) const
+{
+    if (!Registers)
+        return false;
+    FLOAT sky[8];
+    ReadSky(primitive, sky);
+    return !std::memcmp(sky, Sky, sizeof(sky));
+}
+void FKeptMeshRegisters::Set(FCommandContextRHI* context) const
+{
+    const FRegister* at = Registers;
+    for (INT i = 0; i < NumVertex; i++, at++)
+        FCommandContextRHI::WriteRegisters(context->VertexShaderConstants, context->ChangedVertexConstants, at->Place, at->Value, 1);
+    for (INT i = 0; i < NumPixel; i++, at++)
+        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, at->Place, at->Value, 1);
+    std::atomic<DWORD>& set = GKept[context->Recorder].Set;
+    const DWORD now = set.load(std::memory_order_relaxed) + 1;
+    set.store(now, std::memory_order_relaxed);
+    if (now % 500000 == 0) {
+        DWORD allSet = 0, allMade = 0;
+        for (const FKeptCounts& counts : GKept) {
+            allSet += counts.Set.load(std::memory_order_relaxed);
+            allMade += counts.Made.load(std::memory_order_relaxed);
+        }
+        std::fprintf(stderr, "placed meshes: registers written as kept %u times, worked out %u times, %u KB kept\n", static_cast<unsigned>(allSet), static_cast<unsigned>(allMade),
+                     static_cast<unsigned>(GKeptBytes.load(std::memory_order_relaxed) / 1024));
+    }
+}
+FCommandContextRHI* FKeptMeshRegisters::Begin(INT recorder)
+{
+    static const bool off = std::getenv("EDAY_MESH_REGISTERS_NEW") != nullptr;
+    if (off || (!Registers && GKeptBytes.load(std::memory_order_relaxed) >= MostKeptBytes))
+        return nullptr;
+    FCommandContextRHI& blank = GetBlankContext(recorder);
+    for (FLOAT (*registers)[4] : {blank.VertexShaderConstants, blank.PixelShaderConstants})
+        for (INT i = 0; i < MostRegisters * 4; i++)
+            std::memcpy(&registers[i / 4][i % 4], &Untouched, sizeof(Untouched));
+    return &blank;
+}
+void FKeptMeshRegisters::End(const FPrimitiveSceneInfo* primitive, INT recorder)
+{
+    *this = FKeptMeshRegisters();
+    const FCommandContextRHI& blank = GetBlankContext(recorder);
+    const auto isSet = [](const FLOAT* value) {
+        DWORD words[4];
+        std::memcpy(words, value, sizeof(words));
+        return words[0] != Untouched || words[1] != Untouched || words[2] != Untouched || words[3] != Untouched;
+    };
+    static FRegister places[NumRecorders][MostRegisters * 2];
+    FRegister* const found = places[recorder];
+    INT count = 0;
+    for (const bool pixel : {false, true})
+        for (INT i = 0; i < MostRegisters; i++)
+            if (const FLOAT* const value = pixel ? blank.PixelShaderConstants[i] : blank.VertexShaderConstants[i]; isSet(value)) {
+                std::memcpy(found[count].Value, value, sizeof(found[count].Value));
+                found[count++].Place = i;
+                (pixel ? NumPixel : NumVertex)++;
+            }
+    Registers = new FRegister[static_cast<size_t>(count)];
+    std::copy_n(found, count, Registers);
+    ReadSky(primitive, Sky);
+    GKeptBytes.fetch_add(sizeof(FRegister) * static_cast<size_t>(count), std::memory_order_relaxed);
+    GKept[recorder].Made.fetch_add(1, std::memory_order_relaxed);
+}
+#endif
+
 // 825c3c58
 void FStaticMesh::LinkDrawList(FDrawListElementLink* link) { DrawListLinks.AddItem(link); }
 // 825c3d10
@@ -90,13 +196,14 @@ TMeshLightingDrawingPolicy<LightPolicy, ShadowPolicy>::TMeshLightingDrawingPolic
 template <class LightPolicy, class ShadowPolicy>
 void TMeshLightingDrawingPolicy<LightPolicy, ShadowPolicy>::DrawShared(FCommandContextRHI* context, const FSceneView& view, const FBoundShaderStateRHIRef& state) const
 {
+    if constexpr (ShadowPolicy::bTexture)
+        SetTextureParameter(context, PixelShader->GetPixelShader(), PixelShader->ShadowTexture, static_cast<const UTexture2D*>(Shadow)->Resource);
+    VertexShader->SetParameters(context, VertexFactory, view);
+    // port: after the parameters, which skin a character's vertices for its pose and turn to the buffer they are in
     if constexpr (ShadowPolicy::bBaked && !ShadowPolicy::bTexture)
         VertexFactory->SetVertexShadow(context, static_cast<const FVertexBuffer*>(Shadow));
     else
         VertexFactory->Set(context);
-    if constexpr (ShadowPolicy::bTexture)
-        SetTextureParameter(context, PixelShader->GetPixelShader(), PixelShader->ShadowTexture, static_cast<const UTexture2D*>(Shadow)->Resource);
-    VertexShader->SetParameters(context, VertexFactory, view);
     VertexShader->SetLight(context, Light);
     PixelShader->SetParameters(context, MaterialInstance, view);
     PixelShader->SetLight(context, Light);

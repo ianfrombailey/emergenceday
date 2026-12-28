@@ -387,8 +387,8 @@ void AActor::SetVolumes()
         if (!volume || !((bCollideActors && volume->bCollideActors) || physicsVolume || volume->bProcessAllActors) || !volume->Encompasses(Location))
             continue;
         if (bCollideActors && volume->bCollideActors) {
-            volume->Touching.AddUniqueItem(this);
-            Touching.AddUniqueItem(volume);
+            volume->Touching.AddItem(this);
+            Touching.AddItem(volume);
         }
         if (physicsVolume && physicsVolume->Priority > PhysicsVolume->Priority)
             PhysicsVolume = physicsVolume;

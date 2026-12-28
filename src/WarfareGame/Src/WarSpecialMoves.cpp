@@ -187,7 +187,10 @@ void UWarSpecialMove_SpecialMeleeAttack_Victim::TickSpecialMove(FLOAT deltaTime)
     if (!PawnOwner || !PawnOwner->KilledByPawn)
         return;
     AWarPawn* const attacker = PawnOwner->KilledByPawn;
-    const FRotator toAttacker = Normalize(VectorRotation(attacker->Location - PawnOwner->Location));
+    // (upright, also when the two stand at different heights)
+    FRotator toAttacker = VectorRotation(attacker->Location - PawnOwner->Location);
+    toAttacker.Pitch = 0;
+    toAttacker = Normalize(toAttacker);
     const FRotator rotation = RInterpTo(Normalize(PawnOwner->Rotation), toAttacker, deltaTime, TurnTowardSpeed);
     PawnOwner->SetRotation(rotation);
     PawnOwner->DesiredRotation = rotation;

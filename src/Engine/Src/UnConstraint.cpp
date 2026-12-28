@@ -36,9 +36,11 @@ void URB_ConstraintInstance::FireBrokenEvent()
     URB_ConstraintSetup* setup = nullptr;
     if (const ARB_ConstraintActor* const constraint = Cast<ARB_ConstraintActor>(Owner))
         setup = constraint->ConstraintSetup;
-    else if (const USkeletalMeshComponent* const component = Cast<USkeletalMeshComponent>(OwnerComponent))
+    else if (const USkeletalMeshComponent* const component = Cast<USkeletalMeshComponent>(OwnerComponent);
+             component && component->PhysicsAsset && ConstraintIndex < component->PhysicsAsset->ConstraintSetup.Num())
         setup = component->PhysicsAsset->ConstraintSetup(ConstraintIndex);
-    SendConstraintBroken(this, setup);
+    if (Owner && !Owner->bDeleteMe)
+        SendConstraintBroken(this, setup);
 }
 
 // a joint does not need a body on both sides. what is static or held still is not given to the joint, its side is in the world
@@ -215,13 +217,17 @@ UBOOL URB_ConstraintInstance::TermConstraint(FRBPhysScene* scene, UBOOL bFireBro
     if (scene && SceneIndex != scene->SceneIndex)
         return 0;
     if (NxScene* const nxScene = FindNxScene(SceneIndex, bInHardware)) {
-        URB_ConstraintInstance* const instance = static_cast<URB_ConstraintInstance*>(ConstraintData->userData);
+        // (taken out first: the script of the event can end this constraint or its whole ragdoll itself)
+        auto* const joint = ConstraintData;
+        ConstraintData = nullptr;
+        URB_ConstraintInstance* const instance = static_cast<URB_ConstraintInstance*>(joint->userData);
         if (bFireBrokenEvent && instance) {
             const USkeletalMeshComponent* const component = Cast<USkeletalMeshComponent>(instance->OwnerComponent);
-            if (component && instance->Owner && !instance->Owner->bDeleteMe && !instance->Owner->IsPendingKill())
+            if (component && component->PhysicsAsset && instance->Owner && !instance->Owner->bDeleteMe && !instance->Owner->IsPendingKill()
+                && instance->ConstraintIndex < component->PhysicsAsset->ConstraintSetup.Num())
                 SendConstraintBroken(instance, component->PhysicsAsset->ConstraintSetup(instance->ConstraintIndex));
         }
-        nxScene->releaseJoint(*ConstraintData);
+        nxScene->releaseJoint(*joint);
     }
     ConstraintData = nullptr;
     bTerminated = 1;

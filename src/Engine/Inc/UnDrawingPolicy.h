@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <memory>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "UnBitArray.h"
 #include "UnLightMap.h"
@@ -80,6 +83,43 @@ inline DWORD GetPolicyHash(const FMeshDrawingPolicy& policy) { return static_cas
 template <class T>
 INT CompareAddresses(const T* a, const T* b) { return std::less<const T*>()(a, b) ? -1 : std::less<const T*>()(b, a) ? 1 : 0; }
 
+#if defined(__vita__)
+// the registers a placed mesh sets for its draw, kept from the first one: later draws write them from one piece of memory, where
+// they were worked out from the mesh, its light map and the shaders' parameters. a mesh that moves gets a new element.
+// EDAY_MESH_REGISTERS_NEW=1: worked out for every draw
+struct FKeptMeshRegisters {
+    FKeptMeshRegisters() = default;
+    FKeptMeshRegisters(FKeptMeshRegisters&& other) noexcept { *this = std::move(other); }
+    FKeptMeshRegisters& operator=(FKeptMeshRegisters&& other) noexcept
+    {
+        std::swap(Registers, other.Registers);
+        std::swap(NumVertex, other.NumVertex);
+        std::swap(NumPixel, other.NumPixel);
+        std::swap(Sky, other.Sky);
+        return *this;
+    }
+    ~FKeptMeshRegisters();
+    bool IsFor(const FPrimitiveSceneInfo* primitive) const;
+    void Set(FCommandContextRHI* context) const;
+    // a context with nothing in it to be set up as for the draw, null when none are to be kept. each recorder has its own
+    FCommandContextRHI* Begin(INT recorder);
+    void End(const FPrimitiveSceneInfo* primitive, INT recorder);
+
+private:
+    struct FRegister {
+        FLOAT Value[4];
+        INT Place;
+    };
+    FRegister* Registers = nullptr;
+    WORD NumVertex = 0, NumPixel = 0;
+    FLOAT Sky[8] = {};
+};
+template <class Policy, class = void>
+struct KeepsMeshRegisters : std::false_type {};
+template <class Policy>
+struct KeepsMeshRegisters<Policy, std::enable_if_t<Policy::bKeepsMeshRegisters>> : std::true_type {};
+#endif
+
 // what all policies are sorted by first
 template <class Policy>
 INT ComparePolicies(const Policy& a, const Policy& b)
@@ -137,7 +177,17 @@ public:
 
     void AddMesh(FStaticMesh* mesh, const ElementDataType& elementData, const Policy& policy);
     // the map has a bit for each mesh of the scene. returns 1 when something was drawn.
-    UBOOL DrawVisible(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap) const;
+    UBOOL DrawVisible(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap) const
+    {
+        return DrawPolicies(context, view, visibilityMap, 0, OrderedPolicies.Num());
+    }
+    // the same for the policies from first to before end, in the order of drawing
+    UBOOL DrawPolicies(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap, INT first, INT end) const;
+    INT NumPolicies() const { return OrderedPolicies.Num(); }
+#if defined(__vita__)
+    // how many meshes a policy drew the last time
+    INT NumLastDrawn(INT policy) const { return OrderedPolicies(policy)->LastDrawn; }
+#endif
     // every mesh whose range of distances has the view in it
     void DrawAll(FCommandContextRHI* context, const FSceneView& view) const;
     INT NumMeshes() const
@@ -163,6 +213,15 @@ private:
         }
     };
     struct FPolicyLink {
+#if defined(__vita__)
+        mutable std::vector<FKeptMeshRegisters> Kept; // two for each of Elements, front and back
+        mutable INT LastDrawn = 0;
+        void ForgetKept(INT index)
+        {
+            for (size_t at = static_cast<size_t>(index) * 2; at < Kept.size() && at < static_cast<size_t>(index) * 2 + 2; at++)
+                Kept[at] = FKeptMeshRegisters();
+        }
+#endif
         TStaticMeshDrawList* List;                // 0x00
         Policy DrawingPolicy;                     // 0x04
         TArray<FElement> Elements;                // 0x20
@@ -225,6 +284,9 @@ void TStaticMeshDrawList<Policy>::AddMesh(FStaticMesh* mesh, const ElementDataTy
         link->MeshIds.AddItem(mesh->Id);
         link->UsedElements.AddSetBit();
     }
+#if defined(__vita__)
+    link->ForgetKept(index);
+#endif
     FElement& element = link->Elements(index);
     element.MeshId = mesh->Id;
     element.Mesh = mesh;
@@ -243,6 +305,9 @@ void TStaticMeshDrawList<Policy>::FElementLink::Remove()
     element.Mesh->UnlinkDrawList(this);
     element.Mesh = nullptr;
     element = FElement();
+#if defined(__vita__)
+    link->ForgetKept(ElementIndex);
+#endif
     link->MeshIds(ElementIndex) = -1;
     link->UsedElements.Clear(ElementIndex);
     link->FreeElements.AddItem(ElementIndex);
@@ -255,10 +320,20 @@ void TStaticMeshDrawList<Policy>::FElementLink::Remove()
     }
 }
 
+// UnSceneRenderTargets.h
 namespace LightInFirstDraw {
-void SetElement(const void* element); // UnSceneRenderTargets.h
+void SetElement(const FCommandContextRHI* context, const void* element);
 }
 #if defined(__vita__)
+namespace TwoRecorders {
+UBOOL IsGivenBack(const FCommandContextRHI* context);
+UBOOL GiveBackUnready(const FCommandContextRHI* context, const FShader* vertexShader, const FShader* pixelShader);
+}
+#endif
+#if defined(__vita__)
+// whose draws follow, for the log line of a lost draw (UnSceneDrawnName.cpp)
+void NoteDrawnMesh(const FStaticMesh* mesh);
+void NoteDrawnPrimitive(const FPrimitiveSceneInfo* primitive);
 // what the draw of a mesh reads of it, and then of its primitive and its index buffer
 inline void PrefetchMesh(const FStaticMesh* mesh)
 {
@@ -276,10 +351,10 @@ inline void PrefetchMeshParts(const FStaticMesh& mesh)
 }
 #endif
 template <class Policy>
-UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap) const
+UBOOL TStaticMeshDrawList<Policy>::DrawPolicies(FCommandContextRHI* context, const FSceneView& view, const FBitArray& visibilityMap, INT first, INT end) const
 {
     UBOOL drawn = 0;
-    for (INT i = 0; i < OrderedPolicies.Num(); i++) {
+    for (INT i = first; i < end; i++) {
         const FPolicyLink& link = *OrderedPolicies(i);
         const Policy& policy = link.DrawingPolicy;
         UBOOL shared = 0;
@@ -300,6 +375,7 @@ UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, cons
         INT near = nextVisible(-1, count), far = near < count ? nextVisible(near, count) : count;
         if (near < count)
             PrefetchMesh(elements[near].Mesh);
+        INT numDrawn = 0;
 #endif
         for (INT j = 0, num = link.Elements.Num(); j < num; j++) {
             if (ids[j] < 0 || !visibilityMap.IsSet(ids[j]))
@@ -315,19 +391,57 @@ UBOOL TStaticMeshDrawList<Policy>::DrawVisible(FCommandContextRHI* context, cons
             }
 #endif
             if (!shared) {
+#if defined(__vita__)
+                if (context->Recorder && TwoRecorders::GiveBackUnready(context, policy.VertexShader, policy.PixelShader))
+                    return drawn;
+#endif
                 policy.DrawShared(context, view, link.BoundShaderState);
                 shared = 1;
                 CENSUS_ADD("render/lists", "policies that drew (their shared state set)", 1);
             }
-            LightInFirstDraw::SetElement(element.Mesh);
+            LightInFirstDraw::SetElement(context, element.Mesh);
+#if defined(__vita__)
+            numDrawn++;
+            if (context->Recorder != 1)
+                NoteDrawnMesh(element.Mesh);
+#endif
             for (INT backFace = 0; backFace < (policy.bIsTwoSided ? 2 : 1); backFace++) {
-                policy.SetMeshRenderState(context, view, element.Mesh->PrimitiveSceneInfo, *element.Mesh, backFace, element.ElementData);
+#if defined(__vita__)
+                if constexpr (KeepsMeshRegisters<Policy>::value) {
+                    if (link.Kept.size() < static_cast<size_t>(num) * 2)
+                        link.Kept.resize(static_cast<size_t>(num) * 2);
+                    FKeptMeshRegisters& kept = link.Kept[static_cast<size_t>(j) * 2 + static_cast<size_t>(backFace)];
+                    if (kept.IsFor(element.Mesh->PrimitiveSceneInfo)) {
+                        policy.SetMeshStreams(context, element.ElementData);
+                        kept.Set(context);
+                        policy.FMeshDrawingPolicy::SetMeshRenderState(context, *element.Mesh, backFace);
+                    } else {
+                        policy.SetMeshRenderState(context, view, element.Mesh->PrimitiveSceneInfo, *element.Mesh, backFace, element.ElementData);
+                        if (FCommandContextRHI* const blank = kept.Begin(context->Recorder)) {
+                            policy.SetMeshRenderState(blank, view, element.Mesh->PrimitiveSceneInfo, *element.Mesh, backFace, element.ElementData);
+                            kept.End(element.Mesh->PrimitiveSceneInfo, context->Recorder);
+                        }
+                    }
+                } else
+#endif
+                    policy.SetMeshRenderState(context, view, element.Mesh->PrimitiveSceneInfo, *element.Mesh, backFace, element.ElementData);
                 policy.DrawMesh(context, *element.Mesh);
             }
             drawn = 1;
             CENSUS_ADD("render/lists", "elements drawn", 1);
+#if defined(__vita__)
+            if (context->Recorder && TwoRecorders::IsGivenBack(context))
+                return drawn;
+#endif
         }
+#if defined(__vita__)
+        link.LastDrawn = numDrawn;
+#endif
     }
+#if defined(__vita__)
+    if (context->Recorder != 1)
+        NoteDrawnMesh(nullptr);
+#endif
     return drawn;
 }
 
@@ -451,6 +565,10 @@ struct TEmissiveDrawingPolicy : FMeshDrawingPolicy {
     TEmissiveVertexShader<LightMapPolicy>* VertexShader; // 0x0c
     TEmissivePixelShader<LightMapPolicy>* PixelShader;   // 0x10
     const ULightMapTexture2D* Textures[NUM_DIRECTIONAL_LIGHTMAP_COEFFICIENTS] = {}; // 0x14, only with a light map texture
+
+    // port (vita): what a placed mesh sets depends on the mesh and its sky alone
+    static constexpr bool bKeepsMeshRegisters = true;
+    void SetMeshStreams(FCommandContextRHI* context, const ElementDataType& elementData) const;
 
     TEmissiveDrawingPolicy(const FVertexFactory* factory, const FMaterialInstance* materialInstance, const ElementDataType& elementData);
     void DrawShared(FCommandContextRHI* context, const FSceneView& view, const FBoundShaderStateRHIRef& state) const;

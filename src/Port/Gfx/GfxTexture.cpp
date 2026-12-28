@@ -13,6 +13,7 @@
 
 #include "HostVita.h"
 #include "PortCensus.h"
+#include "PortSplit.h"
 #endif
 
 namespace gfx = port::gfx;
@@ -301,24 +302,40 @@ gfx::Texture GetDeviceTexture(FRHISurface* surface)
     return surface->DeviceTexture = shared.Texture;
 }
 
+#if defined(__vita__)
+gfx::Texture GetReadyTexture(const FRHITexture* texture)
+{
+    // (one that nothing was put in yet has generation 0 on the device)
+    return __atomic_load_n(&texture->DeviceGeneration, __ATOMIC_ACQUIRE) == texture->Generation ? texture->DeviceTexture : nullptr;
+}
+#endif
 gfx::Texture GetDeviceTexture(const FRHITexture* texture)
 {
     if (!texture)
         return nullptr;
+#if defined(__vita__)
+    if (gfx::Texture made = GetReadyTexture(texture))
+        return made;
+    // (what the second thread recorded shows the picture as it was: that goes to the gpu first. it may have made this one too)
+    port::split::End();
+    if (gfx::Texture made = GetReadyTexture(texture))
+        return made;
+#endif
     if (!texture->DeviceTexture)
         texture->DeviceTexture = CreateDeviceTexture(*texture);
 #if defined(__vita__)
     if (texture->bHasDeviceLayout) {
         if (!texture->DeviceGeneration)
             gfx::PlaceTexture(texture->DeviceTexture, texture->Memory);
-        texture->DeviceGeneration = texture->Generation;
+        __atomic_store_n(&texture->DeviceGeneration, texture->Generation, __ATOMIC_RELEASE);
         return texture->DeviceTexture;
     }
 #endif
     if (texture->DeviceGeneration != texture->Generation) {
-        texture->DeviceGeneration = texture->Generation;
         if (texture->Memory)
             Upload(*texture);
+        // (after the upload: the second recording thread goes by it)
+        __atomic_store_n(&texture->DeviceGeneration, texture->Generation, __ATOMIC_RELEASE);
 #if defined(__vita__)
         // the upload made a copy, and nobody reads or writes a cube again once it is made
         if (texture->Memory && !IsResolveTarget(*texture) && texture->MemorySource == TM_Own && dynamic_cast<const FRHITextureCube*>(texture)) {

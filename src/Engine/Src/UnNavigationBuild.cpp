@@ -439,11 +439,11 @@ UBOOL APathNode::AddMyMarker(AActor*)
 // 823a7848
 FVector ACoverLink::GetSlotLocation(INT slotIdx)
 {
-    return slotIdx < Slots.Num() ? Location + TransformPoint(MakeRotationMatrix(Rotation), Slots(slotIdx).LocationOffset) : Location;
+    return slotIdx >= 0 && slotIdx < Slots.Num() ? Location + TransformPoint(MakeRotationMatrix(Rotation), Slots(slotIdx).LocationOffset) : Location;
 }
 
 // 823a7968
-FRotator ACoverLink::GetSlotRotation(INT slotIdx) { return slotIdx < Slots.Num() ? Rotation + Slots(slotIdx).RotationOffset : Rotation; }
+FRotator ACoverLink::GetSlotRotation(INT slotIdx) { return slotIdx >= 0 && slotIdx < Slots.Num() ? Rotation + Slots(slotIdx).RotationOffset : Rotation; }
 
 // 823a65f8: a marker for every slot, which the paths can lead to
 UBOOL ACoverLink::AddMyMarker(AActor*)

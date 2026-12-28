@@ -3,12 +3,15 @@
 // load what a player there would have around him, and the nodes that want the same levels are handed to the renderer together,
 // which writes the static world there to the card.
 // a node is done once for every set of levels near it. what it has done is kept on the card, so a tour can be carried on.
+// the nodes come from a list and not from the levels in the world: a script level goes when the streaming point leaves its
+// volumes, and those of its nodes that were still to come would go with it.
 // EDAY_TOUR=1 with a chapter's address. it needs ux0:data/emergenceday/tour-<level>.txt: a line for each checkpoint of the
-// level, its package, its path and its place (tools/tour_list.py)
+// level, its package, its path and its place (tools/tour_list.py), and nodes-<level>.txt: the places of all its path nodes
+// (tools/bake_cover.py)
 #if defined(__vita__)
 #include "UnClass.h"
 #include "UnMisc.h"
-#include "UnNavigation.h"
+#include "UnOutputDevices.h"
 #include "UnTickable.h"
 #include "UnWorld.h"
 #include "UnBakeTour.h"
@@ -16,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <psp2/kernel/processmgr.h>
 #include <string>
@@ -123,9 +127,16 @@ private:
                 Checkpoints.push_back({package, object, {x, y, z}});
             std::fclose(file);
         }
+        if (std::FILE* const file = std::fopen(("ux0:data/emergenceday/nodes-" + Name + ".txt").c_str(), "r")) {
+            FVector node;
+            while (std::fscanf(file, "%f %f %f", &node.X, &node.Y, &node.Z) == 3)
+                Nodes.push_back(node);
+            std::fclose(file);
+        }
         ReadProgress();
-        std::fprintf(stderr, "tour: %s (%08x), %u checkpoints, carried on from %u states of %u places\n", Name.c_str(), static_cast<unsigned>(MapId),
-                     static_cast<unsigned>(Checkpoints.size()), static_cast<unsigned>(Done.size()), static_cast<unsigned>(Places.size()));
+        std::fprintf(stderr, "tour: %s (%08x), %u checkpoints, %u nodes, carried on from %u states of %u places\n", Name.c_str(), static_cast<unsigned>(MapId),
+                     static_cast<unsigned>(Checkpoints.size()), static_cast<unsigned>(Nodes.size()), static_cast<unsigned>(Done.size()),
+                     static_cast<unsigned>(Places.size()));
         SavedAt = sceKernelGetProcessTimeWide();
         Current = static_cast<size_t>(Finished) - 1;
         NextCheckpoint();
@@ -174,20 +185,92 @@ private:
         return nearer < StatesANode;
     }
 
+    struct FSceneCount {
+        INT Meshes = 0, MeshesIn = 0, Surfaces = 0, SurfacesIn = 0, Killed = 0, Hidden = 0, Loose = 0;
+        // (one that is hidden or has no mesh is not expected in the scene)
+        void Add(const UPrimitiveComponent* component, INT& all, INT& in)
+        {
+            if (component->HiddenGame) {
+                Hidden++;
+                return;
+            }
+            all++;
+            in += component->SceneInfo != nullptr;
+            Loose += !component->bAttached;
+            Killed += component->IsPendingKill() != 0;
+        }
+        bool IsWhole() const { return Meshes == MeshesIn && Surfaces == SurfacesIn; }
+    };
+    static FSceneCount CountInScene(const ULevel* level)
+    {
+        FSceneCount count;
+        for (INT a = 0; a < level->Actors.Num(); a++) {
+            const AActor* const actor = level->Actors(a);
+            for (INT c = 0; actor && actor->bStatic && !actor->bDeleteMe && c < actor->Components.Num(); c++)
+                if (const UStaticMeshComponent* const mesh = Cast<UStaticMeshComponent>(actor->Components(c)); mesh && mesh->StaticMesh)
+                    count.Add(mesh, count.Meshes, count.MeshesIn);
+        }
+        for (INT c = 0; c < level->ModelComponents.Num(); c++)
+            if (level->ModelComponents(c))
+                count.Add(level->ModelComponents(c), count.Surfaces, count.SurfacesIn);
+        return count;
+    }
+    // a level in the world whose meshes are not in the scene would be missing from the tour's file without a word: it is put in
+    // again, and the log says of every level what it had
+    void PutLevelsInScene()
+    {
+        bool bRepaired = false;
+        for (INT i = 0; i < GWorld->Levels.Num(); i++) {
+            ULevel* const level = GWorld->Levels(i);
+            const std::string name = Lower(level->GetOutermost()->GetName());
+            FSceneCount count = CountInScene(level);
+            const FSceneCount before = count;
+            if (!count.IsWhole()) {
+                constexpr QWORD Gone = RF_PendingKill;
+                level->ObjectFlags &= ~Gone;
+                for (INT c = 0; c < level->ModelComponents.Num(); c++)
+                    if (level->ModelComponents(c))
+                        level->ModelComponents(c)->ObjectFlags &= ~Gone;
+                for (INT a = 0; a < level->Actors.Num(); a++)
+                    if (AActor* const actor = level->Actors(a)) {
+                        actor->ObjectFlags &= ~Gone;
+                        for (INT c = 0; c < actor->Components.Num(); c++)
+                            if (actor->Components(c))
+                                actor->Components(c)->ObjectFlags &= ~Gone;
+                    }
+                level->ClearComponents();
+                level->NumActorsUpdated = 0;
+                level->IncrementalUpdateComponents(0);
+                count = CountInScene(level);
+                bRepaired = true;
+            }
+            if (Told[name] == count.Meshes + 1 && before.IsWhole())
+                continue;
+            Told[name] = count.Meshes + 1;
+            std::fprintf(stderr, "tour: level %s: %d of %d meshes and %d of %d surfaces in the scene (pending kill %d, not attached %d, hidden %d)", name.c_str(), before.MeshesIn, before.Meshes,
+                         before.SurfacesIn, before.Surfaces, before.Killed, before.Loose, before.Hidden);
+            if (before.IsWhole())
+                std::fprintf(stderr, "\n");
+            else
+                std::fprintf(stderr, ", PUT IN AGAIN: %d and %d%s\n", count.MeshesIn, count.SurfacesIn, count.IsWhole() ? "" : ", STILL NOT WHOLE");
+        }
+        if (bRepaired)
+            FlushRenderingCommands();
+    }
+
     // the levels in the world and the space their things fill
     void FindLevelBoxes()
     {
+        PutLevelsInScene();
         Boxes.clear();
         for (INT i = 0; i < GWorld->Levels.Num(); i++) {
             const ULevel* const level = GWorld->Levels(i);
             FLevelBox box;
             box.Name = level->GetOutermost()->GetFName();
-            bool bNodes = false;
             for (INT a = 0; a < level->Actors.Num(); a++) {
                 const AActor* const actor = level->Actors(a);
                 if (!actor || !actor->bStatic)
                     continue;
-                bNodes = bNodes || actor->IsA(ANavigationPoint::StaticClass());
                 for (INT c = 0; c < actor->Components.Num(); c++) {
                     const UStaticMeshComponent* const mesh = Cast<UStaticMeshComponent>(actor->Components(c));
                     if (!mesh || mesh->Bounds.SphereRadius > 100000.f)
@@ -201,7 +284,7 @@ private:
             }
             if (box.bAny)
                 Boxes.push_back(box);
-            else if (!bNodes && !level->ModelComponents.Num())
+            else if (!level->ModelComponents.Num())
                 Bare.insert(Lower(level->GetOutermost()->GetName()));
         }
     }
@@ -245,38 +328,36 @@ private:
     bool NextBatch()
     {
         for (;;) {
-            const ANavigationPoint* next = nullptr;
+            const FVector* next = nullptr;
             FLOAT nearest = 1e30f;
-            const AWorldInfo* const info = GWorld->GetWorldInfo();
-            for (const ANavigationPoint* nav = info->NavigationPointList; nav; nav = nav->nextNavigationPoint) {
-                if (!nav->bStatic || Visited.count(NodeKey(nav->Location)))
+            for (const FVector& node : Nodes) {
+                const FLOAT distance = DistanceSquared(node, At);
+                if (distance >= nearest || Visited.count(NodeKey(node)))
                     continue;
-                if (const FLOAT distance = DistanceSquared(nav->Location, At); distance < nearest) {
-                    if (!IsOfThisCheckpoint(nav->Location)) {
-                        Visited.insert(NodeKey(nav->Location));
-                        continue;
-                    }
-                    nearest = distance;
-                    next = nav;
+                if (!IsOfThisCheckpoint(node)) {
+                    Visited.insert(NodeKey(node));
+                    continue;
                 }
+                nearest = distance;
+                next = &node;
             }
             if (!next)
                 return false;
-            At = next->Location;
+            At = *next;
             Visited.insert(NodeKey(At));
             MoveStreaming();
             std::vector<FTourNode> batch;
             std::unordered_set<QWORD> taken;
-            for (const ANavigationPoint* nav = info->NavigationPointList; nav; nav = nav->nextNavigationPoint) {
-                const QWORD key = NodeKey(nav->Location);
-                if (!nav->bStatic || DistanceSquared(nav->Location, At) > BatchReach * BatchReach || (Visited.count(key) && key != NodeKey(At))
-                    || GetStreamingVolumeSum(nav->Location) != Volumes || !IsOfThisCheckpoint(nav->Location))
+            for (const FVector& node : Nodes) {
+                const QWORD key = NodeKey(node);
+                if (DistanceSquared(node, At) > BatchReach * BatchReach || (Visited.count(key) && key != NodeKey(At)) || GetStreamingVolumeSum(node) != Volumes
+                    || !IsOfThisCheckpoint(node))
                     continue;
                 Visited.insert(key);
-                const FVector place = PlaceFor(nav->Location);
+                const FVector place = PlaceFor(node);
                 const QWORD state = StateOf(place);
                 if (key != NodeKey(place))
-                    batch.push_back({nav->Location, place});
+                    batch.push_back({node, place});
                 if (!taken.insert(NodeKey(place)).second)
                     continue;
                 // (its pictures are there: the node goes along by name only)
@@ -311,7 +392,7 @@ private:
         GWorld->StreamingVolumeUpdateDelay = 0;
         GWorld->UpdateStreamingVolumes(&At);
         // the old levels are gone before the new ones come: after a jump both do not fit
-        // and those with nothing of the world and no path nodes in them, scripts with their characters, stay out
+        // and those with nothing of the world in them, scripts with their characters, stay out
         std::vector<ULevelStreamingKismet*> coming;
         for (INT i = 0; i < streaming.Num(); i++) {
             ULevelStreamingKismet* const level = Cast<ULevelStreamingKismet>(streaming(i));
@@ -394,18 +475,65 @@ private:
     FString Persistent;
     DWORD MapId = 0, Volumes = 0, Finished = 0; // (the last: checkpoints)
     std::vector<FCheckpoint> Checkpoints;
+    std::vector<FVector> Nodes;
     size_t Current = 0, SavedDone = 0;
     QWORD SavedAt = 0;
     FVector At = {};
     std::vector<FLevelBox> Boxes;
-    std::unordered_set<std::string> Bare; // levels without static meshes, a model or path nodes
+    std::unordered_map<std::string, INT> Told; // by level: what the log said of it last
+    std::unordered_set<std::string> Bare; // levels without static meshes or a model
     std::unordered_set<QWORD> Visited, Done;
     std::vector<QWORD> InHand; // the states the batch in hand makes
     std::unordered_map<QWORD, FVector> Places;
     std::unordered_map<QWORD, std::vector<FVector>> Grid;
 };
 
+#if defined(EDAY_CENSUS)
+// dev aid, EDAY_START_WAVES=<seconds>: that long into a level the factories with an emergence hole among their places are started,
+// as their events would, and the state of the holes near the play is told every two seconds
+class FWaveStarter final : public FTickableObject {
+public:
+    UBOOL IsTickable() override { return 1; }
+    void Tick(FLOAT deltaTime) override
+    {
+        static const FLOAT startAt = static_cast<FLOAT>(std::atof(std::getenv("EDAY_START_WAVES")));
+        Time += deltaTime;
+        if (Time < startAt || Time < NextAt)
+            return;
+        NextAt = Time + 2.f;
+        for (FObjectIterator it(USeqAct_AIFactory::StaticClass()); it; ++it) {
+            auto* const factory = static_cast<USeqAct_AIFactory*>(*it);
+            if (factory->HasAnyFlags(RF_ClassDefaultObject) || !factory->ParentSequence)
+                continue;
+            TArray<UObject**> places;
+            factory->GetObjectVars(places, nullptr);
+            bool bHole = false;
+            for (INT i = 0; i < places.Num(); i++)
+                if (const auto* const hole = places(i) ? Cast<AWarSpawner_EmergenceHole>(*places(i)) : nullptr) {
+                    bHole = true;
+                    INT alive = 0;
+                    for (INT s = 0; s < factory->SpawnSets.Num(); s++)
+                        alive += factory->SpawnSets(s).WatchList.Num();
+                    GLog->Logf(TEXT("waves: %s, hole %s at status %d, %d alive"), *factory->GetName(), *hole->GetName(), static_cast<INT>(hole->HoleStatus), alive);
+                }
+            if (bHole && !bStarted && factory->InputLinks.Num()) {
+                factory->InputLinks(0).bHasImpulse = 1;
+                factory->ParentSequence->QueueSequenceOp(factory, 1);
+            }
+        }
+        bStarted = true;
+    }
+
+private:
+    FLOAT Time = 0.f, NextAt = 0.f;
+    bool bStarted = false;
+};
+#endif
+
 } // namespace
 
 void StartBakeTour(AWarCheckpointManager* manager) { new FBakeTour(manager); }
+#if defined(EDAY_CENSUS)
+void StartWaves() { new FWaveStarter; }
+#endif
 #endif

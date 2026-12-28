@@ -226,6 +226,7 @@ FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, 
 void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride); // 8257b080
 void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip);
 FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializer& initializer);                  // 8257baa8
+void FillRasterizerState(FRHIRasterizerState& state, const FRasterizerStateInitializerRHI& initializer);
 FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& initializer);      // 8257bc38
 FDepthStateRHIRef RHICreateDepthState(const FDepthStateInitializerRHI& initializer);                    // 8257be88
 FStencilStateRHIRef RHICreateStencilState(const FStencilStateInitializerRHI& initializer);              // 8257bfb8

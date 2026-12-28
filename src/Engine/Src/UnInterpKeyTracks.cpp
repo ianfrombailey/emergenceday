@@ -1,10 +1,16 @@
 // the tracks of a matinee that are made of single keys: camera cuts, events, animations, sounds and faces.
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
+
+#include "UnAudio.h"
 #include "UnInterpKeys.h"
 #include "EngineNames.h"
 #include "UnWorld.h"
 #include "UnAnimUnwritten.h"
 #include "UnInterpCurve.h"
 #include "UnMisc.h"
+#include "UnOutputDevices.h"
 
 // 8240c700, 8240c960: a position in a sequence that does not loop, its end lies a little behind the last frame
 static FLOAT ClampAnimPosition(FLOAT position, const UAnimSequence* sequence, const FAnimControlTrackKey& key)
@@ -161,10 +167,15 @@ void UInterpTrackEvent::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackIn
     inst->LastUpdatePosition = newPosition;
 }
 
+static void ForgetTrackLine(const UInterpTrackInst* inst);
 // 8240d910
 void UInterpTrackInstEvent::InitTrackInst(UInterpTrack*) { LastUpdatePosition = GetTrackAction(this)->Position; }
 void UInterpTrackInstAnimControl::InitTrackInst(UInterpTrack*) { LastUpdatePosition = GetTrackAction(this)->Position; }
-void UInterpTrackInstSound::InitTrackInst(UInterpTrack*) { LastUpdatePosition = GetTrackAction(this)->Position; }
+void UInterpTrackInstSound::InitTrackInst(UInterpTrack*)
+{
+    LastUpdatePosition = GetTrackAction(this)->Position;
+    ForgetTrackLine(this);
+}
 
 void APlayerController::eventNotifyDirectorControl(UBOOL bNowControlling)
 {
@@ -416,6 +427,155 @@ void UInterpTrackAnimControl::UpdateTrack(FLOAT newPosition, UInterpTrackInst* t
     inst->LastUpdatePosition = newPosition;
 }
 
+// port: the lines of a cutscene. a key that is passed late starts its line late, by up to the longest frame and the delay of the output,
+// and the next key of the same speaker cut that line off. here the line gets the time its own key gives it, and the next one waits for
+// it. the wait has a limit, so that the scene does not run away from its sound. EDAY_LINE_CUTS=1: each key at its time, as on the disc
+namespace {
+
+constexpr FLOAT LongestWait = 1.5f, SmallWait = 0.03f;
+
+bool AreLinesCut()
+{
+    static const bool cuts = std::getenv("EDAY_LINE_CUTS") != nullptr;
+    return cuts;
+}
+
+// where a sound or face track is with its lines
+struct FTrackLine {
+    const UInterpTrackInst* Inst = nullptr;
+    INT Key = -1;             // the last one that was started
+    FLOAT StartedAt = 0.f;    // position of the matinee then
+    bool bHeard = false;      // its voice was seen playing
+    bool bWaits = false;      // the next one is due
+    bool bBehind = false;     // more keys were passed while one waited: they are taken one after the other
+    bool bJumped = false;     // the scene jumped (it was skipped, or began again): nothing is waited for
+};
+std::vector<FTrackLine> TrackLines;
+
+// a line that goes on after its matinee has ended. compared with what plays, never followed
+struct FLeftLine {
+    const UAudioComponent* Component;
+    const AActor* Speaker;
+    const USoundCue* Cue;
+};
+std::vector<FLeftLine> LeftLines;
+
+FTrackLine* FindLine(const UInterpTrackInst* inst)
+{
+    for (FTrackLine& line : TrackLines)
+        if (line.Inst == inst)
+            return &line;
+    return nullptr;
+}
+void ForgetLine(const UInterpTrackInst* inst)
+{
+    TrackLines.erase(std::remove_if(TrackLines.begin(), TrackLines.end(), [inst](const FTrackLine& line) { return line.Inst == inst; }), TrackLines.end());
+}
+
+// what a speaker still says from a matinee that is over
+FLOAT GetLeftLine(const AActor* speaker)
+{
+    FLOAT left = 0.f;
+    for (size_t i = LeftLines.size(); i-- > 0;) {
+        const FLeftLine& line = LeftLines[i];
+        const FSpokenLine spoken = GetSpokenLine(line.Component);
+        if (!spoken.bSpeaks || line.Component->SoundCue != line.Cue)
+            LeftLines.erase(LeftLines.begin() + static_cast<std::ptrdiff_t>(i));
+        else if (speaker && line.Speaker == speaker)
+            left = std::max(left, spoken.Left);
+    }
+    return left;
+}
+
+// how long the line that plays has to go on to be heard as far as its key lets it: to its end, or to the next key when that is meant to cut
+FLOAT GetTimeNeeded(FTrackLine& line, const UAudioComponent* component, FLOAT room, FLOAT position, bool bFace)
+{
+    if (line.bJumped || line.Key < 0 || !component)
+        return 0.f;
+    const FSpokenLine spoken = GetSpokenLine(component);
+    if (spoken.bSpeaks) {
+        line.bHeard = true;
+        return std::min(spoken.Left, room - spoken.Played);
+    }
+    // a face starts its sound with its next pose
+    constexpr FLOAT longestStart = 0.5f;
+    return bFace && !line.bHeard && component->SoundCue && position - line.StartedAt < longestStart ? room : 0.f;
+}
+
+// whether the line of a key that was passed may begin
+bool MayBegin(FTrackLine& line, const UAudioComponent* component, const AActor* speaker, FLOAT needed, FLOAT late)
+{
+    needed = std::max(needed, GetLeftLine(speaker));
+    if (needed > SmallWait && late < LongestWait) {
+        line.bWaits = true;
+        return false;
+    }
+    if (line.bWaits)
+        GLog->Logf(TEXT("matinee line waited: %.2f s after its key, for %s of %s%s"), late,
+                   component && component->SoundCue ? *component->SoundCue->GetName() : TEXT("a line"), speaker ? *speaker->GetName() : TEXT("nobody"),
+                   needed > SmallWait ? TEXT(", which is cut: the limit") : TEXT(""));
+    line.bWaits = false;
+    return true;
+}
+void NoteBegun(FTrackLine& line, INT key, INT current, FLOAT position)
+{
+    line.Key = key;
+    line.StartedAt = position;
+    line.bHeard = line.bWaits = line.bJumped = false;
+    line.bBehind = key < current;
+}
+void NoteJump(const UInterpTrackInst* inst, INT key, FLOAT position)
+{
+    if (FTrackLine* const line = FindLine(inst)) {
+        NoteBegun(*line, key, key, position);
+        line->bJumped = true;
+    }
+}
+// the key to start when the position has passed `current`
+INT GetNextKey(const FTrackLine& line, INT current) { return line.bWaits || line.bBehind ? line.Key + 1 : current; }
+
+// the matinee is over and not left early
+bool IsAtEnd(const UInterpTrackInst* inst)
+{
+    constexpr FLOAT nearly = 0.001f;
+    const USeqAct_Interp* const action = GetTrackAction(inst);
+    return action->InterpData && action->Position >= action->InterpData->InterpLength - nearly;
+}
+FLOAT GetPlayRate(const UInterpTrackInst* inst) { return std::max(GetTrackAction(inst)->PlayRate, 0.01f); }
+FLOAT GetEnd(const UInterpTrackInst* inst)
+{
+    const UInterpData* const data = GetTrackAction(inst)->InterpData;
+    return data ? data->InterpLength : 0.f;
+}
+
+// lets a line go on after its matinee, for as long as its key gave it
+void LeaveLine(UAudioComponent* component, const AActor* speaker, FLOAT needed)
+{
+    const FLOAT left = GetSpokenLine(component).Left;
+    constexpr FLOAT fade = 0.05f, small = 0.5f;
+    if (needed < left - small) {
+        component->FadeOutStartTime = component->PlaybackTime + needed;
+        component->FadeOutStopTime = component->FadeOutStartTime + fade;
+        component->FadeOutTargetVolume = 0.f;
+    }
+    LeftLines.push_back({component, speaker, component->SoundCue});
+    GLog->Logf(TEXT("matinee line goes on: %s of %s, %.2f s after the end of its matinee"), component->SoundCue ? *component->SoundCue->GetName() : TEXT("a line"),
+               speaker ? *speaker->GetName() : TEXT("nobody"), std::min(needed, left));
+}
+
+// the time a key gives its line: until the next key, or the end of the matinee
+template<class TKey>
+FLOAT GetRoom(const TArray<TKey>& keys, INT key, FLOAT TKey::*time, const UInterpTrackInst* inst)
+{
+    if (key < 0 || key >= keys.Num())
+        return 0.f;
+    return ((key + 1 < keys.Num() ? keys(key + 1).*time : GetEnd(inst)) - keys(key).*time) / GetPlayRate(inst);
+}
+
+} // namespace
+
+static void ForgetTrackLine(const UInterpTrackInst* inst) { ForgetLine(inst); }
+
 // 8240d308
 INT UInterpTrackSound::AddKeyframe(FLOAT time, UInterpTrackInst*)
 {
@@ -448,8 +608,28 @@ void UInterpTrackSound::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackIn
                 i++;
             return i;
         };
-        const INT previous = findKey(inst->LastUpdatePosition);
-        const INT current = findKey(newPosition);
+        INT previous = findKey(inst->LastUpdatePosition);
+        INT current = findKey(newPosition);
+        if (!AreLinesCut()) {
+            FTrackLine* line = FindLine(inst);
+            if (!line) {
+                TrackLines.push_back({inst, previous});
+                line = &TrackLines.back();
+            }
+            // (the key that plays stays the current one while the next waits)
+            previous = line->Key;
+            if (current > previous) {
+                const INT next = GetNextKey(*line, current);
+                const FLOAT late = (newPosition - Sounds(next).Time) / GetPlayRate(inst);
+                const FLOAT needed = GetTimeNeeded(*line, inst->PlayAudioComp, GetRoom(Sounds, previous, &FSoundTrackKey::Time, inst), newPosition, false);
+                if (MayBegin(*line, inst->PlayAudioComp, actor, needed, late)) {
+                    NoteBegun(*line, next, current, newPosition);
+                    current = next;
+                } else {
+                    current = previous;
+                }
+            }
+        }
         const FSoundTrackKey& key = Sounds(current == -1 ? 0 : current);
         FLOAT volume = key.Volume;
         FLOAT pitch = key.Pitch;
@@ -478,6 +658,11 @@ void UInterpTrackSound::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackIn
             inst->PlayAudioComp->PitchMultiplier = pitch;
             inst->PlayAudioComp->SubtitlePriority = bSuppressSubtitles ? 0.f : 10000.f;
         }
+    } else if (bJump || newPosition < inst->LastUpdatePosition) {
+        INT key = -1;
+        while (key + 1 < Sounds.Num() && !(newPosition <= Sounds(key + 1).Time))
+            key++;
+        NoteJump(inst, key, newPosition);
     }
     inst->LastUpdatePosition = newPosition;
 }
@@ -485,6 +670,33 @@ void UInterpTrackSound::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackIn
 // 8240d928
 void UInterpTrackInstSound::TermTrackInst(UInterpTrack* track)
 {
+    if (FTrackLine* const line = FindLine(this)) {
+        const UInterpTrackSound& sound = *static_cast<UInterpTrackSound*>(track);
+        AActor* const actor = GetTrackActor(this);
+        const bool bEnds = IsAtEnd(this) && !line->bJumped;
+        const FLOAT needed = bEnds ? GetTimeNeeded(*line, PlayAudioComp, GetRoom(sound.Sounds, line->Key, &FSoundTrackKey::Time, this), LastUpdatePosition, false) : 0.f;
+        // the line that still waits is said over the rest of the last one
+        const INT next = bEnds && (line->bWaits || line->bBehind) ? line->Key + 1 : sound.Sounds.Num();
+        UAudioComponent* const last = PlayAudioComp;
+        if (last && needed > SmallWait) {
+            if (sound.bContinueSoundOnMatineeEnd)
+                LeftLines.push_back({last, actor, last->SoundCue});
+            else
+                LeaveLine(last, actor, needed);
+            last->bAutoDestroy = 1;
+            PlayAudioComp = nullptr;
+        }
+        if (next < sound.Sounds.Num())
+            if (UAudioComponent* const added = CreateAudioComponent(sound.Sounds(next).Sound, GWorld->Scene, actor, 1, 0)) {
+                if (!actor || track->Outer->IsA(UInterpGroupDirector::StaticClass()))
+                    added->bAllowSpatialization = 0;
+                added->VolumeMultiplier = sound.Sounds(next).Volume;
+                added->PitchMultiplier = sound.Sounds(next).Pitch;
+                added->SubtitlePriority = sound.bSuppressSubtitles ? 0.f : 10000.f;
+                LeftLines.push_back({added, actor, added->SoundCue});
+            }
+        ForgetLine(this);
+    }
     if (!PlayAudioComp)
         return;
     if (PlayAudioComp->bWasPlaying && !PlayAudioComp->bFinished && static_cast<UInterpTrackSound*>(track)->bContinueSoundOnMatineeEnd) {
@@ -591,6 +803,51 @@ void UInterpTrackFaceFX::PreviewUpdateTrack(FLOAT newPosition, UInterpTrackInst*
     }
 }
 
+// the sound of a face belongs to its actor, only an actor with a skeletal mesh has one
+static UAudioComponent* GetFaceSound(AActor* actor)
+{
+    struct {
+        UAudioComponent* ReturnValue;
+    } parms{};
+    actor->ProcessEvent(actor->FindFunctionChecked(ENGINE_GetFaceFXAudioComponent), &parms);
+    return parms.ReturnValue;
+}
+static INT FindFaceKey(const TArray<FFaceFXTrackKey>& keys, FLOAT time)
+{
+    INT i = -1;
+    while (i + 1 < keys.Num() && !(time < keys(i + 1).StartTime))
+        i++;
+    return i;
+}
+// port: starts the face that is due when the line its actor speaks is over (the lines of the cutscenes belong to their faces)
+static void UpdateFaceLine(const TArray<FFaceFXTrackKey>& keys, UInterpTrackInstFaceFX* inst, AActor* actor, FLOAT newPosition)
+{
+    const INT current = FindFaceKey(keys, newPosition);
+    FTrackLine* line = FindLine(inst);
+    if (!line) {
+        TrackLines.push_back({inst, inst->bFirstUpdate ? -1 : FindFaceKey(keys, inst->LastUpdatePosition)});
+        line = &TrackLines.back();
+    }
+    if (current <= line->Key)
+        return;
+    const INT next = GetNextKey(*line, current);
+    const FFaceFXTrackKey& key = keys(next);
+    const UBOOL bSame = line->Key >= 0 && key.FaceFXGroupName == keys(line->Key).FaceFXGroupName && key.FaceFXSeqName == keys(line->Key).FaceFXSeqName;
+    if (!bSame) {
+        const UAudioComponent* const sound = GetFaceSound(actor);
+        const FLOAT needed = GetTimeNeeded(*line, sound, GetRoom(keys, line->Key, &FFaceFXTrackKey::StartTime, inst), newPosition, true);
+        if (!MayBegin(*line, sound, actor, needed, (newPosition - key.StartTime) / GetPlayRate(inst)))
+            return;
+    }
+    NoteBegun(*line, next, current, newPosition);
+    if (bSame || (line->Key == 0 && appStricmp(*key.FaceFXSeqName, TEXT("")) == 0))
+        return;
+    // (its script may end this matinee, the line is not looked at after it)
+    inst->bFirstUpdate = 0;
+    const FString group = key.FaceFXGroupName, sequence = key.FaceFXSeqName;
+    actor->eventPlayActorFaceFXAnim(nullptr, group, sequence);
+}
+
 // 8240e9a8: starts a sequence when an other one is due
 void UInterpTrackFaceFX::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackInst, UBOOL bJump)
 {
@@ -598,7 +855,12 @@ void UInterpTrackFaceFX::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackI
     if (!actor)
         return;
     auto* const inst = static_cast<UInterpTrackInstFaceFX*>(trackInst);
-    if (!(newPosition <= inst->LastUpdatePosition) && !bJump) {
+    if (!AreLinesCut()) {
+        if (bJump || newPosition < inst->LastUpdatePosition)
+            NoteJump(inst, inst->bFirstUpdate ? -1 : FindFaceKey(FaceFXSeqs, newPosition), newPosition);
+        else if (newPosition > inst->LastUpdatePosition)
+            UpdateFaceLine(FaceFXSeqs, inst, actor, newPosition);
+    } else if (!(newPosition <= inst->LastUpdatePosition) && !bJump) {
         FString oldGroup, oldSeq, newGroup, newSeq;
         FLOAT position;
         GetSeqInfoForTime(inst->LastUpdatePosition, oldGroup, oldSeq, position);
@@ -625,10 +887,31 @@ void UInterpTrackInstFaceFX::InitTrackInst(UInterpTrack* track)
         MountAnimSets(actor->eventGetActorFaceFXAsset(), static_cast<UInterpTrackFaceFX*>(track)->FaceFXAnimSets);
     LastUpdatePosition = GetTrackAction(this)->Position;
     bFirstUpdate = 1;
+    ForgetLine(this);
 }
 // 8240ecc0
-void UInterpTrackInstFaceFX::TermTrackInst(UInterpTrack*)
+void UInterpTrackInstFaceFX::TermTrackInst(UInterpTrack* track)
 {
+    if (FTrackLine* const found = FindLine(this)) {
+        FTrackLine line = *found;
+        ForgetLine(this);
+        AActor* const actor = GetTrackActor(this);
+        const TArray<FFaceFXTrackKey>& keys = static_cast<UInterpTrackFaceFX*>(track)->FaceFXSeqs;
+        if (actor && IsAtEnd(this) && !line.bJumped) {
+            // a line that still waits is said now, one that is not over goes on: the face ends with it
+            if ((line.bWaits || line.bBehind) && line.Key + 1 < keys.Num()) {
+                const FFaceFXTrackKey& next = keys(line.Key + 1);
+                actor->eventPlayActorFaceFXAnim(nullptr, next.FaceFXGroupName, next.FaceFXSeqName);
+                return;
+            }
+            UAudioComponent* const sound = GetFaceSound(actor);
+            const FLOAT needed = GetTimeNeeded(line, sound, GetRoom(keys, line.Key, &FFaceFXTrackKey::StartTime, this), LastUpdatePosition, true);
+            if (needed > SmallWait) {
+                LeaveLine(sound, actor, needed);
+                return;
+            }
+        }
+    }
     if (AActor* const actor = GetTrackActor(this))
         actor->eventStopActorFaceFXAnim();
 }

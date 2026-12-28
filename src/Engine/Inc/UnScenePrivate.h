@@ -11,6 +11,7 @@
 #include <mutex>
 
 class FSceneRenderer;
+struct FFirstLights;
 struct FViewInfo;
 // how a light sees the sphere of a shadow, 0xc8 bytes
 struct FProjectedShadowInitializer {
@@ -396,6 +397,9 @@ public:
     {
         Primitive = primitive;
         HitProxyId = primitive->HitProxyId;
+#if defined(__vita__)
+        NoteDrawnPrimitive(primitive);
+#endif
     }
     UBOOL HasDrawn() const { return bDrawn; }
 
@@ -541,6 +545,10 @@ extern FOcclusionQueryPool GOcclusionQueryPool; // 82c0ce18
 extern FOcclusionQueryPool GOcclusionQueryPool2; // 82c0ce3c
 
 // the part of the target that a view is drawn to
+// port (vita): how many screens the sprites of a thing cover this frame, for the small picture of the translucent things
+// (UnDrawingPolicyTranslucency.cpp)
+void NoteSpriteCoverage(const FPrimitiveSceneInfo* primitive, FLOAT screens);
+
 inline void SetViewport(const FViewInfo& view)
 {
     RHISetViewport(view.RenderTargetX, view.RenderTargetY, static_cast<DWORD>(view.RenderTargetX + view.SizeX), static_cast<DWORD>(view.RenderTargetY + view.SizeY));
@@ -618,6 +626,9 @@ private:
     UBOOL NeedsShadowVolumes(const FLightSceneInfo* light, DWORD depthPriorityGroup) const;    // 825c03a0
     UBOOL NeedsProjectedShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup) const; // 825bd8a8
     UBOOL NeedsLightFunction(const FLightSceneInfo* light, DWORD depthPriorityGroup) const;    // 825e25b0
+    // port (vita): for the lights in the first draws (UnSceneEmissive.cpp)
+    void FindFirstLights(const FViewInfo& view, DWORD depthPriorityGroup, FFirstLights& lights) const;
+    UBOOL FindUnshadowed(const FViewInfo& view, const FLightSceneInfo* light, FBitArray& meshes) const;
     UBOOL RenderProjectedShadows(const FLightSceneInfo* light, DWORD depthPriorityGroup); // 825bd9e8
     UBOOL RenderShadowVolumes(const FLightSceneInfo* light, DWORD depthPriorityGroup);    // 825c0468, 1 when the stencil was written
     UBOOL ModulateShadowVolumes(const FLightSceneInfo* light);                            // 825c0a68

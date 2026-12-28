@@ -1,9 +1,13 @@
 // draws a piece of terrain, with more triangles where it is close.
+#include "UnDecalRender.h"
+#include "UnSceneRenderTargets.h"
 #include "UnTerrainRender.h"
 #include "UnRenderingThread.h"
 #include "UnWorld.h"
 #include "UnParticle.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 FLinearColor MakeLinearColor(const FColor& color); // 8238a2c0
@@ -374,7 +378,62 @@ void FTerrainDecalVertexFactory::SetDecal(const FDecalState& state)
     DecalLocation = state.HitLocation;
     DecalOffset = state.Offset;
 }
-// 825afd40: draws the whole terrain once more for each decal, the shader keeps what is inside
+#if defined(__vita__)
+// port: the pixels a decal can change. its picture is clamped, so outside of the picture's square the shader changes nothing, but the
+// gpu still pays for the whole terrain. the square is followed along its normal through the height of the terrain.
+// false: nothing of it is on the screen. a rect of zeros: no limit is known
+static bool GetDecalRect(const FDecalState& state, const FBoxSphereBounds& bounds, const FSceneView* view, INT (&rect)[4])
+{
+    static const bool whole = std::getenv("EDAY_WHOLE_TERRAIN_DECALS") != nullptr;
+    std::fill(rect, rect + 4, 0);
+    if (whole || state.Flags & DECAL_NoClip || state.Offset.X != 0.f || state.Offset.Y != 0.f)
+        return true;
+    const FMatrix& m = state.Matrices[0];
+    const FLOAT alongX = std::sqrt(m.XPlane.X * m.XPlane.X + m.YPlane.X * m.YPlane.X + m.ZPlane.X * m.ZPlane.X);
+    const FLOAT alongY = std::sqrt(m.XPlane.Y * m.XPlane.Y + m.YPlane.Y * m.YPlane.Y + m.ZPlane.Y * m.ZPlane.Y);
+    if (!(alongX > 0.f) || !(alongY > 0.f))
+        return true;
+    const FVector side = state.HitTangent * std::max(state.Extent[1] * 0.5f, 0.5f / alongX);
+    const FVector up = state.HitBinormal * std::max(state.Extent[2] * 0.5f, 0.5f / alongY);
+    const FVector& n = state.HitNormal;
+    const FLOAT middle = Dot(bounds.Origin - state.HitLocation, n);
+    const FLOAT reach = std::abs(n.X) * bounds.BoxExtent.X + std::abs(n.Y) * bounds.BoxExtent.Y + std::abs(n.Z) * bounds.BoxExtent.Z;
+    const FMatrix& p = view->ViewProjectionMatrix;
+    FLOAT least[2] = {1.f, 1.f}, most[2] = {-1.f, -1.f};
+    // the sides of the view that every corner is outside of, and whether a corner has no place on the screen (at or behind the eye)
+    DWORD outside = 31;
+    bool noPlace = false;
+    for (INT i = 0; i < 8; i++) {
+        const FVector corner = state.HitLocation + side * (i & 1 ? 1.f : -1.f) + up * (i & 2 ? 1.f : -1.f) + n * (middle + (i & 4 ? reach : -reach));
+        const FLOAT w = corner.X * p.XPlane.W + corner.Y * p.YPlane.W + corner.Z * p.ZPlane.W + p.WPlane.W;
+        const FVector place = TransformPoint(p, corner);
+        outside &= (place.X > w ? 1 : 0) | (place.X < -w ? 2 : 0) | (place.Y > w ? 4 : 0) | (place.Y < -w ? 8 : 0) | (w <= 0.f ? 16 : 0);
+        if (w < 1.f) {
+            noPlace = true;
+            continue;
+        }
+        const FLOAT at[2] = {place.X / w, place.Y / w};
+        for (INT k = 0; k < 2; k++) {
+            least[k] = std::min(least[k], at[k]);
+            most[k] = std::max(most[k], at[k]);
+        }
+    }
+    if (outside)
+        return false;
+    if (noPlace)
+        return true;
+    const FLOAT x = static_cast<FLOAT>(view->RenderTargetX), y = static_cast<FLOAT>(view->RenderTargetY);
+    const FLOAT sizeX = static_cast<FLOAT>(view->SizeX), sizeY = static_cast<FLOAT>(view->SizeY);
+    // two pixels more on each side, for the filter and the rounding
+    rect[0] = static_cast<INT>(x + std::max((least[0] + 1.f) * 0.5f * sizeX - 2.f, 0.f));
+    rect[1] = static_cast<INT>(y + std::max((1.f - most[1]) * 0.5f * sizeY - 2.f, 0.f));
+    rect[2] = static_cast<INT>(x + std::min((most[0] + 1.f) * 0.5f * sizeX + 3.f, sizeX));
+    rect[3] = static_cast<INT>(y + std::min((1.f - least[1]) * 0.5f * sizeY + 3.f, sizeY));
+    return true;
+}
+#endif
+
+// 825afd40: draws the whole terrain once more for each decal, the shader changes only what is inside
 void FTerrainComponentSceneProxy::DrawDecalElements(FCommandContextRHI* context, FPrimitiveDrawInterface* opaquePDI,
                                                     FPrimitiveDrawInterface* translucentPDI, const FSceneView* view, BYTE depthPriorityGroup,
                                                     UBOOL bTranslucentReceiverPass)
@@ -393,6 +452,12 @@ void FTerrainComponentSceneProxy::DrawDecalElements(FCommandContextRHI* context,
         mesh.CastShadow = 0;
         for (INT k = 0; k < Decals.Num(); k++) {
             const FDecalState& state = Decals(k)->DecalState;
+#if defined(__vita__)
+            INT rect[4];
+            if (!GetDecalRect(state, Bounds, view, rect))
+                continue;
+            RHISetScissorRect(context, rect[2] != 0, rect[0], rect[1], rect[2], rect[3]);
+#endif
             mesh.MaterialInstance = state.DecalMaterial->GetInstance(0);
             factory->SetDecal(state);
             FPrimitiveDrawInterface* pdi = translucentPDI;
@@ -403,4 +468,7 @@ void FTerrainComponentSceneProxy::DrawDecalElements(FCommandContextRHI* context,
             DrawRichMesh(pdi, mesh, {0.5f, 1.f, 0.5f, 1.f}, {1.f, 1.f, 1.f, 1.f}, {1.f, 1.f, 1.f, 1.f}, 1, PrimitiveSceneInfo, 0);
         }
     }
+#if defined(__vita__)
+    RHISetScissorRect(context, 0, 0, 0, 0, 0);
+#endif
 }

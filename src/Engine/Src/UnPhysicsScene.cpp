@@ -457,8 +457,13 @@ FRBPhysScene* CreateRBPhysScene(const FVector& gravity)
 void DestroyRBPhysScene(FRBPhysScene* scene)
 {
     for (INT i = 0; i < PHYS_SCENE_Count; i++)
-        if (NxScene* const nxScene = scene->GetNxScene(i))
+        if (NxScene* const nxScene = scene->GetNxScene(i)) {
+            // (bodies that wait for the next frame go with their scene)
+            for (INT j = GPendingKillActors.Num() - 1; j >= 0; j--)
+                if (GPendingKillActors(j)->getScene() == nxScene)
+                    GPendingKillActors.Remove(j);
             GNovodexSDK->releaseScene(*nxScene);
+        }
     GPhysScenes.Set(scene->SceneIndex, FPhysScenes());
     delete scene;
 }
@@ -514,14 +519,17 @@ void DispatchRBCollisions(FRBPhysScene* scene)
 u16 FRBPhysScene::FindPhysMaterialIndex(UPhysicalMaterial* material)
 {
     const FName name = material->GetFName();
-    if (const DWORD* const index = MaterialMap.Find(name))
-        return static_cast<u16>(*index);
-
     NxScene* const softwareScene = GetNxScene(PHYS_SCENE_Software);
+    const DWORD* const known = MaterialMap.Find(name);
+    // (one of this name that came with another level takes the number over: contacts name the object it holds)
+    if (known && (!softwareScene || softwareScene->getMaterialFromIndex(static_cast<u16>(*known))->userData == material))
+        return static_cast<u16>(*known);
     if (!softwareScene)
         return 0;
     DWORD index;
-    if (UnusedMaterials.Num() > 0) {
+    if (known) {
+        index = *known;
+    } else if (UnusedMaterials.Num() > 0) {
         index = UnusedMaterials(UnusedMaterials.Num() - 1);
         UnusedMaterials.Remove(UnusedMaterials.Num() - 1);
     } else {
@@ -544,6 +552,24 @@ u16 FRBPhysScene::FindPhysMaterialIndex(UPhysicalMaterial* material)
     }
     MaterialMap.Set(name, index);
     return static_cast<u16>(index);
+}
+
+void FRBPhysScene::ForgetPhysMaterial(const UPhysicalMaterial* material)
+{
+    const DWORD* const index = MaterialMap.Find(material->GetFName());
+    for (INT i = 0; index && i < PHYS_SCENE_Count; i++)
+        if (NxScene* const scene = GetNxScene(i))
+            if (NxMaterial* const nxMaterial = scene->getMaterialFromIndex(static_cast<u16>(*index)); nxMaterial && nxMaterial->userData == material)
+                nxMaterial->userData = nullptr;
+}
+
+extern UBOOL GExitPurge; // UnObjGC.cpp
+// the scene outlives the levels, and the collector does not know what its materials point at
+void UPhysicalMaterial::FinishDestroy()
+{
+    if (GWorld && GWorld->RBPhysScene && !GExitPurge && !HasAnyFlags(RF_ClassDefaultObject))
+        GWorld->RBPhysScene->ForgetPhysMaterial(this);
+    Super::FinishDestroy();
 }
 
 // a mesh waits two frames after its last shape is gone. one that has shapes again is left alone

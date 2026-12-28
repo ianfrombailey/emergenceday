@@ -73,15 +73,37 @@ void Open(DWORD map)
     std::fwrite(head, sizeof(head), 1, GFile);
 }
 
+// a mesh's own indices, null when they cannot be had
+const WORD* GetIndices(const FStaticMesh& mesh, FOccluderTriangles& from)
+{
+    const DWORD count = mesh.NumPrimitives;
+    return count && count <= 400000 && mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from) && !from.b32Bit && mesh.FirstIndex + count * 3 <= static_cast<DWORD>(from.NumIndices)
+               ? static_cast<const WORD*>(from.Indices) + mesh.FirstIndex
+               : nullptr;
+}
+// what a mesh is in the tour's list: its key with its indices and its place, as parts of the level's surfaces can share a key
+QWORD FullKey(const FStaticMesh& mesh, QWORD key)
+{
+    FOccluderTriangles from;
+    const WORD* const indices = GetIndices(mesh, from);
+    if (!indices)
+        return key;
+    const auto corner = [&](DWORD i) { return from.Vertices + size_t(indices[i] + static_cast<DWORD>(from.BaseVertex)) * static_cast<size_t>(from.Stride); };
+    for (DWORD i = 0; i < 3; i++)
+        if (indices[i] + static_cast<DWORD>(from.BaseVertex) >= static_cast<DWORD>(from.NumVertices))
+            return key;
+    const QWORD place = static_cast<QWORD>(PlaceOf(mesh.LocalToWorld, corner(0), corner(1), corner(2))) << 32;
+    return ((key ^ place) * 0x9e3779b97f4a7c15ull ^ SumOfIndices(indices, mesh.NumPrimitives * 3)) * 0x9e3779b97f4a7c15ull;
+}
+
 // the mesh's triangles in world space. no points when they cannot be had: such a mesh gets no record in the bake
 void WriteMesh(const FStaticMesh& mesh, QWORD key)
 {
     const DWORD count = mesh.NumPrimitives;
     FOccluderTriangles from;
     DWORD low = 0xffffffffu, high = 0;
-    const WORD* indices = nullptr;
-    if (count <= 400000 && mesh.PrimitiveSceneInfo->Proxy->GetOccluder(mesh, from) && !from.b32Bit && mesh.FirstIndex + count * 3 <= static_cast<DWORD>(from.NumIndices)) {
-        indices = static_cast<const WORD*>(from.Indices) + mesh.FirstIndex;
+    const WORD* indices = GetIndices(mesh, from);
+    if (indices) {
         for (DWORD i = 0; i < count * 3; i++) {
             low = std::min<DWORD>(low, indices[i]);
             high = std::max<DWORD>(high, indices[i]);
@@ -124,7 +146,7 @@ void WriteBatch(const FScene& scene, const FViewInfo& view, const std::vector<FT
         if (!IsBakedKind(mesh))
             continue;
         const QWORD key = CopyKey(mesh->PrimitiveSceneInfo->Bounds, mesh->FirstIndex, mesh->NumPrimitives);
-        const auto made = GMeshes.try_emplace(key, static_cast<DWORD>(GMeshes.size()));
+        const auto made = GMeshes.try_emplace(FullKey(*mesh, key), static_cast<DWORD>(GMeshes.size()));
         if (made.second)
             WriteMesh(*mesh, key);
         meshes.push_back(made.first->second);

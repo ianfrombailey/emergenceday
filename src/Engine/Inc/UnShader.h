@@ -179,6 +179,10 @@ struct FCommandContextRHI {
     // made it, so that a draw like the one before costs no look at them
     DWORD StateStamp = 1;
     mutable DWORD ChangedSamplers = ~0u;
+    // port (vita): who draws with it: 0 the rendering thread, 1 the second recording thread, 2 the rendering thread when it takes
+    // a chunk of the shared draws (TwoRecorders)
+    INT Recorder = 0;
+    static constexpr DWORD UntouchedRegister = 0x7fa5c3e1; // in a register that was not given a value: no number a shader is given
     const FRHIVertexDeclaration* Declaration = nullptr;
     const FRHIVertexShader* VertexShader = nullptr;
     const FRHIPixelShader* PixelShader = nullptr;

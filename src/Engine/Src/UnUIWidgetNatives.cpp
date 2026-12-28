@@ -101,6 +101,10 @@ void UUISkin::execRemoveUISoundCue(FFrame& Stack, RESULT_DECL)
     P_GET_NAME(soundCueName);
     P_FINISH;
     UBOOL removed = 0;
+    if (soundCueName == NAME_None) {
+        *static_cast<UBOOL*>(Result) = 0;
+        return;
+    }
     for (INT i = 0; i < SoundCues.Num() && !removed; i++) {
         if (SoundCues(i).SoundName == soundCueName) {
             SoundCues.Remove(i);

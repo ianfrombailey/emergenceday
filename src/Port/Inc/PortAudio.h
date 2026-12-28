@@ -10,5 +10,7 @@ bool StartAudio(int sampleRate, AudioRender render, void* user);
 // what the game's mixer did since the last call, as a line for the log. false when it mixed nothing
 bool DescribeAudio(char* text, unsigned size);
 void StopAudio();
+// how often the output had nothing to play since the last call
+unsigned TakeAudioGaps();
 
 }

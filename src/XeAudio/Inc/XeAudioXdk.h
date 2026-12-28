@@ -3,6 +3,8 @@
 
 #include "Decomp.h"
 
+#include "PortWaveStream.h"
+
 namespace Xdk
 {
 struct XAudioVoice;
@@ -32,6 +34,11 @@ struct XAudioPacket { // 0x58 bytes
     u32 LoopCount;
     XAudioLoopRegion Loops[XAudioMaxStreams]; // 0x0c
     uintptr_t Context;                        // 0x54
+    // port: the data in pieces of PieceSize bytes each, Data is null then
+    const u8* const* Pieces;
+    u32 PieceSize;
+    // port: a wave whose data stays on the disc, Data and Pieces are null then
+    port::WaveStream* Stream;
 };
 
 // one connection of a voice to the next
@@ -152,6 +159,8 @@ s32 XAudioSetVoiceOutputs(XAudioVoice* voice, const XAudioVoiceOutput* outputs, 
 s32 XAudioSetOutputVolumes(XAudioVoice* voice, const XAudioEntryVolume* volumes, u8 count); // slot 0x28, of the first output
 // not of the console: a voice that carries a line of speech is never left out by the mixer's cap on decoded voices
 void XAudioSetVoiceSpeech(XAudioVoice* voice, bool isSpeech);
+// port: how much of its wave a voice has played
+float XAudioGetPlayedSeconds(XAudioVoice* voice);
 // port: the voice's effects are set to change nothing, so the mixer need not run them
 void XAudioSetEffectsIdle(XAudioVoice* voice, bool isIdle);
 s32 XAudioSetEffectParameter(XAudioVoice* voice, u8 effect, u8 id, XAudioParameterType type, const void* value); // 825e8918

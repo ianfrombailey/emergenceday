@@ -238,7 +238,7 @@ class UClass : public UState {
     static constexpr DWORD ReferenceStructArray = 4 << 16; // the size of an element and the way past the array follow
     static constexpr DWORD ReferenceFixedArray = 5 << 16;  // the size and the number of elements follow
     static constexpr DWORD ReferenceEnd = 6 << 16;
-    static constexpr DWORD ReferenceInterface = 7 << 16;
+    static constexpr DWORD ReferenceDelegate = 7 << 16;
 
     // makes the default object of the class, and those of its supers, on first use
     UObject* GetDefaultObject();

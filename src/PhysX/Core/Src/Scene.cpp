@@ -59,6 +59,10 @@ void Scene::AddJoint(JointSim* joint)
 // 8298e730
 void Scene::RemoveJoint(JointSim* joint)
 {
+    // the game may release joints when it hears of a broken one: what is still to be told of them goes with them
+    for (JointBreakEvent* event = JointBreaks; event; event = event->next)
+        if (event->joint == joint)
+            event->joint = nullptr;
     if (!(joint->Flags & JOINT_IN_SCENE))
     {
         if (!Unlink(BrokenJoints, joint))

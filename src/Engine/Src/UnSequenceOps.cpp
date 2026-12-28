@@ -1,6 +1,7 @@
 // kismet actions and conditions.
 #include "UnComponentReattach.h"
 #include "UnNavigation.h"
+#include "UnOutputDevices.h"
 
 UBOOL SupportsVariableType(const FSeqVarLink& link, const UClass* variableClass, UBOOL bRequireExactClass); // 82347cb8
 
@@ -407,6 +408,8 @@ void USeqCond_CompareInt::Activated() { ActivateComparison(this, ValueA, ValueB)
 void USeqCond_Increment::Activated()
 {
     ValueA += IncrementAmount;
+    // (gates open on these: the log shows which count a shut one still lacks)
+    GLog->Logf(TEXT("kismet counts: %s of %s, %d of %d"), *GetName(), ParentSequence ? *ParentSequence->GetName() : TEXT("nothing"), ValueA, ValueB);
     ActivateComparison(this, ValueA, ValueB);
 }
 

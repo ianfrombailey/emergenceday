@@ -25,6 +25,7 @@ public:
     INT ResourceID = -1;               // 0x48
     FString ResourceName;              // 0x4c
     UBOOL bIsPermanent = 0;            // 0x58
+    struct FSoundPieces* Pieces = nullptr; // port: what the packet's pieces belong to
 };
 
 class FXeSoundSource final : public FSoundSource { // 0xdc bytes
@@ -38,6 +39,11 @@ public:
     void Stop() override;
     void Pause() override;
     UBOOL IsFinished() override;
+    // port: the buffer is about to go
+    void StopIfPlaying(const FXeSoundBuffer* buffer);
+    FLOAT GetPlayedSeconds() const override { return Voice ? Xdk::XAudioGetPlayedSeconds(Voice) : 0.f; }
+    // port: the ends of lines that play on without a source (Stop). those of a buffer end now, and those that are over
+    static void ReleaseEnds(const FXeSoundBuffer* buffer, UBOOL bAll = 0);
 
 private:
     static constexpr INT NumMusicChannels = 6; // only music has as many

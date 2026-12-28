@@ -83,6 +83,18 @@ static TMap<FBoundShaderStateKey, FRHIBoundShaderState*>& BoundShaderStateCache(
     static TMap<FBoundShaderStateKey, FRHIBoundShaderState*> cache;
     return cache;
 }
+// port: the states found last, by their shaders and declaration. each draw of a moving thing asks for one, and the map's hash goes over
+// all strides byte by byte
+struct FRecentBoundState {
+    FBoundShaderStateKey Key;
+    FRHIBoundShaderState* State;
+};
+static FRecentBoundState GRecentBoundStates[256];
+static FRecentBoundState& GetRecentBoundState(const FBoundShaderStateKey& key)
+{
+    const size_t mixed = reinterpret_cast<size_t>(key.VertexShader) / 8 * 31 + reinterpret_cast<size_t>(key.PixelShader) / 8 * 17 + reinterpret_cast<size_t>(key.Declaration) / 8;
+    return GRecentBoundStates[(mixed ^ mixed >> 8) % std::size(GRecentBoundStates)];
+}
 
 void FRHIBoundShaderState::AddRef()
 {
@@ -99,6 +111,8 @@ void PurgeBoundShaderStates(UBOOL force)
 {
     if (GNumUnusedBoundShaderStates <= MaxUnusedBoundShaderStates && !force)
         return;
+    for (FRecentBoundState& recent : GRecentBoundStates)
+        recent.State = nullptr;
     BoundShaderStateCache().RemoveIf([](const auto& pair) {
         if (pair.Value->NumRefs)
             return false;
@@ -120,8 +134,13 @@ FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIVertexDeclaration* declara
     FBoundShaderStateKey key{declaration, vertexShader, pixelShader, {}};
     for (INT i = 0; i < MaxVertexElementCount; i++)
         key.Strides[i] = static_cast<BYTE>(strides[i]);
-    if (FRHIBoundShaderState* const* found = BoundShaderStateCache().Find(key))
+    FRecentBoundState& recent = GetRecentBoundState(key);
+    if (recent.State && recent.Key == key)
+        return recent.State;
+    if (FRHIBoundShaderState* const* found = BoundShaderStateCache().Find(key)) {
+        recent = {key, *found};
         return *found;
+    }
 
     auto* state = new FRHIBoundShaderState;
     state->Declaration = declaration;
@@ -130,6 +149,7 @@ FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIVertexDeclaration* declara
     state->PixelShader = pixelShader ? pixelShader : GetGlobalShaderMap(SP_XBOXD3D)->FindRef(&GNULLPixelShaderType)->GetPixelShader();
     GNumUnusedBoundShaderStates++; // until the caller holds it
     BoundShaderStateCache().Set(key, state);
+    recent = {key, state};
     return state;
 }
 

@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 
 namespace port::vita {
 
@@ -15,7 +16,16 @@ inline std::atomic<bool> GCompilerBroken{false};
 // whether shaders may be compiled in this run (EDAY_COMPILE)
 bool IsCompilerOpen();
 // logs a shader the package does not have and writes its text to data/emergenceday/missing, so that it can be shipped
-void KeepMissingShader(const char* text, size_t size, bool isVertex);
+// joined: of two pairs drawn as one, which are drawn one after the other without it
+void KeepMissingShader(const char* text, size_t size, bool isVertex, bool joined = false);
+// why a draw never reached the gpu (VitaLeftOut.cpp)
+enum class LeftOut : uint8_t { NoState, NoVertices, NoTarget, NoProgram, TargetNotBound, EmptyScissor, PastIndices, TooFarApart, WrongKind, Count };
+// counts a lost draw. any thread
+void LeaveOut(LeftOut why, uint32_t pixelShader);
+// whether a draw with this pixel shader was lost and nobody said yet whose it is; the thread that records the draws then says so
+bool WantsName(uint32_t pixelShader);
+void NameLeftOut(uint32_t pixelShader, uint32_t triangles, const char* whose);
+void ReportLeftOut(); // each present
 // waits (two seconds at most) until the log is on the card
 void FlushLog();
 void LogMemory(const char* when);

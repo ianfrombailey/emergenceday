@@ -1,4 +1,5 @@
 // shadows of a light: the depth pictures of projected shadows and the volumes that count in the stencil.
+#include "UnMisc.h"
 #include "UnOutputDevices.h"
 #include "PortCensus.h"
 #include "EngineXdk.h"
@@ -144,6 +145,54 @@ void FSceneRenderer::GetVisibleShadows(const FLightSceneInfo* light, DWORD depth
     }
 }
 
+// the one real shadow lies on its owner's body too, so a change of owner from one frame to the next shows as black that comes and
+// goes on the characters. the old owner's fades out before the new one's fades in. a camera cut changes it at once.
+// EDAY_SHADOW_SNAP=1: at once always
+static void FadeShadowOwner(TArray<FProjectedShadowInfo*>& sorted, const TArray<FViewInfo>& views)
+{
+    static const bool snap = std::getenv("EDAY_SHADOW_SNAP") != nullptr;
+    constexpr FLOAT FadeTime = 0.3f, CutDistance = 300.f;
+    // (light and thing: a thing can have a shadow from each light. compared only, never read through)
+    static const FLightSceneInfo* light;
+    static const UPrimitiveComponent* owner;
+    static FLOAT strength;
+    static DOUBLE lastTime;
+    static FVector lastEye;
+    if (snap || !views.Num())
+        return;
+    const DOUBLE now = appSeconds();
+    const FLOAT step = std::clamp(static_cast<FLOAT>(now - lastTime), 0.f, 1.f) / FadeTime;
+    const FVector eye = views(0).ViewOrigin;
+    const FLOAT x = eye.X - lastEye.X, y = eye.Y - lastEye.Y, z = eye.Z - lastEye.Z;
+    const bool cut = x * x + y * y + z * z > CutDistance * CutDistance || now - lastTime > 1.;
+    lastTime = now;
+    lastEye = eye;
+    INT held = -1;
+    for (INT i = 0; i < sorted.Num() && held < 0; i++)
+        if (sorted(i)->LightSceneInfo == light && sorted(i)->SubjectSceneInfo->Component == owner)
+            held = i;
+    if (cut) {
+        strength = 1.f;
+        held = 0;
+    } else if (held > 0) {
+        strength -= step;
+        if (strength <= 0.f) {
+            strength = 0.f;
+            held = 0;
+        }
+    } else if (held == 0) {
+        strength = std::min(strength + step, 1.f);
+    } else {
+        strength = std::min(step, 1.f);
+        held = 0;
+    }
+    std::swap(sorted(0), sorted(held));
+    light = sorted(0)->LightSceneInfo;
+    owner = sorted(0)->SubjectSceneInfo->Component;
+    // (a strength of nothing at all is no shadow to the projection's shader)
+    sorted(0)->FadeAlpha *= std::max(strength, 0.01f);
+}
+
 // a shadow costs its casters drawn once more and a projection over the scene. the largest on screen stays, the rest are left out
 // of the frame. EDAY_MAX_SHADOWS=n, 0 for all, -1 for none
 static void CutShadows(const TArray<FProjectedShadowInfo*>& all, const TArray<FViewInfo>& views)
@@ -165,7 +214,7 @@ static void CutShadows(const TArray<FProjectedShadowInfo*>& all, const TArray<FV
             all(i)->bCut = 1;
         return;
     }
-    if (most == 0 || all.Num() <= most)
+    if (most == 0)
         return;
     TArray<FProjectedShadowInfo*> sorted;
     for (INT i = 0; i < all.Num(); i++) {
@@ -176,7 +225,7 @@ static void CutShadows(const TArray<FProjectedShadowInfo*>& all, const TArray<FV
         else
             all(i)->bCut = 1;
     }
-    if (sorted.Num() <= most)
+    if (!sorted.Num() || (sorted.Num() <= most && most > 1))
         return;
     // (the player's squad before anyone else: the shadow a player looks at most is their own)
     const auto isSquad = [](const FProjectedShadowInfo* shadow) {
@@ -187,15 +236,54 @@ static void CutShadows(const TArray<FProjectedShadowInfo*>& all, const TArray<FV
         const TCHAR* const text = *name;
         return text[0] == 'P' && text[1] == 'a' && text[2] == 'w' && text[3] == 'n' && text[4] == '_' && text[5] == 'C' && text[6] == 'O' && text[7] == 'G';
     };
+    // (the one that had it keeps it until another is a third larger: two of a size took it from each other from frame to frame)
+    static const UPrimitiveComponent* last;
+    const auto weight = [&](const FProjectedShadowInfo* shadow) {
+        return static_cast<FLOAT>(shadow->Resolution) * (shadow->SubjectSceneInfo && shadow->SubjectSceneInfo->Component == last ? 1.33f : 1.f);
+    };
     std::sort(&sorted(0), &sorted(0) + sorted.Num(), [&](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) {
         const bool squadA = isSquad(a), squadB = isSquad(b);
-        return squadA != squadB ? squadA : a->Resolution > b->Resolution;
+        return squadA != squadB ? squadA : weight(a) > weight(b);
     });
+    last = sorted(0)->SubjectSceneInfo ? sorted(0)->SubjectSceneInfo->Component : nullptr;
+    if (most == 1)
+        FadeShadowOwner(sorted, views);
     for (INT i = most; i < sorted.Num(); i++)
         sorted(i)->bCut = 1;
 }
 
 #if defined(__vita__)
+// each change of the thing that has the real shadow, with the box it may darken: a black box on the ground is one of these, or
+// none of them and then the discs or the stencil
+static void TellShadowDrawn(const TArray<FProjectedShadowInfo*>& all, const TArray<FViewInfo>& views)
+{
+    static const UPrimitiveComponent* last;
+    static INT told, changes;
+    const FProjectedShadowInfo* drawn = nullptr;
+    for (INT i = 0; i < all.Num() && !drawn; i++)
+        for (INT v = 0; v < views.Num() && !drawn; v++)
+            if (!all(i)->bCut && all(i)->HasSubjectPrimitives() && views(v).ProjectedShadowVisibilityMap.IsSet(i))
+                drawn = all(i);
+    const FPrimitiveSceneInfo* const subject = drawn ? drawn->SubjectSceneInfo : nullptr;
+    const UPrimitiveComponent* const now = subject ? subject->Component : nullptr;
+    if (now == last)
+        return;
+    last = now;
+    changes++;
+    if (!GLog || told >= 300)
+        return;
+    told++;
+    if (!subject) {
+        GLog->Logf(TEXT("real shadow: change %d, now nobody"), changes);
+        return;
+    }
+    const FBoxSphereBounds& b = subject->Bounds;
+    GLog->Logf(TEXT("real shadow: change %d, now %s, size %d, strength %d%%, at %d %d %d, extent %d %d %d, light mode %d, from the world %d"), changes,
+               subject->Owner ? *subject->Owner->GetName() : TEXT("nobody"), static_cast<INT>(drawn->Resolution), static_cast<INT>(drawn->FadeAlpha * 100.f),
+               static_cast<INT>(b.Origin.X), static_cast<INT>(b.Origin.Y), static_cast<INT>(b.Origin.Z), static_cast<INT>(b.BoxExtent.X), static_cast<INT>(b.BoxExtent.Y),
+               static_cast<INT>(b.BoxExtent.Z), static_cast<INT>(drawn->LightSceneInfo->LightShadowMode), static_cast<INT>(drawn->bPreShadow));
+}
+
 // a thing whose shadow is left out of the frame, and a character too small on screen to be given one, gets a dark soft disc on
 // the ground under it, drawn into the scene's own pass: two triangles and a pixel shader of four lines where a shadow costs its casters drawn again and a projection.
 // EDAY_BLOB_SHADOWS=0: none
@@ -349,6 +437,10 @@ void FSceneRenderer::RenderShadowDepthsAhead(DWORD depthPriorityGroup)
 {
     if (depthPriorityGroup == SDPG_World)
         CutShadows(ProjectedShadows, Views);
+#if defined(__vita__)
+    if (depthPriorityGroup == SDPG_World)
+        TellShadowDrawn(ProjectedShadows, Views);
+#endif
     if (!DrawsInFewScenes() || depthPriorityGroup != SDPG_World || !(ViewFamily.ShowFlags & SHOW_Lit))
         return;
     CENSUS_SCOPE("render/pass", "shadow depths drawn ahead");

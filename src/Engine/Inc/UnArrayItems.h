@@ -23,7 +23,7 @@ INT FindItem(const TArray<T>& array, const T& item)
     return -1;
 }
 
-// 822c7780
+// 822e1db8. 822c7780 is the add that does not search, TArray::AddItem
 template <class T>
 INT AddUniqueItem(TArray<T>& array, const T& item)
 {

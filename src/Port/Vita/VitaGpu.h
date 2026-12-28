@@ -25,8 +25,12 @@ void FinishGpu(); // all that was drawn so far is done, on the gpu too
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height);
 // on any thread
 uint32_t ShaderTextures(Shader shader);
+uint64_t ShaderContent(Shader shader);
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators);
+uint32_t ShaderId(Shader shader);
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures);
+const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count);
+bool IsOneScene();
 Shader PreSkinnedForm(Shader vertex);
 uint32_t TexturesOf(Shader pixel);
 void Forget(Texture texture);

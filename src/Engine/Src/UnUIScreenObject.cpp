@@ -1286,7 +1286,8 @@ void UUIScreenObject::execAcceptsPlayerInput(FFrame& Stack, RESULT_DECL)
 {
     P_GET_INT(playerIndex);
     P_FINISH;
-    *static_cast<UBOOL*>(Result) = (PlayerInputMask & (1 << playerIndex)) != 0;
+    // the mask has bits for four players only
+    *static_cast<UBOOL*>(Result) = playerIndex >= 0 && playerIndex < 4 && (PlayerInputMask & (1 << playerIndex)) != 0;
 }
 
 // 822685f0

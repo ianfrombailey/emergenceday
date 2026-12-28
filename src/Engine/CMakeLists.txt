@@ -67,6 +67,7 @@ add_library(Engine STATIC
     Src/UnGameViewportExec.cpp
     Src/UnAudio.cpp
     Src/UnSoundNodes.cpp
+    Src/UnSoundStream.cpp
     Src/UnSubtitleManager.cpp
     Src/UnVehicle.cpp
     Src/UnVehicleMove.cpp
@@ -321,6 +322,7 @@ add_library(Engine STATIC
     Src/UnCodecWMV.cpp
     Src/UnScenePrimitives.cpp
     Src/UnScene.cpp
+    Src/UnSceneDrawnName.cpp
     Src/UnSceneEmissive.cpp
     Src/UnSceneFrame.cpp
     Src/UnSceneFilter.cpp

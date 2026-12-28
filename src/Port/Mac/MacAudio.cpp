@@ -49,6 +49,8 @@ bool StartAudio(int sampleRate, AudioRender render, void* user)
     return true;
 }
 
+unsigned TakeAudioGaps() { return 0; }
+
 void StopAudio()
 {
     if (!GUnit)

@@ -491,6 +491,7 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
     // port: what a line of the player's (a shot) stops at when that is close by, a line a second at most
     if (controller && const_cast<AController*>(controller)->IsLocalPlayerController() && (extraTraceFlags & SCRIPTTRACE_Bullet))
         ProbePawns(source, traceFlags);
+    static const bool bProbe = std::getenv("EDAY_PROBE_PAWNS") != nullptr;
     // port: who is alive, every 20 seconds (a fight that does not end has someone left in it: where, and when last seen)
     if (controller && const_cast<AController*>(controller)->IsLocalPlayerController()) {
         static FLOAT nextList;
@@ -505,7 +506,7 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
                            pawn->Controller ? *pawn->Controller->Class->GetName() : TEXT("none"));
         }
     }
-    if (hit.Actor && controller && const_cast<AController*>(controller)->IsLocalPlayerController() && extent.X == 0.f && extent.Z == 0.f) {
+    if (bProbe && hit.Actor && controller && const_cast<AController*>(controller)->IsLocalPlayerController() && extent.X == 0.f && extent.Z == 0.f) {
         const FLOAT x = hit.Location.X - traceStart.X, y = hit.Location.Y - traceStart.Y, z = hit.Location.Z - traceStart.Z;
         const FLOAT distanceSquared = x * x + y * y + z * z;
         static FLOAT nextAt;

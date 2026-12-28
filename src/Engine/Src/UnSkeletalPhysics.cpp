@@ -277,6 +277,12 @@ void USkeletalMeshComponent::TermComponentRBPhys(FRBPhysScene* scene)
             Attachments(i).Component->TermComponentRBPhys(scene);
     TermClothSim(this, scene);
 }
+// the cloth writes into arrays of the component, so it ends with it
+void USkeletalMeshComponent::FinishDestroy()
+{
+    TermClothSim(this, nullptr);
+    Super::FinishDestroy();
+}
 
 // 824174b0
 void USkeletalMeshComponent::SetHasPhysicsAssetInstance(UBOOL bHasInstance)
@@ -457,7 +463,7 @@ static void UpdateWorldBone(INT bone, USkeletalMeshComponent* component, FLOAT s
 void USkeletalMeshComponent::BlendPhysicsBones(const TArray<BYTE>& requiredBones, FLOAT weight)
 {
     const FVector scale = TotalScale(this);
-    if (!(std::fabs(scale.X - scale.Y) < KINDA_SMALL_NUMBER && std::fabs(scale.Y - scale.Z) < KINDA_SMALL_NUMBER) || !PhysicsAssetInstance)
+    if (!(std::fabs(scale.X - scale.Y) < KINDA_SMALL_NUMBER && std::fabs(scale.Y - scale.Z) < KINDA_SMALL_NUMBER) || !PhysicsAssetInstance || !PhysicsAsset)
         return;
     const FLOAT inverseScale = 1.f / scale.X;
     if (WorldBones.Num() < SpaceBases.Num())
@@ -467,7 +473,8 @@ void USkeletalMeshComponent::BlendPhysicsBones(const TArray<BYTE>& requiredBones
         const INT bone = requiredBones(i);
         const FMeshBone& info = RefSkeleton(SkeletalMesh)(bone);
         const INT body = PhysicsAsset->FindBodyIndex(info.Name);
-        if (body == INDEX_NONE || !PhysicsAssetInstance->Bodies(body)->GetNxActor())
+        if (body == INDEX_NONE || body >= PhysicsAssetInstance->Bodies.Num() || !PhysicsAssetInstance->Bodies(body)
+            || !PhysicsAssetInstance->Bodies(body)->GetNxActor())
             continue;
         WorldBones(bone).Transform = PhysicsAssetInstance->Bodies(body)->GetUnrealWorldTM();
         WorldBones(bone).Update = WorldBoneUpdate;

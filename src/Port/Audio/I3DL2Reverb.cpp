@@ -1,6 +1,8 @@
 #include "I3DL2Reverb.h"
+#include "AudioKernels.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace {
 
@@ -171,4 +173,132 @@ void FI3DL2Reverb::Process(const float* Send, float* Out, int Frames)
         Diffuser[d].Pos = Diff[d].Pos;
     for (int i = 0; i < Lines; i++)
         Line[i].Pos = Lin[i].Pos;
+}
+
+namespace {
+
+// a ring of samples read and written in runs, which may go over its end
+void CopyOut(const std::vector<float>& ring, int at, float* to, int count)
+{
+    const int first = std::min(count, static_cast<int>(ring.size()) - at);
+    std::memcpy(to, ring.data() + at, first * sizeof(float));
+    std::memcpy(to + first, ring.data(), (count - first) * sizeof(float));
+}
+void CopyIn(std::vector<float>& ring, int at, const float* from, int count)
+{
+    const int first = std::min(count, static_cast<int>(ring.size()) - at);
+    std::memcpy(ring.data() + at, from, first * sizeof(float));
+    std::memcpy(ring.data(), from + first, (count - first) * sizeof(float));
+}
+
+}
+
+void FI3DL2Reverb::TakeEchoes(const FI3DL2Reverb& Other)
+{
+    if (Other.PreDelay.Buffer.size() == PreDelay.Buffer.size())
+        PreDelay = Other.PreDelay;
+    for (int d = 0; d < Diffusers; d++)
+        Diffuser[d] = Other.Diffuser[d];
+    for (int i = 0; i < Lines; i++)
+        if (Other.Line[i].Buffer.size() == Line[i].Buffer.size())
+        {
+            Line[i] = Other.Line[i];
+            LineState[i] = Other.LineState[i];
+        }
+    InputState = Other.InputState;
+}
+
+void FI3DL2Reverb::ProcessMono(const float* Send, float* Left, float* Right, int Frames)
+{
+    if (!bActive)
+        return;
+    // shorter than every line and every diffuser, so that a run reads nothing it writes itself
+    constexpr int Run = 128;
+    const float LateScale = ReverbGain * 0.3f, TapScale = ReflectionsGain * 0.4f;
+    const auto Moved = [](int Pos, int By, int Size) { return Pos + By >= Size ? Pos + By - Size : Pos + By; };
+    alignas(16) float X[Run], Delayed[Run], Rows[Run * Lines];
+    float Taps[2][Run];
+    for (int Done = 0; Done < Frames; Done += Run)
+    {
+        const int Count = std::min(Run, Frames - Done);
+        float State = InputState;
+        for (int f = 0; f < Count; f++)
+        {
+            State += InputLowpass * (Send[Done + f] - State);
+            X[f] = State;
+        }
+        InputState = State;
+        const int PreSize = static_cast<int>(PreDelay.Buffer.size());
+        const int Start = PreDelay.Pos;
+        CopyIn(PreDelay.Buffer, Start, X, Count);
+        const auto ReadBack = [&](int Back) {
+            int I = (Start + 1 - Back) % PreSize;
+            return I < 0 ? I + PreSize : I;
+        };
+        for (int t = 0; t < 6; t++)
+        {
+            CopyOut(PreDelay.Buffer, ReadBack(TapDelay[t]), Taps[0], Count);
+            port::audio::AddScaled((t & 1 ? Right : Left) + Done, Taps[0], TapGain[t] * TapScale, Count);
+        }
+        CopyOut(PreDelay.Buffer, ReadBack(LateDelay + 1), X, Count);
+        PreDelay.Pos = Moved(Start, Count, PreSize);
+
+        const float C = DiffuserCoefficient;
+        for (FDelay& Delay : Diffuser)
+        {
+            CopyOut(Delay.Buffer, Delay.Pos, Delayed, Count);
+            int f = 0;
+            for (; f + 4 <= Count; f += 4)
+            {
+                const float32x4_t In = vld1q_f32(X + f), Y = vmlsq_n_f32(vld1q_f32(Delayed + f), In, C);
+                vst1q_f32(Delayed + f, vmlaq_n_f32(In, Y, C));
+                vst1q_f32(X + f, Y);
+            }
+            for (; f < Count; f++)
+            {
+                const float Y = Delayed[f] - C * X[f];
+                Delayed[f] = X[f] + C * Y;
+                X[f] = Y;
+            }
+            CopyIn(Delay.Buffer, Delay.Pos, Delayed, Count);
+            Delay.Pos = Moved(Delay.Pos, Count, static_cast<int>(Delay.Buffer.size()));
+        }
+
+        // the eight lines side by side: a frame of all of them is two vectors
+        for (int i = 0; i < Lines; i++)
+        {
+            CopyOut(Line[i].Buffer, Line[i].Pos, Delayed, Count);
+            for (int f = 0; f < Count; f++)
+                Rows[f * Lines + i] = Delayed[f];
+        }
+        float32x4_t S0 = vld1q_f32(LineState), S1 = vld1q_f32(LineState + 4);
+        const float32x4_t D0 = vld1q_f32(LineDamping), D1 = vld1q_f32(LineDamping + 4), F0 = vld1q_f32(LineFeedback), F1 = vld1q_f32(LineFeedback + 4);
+        for (int f = 0; f < Count; f++)
+        {
+            float* const Row = Rows + f * Lines;
+            S0 = vmlaq_f32(S0, D0, vsubq_f32(vld1q_f32(Row), S0));
+            S1 = vmlaq_f32(S1, D1, vsubq_f32(vld1q_f32(Row + 4), S1));
+            const float32x4_t O0 = vmulq_f32(S0, F0), O1 = vmulq_f32(S1, F1);
+            // the even lines are heard left, the odd ones right. householder mixing keeps the network lossless
+            const float32x4_t Both = vaddq_f32(O0, O1);
+            const float32x2_t Sides = vadd_f32(vget_low_f32(Both), vget_high_f32(Both));
+            Taps[0][f] = vget_lane_f32(Sides, 0);
+            Taps[1][f] = vget_lane_f32(Sides, 1);
+            const float32x4_t Mix = vmulq_n_f32(vdupq_lane_f32(vpadd_f32(Sides, Sides), 0), 2.f / Lines);
+            const float32x4_t In = vsubq_f32(vdupq_n_f32(X[f]), Mix);
+            vst1q_f32(Row, vaddq_f32(O0, In));
+            vst1q_f32(Row + 4, vaddq_f32(O1, In));
+        }
+        vst1q_f32(LineState, S0);
+        vst1q_f32(LineState + 4, S1);
+        port::audio::AddScaled(Left + Done, Taps[0], LateScale, Count);
+        port::audio::AddScaled(Right + Done, Taps[1], LateScale, Count);
+        for (int i = 0; i < Lines; i++)
+        {
+            for (int f = 0; f < Count; f++)
+                Delayed[f] = Rows[f * Lines + i];
+            CopyIn(Line[i].Buffer, Line[i].Pos, Delayed, Count);
+            Line[i].Pos = Moved(Line[i].Pos, Count, static_cast<int>(Line[i].Buffer.size()));
+        }
+    }
 }

@@ -91,7 +91,9 @@ UBOOL WaitsForDeadBodyImpact(AWarPawn* pawn)
 void TickGibs(AWarPawn* pawn)
 {
     const FLOAT thresholdSquared = pawn->GibEffectsSpeedThreshold * pawn->GibEffectsSpeedThreshold;
-    for (INT i = 0; i < pawn->Mesh->PhysicsAsset->BodySetup.Num(); i++) {
+    // (the effect is a script's, which can end the pawn or its ragdoll. a mesh given another asset can have fewer bodies than it)
+    for (INT i = 0; !pawn->bDeleteMe && pawn->Mesh && pawn->Mesh->PhysicsAsset && pawn->Mesh->PhysicsAssetInstance
+                    && i < pawn->Mesh->PhysicsAsset->BodySetup.Num() && i < pawn->Mesh->PhysicsAssetInstance->Bodies.Num(); i++) {
         URB_BodyInstance* const body = pawn->Mesh->PhysicsAssetInstance->Bodies(i);
         if (!body || !body->GetNxActor())
             continue;
@@ -145,7 +147,7 @@ void AWarPawn::TickSpecial(FLOAT deltaSeconds)
     }
 
     if (Physics == PHYS_RigidBody && bPlayedDeath && WorldInfo->TimeSeconds - LastRenderTime < 1.f && GWorld
-        && Mesh->PhysicsAsset && Mesh->PhysicsAssetInstance) {
+        && Mesh && Mesh->PhysicsAsset && Mesh->PhysicsAssetInstance) {
         if (bIsGore)
             TickGibs(this);
         else if (DeadBodyImpactSound && !WaitsForDeadBodyImpact(this))

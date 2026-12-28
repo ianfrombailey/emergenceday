@@ -1,6 +1,7 @@
 // kismet actions that load levels, change the map and look at the world, and events about actors.
 #include <cmath>
 #include "UnNavigation.h"
+#include "UnOutputDevices.h"
 
 static void ActivateOutput(USequenceOp* op, INT index)
 {
@@ -281,6 +282,8 @@ UBOOL USeqAct_LevelVisibility::UpdateOp(FLOAT deltaTime) { return !Level || Leve
 // 82356560
 UBOOL USeqAct_WaitForLevelsVisible::UpdateOp(FLOAT deltaTime)
 {
+    if (InputLinks(0).bHasImpulse && LevelNames.Num())
+        GLog->Logf(TEXT("kismet waits for levels: %s, the first is %s"), *GetName(), *LevelNames(0).ToString());
     for (INT i = 0; i < LevelNames.Num(); i++) {
         const FName name = GetPlayedLevelName(LevelNames(i));
         if (name == NAME_None)
@@ -486,11 +489,15 @@ void USeqAct_ActivateRemoteEvent::Activated()
         root = sequence;
     TArray<USequenceObject*> events;
     root->FindSeqObjectsByClass(USeqEvent_RemoteEvent::StaticClass(), events, 1);
+    INT heard = 0, off = 0;
     for (INT i = 0; i < events.Num(); i++) {
         USeqEvent_RemoteEvent* const event = static_cast<USeqEvent_RemoteEvent*>(events(i));
         if (event && event->EventName == EventName && event->bEnabled)
-            event->CheckActivate(info, Instigator);
+            heard += event->CheckActivate(info, Instigator) != 0;
+        else if (event && event->EventName == EventName)
+            off++;
     }
+    GLog->Logf(TEXT("kismet event: %s, started %d, switched off %d"), *EventName.ToString(), heard, off);
 }
 
 // 82357f80

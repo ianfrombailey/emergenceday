@@ -1,9 +1,12 @@
 // a sound on a voice, and the memory its wave lies in.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "UnMemory.h"
+#include "UnSoundPieces.h"
 #include "UnUserMusic.h"
 #include "XeAudioDevice.h"
 #include "XeAudioEffects.h"
@@ -18,6 +21,16 @@ constexpr BYTE NumSourceChannels = 9;
 // the head of a cooked wave has the byte order of the console, the format of its streams the one of the file
 DWORD ReadBig(const BYTE* data) { return static_cast<DWORD>(data[0]) << 24 | data[1] << 16 | data[2] << 8 | data[3]; }
 DWORD ReadLittle(const BYTE* data) { return static_cast<DWORD>(data[3]) << 24 | data[2] << 16 | data[1] << 8 | data[0]; }
+
+struct FVoiceEnd {
+    Xdk::XAudioVoice* Voice;
+    const FXeSoundBuffer* Buffer;
+};
+std::vector<FVoiceEnd>& Ends()
+{
+    static auto& ends = *new std::vector<FVoiceEnd>;
+    return ends;
+}
 
 void* PhysicalAlloc(INT size)
 {
@@ -39,11 +52,14 @@ FXeSoundBuffer* FXeSoundBuffer::Init(USoundNodeWave* wave, UXeAudioDevice* devic
     if (wave->FileType != FName(TEXT("XMA")))
         return nullptr;
 
+    FSoundPieces* const pieces = TakeSoundPieces(wave);
     FByteBulkData& cooked = wave->RawData;
-    cooked.MakeSureBulkDataIsLoaded();
-    constexpr INT readOnly = 1;
-    cooked.LockStatus = readOnly;
-    const BYTE* const head = static_cast<const BYTE*>(cooked.BulkData);
+    if (!pieces) {
+        cooked.MakeSureBulkDataIsLoaded();
+        constexpr INT readOnly = 1;
+        cooked.LockStatus = readOnly;
+    }
+    const BYTE* const head = pieces ? pieces->Head : static_cast<const BYTE*>(cooked.BulkData);
     constexpr INT headSize = 12, streamsOffset = 12, streamSize = 20;
     const INT formatSize = ReadBig(head), seekTableSize = ReadBig(head + 4), dataSize = ReadBig(head + 8);
 
@@ -58,7 +74,15 @@ FXeSoundBuffer* FXeSoundBuffer::Init(USoundNodeWave* wave, UXeAudioDevice* devic
         packet.Loops[i] = {ReadLittle(stream + 8), ReadLittle(stream + 12), static_cast<u8>(subframes >> 4), static_cast<u8>(subframes & 0xf)};
     }
     packet.Size = dataSize;
-    if (!(wave->ObjectFlags & RF_RootSet)) {
+    if (pieces && pieces->Streamed) {
+        buffer->Pieces = pieces;
+        packet.Stream = AsWaveStream(pieces->Streamed);
+    } else if (pieces && !(wave->ObjectFlags & RF_RootSet && device->PermanentMemoryFreeSize >= dataSize)) {
+        // (played from where they were read to)
+        buffer->Pieces = pieces;
+        packet.Pieces = pieces->Pieces.GetData();
+        packet.PieceSize = FSoundPieces::PieceBytes;
+    } else if (!(wave->ObjectFlags & RF_RootSet)) {
         packet.Data = PhysicalAlloc(dataSize);
     } else {
         // the free size goes on below zero when the memory is used up
@@ -68,8 +92,16 @@ FXeSoundBuffer* FXeSoundBuffer::Init(USoundNodeWave* wave, UXeAudioDevice* devic
         device->PermanentMemoryFreeSize -= dataSize;
         buffer->bIsPermanent = 1;
     }
-    std::memcpy(packet.Data, head + headSize + formatSize + seekTableSize, dataSize);
-    cooked.Unlock();
+    if (!pieces) {
+        std::memcpy(packet.Data, head + headSize + formatSize + seekTableSize, dataSize);
+        cooked.Unlock();
+    } else if (!buffer->Pieces) {
+        for (INT i = 0; i < pieces->Pieces.Num(); i++) {
+            const INT at = i * FSoundPieces::PieceBytes;
+            std::memcpy(static_cast<BYTE*>(packet.Data) + at, pieces->Pieces(i), std::min(dataSize - at, FSoundPieces::PieceBytes));
+        }
+        delete pieces;
+    }
     // (never a second one, and the array would keep room for many)
     buffer->Packets.Empty(1);
     buffer->Packets.AddItem(packet);
@@ -91,6 +123,7 @@ FXeSoundBuffer::~FXeSoundBuffer()
     if (!bIsPermanent)
         for (INT i = 0; i < Packets.Num(); i++)
             GMalloc->PhysicalFree(Packets(i).Data);
+    delete Pieces;
 }
 
 INT FXeSoundBuffer::GetSize() const
@@ -250,12 +283,46 @@ void FXeSoundSource::Stop()
             GUserMusicControl.NumGameTracks--;
             GUserMusicControl.Update();
         }
-        Xdk::XAudioStopVoice(Voice);
+        // port: a line that is stopped within its last half second is let play to its end: what stops it counts in frames, which are three
+        // times as long here. EDAY_SPEECH_CUTS=1: cut off
+        static const bool cuts = std::getenv("EDAY_SPEECH_CUTS") != nullptr;
+        constexpr FLOAT mostLeft = 0.5f;
+        const FLOAT played = GetPlayedSeconds();
+        const FLOAT left = WaveInstance->WaveData ? WaveInstance->WaveData->Duration - played : 0.f;
+        const UBOOL bPlaysOn = !cuts && Voice && bIsPlaying && !bIsPaused && played > 0.f && left > 0.02f && left < mostLeft && IsSpeechWave(*WaveInstance)
+            && !WaveInstance->bUseSeamlessLooping;
+        if (bIsPlaying)
+            NoteSpeechEnd(*WaveInstance, played, bPlaysOn);
+        if (bPlaysOn) {
+            Ends().push_back({Voice, Buffer});
+            Voice = nullptr;
+        } else {
+            Xdk::XAudioStopVoice(Voice);
+        }
         bIsPaused = 0;
         bIsPlaying = 0;
         Buffer = nullptr;
     }
     FSoundSource::Stop();
+}
+
+void FXeSoundSource::ReleaseEnds(const FXeSoundBuffer* buffer, UBOOL bAll)
+{
+    std::vector<FVoiceEnd>& ends = Ends();
+    for (size_t i = ends.size(); i-- > 0;) {
+        u32 state = 0;
+        Xdk::XAudioGetVoiceState(ends[i].Voice, state);
+        if (bAll || (buffer && ends[i].Buffer == buffer) || state & Xdk::XAudioVoiceStarved) {
+            Xdk::XAudioReleaseVoice(ends[i].Voice);
+            ends.erase(ends.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+}
+
+void FXeSoundSource::StopIfPlaying(const FXeSoundBuffer* buffer)
+{
+    if (WaveInstance && Buffer == buffer)
+        Stop();
 }
 
 // 824a0358

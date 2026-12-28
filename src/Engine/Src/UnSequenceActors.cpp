@@ -1,5 +1,7 @@
 // kismet actions that spawn, possess and compare actors, play sounds, and connect sequences with each other.
+#include <cstdlib>
 #include <cmath>
+#include "UnAudio.h"
 #include "UnNavigation.h"
 
 static void ActivateOutput(USequenceOp* op, INT index)
@@ -544,6 +546,16 @@ USoundNodeWave* FindWave(USoundNode* first)
     return nullptr;
 }
 
+// port: whether a line has been heard to its end. its length is counted from the start of the frame that began it, its voice begins after
+// that frame: what follows cut it off by a frame, and by a whole hitch when one fell into that frame. (a negative delay is meant to
+// overlap.) EDAY_SPEECH_CUTS=1: as on the disc
+UBOOL IsSpeechOver(const USoundCue* cue, FLOAT durationLeft, FLOAT extraDelay)
+{
+    static const bool asDisc = std::getenv("EDAY_SPEECH_CUTS") != nullptr;
+    constexpr FLOAT longestWait = 5.f, small = 0.03f;
+    return asDisc || durationLeft < -longestWait || GetSpeechSecondsLeft(cue) <= std::max(-extraDelay, 0.f) + small;
+}
+
 // 82354178: the first input plays the sound, the second stops it
 void USeqAct_PlaySound::Activated()
 {
@@ -582,7 +594,7 @@ UBOOL USeqAct_PlaySound::UpdateOp(FLOAT deltaTime)
         bStopped = 1;
     } else
         SoundDuration -= deltaTime;
-    return SoundDuration <= 0.f;
+    return SoundDuration <= 0.f && IsSpeechOver(PlaySound, SoundDuration, ExtraDelay);
 }
 
 // 82354778: the second output is for a sound that ended, the third for one that was stopped

@@ -17,6 +17,12 @@
 #include <cstring>
 #include <vector>
 
+#if defined(__vita__)
+namespace port::gfx {
+bool IsOneScene(); // PortGfx.h
+}
+#endif
+
 extern UBOOL GIsTiledScreenshot; // 82bfa0b8
 
 FCommandContextRHI* GDirect3DDevice;
@@ -217,8 +223,8 @@ UBOOL TargetsShareMemory()
 UBOOL IsOneSceneFrame()
 {
 #if defined(__vita__)
-    static const UBOOL bOn = std::getenv("EDAY_ONE_SCENE") && std::atoi(std::getenv("EDAY_ONE_SCENE")) != 0;
-    return bOn && DrawsInFewScenes();
+    static const UBOOL bOn = port::gfx::IsOneScene() && DrawsInFewScenes();
+    return bOn;
 #else
     return 0;
 #endif
@@ -244,6 +250,7 @@ void KeepSceneCurve(const FLOAT (*values)[4])
     GSceneCurve[2][3] = result[1];
     GSceneCurve[5][3] = result[2];
 }
+const FLOAT (*GetSceneCurve())[4] { return GSceneCurve; }
 void SetSceneCurve(FCommandContextRHI* context)
 {
     constexpr INT first = 250; // xenos::CurveRegister
@@ -653,7 +660,10 @@ void RHIDrawIndexedPrimitiveUP(FCommandContextRHI* context, EPrimitiveType type,
 // 8257bd98: the same registers as with a state object
 void RHISetRasterizerStateImmediate(FCommandContextRHI* context, const FRasterizerStateInitializerRHI& initializer)
 {
-    RHISetRasterizerState(context, RHICreateRasterizerState(initializer));
+    // (every mesh comes here, on two threads: a state of the call's own, not one from the heap for each)
+    FRHIRasterizerState made;
+    FillRasterizerState(made, initializer);
+    RHISetRasterizerState(context, &made);
 }
 void RHIDrawPrimitive(FCommandContextRHI* context, EPrimitiveType type, INT firstVertex, INT numPrimitives)
 {

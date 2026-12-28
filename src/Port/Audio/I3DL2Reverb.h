@@ -22,6 +22,10 @@ public:
     void SetParams(const FI3DL2Params& InParams);
     // reads the stereo send and adds the wet signal to Out
     void Process(const float* Send, float* Out, int Frames);
+    // the same sound from a send of one channel, a run of frames at a time. adds to both sides
+    void ProcessMono(const float* Send, float* Left, float* Right, int Frames);
+    // goes on with what is still echoing in another one, as far as the lengths of its lines are the same
+    void TakeEchoes(const FI3DL2Reverb& Other);
     bool IsActive() const { return bActive; }
 
 private:

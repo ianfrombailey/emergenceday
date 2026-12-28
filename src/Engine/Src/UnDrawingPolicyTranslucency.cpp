@@ -1,7 +1,143 @@
+#include <algorithm>
 #include <cfloat>
+#include <cstdio>
+#include <cstdlib>
+#include <iterator>
+#include <unordered_map>
 
+#include "EngineXdk.h"
 #include "PortCensus.h"
+#include "UnScenePostProcess.h"
 #include "UnScenePrivate.h"
+
+// port (vita): sprites that together cover the screen several times are drawn into a picture of a quarter of the pixels, which
+// is laid over the scene once. its colour is what the sprites give, its alpha how much of the scene is left behind them.
+// EDAY_SMALL_SMOKE=0: always into the scene itself, n: from n screens on
+static UBOOL GDrawsSmall;
+#if defined(__vita__)
+namespace port::gfx {
+void ViewScaleSize(int32_t width, int32_t height, int32_t* drawnWidth, int32_t* drawnHeight); // PortGfx.h
+}
+namespace {
+struct FCovers {
+    FLOAT Now = 0.f, Last = 0.f; // screens in this frame and the one before
+    DWORD Frame = 0;
+    UBOOL bModulates = 0;
+};
+struct FSmallTargets {
+    FTexture2DRHIRef Texture, DepthTexture;
+    FSurfaceRHIRef Surface, Depth;
+    DWORD SizeX = 0, SizeY = 0;
+};
+struct FSmallPicture {
+    // half the screen's sides, and a quarter for a view that is drawn at about half its size (dynamic resolution)
+    FSmallTargets Sizes[2];
+    FSmallTargets* To = &Sizes[0];
+    FRHIPixelShader* Shader = nullptr;
+    DWORD Frame = 1;
+    UBOOL bWasUsed = 0;
+    std::unordered_map<const FPrimitiveSceneInfo*, FCovers> Covers;
+    const FPrimitiveSceneInfo* Drawing = nullptr;
+    // for the log
+    DWORD Frames = 0, Used = 0;
+    FLOAT Sum = 0.f, Most = 0.f;
+} GSmall;
+
+FCovers& GetCovers(const FPrimitiveSceneInfo* primitive)
+{
+    FCovers& covers = GSmall.Covers[primitive];
+    if (covers.Frame != GSmall.Frame) {
+        covers.Last = covers.Frame + 1 == GSmall.Frame ? covers.Now : 0.f;
+        covers.Now = 0.f;
+        covers.Frame = GSmall.Frame;
+    }
+    return covers;
+}
+FLOAT GetLeastScreens()
+{
+    static const FLOAT least = std::getenv("EDAY_SMALL_SMOKE") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_SMALL_SMOKE"))) : 2.5f;
+    return least;
+}
+// the shader and the targets, 0 where one cannot be had
+UBOOL HasSmallPicture()
+{
+    static const char* const text =
+        "uniform float4 tv0;\n"
+        "uniform sampler2D t0 : TEXUNIT0;\n"
+        "void main(\n"
+        "    float4 v0 : TEXCOORD0,\n"
+        "    float4 out outColor : COLOR)\n"
+        "{\n"
+        "    outColor = tex2D(t0, min(v0.xy * tv0.xy, tv0.zw));\n"
+        "}\n";
+    if (!GSmall.Shader && !(GSmall.Shader = Xdk::GetOwnPixelShader(text, 0, 1, 1)))
+        return 0;
+    const INT wholeX = static_cast<INT>(GSceneRenderTargets.BufferSizeX), wholeY = static_cast<INT>(GSceneRenderTargets.BufferSizeY);
+    int32_t drawnX = wholeX, drawnY = wholeY;
+    port::gfx::ViewScaleSize(wholeX, wholeY, &drawnX, &drawnY);
+    const INT place = drawnX * 10 < wholeX * 7 ? 1 : 0;
+    const DWORD sizeX = static_cast<DWORD>(wholeX) >> (place + 1), sizeY = static_cast<DWORD>(wholeY) >> (place + 1);
+    FSmallTargets& to = GSmall.Sizes[place];
+    GSmall.To = &to;
+    if (!to.Surface.Surface || to.SizeX != sizeX || to.SizeY != sizeY) {
+        to.Texture = RHICreateTexture2D(sizeX, sizeY, PF_FloatRGB, 1, 2);
+        to.Surface = RHICreateTargetableSurface(sizeX, sizeY, PF_FloatRGB, to.Texture, 1, TEXT("SmallColor"));
+        to.DepthTexture = RHICreateTexture2D(sizeX, sizeY, PF_DepthStencil, 1, 2);
+        to.Depth = RHICreateTargetableSurface(sizeX, sizeY, PF_DepthStencil, to.DepthTexture, 0, TEXT("SmallDepth"));
+        to.SizeX = sizeX;
+        to.SizeY = sizeY;
+    }
+    return to.Surface.Surface && to.Depth.Surface;
+}
+void BeginSmallPicture(FCommandContextRHI* context)
+{
+    Xdk::WriteDepth(GSmall.To->Depth.Surface, GSceneDepthTexture, -0.000001f);
+    RHISetRenderTargets(context, GSmall.To->Surface, GSmall.To->Depth);
+    RHISetViewport(0, 0, GSmall.To->SizeX, GSmall.To->SizeY);
+    RHIClear(context, 1, {0.f, 0.f, 0.f, 1.f}, 0, 0.f, 0, 0);
+    RHISetDepthState(context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
+    GDrawsSmall = 1;
+}
+void EndSmallPicture(FCommandContextRHI* context, const FViewInfo& view)
+{
+    GDrawsSmall = 0;
+    RHICopyToResolveTarget(GSmall.To->Surface, 0, FResolveParams());
+    RHISetRenderTargets(context, GSceneColorSurface, GSceneDepthSurface);
+    SetViewport(view);
+    RHISetDepthState(context, TStaticDepthState<0, CF_Always>::GetRHI());
+    RHISetRasterizerState(context, TStaticRasterizerState<FM_Solid, CM_None>::GetRHI());
+    RHISetBlendState(context, TStaticBlendState<BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
+    static FBoundShaderStateRHIRef state;
+    if (!state) {
+        const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};
+        state = RHICreateBoundShaderState(GetFilterVertexDeclaration(), strides, GetPostProcessShader<FDOFAndBloomBlendVertexShader>()->GetVertexShader(), GSmall.Shader);
+    }
+    RHISetBoundShaderState(context, state);
+    RHISetSamplerState(context, GSmall.Shader, 0, TStaticSamplerState<SF_Bilinear>::GetRHI(), GSmall.To->Texture);
+    DrawDenormalizedQuad(context, static_cast<FLOAT>(view.RenderTargetX), static_cast<FLOAT>(view.RenderTargetY), view.SizeX, view.SizeY, 0.f, 0.f,
+                         static_cast<FLOAT>(GSmall.To->SizeX), static_cast<FLOAT>(GSmall.To->SizeY), GSceneRenderTargets.BufferSizeX, GSceneRenderTargets.BufferSizeY, GSmall.To->SizeX, GSmall.To->SizeY);
+    RHISetDepthState(context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
+}
+void EndSmallFrame()
+{
+    GSmall.Frame++;
+    if (++GSmall.Frames < 600)
+        return;
+    std::fprintf(stderr, "smoke in the small picture in %u of 600 frames; sprites cover %.1f screens a frame, %.1f at most\n", static_cast<unsigned>(GSmall.Used),
+                 static_cast<double>(GSmall.Sum / 600.f), static_cast<double>(GSmall.Most));
+    GSmall.Frames = GSmall.Used = 0;
+    GSmall.Sum = GSmall.Most = 0.f;
+    for (auto it = GSmall.Covers.begin(); it != GSmall.Covers.end();)
+        it = it->second.Frame + 2 < GSmall.Frame ? GSmall.Covers.erase(it) : std::next(it);
+}
+}
+void NoteSpriteCoverage(const FPrimitiveSceneInfo* primitive, FLOAT screens)
+{
+    // (the distortion pass draws the same sprites, only this pass counts)
+    if (GSmall.Drawing == primitive)
+        GetCovers(primitive).Now += screens;
+}
+#endif
 
 const FSceneViewFog GNoFog = {{}, {}, {}, {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX}, {{0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}}, {}};
 
@@ -38,7 +174,10 @@ void TTranslucencyDrawingPolicy<BlendPolicy>::DrawShared(FCommandContextRHI* con
 {
     VertexShader->SetParameters(context, VertexFactory, MaterialInstance, view);
     PixelShader->MaterialParameters.Set(context, PixelShader, MaterialInstance, view);
-    if constexpr (BlendPolicy::BlendMode == BLEND_Translucent)
+    if (GDrawsSmall && BlendPolicy::BlendMode == BLEND_Translucent)
+        // (the alpha keeps what is left of the scene behind)
+        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI());
+    else if constexpr (BlendPolicy::BlendMode == BLEND_Translucent)
         RHISetBlendState(context, TStaticBlendState<BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
     else if constexpr (BlendPolicy::BlendMode == BLEND_Additive)
         RHISetBlendState(context, TStaticBlendState<BO_Add, BF_SourceAlpha, BF_One, BO_Add, BF_Zero, BF_One>::GetRHI()); // 825d63f8
@@ -74,6 +213,10 @@ UBOOL DrawDynamicTranslucent(FCommandContextRHI* context, const FSceneView& view
     case BLEND_Modulate:
         if (decal && !bPreFog)
             return 0;
+#if defined(__vita__)
+        if (GSmall.Drawing)
+            GetCovers(GSmall.Drawing).bModulates = 1;
+#endif
         DrawTranslucent<FBlendModulatePolicy>(context, view, mesh);
         return 1;
     default: return 0;
@@ -98,10 +241,45 @@ static UBOOL DrawSorted(FCommandContextRHI* context, const FViewInfo& view, DWOR
 {
     TDynamicPrimitiveDrawer<FTranslucencyDrawingPolicyFactory> drawer(context, view, depthPriorityGroup, {}, 0);
     UBOOL drawn = 0;
+#if defined(__vita__)
+    // from the first to the last thing that covers much all go into the small picture, in their order. what the last frame's
+    // sprites covered decides
+    INT first = 0, last = -1;
+    if (GetLeastScreens() > 0.f && view.Family->Views.Num() == 1) {
+        FLOAT screens = 0.f;
+        for (INT i = 0; i < primitives.Num(); i++) {
+            if (!view.PrimitiveVisibilityMap.IsSet(primitives(i).Primitive->Id))
+                continue;
+            const FLOAT covers = GetCovers(primitives(i).Primitive).Last;
+            screens += covers;
+            if (covers < 0.25f)
+                continue;
+            if (last < 0)
+                first = i;
+            last = i;
+        }
+        GSmall.Sum += screens;
+        GSmall.Most = std::max(GSmall.Most, screens);
+        const UBOOL bUses = screens >= GetLeastScreens() * (GSmall.bWasUsed ? 0.8f : 1.f) && HasSmallPicture();
+        GSmall.bWasUsed = bUses;
+        GSmall.Used += bUses != 0;
+        if (!bUses)
+            last = -1;
+    }
+#endif
     for (INT i = 0; i < primitives.Num(); i++) {
         const FPrimitiveSceneInfo* primitive = primitives(i).Primitive;
         if (!view.PrimitiveVisibilityMap.IsSet(primitive->Id))
             continue;
+#if defined(__vita__)
+        // (what multiplies the scene has to have the scene)
+        const UBOOL bSmall = i >= first && i <= last && !GetCovers(primitive).bModulates;
+        if (bSmall && !GDrawsSmall)
+            BeginSmallPicture(context);
+        else if (!bSmall && GDrawsSmall)
+            EndSmallPicture(context, view);
+        GSmall.Drawing = primitive;
+#endif
         const FPrimitiveViewRelevance& relevance = view.PrimitiveViewRelevanceMap(primitive->Id);
         if (relevance.bDynamicRelevance) {
             drawer.SetPrimitive(primitive);
@@ -111,6 +289,11 @@ static UBOOL DrawSorted(FCommandContextRHI* context, const FViewInfo& view, DWOR
             for (INT j = 0; j < primitive->StaticMeshes.Num(); j++)
                 drawn |= DrawDynamicTranslucent(context, view, *primitive->StaticMeshes(j), 0, 0);
     }
+#if defined(__vita__)
+    GSmall.Drawing = nullptr;
+    if (GDrawsSmall)
+        EndSmallPicture(context, view);
+#endif
     return drawn | drawer.HasDrawn();
 }
 // 825d4458
@@ -146,5 +329,9 @@ UBOOL FSceneRenderer::RenderTranslucency(DWORD depthPriorityGroup)
         SetViewport(view);
         drawn |= view.TranslucentPrimitives[depthPriorityGroup].Draw(Context, view, depthPriorityGroup);
     }
+#if defined(__vita__)
+    if (depthPriorityGroup == SDPG_World)
+        EndSmallFrame();
+#endif
     return drawn;
 }

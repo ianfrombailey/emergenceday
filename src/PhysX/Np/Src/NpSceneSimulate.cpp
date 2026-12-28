@@ -199,7 +199,8 @@ bool NpSceneImpl::fetchResults(u32 status, bool block, u32* errorState)
         return false;
 
     for (const JointBreakEvent* event = Core->JointBreaks; event; event = event->next)
-        HandleJointBreak(*event);
+        if (event->joint)
+            HandleJointBreak(*event);
     Core->DeliverEvents();
     Core->FetchResults(errorState);
     ReportActivityChanges();
@@ -225,12 +226,15 @@ void NpSceneImpl::HandleJointBreak(const JointBreakEvent& event)
     NpJoint* api = event.joint->GetApiJoint();
     if (!Desc.userNotify || !Desc.userNotify->onJointBreak(event.force, *dynamic_cast<NxJoint*>(api)))
     {
-        event.joint->Break();
+        if (event.joint)
+            event.joint->Break();
         return;
     }
     resetJointIterator();
+    if (!event.joint)
+        return;
     Core->RemoveJoint(event.joint);
-    delete event.joint->GetApiJoint();
+    delete api;
     JointCounter.Decrease(*this, "Number of joints");
 }
 

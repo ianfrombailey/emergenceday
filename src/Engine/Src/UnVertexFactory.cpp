@@ -7,6 +7,15 @@
 #include <atomic>
 #include <cstring>
 
+#if defined(__vita__)
+namespace host {
+// HostVita.h
+bool FreeSkinMemory(void* memory);
+extern bool GWritesBack;
+void CopyByEngine(const void* from, size_t bytes);
+}
+#endif
+
 UBOOL GAllowShadowVolumes = 1;
 
 template <class Factory>
@@ -164,10 +173,19 @@ FRHIBuffer::FRHIBuffer(DWORD size, DWORD stride, void* externalData)
     Id = ++lastId;
     if (!Data)
         Data = static_cast<BYTE*>(GMalloc->PhysicalAlloc((size + 3) & ~3u, 1));
+#if defined(__vita__)
+    // (what comes filled is never locked: the gpu has to find it in memory too)
+    if (bExternalData && host::GWritesBack)
+        host::CopyByEngine(Data, size);
+#endif
 }
 FRHIBuffer::~FRHIBuffer()
 {
     Xdk::ReleaseBuffer(*this);
+#if defined(__vita__)
+    if (bPreSkinned && host::FreeSkinMemory(Data))
+        return;
+#endif
     if (!bExternalData)
         GMalloc->PhysicalFree(Data);
 }
@@ -186,6 +204,13 @@ void* RHILockIndexBuffer(FRHIBuffer* buffer, DWORD offset, DWORD size)
     Xdk::PrepareBufferWrite(*buffer);
     buffer->Generation++;
     return buffer->Data + (size ? offset : 0);
+}
+void RHIUnlockBuffer([[maybe_unused]] FRHIBuffer* buffer)
+{
+#if defined(__vita__)
+    if (host::GWritesBack && buffer && !buffer->bPreSkinned)
+        host::CopyByEngine(buffer->Data, buffer->Size);
+#endif
 }
 void SetBufferRHI(void*& member, FRHIBuffer* buffer)
 {

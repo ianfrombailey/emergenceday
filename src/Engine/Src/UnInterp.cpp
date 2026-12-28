@@ -212,7 +212,8 @@ void USeqAct_Interp::SetPosition(FLOAT newPosition, UBOOL bJump)
         AActor* const actor = Cast<AActor>(*objects(i));
         if (!actor || actor->bDeleteMe || actor->Physics != PHYS_Interpolating)
             continue;
-        const INT index = actor->LatentActions.AddUniqueItem(this);
+        // a playing matinee is in the list already, the entry taken out below must be the one added here
+        const INT index = actor->LatentActions.AddItem(this);
         actor->physInterpolating(0.f);
         actor->LatentActions.Remove(index);
     }

@@ -186,7 +186,7 @@ static void RenderCapture(const FSceneCaptureProbe& probe, FSceneRenderer* rende
     family.CurrentTime = info->TimeSeconds;
     family.CurrentRealTime = info->RealTimeSeconds;
     family.bResolveScene = 0;
-    family.Views.AddItem(new FSceneView(&family, const_cast<FSceneViewState*>(parent.State), nullptr, parent.ViewActor, nullptr, nullptr, nullptr, 0.f, 0.f,
+    family.Views.AddItem(new FSceneView(&family, const_cast<FSceneViewState*>(parent.State), nullptr, parent.ViewActor, nullptr, nullptr, parent.Drawer, 0.f, 0.f,
         static_cast<FLOAT>(target->GetSizeX()), static_cast<FLOAT>(target->GetSizeY()), view, projection, probe.BackgroundColor,
         FLinearColor{0.f, 0.f, 0.f, 0.f}, FLinearColor{1.f, 1.f, 1.f, 1.f}, TArray<const FPrimitiveSceneInfo*>()));
 
