@@ -158,9 +158,13 @@ With the server running, `tools/export_cache.sh` writes the decompiled code, dis
 
 `tools/bsim_matches.sh <out dir>` compares every function with a [BSim](https://github.com/NationalSecurityAgency/ghidra/tree/master/Ghidra/Features/BSim) database of functions from earlier decompilations. `report.csv` in the output folder lists the best match for each function and what that function is in the project it came from: decompiled, named, an upstream library function, or a name Ghidra gave it. The report does not change any files in this repository.
 
-## Credits
-
+# Credits
+- Rinnegatamante for vitaGL and vitaShaRK, and the Vita build of math-neon (by Lachlan Tychsen-Smith).
+- The VitaSDK team for the toolchain.
+- The Vita3K team. The shipped shaders are compiled in Vita3K.
+- TheFloW and the HENkaku and Ensō teams, and VitaShell.
+- antangelo for xdvdfs.
 - Jean-loup Gailly and Mark Adler for zlib.
 - The NSA's Ghidra team and zeroKilo for XEXLoaderWV. The decompilation was done with both.
 
-*Gears of War* was developed by Epic Games and published by Microsoft Game Studios. This project is not affiliated with or endorsed by Epic Games, Microsoft or the owners of the game.
+*Gears of War was developed by Epic Games and published by Microsoft Game Studios. This project is not affiliated with or endorsed by Epic Games, Microsoft or the owners of the game.*
