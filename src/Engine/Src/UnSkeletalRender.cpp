@@ -9,6 +9,7 @@
 #endif
 
 #include <algorithm>
+#include <string>
 #include <atomic>
 #include <cstdlib>
 #include <mutex>
@@ -111,7 +112,13 @@ void FGPUSkinVertexFactoryShaderParameters::Set(FCommandContextRHI* context, FSh
                 bones[b].M[0][0] = bones[b].M[1][1] = bones[b].M[2][2] = 1.f;
             return bones;
         }();
-        SetVertexShaderValue(context, vertexShader, BoneMatrices, &still->M[0][0], MaxGPUSkinBones * 3);
+        // (they stay in the registers from one character's draw to the next)
+        static_assert(MaxGPUSkinBones * 3 == FCommandContextRHI::NumStillBones);
+        static const UBOOL bAlways = std::getenv("EDAY_BONES_ALWAYS") != nullptr;
+        if (BoneMatrices.IsBound() && (bAlways || context->StillBonesAt != static_cast<INT>(BoneMatrices.BaseIndex))) {
+            SetVertexShaderValue(context, vertexShader, BoneMatrices, &still->M[0][0], MaxGPUSkinBones * 3);
+            context->StillBonesAt = BoneMatrices.BaseIndex;
+        }
     } else {
         SetVertexShaderValue(context, vertexShader, BoneMatrices, &skin->BoneMatrices.GetData()->M[0][0], skin->BoneMatrices.Num() * 3);
     }
@@ -180,6 +187,19 @@ static void UpdateReferenceToLocal(TArray<FMatrix>& referenceToLocal, const USke
         const INT bone = bones(i);
         const INT source = bUseParent ? component->ParentBoneMap(bone) : bone;
         referenceToLocal(bone) = bone < inverse.Num() && source >= 0 && source < bases.Num() ? inverse(bone) * bases(source) : MatrixIdentity;
+#ifdef EDAY_CENSUS
+        static INT told;
+        const FVector axis = MatrixRow(referenceToLocal(bone), 0), place = MatrixRow(referenceToLocal(bone), 3);
+        if (told < 200 && (!(Dot(axis, axis) < 4.f) || !(Dot(place, place) < 2000.f * 2000.f))) {
+            told++;
+            std::string name;
+            for (const TCHAR* c = *mesh->GetName(); *c; c++)
+                name += static_cast<char>(*c);
+            std::fprintf(stderr, "huge bone: %d of %s (from bone %d of %d, follows %d, level %d): axis %.2f, place %.0f %.0f %.0f\n", static_cast<int>(bone), name.c_str(),
+                         static_cast<int>(source), static_cast<int>(bases.Num()), static_cast<int>(bUseParent), static_cast<int>(lodIndex), static_cast<double>(std::sqrt(Dot(axis, axis))),
+                         static_cast<double>(place.X), static_cast<double>(place.Y), static_cast<double>(place.Z));
+        }
+#endif
     }
 }
 
@@ -481,13 +501,13 @@ void FPreSkinnedVertexBuffer::ReleaseRHI()
 
 #if defined(__vita__)
 // the skinned vertices of all meshes in one block of uncached memory. a pose takes a buffer the gpu is done with, and the one before
-// it goes back with the place its last draw stands at in the device's commands. with buffers of its own for every mesh and level of
+// it goes back with the frame that drew it last. with buffers of its own for every mesh and level of
 // detail the block fills with ones nobody draws, and cached memory is no place for the rest: the gpu may read it before the cache has
 // reached it, and draws a body from two poses. only the rendering thread comes here. EDAY_SKIN_RING=1: three buffers a mesh
 struct FSkinBufferPool {
     struct FSpare {
         FBufferRHIRef Buffer;
-        QWORD Place;
+        DWORD Frame; // the last one that drew it
     };
     std::vector<FSpare> Spares;
     std::vector<FPreSkinnedVertexBuffer*> Holders;
@@ -499,6 +519,13 @@ struct FSkinBufferPool {
     {
         static const bool off = std::getenv("EDAY_SKIN_RING") != nullptr;
         return !off;
+    }
+    // a buffer goes to another mesh only when the frames after its last one are done too: the end of a frame's scenes is told before
+    // everything has read its vertices, and the thing drawn from it stood there in the other mesh's. EDAY_SKIN_REST=n: so many (2)
+    static bool IsRested(DWORD frame)
+    {
+        static const DWORD rest = std::getenv("EDAY_SKIN_REST") ? static_cast<DWORD>(std::clamp(std::atoi(std::getenv("EDAY_SKIN_REST")), 0, 8)) : 2;
+        return Xdk::IsDeviceFrameDone(frame + rest);
     }
     // (the last word holds the number of the pose's writing, for the device's check: VitaSubmit.cpp)
     static DWORD SizeFor(INT numVertices) { return (static_cast<DWORD>(numVertices) * sizeof(FPreSkinnedVertexBuffer::FVertex) + 4 + 0xfff) & ~0xfffu; }
@@ -520,7 +547,7 @@ struct FSkinBufferPool {
         for (size_t i = 0; i < Spares.size(); i++) {
             const DWORD has = static_cast<FRHIBuffer*>(Spares[i].Buffer)->Size;
             if (has >= size && has <= size * 2 && (best == Spares.size() || has < static_cast<FRHIBuffer*>(Spares[best].Buffer)->Size) &&
-                Xdk::IsDevicePast(Spares[i].Place))
+                IsRested(Spares[i].Frame))
                 best = i;
         }
         if (best != Spares.size()) {
@@ -540,7 +567,7 @@ struct FSkinBufferPool {
             for (FPreSkinnedVertexBuffer* const holder : Holders)
                 if ((!oldest || holder->TurnedAt < oldest->TurnedAt) && !static_cast<FRHIBuffer*>(holder->Buffer)->bCopiedToDraw)
                     oldest = holder;
-            if (!oldest || !Xdk::IsDevicePast(oldest->TurnedAt))
+            if (!oldest || !IsRested(oldest->TurnedAt))
                 return nullptr;
             oldest->GiveBack();
             Counts.TakenBack++;
@@ -553,7 +580,7 @@ struct FSkinBufferPool {
     {
         bool any = false;
         for (size_t i = Spares.size(); i-- > 0;)
-            if (Xdk::IsDevicePast(Spares[i].Place)) {
+            if (IsRested(Spares[i].Frame)) {
                 std::swap(Spares[i], Spares.back());
                 Spares.pop_back();
                 any = true;
@@ -604,7 +631,7 @@ void FPreSkinnedVertexBuffer::NoteDrawn()
     bDrawn = true;
 #if defined(__vita__)
     // (the draw itself follows, inside the same frame. a write waits for the end of the last draw on its own all the same)
-    TurnedAt = Xdk::GetDevicePlace() + 1;
+    TurnedAt = Xdk::GetDeviceFrame();
 #endif
 }
 FPreSkinnedVertexBuffer::FVertex* FPreSkinnedVertexBuffer::Turn()
@@ -623,7 +650,7 @@ FPreSkinnedVertexBuffer::FVertex* FPreSkinnedVertexBuffer::Turn()
             pool.Counts.Copied++;
         }
         pool.Holders.push_back(this);
-        TurnedAt = Xdk::GetDevicePlace();
+        TurnedAt = Xdk::GetDeviceFrame();
         bDrawn = false;
         FRHIBuffer* const buffer = Buffer;
         SetBufferRHI(VertexBufferRHI, buffer);

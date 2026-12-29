@@ -1,5 +1,5 @@
-// port (vita): see PortSimplify.h. quadric error metrics over positions and attributes together (garland and heckbert 1998),
-// half edge collapses only.
+// port (vita): see PortSimplify.h. quadric error metrics over the places (garland and heckbert 1998), half edge collapses only. the
+// vertices that share a place are its wedges: a collapse moves each of them onto the wedge of the other place on its own side.
 #include "PortSimplify.h"
 
 #include <algorithm>
@@ -11,9 +11,9 @@
 namespace port {
 namespace {
 
-constexpr uint32_t MaxDims = 11;
+constexpr uint32_t MaxDims = 3;
 
-// the squared distance to a triangle's plane in n dimensions, as v A v + 2 b v + c
+// the squared distance to a triangle's plane, as v A v + 2 b v + c
 struct Quadric {
     float A[MaxDims * MaxDims];
     float B[MaxDims];
@@ -21,13 +21,14 @@ struct Quadric {
 };
 
 struct Work {
-    uint32_t Dims = 3;
-    std::vector<float> Points;      // Dims floats a vertex
-    std::vector<Quadric> Quadrics;  // a vertex
-    std::vector<uint32_t> Indices;  // the triangles, three each; a dead one has its first index at ~0
-    std::vector<uint32_t> Version;  // a vertex: bumped when its quadric or fan changes
-    std::vector<uint8_t> Locked, Dead;
-    std::vector<std::vector<uint32_t>> Fans; // a vertex: its triangles
+    static constexpr uint32_t Dims = 3;
+    std::vector<float> Points;      // Dims floats a place
+    std::vector<Quadric> Quadrics;  // a place
+    std::vector<uint32_t> Indices;  // the triangles by place, three each; a dead one has its first index at ~0
+    std::vector<uint32_t> Wedges;   // the same corners by the mesh's vertices
+    std::vector<uint32_t> Version;  // a place: bumped when its quadric or fan changes
+    std::vector<uint8_t> Dead;
+    std::vector<std::vector<uint32_t>> Fans; // a place: its triangles
 
     const float* Point(uint32_t v) const { return &Points[size_t(v) * Dims]; }
 };
@@ -127,7 +128,7 @@ float Cost(const Work& w, uint32_t u, uint32_t v)
 }
 
 // whether a face of u's fan would turn over (or shrink to a sliver's opposite) with u moved onto v
-bool Flips(const Work& w, uint32_t u, uint32_t v)
+bool Flips(const Work& w, uint32_t u, uint32_t v, float least)
 {
     const float* to = w.Point(v);
     for (uint32_t t : w.Fans[u]) {
@@ -153,15 +154,23 @@ bool Flips(const Work& w, uint32_t u, uint32_t v)
         const float dot = before[0] * after[0] + before[1] * after[1] + before[2] * after[2];
         const float sizes = std::sqrt((before[0] * before[0] + before[1] * before[1] + before[2] * before[2]) *
                                       (after[0] * after[0] + after[1] * after[1] + after[2] * after[2]));
-        if (dot < 0.5f * sizes)
+        if (dot < least * sizes)
             return true;
     }
     return false;
 }
 
-// the distance of a point from a triangle (ericson, real-time collision detection 5.1.5)
-float PointToTriangle(const float* p, const float* a, const float* b, const float* c)
+// the distance of a point from a triangle (ericson, real-time collision detection 5.1.5), and what each corner is worth at the
+// nearest place
+float PointToTriangle(const float* p, const float* a, const float* b, const float* c, float* weights = nullptr)
 {
+    const auto give = [weights](float x, float y, float z) {
+        if (weights) {
+            weights[0] = x;
+            weights[1] = y;
+            weights[2] = z;
+        }
+    };
     const auto sub = [](const float* x, const float* y, float* out) {
         out[0] = x[0] - y[0];
         out[1] = x[1] - y[1];
@@ -178,26 +187,34 @@ float PointToTriangle(const float* p, const float* a, const float* b, const floa
         sub(p, from, d);
         return std::sqrt(dot(d, d));
     };
-    if (d1 <= 0.f && d2 <= 0.f)
+    if (d1 <= 0.f && d2 <= 0.f) {
+        give(1.f, 0.f, 0.f);
         return away(a);
+    }
     sub(p, b, bp);
     const float d3 = dot(ab, bp), d4 = dot(ac, bp);
-    if (d3 >= 0.f && d4 <= d3)
+    if (d3 >= 0.f && d4 <= d3) {
+        give(0.f, 1.f, 0.f);
         return away(b);
+    }
     const float vc = d1 * d4 - d3 * d2;
     if (vc <= 0.f && d1 >= 0.f && d3 <= 0.f) {
         const float v = d1 / (d1 - d3);
+        give(1.f - v, v, 0.f);
         for (int i = 0; i < 3; i++)
             q[i] = a[i] + v * ab[i];
         return away(q);
     }
     sub(p, c, cp);
     const float d5 = dot(ab, cp), d6 = dot(ac, cp);
-    if (d6 >= 0.f && d5 <= d6)
+    if (d6 >= 0.f && d5 <= d6) {
+        give(0.f, 0.f, 1.f);
         return away(c);
+    }
     const float vb = d5 * d2 - d1 * d6;
     if (vb <= 0.f && d2 >= 0.f && d6 <= 0.f) {
         const float w = d2 / (d2 - d6);
+        give(1.f - w, 0.f, w);
         for (int i = 0; i < 3; i++)
             q[i] = a[i] + w * ac[i];
         return away(q);
@@ -205,32 +222,173 @@ float PointToTriangle(const float* p, const float* a, const float* b, const floa
     const float va = d3 * d6 - d5 * d4;
     if (va <= 0.f && (d4 - d3) >= 0.f && (d5 - d6) >= 0.f) {
         const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        give(0.f, 1.f - w, w);
         for (int i = 0; i < 3; i++)
             q[i] = b[i] + w * (c[i] - b[i]);
         return away(q);
     }
     const float denom = 1.f / (va + vb + vc);
     const float v = vb * denom, w = vc * denom;
+    give(1.f - v - w, v, w);
     for (int i = 0; i < 3; i++)
         q[i] = a[i] + ab[i] * v + ac[i] * w;
     return away(q);
 }
 
-// how far u's place lies from the faces its fan becomes with u moved onto v (FLT_MAX when none is left)
-float LeftBehind(const Work& w, uint32_t u, uint32_t v)
+// the wedges of u and where each goes when u is moved onto v
+struct Moves {
+    std::vector<uint32_t> From, To;
+    uint32_t* Find(uint32_t wedge)
+    {
+        for (size_t i = 0; i < From.size(); i++)
+            if (From[i] == wedge)
+                return &To[i];
+        return nullptr;
+    }
+};
+// false when a wedge has no triangle with v in it (its side of the seam does not reach v) and seams are not to be crossed
+bool FindMoves(const Work& w, const SimplifyMesh& mesh, uint32_t u, uint32_t v, Moves& moves)
+{
+    moves.From.clear();
+    moves.To.clear();
+    for (uint32_t t : w.Fans[u]) {
+        const uint32_t *tri = &w.Indices[size_t(t) * 3], *wedge = &w.Wedges[size_t(t) * 3];
+        if (tri[0] == ~0u)
+            continue;
+        uint32_t own = ~0u, other = ~0u;
+        for (int k = 0; k < 3; k++) {
+            own = tri[k] == u ? wedge[k] : own;
+            other = tri[k] == v ? wedge[k] : other;
+        }
+        if (uint32_t* const to = moves.Find(own)) {
+            if (*to == ~0u)
+                *to = other;
+        } else {
+            moves.From.push_back(own);
+            moves.To.push_back(other);
+        }
+    }
+    const auto attribute = [&mesh](uint32_t vertex) { return reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(mesh.Attributes) + size_t(vertex) * mesh.AttributeStride); };
+    for (size_t i = 0; i < moves.From.size(); i++) {
+        if (moves.To[i] != ~0u)
+            continue;
+        if (!mesh.CrossSeams)
+            return false;
+        float least = 3.4e38f;
+        for (uint32_t t : w.Fans[v]) {
+            const uint32_t *tri = &w.Indices[size_t(t) * 3], *wedge = &w.Wedges[size_t(t) * 3];
+            for (int k = 0; k < 3 && tri[0] != ~0u; k++) {
+                if (tri[k] != v)
+                    continue;
+                float away = 0.f;
+                for (uint32_t j = 0; mesh.Attributes && j < mesh.AttributeCount; j++) {
+                    const float d = attribute(moves.From[i])[j] - attribute(wedge[k])[j];
+                    away += d * d;
+                }
+                if (away < least) {
+                    least = away;
+                    moves.To[i] = wedge[k];
+                }
+            }
+        }
+        if (moves.To[i] == ~0u)
+            return false;
+    }
+    return true;
+}
+
+// how far u's place lies from the faces its fan becomes with u moved onto v (FLT_MAX when none is left), and how far its wedges'
+// attributes are from what those faces have there
+float LeftBehind(const Work& w, const SimplifyMesh& mesh, uint32_t u, uint32_t v, Moves& moves, float* attributes)
 {
     const float *from = w.Point(u), *to = w.Point(v);
     float least = 3.4e38f;
-    for (uint32_t t : w.Fans[u]) {
-        const uint32_t* tri = &w.Indices[size_t(t) * 3];
-        if (tri[0] == ~0u || tri[0] == v || tri[1] == v || tri[2] == v)
-            continue;
-        const float* corner[3];
-        for (int k = 0; k < 3; k++)
-            corner[k] = tri[k] == u ? to : w.Point(tri[k]);
-        least = std::min(least, PointToTriangle(from, corner[0], corner[1], corner[2]));
+    *attributes = 0.f;
+    const auto attribute = [&mesh](uint32_t vertex) { return reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(mesh.Attributes) + size_t(vertex) * mesh.AttributeStride); };
+    for (size_t i = 0; i < moves.From.size(); i++) {
+        float nearest = 3.4e38f, off = 0.f;
+        for (uint32_t t : w.Fans[u]) {
+            const uint32_t *tri = &w.Indices[size_t(t) * 3], *wedge = &w.Wedges[size_t(t) * 3];
+            if (tri[0] == ~0u || tri[0] == v || tri[1] == v || tri[2] == v)
+                continue;
+            const float* corner[3];
+            uint32_t vertex[3];
+            bool mine = false;
+            for (int k = 0; k < 3; k++) {
+                const bool moved = tri[k] == u;
+                mine = mine || (moved && wedge[k] == moves.From[i]);
+                corner[k] = moved ? to : w.Point(tri[k]);
+                vertex[k] = moved ? moves.To[i] : wedge[k];
+            }
+            if (!mine)
+                continue;
+            float weights[3];
+            const float away = PointToTriangle(from, corner[0], corner[1], corner[2], weights);
+            if (away >= nearest)
+                continue;
+            nearest = away;
+            float sum = 0.f;
+            for (uint32_t j = 0; mesh.Attributes && j < mesh.AttributeCount; j++) {
+                const float d = attribute(vertex[0])[j] * weights[0] + attribute(vertex[1])[j] * weights[1] + attribute(vertex[2])[j] * weights[2] - attribute(moves.From[i])[j];
+                sum += d * d;
+            }
+            off = std::sqrt(sum);
+        }
+        least = std::min(least, nearest);
+        if (nearest < 1e37f)
+            *attributes = std::max(*attributes, off);
     }
     return least;
+}
+
+// an open border: how many of u's edges are met by one triangle only, and whether the one to v is
+void FindBorder(const Work& w, uint32_t u, uint32_t v, uint32_t* edges, bool* along)
+{
+    // (a fan is small: each neighbour is counted by going through it again)
+    *edges = 0;
+    *along = false;
+    for (uint32_t t : w.Fans[u]) {
+        const uint32_t* tri = &w.Indices[size_t(t) * 3];
+        if (tri[0] == ~0u)
+            continue;
+        for (int k = 0; k < 3; k++) {
+            const uint32_t other = tri[k];
+            if (other == u)
+                continue;
+            uint32_t met = 0;
+            for (uint32_t s : w.Fans[u]) {
+                const uint32_t* two = &w.Indices[size_t(s) * 3];
+                met += two[0] != ~0u && (two[0] == other || two[1] == other || two[2] == other);
+            }
+            if (met == 1) {
+                ++*edges;
+                *along = *along || other == v;
+            }
+        }
+    }
+}
+
+// whether the third place of a face that goes with u moved onto v is left without any face, and lies farther from v than most
+bool LosesPlace(const Work& w, uint32_t u, uint32_t v, float most)
+{
+    const auto isGoing = [&](const uint32_t* tri) {
+        return (tri[0] == u || tri[1] == u || tri[2] == u) && (tri[0] == v || tri[1] == v || tri[2] == v);
+    };
+    for (uint32_t t : w.Fans[u]) {
+        const uint32_t* tri = &w.Indices[size_t(t) * 3];
+        if (tri[0] == ~0u || !isGoing(tri))
+            continue;
+        const uint32_t third = tri[0] != u && tri[0] != v ? tri[0] : tri[1] != u && tri[1] != v ? tri[1] : tri[2];
+        bool stays = false;
+        for (uint32_t s : w.Fans[third]) {
+            const uint32_t* other = &w.Indices[size_t(s) * 3];
+            stays = stays || (other[0] != ~0u && !isGoing(other));
+        }
+        const float *a = w.Point(third), *b = w.Point(v);
+        if (!stays && (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]) > most * most)
+            return true;
+    }
+    return false;
 }
 
 struct Candidate {
@@ -246,72 +404,59 @@ std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* 
     if (reached)
         *reached = 0.f;
     std::vector<uint32_t> out(mesh.Indices, mesh.Indices + mesh.IndexCount);
-    const uint32_t attributes = std::min<uint32_t>(mesh.Attributes ? mesh.AttributeCount : 0, MaxDims - 3);
     if (!mesh.VertexCount || mesh.IndexCount < 12)
         return out;
     Work w;
-    w.Dims = 3 + attributes;
-    w.Points.resize(size_t(mesh.VertexCount) * w.Dims);
+    struct Place {
+        float X, Y, Z;
+        bool operator==(const Place& other) const { return X == other.X && Y == other.Y && Z == other.Z; }
+    };
+    struct PlaceHash {
+        size_t operator()(const Place& place) const
+        {
+            uint32_t words[3];
+            std::memcpy(words, &place, 12);
+            return (size_t(words[0]) * 73856093u) ^ (size_t(words[1]) * 19349663u) ^ (size_t(words[2]) * 83492791u);
+        }
+    };
+    std::unordered_map<Place, uint32_t, PlaceHash> known;
+    known.reserve(mesh.VertexCount);
+    std::vector<uint32_t> placeOf(mesh.VertexCount);
     for (uint32_t v = 0; v < mesh.VertexCount; v++) {
-        float* point = &w.Points[size_t(v) * w.Dims];
-        std::memcpy(point, reinterpret_cast<const uint8_t*>(mesh.Positions) + size_t(v) * mesh.PositionStride, 12);
-        if (attributes)
-            std::memcpy(point + 3, reinterpret_cast<const uint8_t*>(mesh.Attributes) + size_t(v) * mesh.AttributeStride, attributes * 4);
+        Place place;
+        std::memcpy(&place, reinterpret_cast<const uint8_t*>(mesh.Positions) + size_t(v) * mesh.PositionStride, 12);
+        const auto [at, fresh] = known.insert({place, uint32_t(known.size())});
+        placeOf[v] = at->second;
+        if (fresh)
+            w.Points.insert(w.Points.end(), {place.X, place.Y, place.Z});
     }
+    const uint32_t places = uint32_t(known.size());
+    w.Wedges = out;
     w.Indices = out;
-    w.Quadrics.assign(mesh.VertexCount, Quadric{});
-    w.Version.assign(mesh.VertexCount, 0);
-    w.Locked.assign(mesh.VertexCount, 0);
-    w.Dead.assign(mesh.VertexCount, 0);
-    w.Fans.resize(mesh.VertexCount);
+    w.Quadrics.assign(places, Quadric{});
+    w.Version.assign(places, 0);
+    w.Dead.assign(places, 0);
+    w.Fans.resize(places);
     const uint32_t triangles = mesh.IndexCount / 3;
-    // edges met once are an open border; vertices at one place are a seam
-    std::unordered_map<uint64_t, uint32_t> edges;
-    edges.reserve(size_t(triangles) * 3);
     for (uint32_t t = 0; t < triangles; t++) {
         uint32_t* tri = &w.Indices[size_t(t) * 3];
-        if (tri[0] >= mesh.VertexCount || tri[1] >= mesh.VertexCount || tri[2] >= mesh.VertexCount || tri[0] == tri[1] || tri[1] == tri[2] ||
-            tri[0] == tri[2]) {
+        if (tri[0] >= mesh.VertexCount || tri[1] >= mesh.VertexCount || tri[2] >= mesh.VertexCount) {
+            tri[0] = ~0u;
+            continue;
+        }
+        for (int k = 0; k < 3; k++)
+            tri[k] = placeOf[tri[k]];
+        if (tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2]) {
             tri[0] = ~0u;
             continue;
         }
         AddTriangle(w, tri[0], tri[1], tri[2]);
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 3; k++)
             w.Fans[tri[k]].push_back(t);
-            const uint32_t a = tri[k], b = tri[(k + 1) % 3];
-            edges[uint64_t(std::min(a, b)) << 32 | std::max(a, b)]++;
-        }
-    }
-    for (const auto& [key, count] : edges)
-        if (count == 1)
-            w.Locked[key >> 32] = w.Locked[key & 0xffffffffu] = 1;
-    if (!mesh.FreeSeams) {
-        struct Place {
-            float X, Y, Z;
-            bool operator==(const Place& other) const { return X == other.X && Y == other.Y && Z == other.Z; }
-        };
-        struct PlaceHash {
-            size_t operator()(const Place& place) const
-            {
-                uint32_t words[3];
-                std::memcpy(words, &place, 12);
-                return (size_t(words[0]) * 73856093u) ^ (size_t(words[1]) * 19349663u) ^ (size_t(words[2]) * 83492791u);
-            }
-        };
-        std::unordered_map<Place, uint32_t, PlaceHash> places;
-        places.reserve(mesh.VertexCount);
-        for (uint32_t v = 0; v < mesh.VertexCount; v++) {
-            if (w.Fans[v].empty())
-                continue;
-            const float* point = w.Point(v);
-            const auto [at, fresh] = places.insert({Place{point[0], point[1], point[2]}, v});
-            if (!fresh)
-                w.Locked[v] = w.Locked[at->second] = 1;
-        }
     }
     std::priority_queue<Candidate> queue;
     const auto offer = [&](uint32_t u) {
-        if (w.Locked[u] || w.Dead[u])
+        if (w.Dead[u])
             return;
         for (uint32_t t : w.Fans[u]) {
             const uint32_t* tri = &w.Indices[size_t(t) * 3];
@@ -327,22 +472,34 @@ std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* 
             }
         }
     };
-    for (uint32_t v = 0; v < mesh.VertexCount; v++)
+    for (uint32_t v = 0; v < places; v++)
         offer(v);
     float worst = 0.f;
-    std::vector<float> carriedError(mesh.VertexCount, 0.f);
+    std::vector<float> carriedError(places, 0.f), carriedOff(places, 0.f);
+    Moves moves;
+    // (a face may turn by 60 degrees, in the level of a few pixels by 80)
+    const float leastTurn = mesh.CrossSeams ? 0.17f : 0.5f;
     while (!queue.empty()) {
         const Candidate c = queue.top();
         queue.pop();
         if (w.Dead[c.From] || w.Dead[c.To] || w.Version[c.From] != c.FromVersion || w.Version[c.To] != c.ToVersion)
             continue;
-        if (Flips(w, c.From, c.To))
+        // (a border keeps its line: a corner of it stays, the rest moves along it only)
+        uint32_t borders;
+        bool along;
+        FindBorder(w, c.From, c.To, &borders, &along);
+        if ((borders && (borders != 2 || !along)) || Flips(w, c.From, c.To, leastTurn) || LosesPlace(w, c.From, c.To, maxError) || !FindMoves(w, mesh, c.From, c.To, moves))
             continue;
         // the bound that is kept: what was merged into u before lies no farther from the new faces than its own bound plus
         // u's distance from them
-        const float left = LeftBehind(w, c.From, c.To);
-        const float carried = (left > 1e37f ? 0.f : left) + carriedError[c.From];
-        if (carried > maxError)
+        float off;
+        const float left = LeftBehind(w, mesh, c.From, c.To, moves, &off);
+        // (with no face left around it all that stays is the place it went to)
+        const float *here = w.Point(c.From), *there = w.Point(c.To);
+        const float apart = std::sqrt((here[0] - there[0]) * (here[0] - there[0]) + (here[1] - there[1]) * (here[1] - there[1]) + (here[2] - there[2]) * (here[2] - there[2]));
+        const float carried = (left > 1e37f ? apart : left) + carriedError[c.From];
+        const float carriedAttributes = off + carriedOff[c.From];
+        if (carried > maxError || (carriedAttributes > maxError && !mesh.CrossSeams))
             continue;
         // u's faces go to v; those that held both are gone
         std::vector<uint32_t> touched;
@@ -358,10 +515,13 @@ std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* 
                 continue;
             }
             for (int k = 0; k < 3; k++) {
-                if (tri[k] == c.From)
+                if (tri[k] == c.From) {
                     tri[k] = c.To;
-                else
+                    uint32_t& wedge = w.Wedges[size_t(t) * 3 + size_t(k)];
+                    wedge = *moves.Find(wedge);
+                } else {
                     touched.push_back(tri[k]);
+                }
             }
             w.Fans[c.To].push_back(t);
         }
@@ -375,6 +535,7 @@ std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* 
         w.Dead[c.From] = 1;
         w.Fans[c.From].clear();
         carriedError[c.To] = std::max(carriedError[c.To], carried);
+        carriedOff[c.To] = std::max(carriedOff[c.To], carriedAttributes);
         worst = std::max(worst, carried);
         touched.push_back(c.To);
         std::sort(touched.begin(), touched.end());
@@ -387,9 +548,8 @@ std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* 
     out.clear();
     for (uint32_t t = 0; t < triangles; t++) {
         const uint32_t* tri = &w.Indices[size_t(t) * 3];
-        if (tri[0] == ~0u || tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2])
-            continue;
-        out.insert(out.end(), tri, tri + 3);
+        if (tri[0] != ~0u && tri[0] != tri[1] && tri[1] != tri[2] && tri[0] != tri[2])
+            out.insert(out.end(), &w.Wedges[size_t(t) * 3], &w.Wedges[size_t(t) * 3] + 3);
     }
     if (reached)
         *reached = worst;

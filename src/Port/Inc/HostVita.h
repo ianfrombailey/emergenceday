@@ -68,6 +68,10 @@ inline void WriteBack(const void* from, size_t bytes)
 
 // memory of it in place of newlib's, when that is full
 void* LastResortBlock(size_t size, size_t alignment = 8);
+// a small block out of the game's memory, null while that is not made or nearly full (its last 8 MB are for a level's own data)
+constexpr size_t MostSmallBytes = 1024;
+void* SmallBlock(size_t size);
+void StartSmallBlocks();
 size_t LastResortSize(void* block); // 0 when it is not one
 bool FreeLastResort(void* block);   // true when newlib must leave it alone
 unsigned LastResortBlocks();

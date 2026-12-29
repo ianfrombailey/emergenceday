@@ -116,10 +116,12 @@ Text Split(const std::string& text)
     return parts;
 }
 // an interpolator's semantic as a slot of the ten, -1 for another kind of parameter
+// (the colour has a number of its own: a coordinate read straight may be the tenth)
+constexpr int ColourSlot = 10;
 int SlotOf(const std::string& semantic)
 {
     if (semantic == "COLOR0")
-        return 9;
+        return ColourSlot;
     if (semantic.size() == 9 && semantic.compare(0, 8, "TEXCOORD") == 0 && std::isdigit(static_cast<unsigned char>(semantic[8])))
         return semantic[8] - '0';
     return -1;
@@ -1017,9 +1019,9 @@ bool Join(const std::vector<Half>& halves, Joined* out)
                 continue;
             }
             const Sent& one = sent[static_cast<size_t>(index)];
-            const std::string semantic = one.Slot == 9 ? "COLOR0" : "TEXCOORD" + std::to_string(one.Slot);
+            const std::string semantic = one.Slot == ColourSlot ? "COLOR0" : "TEXCOORD" + std::to_string(one.Slot);
             const auto& all = vertices[one.Half].Params;
-            const auto writes = std::find_if(all.begin(), all.end(), [&](const Param& p) { return p.Out && (p.Semantic == semantic || (one.Slot == 9 && p.Semantic == "TEXCOORD9")); });
+            const auto writes = std::find_if(all.begin(), all.end(), [&](const Param& p) { return p.Out && p.Semantic == semantic; });
             pieces[static_cast<size_t>(k)] = "P" + std::to_string(one.Half) + "_" + writes->Name + "." + "xyzw"[one.Letter];
         }
         params.push_back(std::string("    ") + (isShort(i) ? "float2" : "float4") + " out J" + std::to_string(i) + " : TEXCOORD" + std::to_string(i));

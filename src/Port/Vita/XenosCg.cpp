@@ -1991,6 +1991,50 @@ void TakeWeightsAsSet(std::string& source)
         source.pop_back();
 }
 
+// with the bones gone every register left is read by its own number: they become one dense array (Translator::PackConstants came
+// before that, and the registers behind the bones kept over 200 unread ones in every draw). not when one is still read by a count.
+// EDAY_LONG_BONES=1: as many as the console has, a shader pack is made with it or without
+void PackAfterBones(CgResult& result)
+{
+    static const bool keepsAll = std::getenv("EDAY_LONG_BONES") != nullptr;
+    const std::string declared = "uniform float4 c[" + std::to_string(result.Constants) + "];";
+    std::string& source = result.Source;
+    const size_t line = source.find(declared);
+    if (keepsAll || line == std::string::npos || !result.ConstantMap.empty())
+        return;
+    const size_t body = line + declared.size();
+    const auto next = [&source](size_t from) {
+        size_t at = source.find("c[", from);
+        while (at != std::string::npos && (std::isalnum(static_cast<unsigned char>(source[at - 1])) || source[at - 1] == '_' || source[at - 1] == '.'))
+            at = source.find("c[", at + 2);
+        return at;
+    };
+    std::map<uint32_t, uint32_t> slots;
+    for (size_t at = next(body); at != std::string::npos; at = next(at + 2)) {
+        char* end = nullptr;
+        const uint32_t reg = uint32_t(std::strtoul(source.c_str() + at + 2, &end, 10));
+        if (end == source.c_str() + at + 2 || *end != ']')
+            return;
+        slots[reg] = 0;
+    }
+    if (slots.empty() || slots.size() >= result.Constants)
+        return;
+    for (auto& [reg, slot] : slots) {
+        slot = uint32_t(result.ConstantMap.size());
+        result.ConstantMap.push_back(uint16_t(reg));
+    }
+    result.Constants = uint32_t(slots.size());
+    std::string out = source.substr(0, line) + "uniform float4 c[" + std::to_string(result.Constants) + "];";
+    size_t from = body;
+    for (size_t at = next(body); at != std::string::npos; at = next(at + 2)) {
+        out.append(source, from, at - from);
+        out += "c[" + std::to_string(slots[uint32_t(std::strtoul(source.c_str() + at + 2, nullptr, 10))]) + "]";
+        from = source.find(']', at) + 1;
+    }
+    out.append(source, from, std::string::npos);
+    source.swap(out);
+}
+
 // a skinned vertex shader for vertices the cpu has skinned already: each bone's three registers read as the rows of a matrix that
 // moves nothing (1 0 0 0, 0 1 0 0, 0 0 1 0). the sums over the bones then come to the vertex itself whatever its weights are (they
 // add up to one), the compiler takes the matrix work out, and the constants end before the bones. the registers of a bone follow
@@ -2017,27 +2061,8 @@ void TakeBonesAsDone(CgResult& result)
         from = close + 1;
     }
     out.append(source, from, std::string::npos);
-    // the last register still read by its own number ends the constants (not when another register is read by a count)
-    if (out.find("c[aL") == std::string::npos && result.ConstantMap.empty()) {
-        uint32_t last = 0;
-        for (size_t at = out.find("c["); at != std::string::npos; at = out.find("c[", at + 1)) {
-            if (at && (std::isalnum(static_cast<unsigned char>(out[at - 1])) || out[at - 1] == '_'))
-                continue;
-            // (not the line that declares them)
-            if (at >= 15 && out.compare(at - 15, 15, "uniform float4 ") == 0)
-                continue;
-            char* end = nullptr;
-            const uint32_t reg = uint32_t(std::strtoul(out.c_str() + at + 2, &end, 10));
-            if (end != out.c_str() + at + 2 && *end == ']')
-                last = std::max(last, reg);
-        }
-        const std::string declared = "uniform float4 c[" + std::to_string(result.Constants) + "];";
-        if (const size_t at = out.find(declared); at != std::string::npos && last + 1 < result.Constants) {
-            out.replace(at, declared.size(), "uniform float4 c[" + std::to_string(last + 1) + "];");
-            result.Constants = last + 1;
-        }
-    }
     source.swap(out);
+    PackAfterBones(result);
 }
 
 CgResult TranslateToCg(const ParsedShader& shader, const CgVariant& variant)

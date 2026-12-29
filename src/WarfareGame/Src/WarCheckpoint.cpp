@@ -23,6 +23,7 @@ void NotifyStreamingOfLevelChange(); // slot 0xc of 82be81e4
 #if defined(__vita__)
 void StartBakeTour(AWarCheckpointManager* manager); // WarBakeTour.cpp
 void StartWaves(); // the same, dev builds only
+void StartStander();
 #endif
 
 DOUBLE GCheckpointWarmupEnd = 0.0; // 82bed098
@@ -631,6 +632,8 @@ void StartGameFromOptions()
 #if defined(EDAY_CENSUS)
         if (std::getenv("EDAY_START_WAVES"))
             StartWaves();
+        if (std::getenv("EDAY_STAND_AT"))
+            StartStander();
 #endif
 #endif
         GCheckpointWarmupEnd = static_cast<DOUBLE>(appCycles()) * GSecondsPerCycle + manager->CurrCheckpoint->ChapterLoadTextureWarmupPause + 10.0;

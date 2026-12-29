@@ -624,6 +624,7 @@ void GiveVertexRegister(FCommandContextRHI* context, INT to, const FLOAT* value)
     static constexpr FLOAT zero[4] = {};
     DWORD first;
     std::memcpy(&first, value, sizeof(first));
+    context->TouchVertexRegisters(to, 1);
     FCommandContextRHI::WriteRegisters(context->VertexShaderConstants, context->ChangedVertexConstants, to, first == FCommandContextRHI::UntouchedRegister ? zero : value, 1);
 }
 void GivePixelRegister(FCommandContextRHI* context, INT to, const FLOAT* value)
@@ -650,9 +651,9 @@ void GiveLightTextures(FCommandContextRHI* context, gfx::DrawState& state, const
     }
 }
 // one light by the older way, whose texts older packages have
-bool JoinOneLight(FCommandContextRHI* context, gfx::DrawState& state, const FLightDraw& kept, const gfx::LightPair& light)
+bool JoinOneLight(FCommandContextRHI* context, gfx::DrawState& state, const FLightDraw& kept, const gfx::LightPair& light, bool* waits)
 {
-    const gfx::MergedShaders* const merged = gfx::MergeShaders(state, light.Vertex, light.Pixel, light.Textures);
+    const gfx::MergedShaders* const merged = gfx::MergeShaders(state, light.Vertex, light.Pixel, light.Textures, waits);
     if (!merged)
         return false;
     const uint32_t own = gfx::ShaderTextures(state.PixelShader);
@@ -735,7 +736,8 @@ void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRH
         }
     uint32_t joined = oneLight ? 0 : num;
     const gfx::JoinedLights* made = nullptr;
-    while (joined && !IsGivenBack(state) && !(made = gfx::JoinLights(state, lights, joined)))
+    bool waits = false;
+    while (joined && !IsGivenBack(state) && !(made = gfx::JoinLights(state, lights, joined, &waits)))
         joined--;
     if (IsGivenBack(state))
         return;
@@ -750,7 +752,7 @@ void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRH
         for (const gfx::JoinedLights::Register& reg : made->PixelRegisters)
             GivePixelRegister(context, reg.To, found[reg.Light]->Pixel[reg.From]);
         at.Counts.ByLights[joined]++;
-    } else if (JoinOneLight(context, state, *found[0], lights[0])) {
+    } else if (JoinOneLight(context, state, *found[0], lights[0], &waits)) {
         joined = 1;
         at.Counts.Pairs++;
     }
@@ -879,6 +881,7 @@ void ForgetRegisters(FCommandContextRHI& context)
             if (!(waiting[i / 64] >> i % 64 & 1))
                 std::memcpy(registers[i], untouched, sizeof(untouched));
     };
+    context.StillBonesAt = -1;
     forget(context.VertexShaderConstants, context.ChangedVertexConstants);
     forget(context.PixelShaderConstants, context.ChangedPixelConstants);
 }
@@ -1068,9 +1071,28 @@ void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel)
         gfx::CompileAhead(shared->Shader, std::binary_search(std::begin(FirstShaderKeys), std::end(FirstShaderKeys), key));
 }
 void ReleaseBuffer(FRHIBuffer& buffer) { gfx::ForgetBuffer(buffer.Id); }
+bool FreeBufferLater([[maybe_unused]] FRHIBuffer& buffer, [[maybe_unused]] void (*release)(void*))
+{
+#if defined(__vita__)
+    return gfx::GWaits.FreeLater && gfx::GWaits.FreeLater(buffer.Id, buffer.Data, buffer.Size, release, true);
+#else
+    return false;
+#endif
+}
 void PrepareBufferWrite([[maybe_unused]] FRHIBuffer& buffer)
 {
 #if defined(__vita__)
+    // a small one the gpu still reads goes on in new memory with what it holds, the old goes back when the gpu is past it
+    if (gfx::GWaits.FreeLater && !buffer.bExternalData && !buffer.bPreSkinned && buffer.Size && buffer.Size <= 256 * 1024 && !gfx::IsBufferPast(buffer.Id))
+        if (BYTE* const memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc((buffer.Size + 3) & ~3u, 1))) {
+            BYTE* const old = buffer.Data;
+            std::memcpy(memory, old, buffer.Size);
+            if (gfx::GWaits.FreeLater(buffer.Id, old, buffer.Size, [](void* freed) { GMalloc->PhysicalFree(freed); }, false)) {
+                buffer.Data = memory;
+                return;
+            }
+            GMalloc->PhysicalFree(memory);
+        }
     // the gpu reads the buffers where they are
     if (gfx::GWaits.ForBuffer)
         gfx::GWaits.ForBuffer(buffer.Id);
@@ -1118,6 +1140,64 @@ void DrawVertices(FCommandContextRHI* context, DWORD type, INT firstVertex, INT 
     gfx::Draw(state, type, static_cast<uint32_t>(firstVertex), static_cast<uint32_t>(count));
 }
 
+#if defined(__vita__) && defined(EDAY_CENSUS)
+// census only: a draw of skinned vertices that would come out torn, by its shader's form, its bones and its vertices
+static void CheckSkinnedDraw(const FCommandContextRHI& context, const gfx::DrawState& state, const FRHIBuffer* indices, INT firstIndex, INT count, INT baseVertex)
+{
+    const FLayout& layout = GetLayout(context.Declaration, context.Recorder);
+    const FRHIBuffer* skinned = nullptr;
+    DWORD stride = 0;
+    for (size_t i = 0; i < std::min<size_t>(layout.Streams.size(), BackendStreams); i++)
+        if (const FCommandContextRHI::FStream& stream = context.Streams[layout.Streams[i]]; stream.Buffer && stream.Buffer->bPreSkinned) {
+            skinned = stream.Buffer;
+            stride = stream.Stride * 4;
+        }
+    if (!skinned || !stride)
+        return;
+    static std::atomic<DWORD> longs{0}, bones{0}, places{0};
+    const auto tell = [&](std::atomic<DWORD>& told, const char* what, double value) {
+        if (const DWORD n = ++told; n <= 40 || !(n & (n - 1)))
+            std::fprintf(stderr, "torn draw: %s (%g), time %u, recorder %d, %d indices from %d, buffer %llu, %s\n", what, value, static_cast<unsigned>(n), static_cast<int>(context.Recorder),
+                         static_cast<int>(count), static_cast<int>(firstIndex), static_cast<unsigned long long>(skinned->Id), GDescribeDrawn ? GDescribeDrawn() : "?");
+    };
+    if (gfx::PreSkinnedForm(state.VertexShader) != state.VertexShader && gfx::PreSkinnedForm(state.VertexShader)) {
+        tell(longs, "the long shader", context.StillBonesAt);
+        if (context.StillBonesAt < 0)
+            tell(bones, "bones written over", 0);
+        else
+            for (INT b = 0; b < FCommandContextRHI::NumStillBones; b++)
+                for (INT c = 0; c < 4; c++)
+                    if (const FLOAT is = context.VertexShaderConstants[context.StillBonesAt + b][c]; is != (c == b % 3 ? 1.f : 0.f))
+                        return tell(bones, "a bone that moves", b);
+    }
+    FLOAT low[3] = {1e30f, 1e30f, 1e30f}, high[3] = {-1e30f, -1e30f, -1e30f};
+    for (INT i = 0; i < count; i += 5) {
+        const size_t at = (static_cast<size_t>(ReadIndex(indices->Data + static_cast<size_t>(firstIndex) * indices->Stride, static_cast<INT>(indices->Stride), i)) + static_cast<size_t>(baseVertex)) * stride;
+        if (at + 12 > skinned->Size)
+            return tell(places, "a vertex past the end", static_cast<double>(at));
+        FLOAT place[3];
+        std::memcpy(place, skinned->Data + at, sizeof(place));
+        for (INT c = 0; c < 3; c++) {
+            if (!(std::fabs(place[c]) < 1.e6f))
+                return tell(places, "a vertex that is no number", i);
+            low[c] = std::min(low[c], place[c]);
+            high[c] = std::max(high[c], place[c]);
+        }
+    }
+    const FLOAT size = std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]});
+    // (each part against what it was the last time)
+    static struct {
+        const FRHIBuffer* Indices;
+        INT First, Count;
+        FLOAT Size;
+    } known[1024];
+    auto& was = known[(reinterpret_cast<size_t>(indices) / 16 + static_cast<size_t>(firstIndex) * 7) % 1024];
+    if (was.Indices == indices && was.First == firstIndex && was.Count == count && (size > was.Size * 1.4f || size < was.Size * 0.6f))
+        tell(places, was.Size < size ? "grew" : "shrank", size);
+    was = {indices, firstIndex, count, size};
+}
+#endif
+
 // 8222de50
 void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices, DWORD type, INT firstIndex, INT count, INT baseVertex)
 {
@@ -1152,6 +1232,9 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
     NameLoss(state, count / 3);
     if (IsGivenBack(state))
         return;
+#if defined(__vita__) && defined(EDAY_CENSUS)
+    CheckSkinnedDraw(*context, state, indices, firstIndex, count, baseVertex);
+#endif
     const INT stride = static_cast<INT>(indices->Stride);
     const BYTE* const first = indices->Data + static_cast<size_t>(firstIndex) * indices->Stride;
     if (NeedsTriangles(type)) {

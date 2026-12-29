@@ -11,6 +11,16 @@
 #include "UnScene.h"
 #include "UnWorld.h"
 
+#if defined(__vita__)
+#include <bitset>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#endif
+
 using namespace OC3Ent::Face;
 
 constexpr FLOAT HALF_WORLD_MAX = 262144.f;
@@ -19,6 +29,191 @@ static UBOOL HasBegunPlay()
 {
     return GWorld->PersistentLevel->Actors.Num() && GWorld->GetWorldInfo()->bBegunPlay;
 }
+
+#if defined(__vita__)
+// ---- port: a pose goes to the renderer once a tick, when all things stand where they stay ----
+// a thing gets two and three poses a tick: one as it moves, one with its animation and one after the physics. each was sent and
+// skinned. and what follows another mesh (a head, a part of the armor) took that one's place and bones as they were at its own turn,
+// which was the last frame's when it came first. an actor on a bone (a gun, a helmet) that stands before its bearer in the level's
+// list waited for the next tick as well. at 30 frames a second that is a few units, at 10 it is a part that swims.
+// EDAY_POSES_AT_ONCE=1: sent as they are made
+namespace {
+struct FLatePoses {
+    std::vector<USkeletalMeshComponent*> Meshes; // moved or posed in this tick
+    std::vector<AActor*> OnBones;                // actors that a bone has moved
+    struct {
+        DWORD Ticks, Asked, Sent, Parts, Actors, Told;
+        FLOAT MostPart;
+    } Counts{};
+};
+FLatePoses GLatePoses;
+
+// a level that goes in the middle of a tick (a checkpoint is loaded) takes its actors along: none may stay in the list. the ones
+// that live on bring their components along in the next tick. (a mesh takes itself off as it is detached)
+struct FRegisterLatePoses {
+    FRegisterLatePoses()
+    {
+        GPreGarbageCollectionCallbacks[2] = [] { GLatePoses.OnBones.clear(); };
+    }
+} RegisterLatePoses;
+
+bool SendsPosesLate()
+{
+    static const bool off = std::getenv("EDAY_POSES_AT_ONCE") != nullptr;
+    return !off && GWorld && GWorld->InTick;
+}
+void NotePose(USkeletalMeshComponent* mesh)
+{
+    GLatePoses.Counts.Asked++;
+    if (std::find(GLatePoses.Meshes.begin(), GLatePoses.Meshes.end(), mesh) == GLatePoses.Meshes.end())
+        GLatePoses.Meshes.push_back(mesh);
+}
+void ForgetPose(USkeletalMeshComponent* mesh)
+{
+    GLatePoses.Meshes.erase(std::remove(GLatePoses.Meshes.begin(), GLatePoses.Meshes.end(), mesh), GLatePoses.Meshes.end());
+}
+
+// a mesh that takes its place from another one goes there when that one has moved since
+void FollowParent(USkeletalMeshComponent* mesh)
+{
+    const USkeletalMeshComponent* const parent = mesh->ParentAnimComponent;
+    if (!parent || !mesh->bTransformFromAnimParent || !mesh->bAttached || !std::memcmp(&mesh->CachedParentToWorld, &parent->LocalToWorld, sizeof(FMatrix)))
+        return;
+    const FVector off = MatrixRow(parent->LocalToWorld, 3) - MatrixRow(mesh->CachedParentToWorld, 3);
+    GLatePoses.Counts.MostPart = std::max(GLatePoses.Counts.MostPart, std::sqrt(Dot(off, off)));
+    GLatePoses.Counts.Parts++;
+    mesh->UpdateTransform();
+}
+
+// dev aid in every build: a body that goes far and is back where it was within a few ticks, or a limb that is drawn out.
+// each says what the mesh was doing, so that a bad place, a bad pose and bad physics tell themselves apart
+void WatchPose(const USkeletalMeshComponent* mesh)
+{
+    struct FSeen {
+        const USkeletalMeshComponent* Of;
+        INT Index;
+        FVector Last, Before;
+        FLOAT Jump;
+        DWORD Since;
+        std::bitset<256> Drawn; // the bones that were far from their parents at the last look
+    };
+    static FSeen seen[64];
+    FSeen& was = seen[reinterpret_cast<std::uintptr_t>(mesh) / 16 % 64];
+    const FVector place = MatrixRow(mesh->LocalToWorld, 3);
+    const auto distance = [](const FVector& a, const FVector& b) {
+        const FVector d = a - b;
+        return std::sqrt(Dot(d, d));
+    };
+    // (names are plain letters, their characters have 16 bits)
+    const auto plain = [](const FString& name) {
+        std::string text;
+        for (const TCHAR* c = *name; *c; c++)
+            text += static_cast<char>(*c);
+        return text;
+    };
+    const auto tell = [&](const char* what, FLOAT much, INT bone) {
+        if (++GLatePoses.Counts.Told > 40)
+            return;
+        std::fprintf(stderr, "pose watch: %s %s of %s, %.0f units, bone %d; physics %d weight %.2f parts %d, owner physics %d, root motion %d, level of detail %d, size %.3f, dt %.3f\n",
+                     what, plain(mesh->GetName()).c_str(), mesh->Owner ? plain(mesh->Owner->GetName()).c_str() : "nothing", static_cast<double>(much), static_cast<int>(bone),
+                     static_cast<int>(mesh->PhysicsAssetInstance != nullptr), static_cast<double>(mesh->PhysicsWeight), static_cast<int>(mesh->ParentAnimComponent != nullptr),
+                     static_cast<int>(mesh->Owner ? mesh->Owner->Physics : 0), static_cast<int>(mesh->RootMotionMode), static_cast<int>(mesh->PredictedLODLevel),
+                     static_cast<double>(mesh->MaxDistanceFactor), static_cast<double>(GWorld->GetWorldInfo()->DeltaSeconds));
+    };
+    if (was.Of != mesh || was.Index != mesh->Index) {
+        was = {mesh, mesh->Index, place, place, 0.f, 0, {}};
+    } else if (const FLOAT step = distance(place, was.Last); step > 24.f) {
+        if (was.Since < 4 && was.Jump > 24.f && distance(place, was.Before) < std::min(was.Jump, step) * 0.5f)
+            tell("there and back,", step, -1);
+        was.Before = was.Last;
+        was.Jump = step;
+        was.Since = 0;
+        was.Last = place;
+    } else {
+        was.Since++;
+        was.Last = place;
+    }
+    // (the bones that are posed. the others keep what they had and nothing is drawn with them)
+    if (mesh->ParentAnimComponent || !mesh->SkeletalMesh)
+        return;
+    // (a limb that is drawn out: a bone much farther from its parent than in the mesh's own skeleton. where the whole body is does not
+    // count, a scene's animation may walk it away from its actor)
+    const TArray<FMeshBone>& skeleton = RefSkeleton(mesh->SkeletalMesh);
+    for (INT i = 0; i < mesh->RequiredBones.Num(); i++) {
+        const INT bone = mesh->RequiredBones(i);
+        if (bone <= 1 || bone >= mesh->SpaceBases.Num() || bone >= skeleton.Num())
+            continue;
+        const INT parent = skeleton(bone).ParentIndex;
+        if (parent < 1 || parent >= mesh->SpaceBases.Num())
+            continue;
+        const FLOAT far = distance(MatrixRow(mesh->SpaceBases(bone), 3), MatrixRow(mesh->SpaceBases(parent), 3));
+        const FVector& own = skeleton(bone).BonePos.Position;
+        const bool isDrawn = !(far < std::sqrt(Dot(own, own)) * 2.f + 24.f);
+        // (told when it begins: some skeletons have a bone that is always far off)
+        if (bone < 256 && isDrawn != was.Drawn[bone]) {
+            was.Drawn[bone] = isDrawn;
+            if (isDrawn)
+                tell(("bone " + plain(skeleton(bone).Name.ToString()) + " far from its parent,").c_str(), far, bone);
+        }
+    }
+}
+}
+
+// what hangs on bones goes where the bones went
+void FollowBones()
+{
+    std::vector<AActor*>& actors = GLatePoses.OnBones;
+    // (an actor on a bone may have others on its own)
+    for (size_t i = 0; i < actors.size() && i < 1024; i++) {
+        AActor* const actor = actors[i];
+        if (actor->bDeleteMe || (actor->ObjectFlags & (RF_PendingKill | RF_ClassDefaultObject | RF_ArchetypeObject)))
+            continue;
+        for (INT c = 0; c < actor->Components.Num(); c++)
+            if (actor->Components(c) && actor->Components(c)->bDirty) {
+                GLatePoses.Counts.Actors++;
+                break;
+            }
+        actor->UpdateComponents(0);
+    }
+    actors.clear();
+}
+// the end of a world's tick: the last of all poses of each mesh
+void SendPoses()
+{
+    std::vector<USkeletalMeshComponent*>& meshes = GLatePoses.Meshes;
+    FollowBones();
+    // (parts of parts: the list grows as they are found)
+    for (size_t i = 0; i < meshes.size() && i < 1024; i++) {
+        USkeletalMeshComponent* const mesh = meshes[i];
+        FollowParent(mesh);
+        for (INT c = 0; mesh->Owner && c < mesh->Owner->AllComponents.Num(); c++) {
+            auto* const part = Cast<USkeletalMeshComponent>(mesh->Owner->AllComponents(c));
+            if (!part || part->ParentAnimComponent != mesh)
+                continue;
+            FollowParent(part);
+            // (its bones are the parent's, which has new ones)
+            if (part->MeshObject && std::find(meshes.begin(), meshes.end(), part) == meshes.end())
+                meshes.push_back(part);
+        }
+        if (i + 1 == meshes.size())
+            FollowBones();
+    }
+    for (USkeletalMeshComponent* const mesh : meshes)
+        if (FSkeletalMeshObject* const object = GetMeshObject(mesh)) {
+            WatchPose(mesh);
+            object->Update(mesh->PredictedLODLevel, mesh, mesh->ActiveMorphs);
+            GLatePoses.Counts.Sent++;
+        }
+    meshes.clear();
+    auto& counts = GLatePoses.Counts;
+    if (++counts.Ticks < 600)
+        return;
+    std::fprintf(stderr, "poses in 600 ticks: %u made, %u sent; %u parts were behind the mesh they follow, by %.0f units at most, %u actors behind their bone; %u bad places or bones told\n",
+                 static_cast<unsigned>(counts.Asked), static_cast<unsigned>(counts.Sent), static_cast<unsigned>(counts.Parts), static_cast<double>(counts.MostPart),
+                 static_cast<unsigned>(counts.Actors), static_cast<unsigned>(counts.Told));
+    counts = {};
+}
+#endif
 
 // 823ebcd8
 void USkeletalMeshComponent::Attach()
@@ -51,6 +246,9 @@ void USkeletalMeshComponent::Attach()
 // 823ec658
 void USkeletalMeshComponent::Detach()
 {
+#if defined(__vita__)
+    ForgetPose(this);
+#endif
     Super::Detach();
     for (INT i = 0; i < Attachments.Num(); i++)
         if (UActorComponent* component = Attachments(i).Component)
@@ -177,9 +375,20 @@ void USkeletalMeshComponent::UpdateTransform()
             const FMatrix place = MakeRotationTranslationMatrix(other->RelativeRotation, other->RelativeLocation) * bone;
             FCheckResult hit;
             GWorld->MoveActor(other, MatrixRow(place, 3) - other->Location, MatrixRotator(place), 1, hit);
+#if defined(__vita__)
+            // (in a tick that updates only what it collides with)
+            if (SendsPosesLate())
+                GLatePoses.OnBones.push_back(other);
+#endif
         }
     }
 
+#if defined(__vita__)
+    if (MeshObject && SendsPosesLate()) {
+        NotePose(this);
+        return;
+    }
+#endif
     if (FSkeletalMeshObject* object = GetMeshObject(this))
         object->Update(PredictedLODLevel, this, ActiveMorphs);
 }
@@ -295,6 +504,11 @@ INT TurnsOf(const AActor* bearer, const USkeletalMeshComponent* mesh)
         // (what a scripted scene moves or animates is looked at)
         if (bearer->Physics == PHYS_Interpolating)
             return 1;
+        // (what its own animation carries stood still in the ticks passed over and went their whole way in the next one)
+        if (const APawn* const pawn = const_cast<AActor*>(bearer)->GetAPawn())
+            if (const USkeletalMeshComponent* const body = pawn->Mesh)
+                if (body->RootMotionMode != RMM_Ignore || body->PreviousRMM != RMM_Ignore || body->PendingRMM != RMM_Ignore || body->RootMotionRotationMode != RMRM_Ignore)
+                    return 1;
         for (INT i = 0; i < bearer->LatentActions.Num(); i++)
             if (Cast<USeqAct_Interp>(bearer->LatentActions(i)))
                 return 1;

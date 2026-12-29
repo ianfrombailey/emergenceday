@@ -1,5 +1,6 @@
 // the garbage collector.
 #include "PortCensus.h"
+#include "PortStages.h"
 #include "UnClass.h"
 #include "UnMisc.h"
 #include "UnLinker.h"
@@ -156,6 +157,7 @@ static void RunCallbacks(void (*const (&callbacks)[10])())
 void UObject::CollectGarbage(QWORD keepFlags, UBOOL fullPurge)
 {
     CENSUS_SCOPE("game/loading", "garbage collected");
+    STAGE_SCOPE("game: garbage looked for");
     RunCallbacks(GPreGarbageCollectionCallbacks);
     GIsGarbageCollecting = 1;
     // the last one has to be done
@@ -179,6 +181,7 @@ void UObject::IncrementalPurgeGarbage(UBOOL useTimeLimit, FLOAT timeLimit)
 {
     if (!GObjPurgeIsRequired)
         return;
+    STAGE_SCOPE("game: garbage let go of");
     GIsGarbageCollecting = 1;
     GObjIncrementalPurgeIsInProgress = 1;
     const DOUBLE start = appSeconds();

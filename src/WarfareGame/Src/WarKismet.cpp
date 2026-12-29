@@ -814,9 +814,8 @@ UBOOL USeqAct_WaitForGearsMovieComplete::UpdateOp(FLOAT deltaTime)
 {
     const FString last = GFullScreenMovie->GameThreadGetLastMovieName();
     MovieName = BaseNameOf(MovieName, 1);
-    if (IsStartupMovie(last))
-        return 0;
-    const UBOOL bIsOther = MovieName.Len() > 0 && appStricmp(*BaseNameOf(MovieName, 1), *last) != 0;
+    // the loading loop or another movie as the last one: the movie waited for is over, or never ran
+    const UBOOL bIsOther = IsStartupMovie(last) || (MovieName.Len() > 0 && appStricmp(*BaseNameOf(MovieName, 1), *last) != 0);
     if (!bIsOther && !GFullScreenMovie->GameThreadIsMovieFinished(*MovieName))
         return 0;
     FireOutput(this, 0);

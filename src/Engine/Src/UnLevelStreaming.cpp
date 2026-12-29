@@ -1,8 +1,10 @@
 // levels that come and go while the game runs: loading them, taking them into the world and out again,
 // and the change from one set of levels to the next.
 #include "PortCensus.h"
+#include "PortStages.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include "CoreEnums.h"
 #include "EngineNames.h"
 #include "UnClass.h"
@@ -214,12 +216,32 @@ void ULevel::IncrementalInitActorsRBPhys(INT count)
     }
 }
 
-// 824408d0: a client throws away the actors it gets from the server, and swaps the roles of the others
-void ULevel::InitializeActors()
+// port: where a level's actors were left when a frame's time was up. only one level comes in at a time.
+// EDAY_LEVELS_AT_ONCE=1: a level's actors all in one frame, as the console
+struct FActorsLeft {
+    const ULevel* Level;
+    INT Step, Next;
+};
+static UBOOL StopsHere(DOUBLE start, INT done)
 {
+    static const UBOOL bAtOnce = std::getenv("EDAY_LEVELS_AT_ONCE") != nullptr;
+    return !bAtOnce && start > 0. && done % 8 == 0 && IsOutOfTime(start);
+}
+
+// 824408d0: a client throws away the actors it gets from the server, and swaps the roles of the others
+UBOOL ULevel::InitializeActors(DOUBLE start)
+{
+    STAGE_SCOPE("game: a level's actors made ready");
+    static FActorsLeft left;
+    if (start <= 0. || left.Level != this)
+        left = {this, 0, 0};
     const UBOOL isServer = !GWorld->NetDriver || !GWorld->NetDriver->ServerConnection;
     APhysicsVolume* const volume = GWorld->GetWorldInfo()->GetDefaultPhysicsVolume();
-    for (INT i = 0; i < Actors.Num(); i++) {
+    for (INT i = left.Next; i < Actors.Num(); i++) {
+        if (i > left.Next && StopsHere(start, i)) {
+            left.Next = i;
+            return 0;
+        }
         AActor* const actor = Actors(i);
         if (!actor)
             continue;
@@ -239,24 +261,43 @@ void ULevel::InitializeActors()
         if (!actor->bScriptInitialized || !actor->StateFrame)
             actor->InitExecution();
     }
+    left = {};
+    return 1;
 }
 
 // 82440a60: static actors only take part when they ask for it
-void ULevel::RouteBeginPlay()
+UBOOL ULevel::RouteBeginPlay(DOUBLE start)
 {
-    AddListsToWorld();
+    STAGE_SCOPE("game: a level's actors begin to play");
+    static FActorsLeft left;
+    if (start <= 0. || left.Level != this) {
+        left = {this, 0, 0};
+        AddListsToWorld();
+    }
     const auto takesPart = [](const AActor* actor) { return !actor->bStatic || actor->bRouteBeginPlayEvenIfStatic; };
     TArray<AActor*> volumes;
     for (INT i = 0; i < Actors.Num(); i++) {
         AActor* const actor = Actors(i);
         if (!actor)
             continue;
-        if (!actor->bScriptInitialized && takesPart(actor))
-            actor->PreBeginPlay();
+        if (left.Step == 0 && i >= left.Next) {
+            if (i > left.Next && StopsHere(start, i)) {
+                left.Next = i;
+                return 0;
+            }
+            if (!actor->bScriptInitialized && takesPart(actor))
+                actor->PreBeginPlay();
+        }
         if (AVolume* const volume = actor->GetAVolume())
             volumes.AddItem(volume);
     }
-    for (INT i = 0; i < Actors.Num(); i++) {
+    if (left.Step == 0)
+        left = {this, 1, 0};
+    for (INT i = left.Next; i < Actors.Num(); i++) {
+        if (i > left.Next && StopsHere(start, i)) {
+            left.Next = i;
+            return 0;
+        }
         AActor* const actor = Actors(i);
         if (!actor)
             continue;
@@ -273,6 +314,8 @@ void ULevel::RouteBeginPlay()
                 actor->bScriptInitialized = 1;
         }
     }
+    left = {};
+    return 1;
 }
 
 // 82376900: takes the lists of the level out of those of the world
@@ -397,6 +440,7 @@ void UWorld::AddToWorld(ULevelStreaming* streaming, const FVector& offset)
         isDone = 1;
     } else {
         if (goOn && !level->bIsPhysicsMade) {
+            STAGE_SCOPE("game: a level's physics made");
             level->InitLevelRBPhys();
             level->bIsPhysicsMade = 1;
             goOn = !IsOutOfTime(start);
@@ -409,16 +453,15 @@ void UWorld::AddToWorld(ULevelStreaming* streaming, const FVector& offset)
         }
         GCallbackEvent->Send(CALLBACK_LevelAdded, level);
         if (goOn && !level->bAreActorsInitialized) {
-            level->InitializeActors();
-            level->bAreActorsInitialized = 1;
-            goOn = !IsOutOfTime(start);
+            goOn = level->bAreActorsInitialized = level->InitializeActors(start);
+            goOn = goOn && !IsOutOfTime(start);
         }
         if (goOn && !level->bHavePlayStarted) {
-            level->RouteBeginPlay();
-            level->bHavePlayStarted = 1;
-            goOn = !IsOutOfTime(start);
+            goOn = level->bHavePlayStarted = level->RouteBeginPlay(start);
+            goOn = goOn && !IsOutOfTime(start);
         }
         if (goOn && !level->bAreCrossLevelPathsMade) {
+            STAGE_SCOPE("game: a level's paths tied");
             UpdateCrossLevelPaths(0, level);
             level->bAreCrossLevelPathsMade = 1;
             goOn = !IsOutOfTime(start);
@@ -544,6 +587,7 @@ UBOOL UWorld::AllowLevelLoadRequests() const
 void UWorld::UpdateLevelStreaming(const TArray<FSceneView*>* views)
 {
     CENSUS_SCOPE("game/loading", "level streaming updated");
+    STAGE_SCOPE("game: levels brought in and out");
     AWorldInfo* const info = GWorld->GetWorldInfo();
     UBOOL isAnyLoading = 0;
     for (INT i = 0; i < info->StreamingLevels.Num(); i++) {

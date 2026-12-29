@@ -7,11 +7,48 @@
 #include "UnWorld.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
 
 static UBOOL IsInCollisionHash(const UPrimitiveComponent* component)
 {
     return component->CollideActors && (!component->Owner || component->Owner->bCollideActors);
 }
+
+#ifdef EDAY_CENSUS
+// dev aid: a part that is placed around the player and is larger than anything he carries
+static void TellHugePart(const UPrimitiveComponent* part)
+{
+    static INT told;
+    if (told >= 200 || !part->Owner || part->IsA(UParticleSystemComponent::StaticClass()) || !GWorld || !GWorld->GetWorldInfo())
+        return;
+    const APawn* pawn = nullptr;
+    for (const AController* c = GWorld->GetWorldInfo()->ControllerList; c && !pawn; c = c->NextController)
+        if (const_cast<AController*>(c)->GetAPlayerController())
+            pawn = c->Pawn;
+    if (!pawn)
+        return;
+    const FVector away = part->Bounds.Origin - pawn->Location;
+    const FMatrix& m = part->LocalToWorld;
+    const auto length = [&](INT row) { const FVector v = MatrixRow(m, row); return std::sqrt(Dot(v, v)); };
+    if (Dot(away, away) > 400.f * 400.f || (part->Bounds.SphereRadius < 200.f && std::max({length(0), length(1), length(2)}) < 2.5f))
+        return;
+    told++;
+    const auto plain = [](const FString& name) {
+        std::string text;
+        for (const TCHAR* c = *name; *c; c++)
+            text += static_cast<char>(*c);
+        return text;
+    };
+    const auto* const mesh = Cast<UStaticMeshComponent>(const_cast<UPrimitiveComponent*>(part));
+    const auto* const skin = Cast<USkeletalMeshComponent>(const_cast<UPrimitiveComponent*>(part));
+    const UObject* const shape = mesh ? static_cast<const UObject*>(mesh->StaticMesh) : skin ? static_cast<const UObject*>(skin->SkeletalMesh) : nullptr;
+    std::fprintf(stderr, "huge part: %s of %s, mesh %s, radius %.0f, axes %.2f %.2f %.2f, %.0f units off, hidden %d\n", plain(part->GetName()).c_str(), plain(part->Owner->GetName()).c_str(),
+                 shape ? plain(shape->GetName()).c_str() : "none", static_cast<double>(part->Bounds.SphereRadius), static_cast<double>(length(0)), static_cast<double>(length(1)),
+                 static_cast<double>(length(2)), static_cast<double>(std::sqrt(Dot(away, away))), static_cast<int>(part->HiddenGame));
+}
+#endif
 
 static UBOOL IsHiddenHere(const UPrimitiveComponent* component)
 {
@@ -38,6 +75,9 @@ void UPrimitiveComponent::Attach()
     Super::Attach();
     SetTransformedToWorld();
     UpdateBounds();
+#ifdef EDAY_CENSUS
+    TellHugePart(this);
+#endif
 
     UWorld* world = GetScene(this)->GetWorld();
     if (IsInCollisionHash(this) && world)
@@ -51,6 +91,9 @@ void UPrimitiveComponent::UpdateTransform()
 {
     SetTransformedToWorld();
     UpdateBounds();
+#ifdef EDAY_CENSUS
+    TellHugePart(this);
+#endif
 
     UWorld* world = GetScene(this)->GetWorld();
     if (IsInCollisionHash(this) && world) {

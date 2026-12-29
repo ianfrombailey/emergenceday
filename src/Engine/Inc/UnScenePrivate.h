@@ -193,6 +193,17 @@ public:
     TMap<const ULightEnvironmentComponent*, FLightEnvironmentSceneInfo> LightEnvironments; // 0x344
     TArray<FHeightFogSceneInfo> HeightFogs;        // 0x338, the highest first
 
+#if defined(__vita__)
+    // where each primitive is, by its id, close together: a frame asks thousands of them whether they are in the view, and the
+    // primitives themselves lie all over the memory. a primitive never moves, a moved one is added anew
+    struct FPlace {
+        FVector Origin;
+        FLOAT Radius;
+        FVector Extent;
+        DWORD bStatic;
+    };
+    TArray<FPlace> Places;
+#endif
     void AddPrimitive_RenderThread(FPrimitiveSceneInfo* primitive); // 82545e38
     void RemovePrimitive_RenderThread(FPrimitiveSceneInfo* primitive);
     void AddLight_RenderThread(FLightSceneInfo* light);
@@ -618,7 +629,9 @@ private:
     void HideOccluded(FViewInfo& view); // in place of the queries: found on the cpu in the same frame
     void HideOccludedShadows();         // the same for the shadows, once they are known
     UBOOL bHasOccluders = 0;
-    void HideByBakedVisibility(FViewInfo& view);
+    // whether far still things may be asked about this frame, and whether no baked node around the camera saw this one
+    UBOOL AsksBakedVisibility(const FViewInfo& view);
+    UBOOL IsHiddenByBake(const FViewInfo& view, const FPrimitiveSceneInfo* primitive, const FScene::FPlace& place);
 #endif
     void ReadOcclusionResults(FViewInfo& view); // 82492610, what the queries of the last frame counted
     void BeginOcclusionTests(FViewInfo& view);  // 82491dd8, a query for the box of each primitive and shadow

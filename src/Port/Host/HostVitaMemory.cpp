@@ -43,7 +43,8 @@ bool InBlock(const void* memory)
 }
 
 // how much the block may be: what the system has free, less what vitaGL, the threads' stacks and the system's own objects take
-// after it. a vita has some 35 MB less than the emulator shows, so the size is worked out and not fixed.
+// after it. a vita has some 35 MB less than the emulator shows, so the size is worked out and not fixed. (the skinned vertices'
+// block is among the others: the two grow together)
 constexpr size_t LeftForOthers = 55 * Megabyte;
 constexpr size_t LargestBlock = 260 * Megabyte;
 
@@ -122,6 +123,7 @@ private:
     u16 Length[MaxPages] = {}; // of the block that begins at a page
 };
 // (the contiguous memory is 26 MB and only targets that found no other room use it: they keep 6)
+// (skinned vertices: a buffer rests two frames before another mesh takes it, so the block is some three times what the meshes hold)
 constexpr size_t SoundBlockBytes = 20 * Megabyte, SkinBlockBytes = 6 * Megabyte;
 // (used by the first malloc, before anything is constructed)
 __constinit FSideBlock<SoundBlockBytes / 0x1000> GSoundBlock;
@@ -257,10 +259,13 @@ public:
         return (Info[page] & KindMask) == KIND_Span ? AddressOf(page - (Info[page] & 0xff)) : nullptr;
     }
     // a pool of newlib's small blocks, from the pages behind all that the gpu reads while there are any
-    BYTE* AllocateNewlibSpan()
+    // isFirst: newlib has room itself, so those pages and the last of the block are left alone
+    BYTE* AllocateNewlibSpan(bool isFirst)
     {
         DWORD page;
-        if (GuardFreed) {
+        if (isFirst) {
+            page = TakePages(NewlibSpanPages, OWNER_Newlib, 8 * Megabyte, 1, true);
+        } else if (GuardFreed) {
             page = GuardFreed;
             GuardFreed = LinksOf(page).Next;
         } else if (Guard && GuardUsed + NewlibSpanPages <= GuardPages) {
@@ -465,14 +470,14 @@ class FNewlibPools {
 public:
     static constexpr DWORD MostBytes = 1024;
 
-    void* Get(size_t bytes)
+    void* Get(size_t bytes, bool isFirst = false)
     {
         FPageRange& range = PageRange();
         const std::lock_guard<port::RecursiveLock> lock(range.Lock);
         const DWORD index = IndexOf(static_cast<DWORD>(std::max<size_t>(bytes, 1)));
         FPool* pool = WithRoom[index];
         if (!pool) {
-            BYTE* const start = range.AllocateNewlibSpan();
+            BYTE* const start = range.AllocateNewlibSpan(isFirst);
             if (!start)
                 return nullptr;
             pool = PoolAt(start);
@@ -1024,6 +1029,17 @@ void* OverflowBlock(size_t size, size_t alignment)
 void* LastResortBlock(size_t size, size_t alignment)
 {
     void* const block = size <= FNewlibPools::MostBytes && alignment <= 8 ? GNewlibPools.Get(size) : PageRange().Allocate(size, OWNER_Newlib, 0, alignment);
+    if (block)
+        GNewlibBlocks++;
+    return block;
+}
+std::atomic<bool> GSmallFirst{false};
+void StartSmallBlocks() { GSmallFirst.store(true, std::memory_order_release); }
+void* SmallBlock(size_t size)
+{
+    if (!GSmallFirst.load(std::memory_order_acquire))
+        return nullptr;
+    void* const block = GNewlibPools.Get(size, true);
     if (block)
         GNewlibBlocks++;
     return block;

@@ -29,6 +29,15 @@ void ReportLeftOut(); // each present
 // waits (two seconds at most) until the log is on the card
 void FlushLog();
 void LogMemory(const char* when);
+// while a thread's register stands here, its requests to the c allocator are counted and its frees taken off: what a call
+// left behind (the shader patcher's refusals, VitaGxmFilter.cpp)
+inline std::atomic<uintptr_t> GWatchedThread{0};
+inline std::atomic<int> GWatchedBlocks{0};
+inline std::atomic<unsigned> GWatchedBytes{0};
+// whether the shader patcher refused a program since the last call, from vitaGL's draws too
+bool TakePatcherRefusals();
+// one line about the patcher's refusals, when there were any since the start
+void ReportPatcher(const char* when);
 // finds the player's disc image, or explains and exits
 void FindDisc();
 // the keyboard AskText asked for: opened, kept up and answered at the gpu thread's swaps; true while it shows

@@ -8,8 +8,11 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/shacccg.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <utility>
 #include <vector>
 
 #include "VitaPort.h"
@@ -17,7 +20,7 @@
 namespace port::vita {
 namespace {
 
-constexpr uint32_t BlockMark = 0x53434342;
+constexpr uint32_t BlockMark = 0x53434342, HeldMark = 0x53434348;
 // (16 bytes, so that what lies behind it is aligned as malloc's memory is)
 struct Block {
     Block* Next;
@@ -31,24 +34,17 @@ uint32_t GForeign;
 
 struct HeldBlock {
     Block* At;
-    std::vector<uint8_t> Data;
+    size_t Data; // in GHeld.Memory
 };
 constexpr int ThreadKey = 0x45;
-constexpr size_t ThreadWords = 8;
+constexpr int ThreadWords = 8;
 struct {
     uint8_t* Data = nullptr;
     std::vector<uint8_t> Copy;
     uint32_t Thread[ThreadWords];
     std::vector<HeldBlock> Blocks;
+    std::vector<uint8_t> Memory;
 } GHeld;
-
-bool IsHeld(const Block* block)
-{
-    for (const HeldBlock& held : GHeld.Blocks)
-        if (held.At == block)
-            return true;
-    return false;
-}
 
 void* Take(unsigned size)
 {
@@ -76,12 +72,11 @@ void Give(void* memory)
     Block* const block = static_cast<Block*>(memory) - 1;
     // (taken before it was held: vitaGL's allocator made it, and it stays)
     if (block->Mark != BlockMark) {
-        GForeign++;
+        // (what it had when it was held has to be there again after a reset)
+        GForeign += block->Mark != HeldMark;
         return;
     }
-    // what it had when it was held has to be there again after a reset
-    if (!IsHeld(block))
-        Free(block);
+    Free(block);
 }
 
 SceKernelModuleInfo* FindModule()
@@ -119,6 +114,22 @@ void MendCompiler(const SceKernelModuleInfo& module)
     Log("shader compiler: its null place is mended");
 }
 
+void HoldNow(const SceKernelModuleInfo& module)
+{
+    GHeld.Data = static_cast<uint8_t*>(module.segments[1].vaddr);
+    GHeld.Copy.assign(GHeld.Data, GHeld.Data + module.segments[1].memsz);
+    GHeld.Blocks.clear();
+    GHeld.Memory.clear();
+    for (int i = 0; i < ThreadWords; i++)
+        GHeld.Thread[i] = *static_cast<uint32_t*>(sceKernelGetTLSAddr(ThreadKey + i));
+    for (Block* block = GBlocks.Next; block != &GBlocks; block = block->Next) {
+        const uint8_t* const data = reinterpret_cast<const uint8_t*>(block + 1);
+        block->Mark = HeldMark;
+        GHeld.Blocks.push_back({block, GHeld.Memory.size()});
+        GHeld.Memory.insert(GHeld.Memory.end(), data, data + block->Size);
+    }
+}
+
 }
 
 bool HoldCompiler()
@@ -126,8 +137,7 @@ bool HoldCompiler()
     if (GHeld.Data)
         return true;
     const SceKernelModuleInfo* const module = FindModule();
-    void* const thread = sceKernelGetTLSAddr(ThreadKey);
-    if (!module || !thread || !module->segments[1].vaddr || !module->segments[1].memsz || module->segments[1].memsz > 1024 * 1024) {
+    if (!module || !sceKernelGetTLSAddr(ThreadKey) || !module->segments[1].vaddr || !module->segments[1].memsz || module->segments[1].memsz > 1024 * 1024) {
         Log("shader compiler: its data was not found, an internal error ends the list");
         return false;
     }
@@ -136,14 +146,14 @@ bool HoldCompiler()
         Log("shader compiler: it does not take another allocator (%08x)", unsigned(result));
         return false;
     }
-    GHeld.Data = static_cast<uint8_t*>(module->segments[1].vaddr);
-    GHeld.Copy.assign(GHeld.Data, GHeld.Data + module->segments[1].memsz);
-    std::memcpy(GHeld.Thread, thread, sizeof(GHeld.Thread));
-    for (Block* block = GBlocks.Next; block != &GBlocks; block = block->Next) {
-        const uint8_t* const data = reinterpret_cast<const uint8_t*>(block + 1);
-        GHeld.Blocks.push_back({block, std::vector<uint8_t>(data, data + block->Size)});
-    }
-    Log("shader compiler: held with %u bytes of data and %u blocks", unsigned(GHeld.Copy.size()), unsigned(GHeld.Blocks.size()));
+    // as it is before its first shader, so that a trial that fails can be put back. then after one: the first makes it read its own
+    // library, and the sdk's extension of it keeps places in that
+    HoldNow(*module);
+    if (!IsCompilerWell())
+        Log("shader compiler: no trial compiles, held as it was before");
+    else
+        HoldNow(*module);
+    Log("shader compiler: held with %u bytes of data and %u blocks of %u KB", unsigned(GHeld.Copy.size()), unsigned(GHeld.Blocks.size()), unsigned(GHeld.Memory.size() / 1024));
     GTook = 0;
     return true;
 }
@@ -154,14 +164,15 @@ void ResetCompiler()
         return;
     for (Block* block = GBlocks.Next; block != &GBlocks;) {
         Block* const next = block->Next;
-        if (!IsHeld(block))
+        if (block->Mark == BlockMark)
             Free(block);
         block = next;
     }
     for (const HeldBlock& held : GHeld.Blocks)
-        std::memcpy(held.At + 1, held.Data.data(), held.Data.size());
+        std::memcpy(held.At + 1, &GHeld.Memory[held.Data], held.At->Size);
     std::memcpy(GHeld.Data, GHeld.Copy.data(), GHeld.Copy.size());
-    std::memcpy(sceKernelGetTLSAddr(ThreadKey), GHeld.Thread, sizeof(GHeld.Thread));
+    for (int i = 0; i < ThreadWords; i++)
+        *static_cast<uint32_t*>(sceKernelGetTLSAddr(ThreadKey + i)) = GHeld.Thread[i];
     GTook = 0;
     GCompilerBroken = false;
     if (GForeign) {
@@ -174,10 +185,35 @@ size_t CompilerTook() { return GTook; }
 
 bool IsCompilerWell()
 {
-    uint32_t size = 0;
-    const bool good = shark_compile_shader_extended("float4 main() : COLOR { return float4(0.0, 0.0, 0.0, 1.0); }\n", &size, SHARK_FRAGMENT_SHADER, SHARK_OPT_SAFE, 0, 0, 0) != nullptr;
-    shark_clear_output();
-    return good && !GCompilerBroken;
+    // (what one of them asks for the sdk's extension may not take: the first that a fresh compiler makes is the one to go by)
+    static const struct {
+        const char* Text;
+        shark_type Type;
+        shark_opt Level;
+    } trials[] = {
+        {"void main(float4 v0 : TEXCOORD0, float4 out outColor : COLOR) { outColor = v0; }\n", SHARK_FRAGMENT_SHADER, SHARK_OPT_FAST},
+        {"uniform float4 c[2];\nvoid main(float4 v0 : TEXCOORD0, float4 out outColor : COLOR) { outColor = v0 * c[0] + c[1]; }\n", SHARK_FRAGMENT_SHADER, SHARK_OPT_FAST},
+        {"uniform float4 c[2];\nvoid main(float4 a0, float4 out o0 : TEXCOORD0, float4 out position : POSITION) { o0 = a0 * c[1]; position = a0 + c[0]; }\n", SHARK_VERTEX_SHADER, SHARK_OPT_FAST},
+        {"float4 main() : COLOR { return float4(0.0, 0.0, 0.0, 1.0); }\n", SHARK_FRAGMENT_SHADER, SHARK_OPT_SAFE},
+    };
+    static int chosen = -1;
+    // (with no trial to go by, the next text of the list tells)
+    static bool tried;
+    if (std::exchange(tried, true) && chosen < 0)
+        return true;
+    for (int i = std::max(chosen, 0); i < static_cast<int>(std::size(trials)); i++) {
+        uint32_t size = 0;
+        const bool good = shark_compile_shader_extended(trials[i].Text, &size, trials[i].Type, trials[i].Level, 0, 0, 0) != nullptr && !GCompilerBroken;
+        shark_clear_output();
+        if (good && chosen < 0)
+            Log("shader compiler: trial %d is the one to go by", i);
+        if (good)
+            chosen = i;
+        if (good || chosen >= 0)
+            return good;
+        ResetCompiler();
+    }
+    return false;
 }
 
 }

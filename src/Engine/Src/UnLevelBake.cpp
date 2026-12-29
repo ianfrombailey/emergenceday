@@ -316,10 +316,19 @@ void FreeRetired(bool all)
     }
     GRetired.Remove(kept, GRetired.Num() - kept);
 }
+bool IsFloor(const FBoxSphereBounds& bounds);
+DWORD GFloorsWhole;
 void AddCopy(FStaticMesh* mesh)
 {
     if (!GBake.Head || mesh->SeenCopy >= 0 || !IsBakedKind(mesh))
         return;
+    // a floor keeps all its triangles: the ground a low wall hides from every node is seen by a camera that stands higher or
+    // elsewhere. EDAY_FLOOR_LISTS=1: floors take lists as other meshes do
+    static const bool floorLists = Setting("EDAY_FLOOR_LISTS", 0) != 0;
+    if (!floorLists && IsFloor(mesh->PrimitiveSceneInfo->Bounds)) {
+        GFloorsWhole++;
+        return;
+    }
     GCounts.Met++;
     const FLevelBakeCopy* const record = FindRecord(GBake.Copies, GBake.Head->Copies, CopyKey(mesh->PrimitiveSceneInfo->Bounds, mesh->FirstIndex, mesh->NumPrimitives));
     if (!record || record->Triangles != mesh->NumPrimitives)
@@ -753,12 +762,12 @@ void Report()
         kept += copy.Mesh->NumPrimitives;
     }
     std::fprintf(stderr, "level bake in %u frames: %u things hidden a frame in %u frames, %u unknown, %u floors left alone; %u of %u meshes met have a record, %u with a list from here, "
-                         "%u drawn by their lists (%u of %u triangles, %u KB), %u REFUSED for other triangles, %u whose neighbour alone has a record; outside the baked space in %u; %u pages read, whole while waiting for one in %u\n",
+                         "%u drawn by their lists (%u of %u triangles, %u KB), %u REFUSED for other triangles, %u whose neighbour alone has a record; outside the baked space in %u; %u pages read, whole while waiting for one in %u; %u floors met keep all their triangles\n",
                  static_cast<unsigned>(GCounts.Frames), static_cast<unsigned>(GCounts.With ? GCounts.Hidden / GCounts.With : 0), static_cast<unsigned>(GCounts.With),
                  static_cast<unsigned>(GCounts.With ? GCounts.Unknown / GCounts.With : 0), static_cast<unsigned>(GCounts.With ? GCounts.Floors / GCounts.With : 0),
                  static_cast<unsigned>(GCounts.MetKnown), static_cast<unsigned>(GCounts.Met), static_cast<unsigned>(wanted), static_cast<unsigned>(lists),
                  static_cast<unsigned>(kept), static_cast<unsigned>(own), static_cast<unsigned>(GListBytes / 1024), static_cast<unsigned>(GRefused), static_cast<unsigned>(GNoRecord),
-                 static_cast<unsigned>(GCounts.Outside), static_cast<unsigned>(GPagesRead), static_cast<unsigned>(GCounts.Waited));
+                 static_cast<unsigned>(GCounts.Outside), static_cast<unsigned>(GPagesRead), static_cast<unsigned>(GCounts.Waited), static_cast<unsigned>(GFloorsWhole));
     const DWORD met = GCounts.Met, known = GCounts.MetKnown;
     GCounts = {};
     GCounts.Met = met;
@@ -808,47 +817,44 @@ void GetOwnRange(const FStaticMesh& mesh, FMeshElement& own)
     }
 }
 
-// hides the far static things that no node around the camera saw. the frame's own test comes after it and has less to do
-void FSceneRenderer::HideByBakedVisibility(FViewInfo& view)
+// far static things that no node around the camera saw are hidden. it is asked before anything else of the thing is looked at
+UBOOL FSceneRenderer::AsksBakedVisibility(const FViewInfo& view)
 {
     if (view.ViewOriginW <= 0.f || BakeTourOn())
-        return;
+        return 0;
     TakeNodes(*Scene);
     if (!GBake.Head || !HidesThings())
-        return;
-    CENSUS_SCOPE("render/occlusion", "level bake: things hidden");
+        return 0;
     static TArray<DWORD> around;
     FLOAT nearest;
     if (!NodesAround(view.ViewOrigin, ThingReach, around, nearest) || !around.Num()) {
         if (GThingsValid)
             ForgetThings();
-        return;
+        return 0;
     }
     if (!GThingsValid || !IsSame(around, GThingNodes)) {
         GThingNodes = around;
         AskThings(*Scene);
     }
-    for (FSetBitIterator it(view.PrimitiveFrustumMap); it; ++it) {
-        const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
-        if (!primitive || !primitive->bStatic || !view.PrimitiveVisibilityMap.IsSet(*it) || primitive->Proxy->GetDepthPriorityGroup(&view) != SDPG_World)
-            continue;
-        const FBoxSphereBounds& bounds = primitive->Bounds;
-        const FLOAT reach = bounds.SphereRadius + KeepNear;
-        if (DistanceSquaredTo(bounds.Origin, view.ViewOrigin) < reach * reach)
-            continue;
-        const BYTE said = AskThing(*primitive);
-        if (said == ThingUnknown) {
-            GCounts.Unknown++;
-        } else if (said == ThingHidden) {
-            if (IsFloor(bounds)) {
-                GCounts.Floors++;
-                continue;
-            }
-            HidePrimitive(view, *it, 1);
-            GCounts.Hidden++;
-        }
-    }
     GCounts.With++;
+    return 1;
+}
+UBOOL FSceneRenderer::IsHiddenByBake(const FViewInfo& view, const FPrimitiveSceneInfo* primitive, const FScene::FPlace& place)
+{
+    const FLOAT reach = place.Radius + KeepNear;
+    if (!place.bStatic || DistanceSquaredTo(place.Origin, view.ViewOrigin) < reach * reach)
+        return 0;
+    const BYTE said = AskThing(*primitive);
+    if (said == ThingUnknown)
+        GCounts.Unknown++;
+    if (said != ThingHidden || primitive->Proxy->GetDepthPriorityGroup(&view) != SDPG_World)
+        return 0;
+    if (IsFloor(primitive->Bounds)) {
+        GCounts.Floors++;
+        return 0;
+    }
+    GCounts.Hidden++;
+    return 1;
 }
 
 // once a frame when its visibility is settled: the copies' lists against where the camera is

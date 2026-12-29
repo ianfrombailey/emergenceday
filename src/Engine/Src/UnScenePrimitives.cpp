@@ -256,6 +256,11 @@ FLightEnvironmentSceneInfo& FScene::GetLightEnvironmentSceneInfo(const ULightEnv
 void FScene::AddPrimitive_RenderThread(FPrimitiveSceneInfo* primitive)
 {
     primitive->Id = Primitives.Add(primitive);
+#if defined(__vita__)
+    if (primitive->Id >= Places.Num())
+        Places.AddZeroed(primitive->Id + 1 - Places.Num());
+    Places(primitive->Id) = {primitive->Bounds.Origin, primitive->Bounds.SphereRadius, primitive->Bounds.BoxExtent, primitive->bStatic != 0};
+#endif
     if (FPrimitiveSceneInfo* parent = primitive->ShadowParent) {
         primitive->NextShadowChild = parent->FirstShadowChild;
         parent->FirstShadowChild = primitive;

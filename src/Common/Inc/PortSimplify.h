@@ -18,13 +18,15 @@ struct SimplifyMesh {
     uint32_t VertexCount = 0;
     const uint32_t* Indices = nullptr;
     uint32_t IndexCount = 0;
-    // vertices that share their place with another one (a seam) may be collapsed too: small cracks, for levels seen from afar
-    bool FreeSeams = false;
+    // the triangles on both sides of a seam may part from it, each corner then takes the vertex nearest to its own: a texture can
+    // jump there, for levels that are a few pixels high
+    bool CrossSeams = false;
 };
 
 // the triangles left when every collapse is done that costs no more than maxError (in the positions' units) and leaves no
-// vertex of the mesh farther than maxError from the new faces. reached is the largest such distance, a bound (it adds up
-// along chains of collapses). vertices on an open border, and those that share their place with another vertex (a seam), stay.
+// vertex of the mesh farther than maxError from the new faces, nor its attributes farther than that from what the new faces have in
+// its place. reached is the largest such distance, a bound (it adds up along chains of collapses). vertices at one place are one: a
+// seam is collapsed along itself, both sides at once, and an open border along the border
 std::vector<uint32_t> Simplify(const SimplifyMesh& mesh, float maxError, float* reached = nullptr);
 // the largest distance of a vertex the mesh uses from the faces of the triangle list given (what was thinned away, measured)
 float SimplifyError(const SimplifyMesh& mesh, const std::vector<uint32_t>& triangles);

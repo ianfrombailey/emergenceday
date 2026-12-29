@@ -31,8 +31,20 @@ using namespace Xdk;
 using port::XmaDecoder;
 
 constexpr s32 Failed = static_cast<s32>(0x80004005);
-constexpr u32 MixRate = 48000, BlockSize = XAudioFrame::SamplesPerChannel, NumSpeakers = 6, MaxChannels = 9;
+constexpr u32 BlockSize = XAudioFrame::SamplesPerChannel, NumSpeakers = 6, MaxChannels = 9;
 constexpr u8 FirstGameEffect = 0x10;
+// samples a second of the mix. the vita mixes at 32000: a third fewer blocks, and its port turns them into what the console plays.
+// EDAY_MIX_RATE=48000: the disc's
+u32 MixRate()
+{
+#if defined(__vita__)
+    static const u32 rate = static_cast<u32>(port::PickAudioRate(std::getenv("EDAY_MIX_RATE") ? std::atoi(std::getenv("EDAY_MIX_RATE")) : 32000));
+    return rate;
+#else
+    return 48000;
+#endif
+}
+
 using FChannels = float[MaxChannels][BlockSize];
 
 // of the list of voices and the registered effects
@@ -256,6 +268,7 @@ struct Xdk::XAudioVoice {
     float Last[MaxChannels] = {}; // the last samples that were played
     bool ComesBack = false; // it stood still for want of data
     float Weight = -1.f;   // for the cap, below 0 stands outside it
+    float Level = 0.f;     // its loudest way out when the voices were last ranked
     FI3DL2Params NewReverb;
     bool HasNewReverb = false;
     bool ReverbRests = false;
@@ -268,7 +281,7 @@ struct Xdk::XAudioVoice {
     u32 IdleBlocks = 0;                   // blocks in a row with the effects idle
 
     u32 SampleType = 0;
-    u32 Rate = MixRate;
+    u32 Rate = 48000;
     std::vector<u32> StreamChannels;
     u32 MaxPackets = 1;
     void (*OnPacketDone)(const XAudioPacketCallback&) = nullptr;
@@ -614,6 +627,16 @@ std::atomic<u32> GSpeechVoices;
 std::atomic<u32> GStreamWaits, GTailed, GHeldDown;
 // the parts of the time: rates, adding to the submixes, the reverbs. the longest block
 std::atomic<u32> GRateMicros, GAddMicros, GReverbMicros, GLongestBlock;
+// the parts of a block are timed in one block of eight and counted eight times: a clock is read several times a voice
+constexpr u32 TimedEvery = 8;
+bool GTimesBlock = false; // of the mixer's thread
+std::chrono::steady_clock::time_point PartStart() { return GTimesBlock ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point(); }
+void AddPart(std::atomic<u32>& sum, std::chrono::steady_clock::time_point start)
+{
+    if (GTimesBlock)
+        sum.fetch_add(static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()) * TimedEvery,
+                      std::memory_order_relaxed);
+}
 u32 MicrosSince(std::chrono::steady_clock::time_point start)
 {
     return static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
@@ -639,7 +662,7 @@ float CubicOne(float p0, float p1, float p2, float p3, float t)
 
 u64 StepOf(const XAudioVoice& voice)
 {
-    return static_cast<u64>(static_cast<double>(voice.Rate) * voice.Ratio.load(std::memory_order_relaxed) / MixRate * 4294967296.0);
+    return static_cast<u64>(static_cast<double>(voice.Rate) * voice.Ratio.load(std::memory_order_relaxed) / MixRate() * 4294967296.0);
 }
 
 // the time of so many blocks passes for a voice that nobody hears
@@ -680,7 +703,7 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard = true)
     const size_t wanted = placeOf(BlockSize - 1) + 3;
     while (voice.Samples.size() / channels < wanted && voice.DecodeIndex < voice.Queue.size()) {
         FPacketState& packet = voice.Queue[voice.DecodeIndex];
-        const auto start = std::chrono::steady_clock::now();
+        const auto start = PartStart();
         if (voice.SampleType != XAudioSampleTypeXma) {
             DecodePcm(voice, packet);
         } else if (packet.Loop) {
@@ -691,7 +714,7 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard = true)
                 voice.State = DecodeFrom(voice, packet, voice.State.Position + voice.State.Discard);
             DecodeXma(voice, packet);
         }
-        GDecodeMicros.fetch_add(MicrosSince(start), std::memory_order_relaxed);
+        AddPart(GDecodeMicros, start);
         if (voice.State.Waits) {
             GStreamWaits.fetch_add(1, std::memory_order_relaxed);
             break;
@@ -975,9 +998,9 @@ void MixReverb(XAudioVoice& voice, const std::vector<XAudioVoice*>& held)
 void MixSubmix(XAudioVoice& voice, const std::vector<XAudioVoice*>& held)
 {
     if (voice.Reverb) {
-        const auto start = std::chrono::steady_clock::now();
+        const auto start = PartStart();
         MixReverb(voice, held);
-        GReverbMicros.fetch_add(MicrosSince(start), std::memory_order_relaxed);
+        AddPart(GReverbMicros, start);
         return;
     }
     // a submix that nothing has fed for a third of a second has nothing left to say: its effects and its sends are passed over
@@ -1049,6 +1072,8 @@ void HoldDown(float (&block)[BlockSize * 2])
 void MixBlock(float (&out)[BlockSize * 2])
 {
     const auto blockStart = std::chrono::steady_clock::now();
+    static u32 blocks = 0;
+    GTimesBlock = blocks++ % TimedEvery == 0;
     static auto& held = *new std::vector<XAudioVoice*>;
     static auto& tails = *new std::vector<FTail>;
     const FHeldVoices holds(held);
@@ -1084,26 +1109,34 @@ void MixBlock(float (&out)[BlockSize * 2])
     static const bool speechInCap = std::getenv("EDAY_SPEECH_IN_CAP") != nullptr;
     static const u32 wantedVoices = std::getenv("EDAY_MAX_VOICES") ? static_cast<u32>(std::atoi(std::getenv("EDAY_MAX_VOICES"))) : 16;
     static float usual = 0.f; // microseconds of a block
-    const u32 mostVoices = wantedVoices > 8 && usual > 4200.f ? 8 : wantedVoices;
+    const u32 mostVoices = wantedVoices > 8 && usual > 0.79f * 1000000.f * BlockSize / MixRate() ? 8 : wantedVoices;
     constexpr u32 leastBlocks = 30;
     const auto isKept = [](const XAudioVoice& voice) { return !speechInCap && voice.Speech.load(std::memory_order_relaxed); };
+    // the voices are ranked in one block of four, and in the first block of a new one
     static auto& weights = *new std::vector<float>;
-    weights.clear();
-    for (XAudioVoice* voice : held) {
-        voice->Weight = -1.f;
-        if (voice->IsSubmix || !voice->Running.load(std::memory_order_acquire) || voice->SampleType != XAudioSampleTypeXma || isKept(*voice))
-            continue;
-        const FGuard guard(voice->Own);
-        const bool loops = !voice->Queue.empty() && voice->Queue.front().Loops != 0;
-        const float level = LoudestRoute(*voice);
-        voice->Weight = level * (loops ? 1.f : 4.f) * (voice->CutByCap ? 1.f : !loops && voice->Consumed ? 3.f : 1.5f);
-        if (voice->Weight > 0.f)
-            weights.push_back(voice->Weight);
-    }
-    float least = 0.f;
-    if (mostVoices && weights.size() > mostVoices) {
-        std::nth_element(weights.begin(), weights.begin() + (mostVoices - 1), weights.end(), std::greater<float>());
-        least = weights[mostVoices - 1];
+    static float least = 0.f;
+    bool ranks = blocks % 4 == 0;
+    for (const XAudioVoice* voice : held)
+        ranks = ranks || (!voice->IsSubmix && !voice->CapBlocks && voice->Running.load(std::memory_order_acquire));
+    if (ranks) {
+        weights.clear();
+        for (XAudioVoice* voice : held) {
+            voice->Weight = -1.f;
+            voice->Level = 0.f;
+            if (voice->IsSubmix || !voice->Running.load(std::memory_order_acquire) || voice->SampleType != XAudioSampleTypeXma || isKept(*voice))
+                continue;
+            const FGuard guard(voice->Own);
+            const bool loops = !voice->Queue.empty() && voice->Queue.front().Loops != 0;
+            const float level = voice->Level = LoudestRoute(*voice);
+            voice->Weight = level * (loops ? 1.f : 4.f) * (voice->CutByCap ? 1.f : !loops && voice->Consumed ? 3.f : 1.5f);
+            if (voice->Weight > 0.f)
+                weights.push_back(voice->Weight);
+        }
+        least = 0.f;
+        if (mostVoices && weights.size() > mostVoices) {
+            std::nth_element(weights.begin(), weights.begin() + (mostVoices - 1), weights.end(), std::greater<float>());
+            least = weights[mostVoices - 1];
+        }
     }
     for (XAudioVoice* voice : held) {
         if (voice->IsSubmix || !voice->Running.load(std::memory_order_acquire))
@@ -1132,7 +1165,7 @@ void MixBlock(float (&out)[BlockSize * 2])
         // upper half is not told apart. EDAY_XMA_COARSE=0: never, 2: every voice (to hear what it does)
         static const int coarseMode = std::getenv("EDAY_XMA_COARSE") ? std::atoi(std::getenv("EDAY_XMA_COARSE")) : 1;
         // (up again only well above, so that it does not change back and forth)
-        voice->Coarse = isXma && (coarseMode == 2 || (coarseMode == 1 && !isSpeech && LoudestRoute(*voice) < (voice->Coarse ? 0.2f : 0.16f)));
+        voice->Coarse = isXma && (coarseMode == 2 || (coarseMode == 1 && !isSpeech && voice->Level < (voice->Coarse ? 0.2f : 0.16f)));
         GMixedVoices.fetch_add(1, std::memory_order_relaxed);
         GHeardVoices.fetch_add(isHeard, std::memory_order_relaxed);
         GSpeechVoices.fetch_add(isSpeech && isHeard, std::memory_order_relaxed);
@@ -1153,15 +1186,15 @@ void MixBlock(float (&out)[BlockSize * 2])
             PassUnheard(*voice, voice->UnheardBlocks);
             voice->UnheardBlocks = 0;
         }
-        const auto rateStart = std::chrono::steady_clock::now();
+        const auto rateStart = PartStart();
         const bool sounds = Resample(*voice, samples, isHeard);
-        const auto addStart = std::chrono::steady_clock::now();
+        AddPart(GRateMicros, rateStart);
+        const auto addStart = PartStart();
         if (sounds)
             AddToOutputs(voice->Outputs, gain, samples, voice->Channels);
-        GRateMicros.fetch_add(static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(addStart - rateStart).count()), std::memory_order_relaxed);
-        GAddMicros.fetch_add(MicrosSince(addStart), std::memory_order_relaxed);
+        AddPart(GAddMicros, addStart);
     }
-    const auto submixStart = std::chrono::steady_clock::now();
+    const auto submixStart = PartStart();
     for (u32 stage = 0; stage <= lastStage; stage++) {
         for (XAudioVoice* voice : held) {
             if (!voice->IsSubmix || voice->Stage != stage)
@@ -1171,7 +1204,7 @@ void MixBlock(float (&out)[BlockSize * 2])
                 MixSubmix(*voice, held);
         }
     }
-    GSubmixMicros.fetch_add(MicrosSince(submixStart), std::memory_order_relaxed);
+    AddPart(GSubmixMicros, submixStart);
     FoldToStereo(GSpeakers, out);
     HoldDown(out);
     const u32 micros = MicrosSince(blockStart);
@@ -1209,7 +1242,7 @@ void Render(float* samples, int frames, void*)
 }
 void StartOutput()
 {
-    static const bool started = port::StartAudio(static_cast<int>(MixRate), Render, nullptr);
+    static const bool started = port::StartAudio(static_cast<int>(MixRate()), Render, nullptr);
     static_cast<void>(started);
 }
 
@@ -1255,7 +1288,7 @@ void SetOutputs(XAudioVoice& voice, const XAudioVoiceOutput* outputs, u32 count)
 void AddEffect(XAudioVoice& voice, const XAudioEffect& effect)
 {
     if (effect.Id == XAudioEffectReverb) {
-        voice.Reverb = std::make_unique<FI3DL2Reverb>(static_cast<int>(MixRate));
+        voice.Reverb = std::make_unique<FI3DL2Reverb>(static_cast<int>(MixRate()));
         return;
     }
     const size_t index = static_cast<size_t>(effect.Id) - FirstGameEffect;
@@ -1472,6 +1505,7 @@ void XAudioSetEffectsIdle(XAudioVoice* voice, bool isIdle)
     if (voice)
         voice->EffectsIdle.store(isIdle, std::memory_order_relaxed);
 }
+u32 XAudioGetMixRate() { return MixRate(); }
 float XAudioGetPlayedSeconds(XAudioVoice* voice)
 {
     if (!voice)
@@ -1719,7 +1753,7 @@ bool port::DescribeAudio(char* text, unsigned size)
                   "audio mix: %u blocks, %.1f voices a block, %.1f heard, %.1f not decoded; %.2f ms a block of %.2f, the longest %.2f: decoding %.2f, rates %.2f, sums %.2f, effects %.2f, "
                   "reverbs %.2f, the rest %.2f; left out by the cap %.1f a block (%.2f of them not loops), %u times one that had begun; speech %.2f a block; coarse %.1f; ends "
                   "smoothed %u, blocks turned down %u, two sides from the start %u, waits for the disc %u, gaps in the output %u; loops kept %u KB",
-                  unsigned(blocks), voices, heard, skipped, all, BlockSize * 1000. / MixRate, GLongestBlock.exchange(0) / 1000., decode, rates, adds, submix - reverb, reverb,
+                  unsigned(blocks), voices, heard, skipped, all, BlockSize * 1000. / MixRate(), GLongestBlock.exchange(0) / 1000., decode, rates, adds, submix - reverb, reverb,
                   all - decode - rates - adds - submix, cutAll, cutOnce, unsigned(GFadedOut.exchange(0)), speech, coarse, unsigned(GTailed.exchange(0)),
                   unsigned(GHeldDown.exchange(0)), unsigned(GFoldedBlocks.exchange(0)), unsigned(GStreamWaits.exchange(0)), port::TakeAudioGaps(), unsigned(GLoopBytes / 1024));
     return true;

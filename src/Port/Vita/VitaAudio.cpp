@@ -106,9 +106,20 @@ int FeederThread(SceSize, void*)
 
 namespace port {
 
+// (a port that does not take the rate is asked for the usual one, which the main port knows as well)
+int PickAudioRate(int wanted)
+{
+    GPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, Grain, wanted, SCE_AUDIO_OUT_MODE_STEREO);
+    if (GPort >= 0)
+        return wanted;
+    vita::Log("audio: no port at %d Hz (0x%08x), 48000 instead", wanted, static_cast<unsigned>(GPort));
+    return 48000;
+}
+
 bool StartAudio(int sampleRate, AudioRender render, void* user)
 {
-    GPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, Grain, sampleRate, SCE_AUDIO_OUT_MODE_STEREO);
+    if (GPort < 0)
+        GPort = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, Grain, sampleRate, SCE_AUDIO_OUT_MODE_STEREO);
     if (GPort < 0) {
         // (the other kind of port, which knows this rate only)
         const int refused = GPort;
@@ -118,6 +129,9 @@ bool StartAudio(int sampleRate, AudioRender render, void* user)
                   GPort < 0 ? ": the game is silent" : "");
     }
     GRate = static_cast<unsigned>(sampleRate);
+    // (a block is longer at a lower rate: two of 16 ms are the head start of three of 10.7)
+    if (sampleRate < 48000)
+        GAhead = 2;
     GRender = render;
     GUser = user;
     GRunning.store(true);

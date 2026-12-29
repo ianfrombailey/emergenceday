@@ -145,8 +145,9 @@ class ULevel : public ULevelBase {
     void InitLevelRBPhys();                        // 82480d98
     void IncrementalInitActorsRBPhys(INT count);   // 824811a0
     void TermLevelRBPhys(FRBPhysScene* scene);             // 82481268
-    void InitializeActors();                       // 824408d0
-    void RouteBeginPlay();                         // 82440a60
+    // both go on where they stopped until they give 1. a start of 0 does all at once
+    UBOOL InitializeActors(DOUBLE start = 0.);     // 824408d0
+    UBOOL RouteBeginPlay(DOUBLE start = 0.);       // 82440a60
 };
 
 struct FMemStack;

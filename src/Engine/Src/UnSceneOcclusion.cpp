@@ -412,7 +412,6 @@ DOUBLE WorthOf(const FViewInfo& view, const FPrimitiveSceneInfo& primitive, INT 
 void FSceneRenderer::HideOccluded(FViewInfo& view)
 {
     CENSUS_SCOPE("render/occlusion", "primitives, whole");
-    HideByBakedVisibility(view);
     static const bool always = std::getenv("EDAY_OCCLUSION_ALWAYS") != nullptr;
     if (++GOcclusionPays.Frames % 1800 == 0) {
         std::fprintf(stderr, "occlusion picture in 1800 frames: drawn in %u, left out in %u; %.2f ms each, what it hid was worth %.2f ms each\n",

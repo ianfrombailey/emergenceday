@@ -46,6 +46,9 @@ INT GetTargetShare();
 // how far the commands for the device go, and whether it is done with those before a place
 QWORD GetDevicePlace();
 bool IsDevicePast(QWORD place);
+// the frame being drawn, and whether the device is done with one. unlike GetDevicePlace it does not end a pass that two threads record
+DWORD GetDeviceFrame();
+bool IsDeviceFrameDone(DWORD frame);
 void FinishDevice();
 // a plane of a movie, written each frame into the texture's memory. show gives the device what is there now, and the result
 // names that use; its memory may change again once the wait for it is over.
@@ -56,6 +59,8 @@ void ReleaseShader(FRHIShader& shader);
 // the code of a shader that was just read from a package, a port can make it before the first draw needs it
 void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel);
 void ReleaseBuffer(FRHIBuffer& buffer);
+// the buffer goes, its memory when the device is past its draws; false when both can go now
+bool FreeBufferLater(FRHIBuffer& buffer, void (*release)(void*));
 // comes before the memory of a buffer is written
 void PrepareBufferWrite(FRHIBuffer& buffer);
 // around the load of a map, for what a port makes ready ahead

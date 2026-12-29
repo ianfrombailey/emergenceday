@@ -1,4 +1,5 @@
 // the engine of the game: start and end, the way from one map to the next, the frame and the console commands.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "EngineXdk.h"
 #include "UnMemStack.h"
@@ -690,6 +691,7 @@ UBOOL UGameEngine::LoadMap(const FURL& url, UPendingLevel* pending, FString& err
             LoadMultiplayerSounds();
     }
 
+    STAGE_SCOPE("game: map loaded");
     Xdk::BeginLevelLoad(*url.Map);
     constexpr DWORD LOAD_NoWarn = 2;
     LoadIfThere(url.Map + TEXT("_LOC"), LOAD_NoWarn);

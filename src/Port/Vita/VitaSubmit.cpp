@@ -135,6 +135,7 @@ uint32_t GPresentsWritten;
 std::atomic<uint32_t> GPresentsRun{0};
 // the gpu itself is done with everything before this place
 uint64_t GGpuDone;
+uint32_t GGpuFrames; // and with so many presents
 std::atomic<bool> GAsleep{false}, GWaiting{false};
 std::atomic<uint32_t> GWaitFor{0};
 std::atomic<size_t> GUploads{0};
@@ -1352,6 +1353,7 @@ bool GpuIsPast(uint64_t place)
             break;
         if (static_cast<int32_t>(gpu::ScenesDone() - GPresentFences[slot].load(std::memory_order_relaxed)) >= 0) {
             GGpuDone = std::max(GGpuDone, GPresentPlaces[slot]);
+            GGpuFrames = std::max(GGpuFrames, run - back + 1);
             break;
         }
     }
@@ -1365,6 +1367,7 @@ void WaitForPlace(uint64_t place)
 {
     if (GpuIsPast(place))
         return;
+    STAGE_SCOPE("waits for a buffer the gpu still read");
     const uint64_t start = sceKernelGetProcessTimeWide();
     // the frame that read it is on its way: its end is waited for. (emptying the queue instead took every later frame's head start
     // with it, and a gpu that is a frame behind was then waited for at every pose)
@@ -1382,6 +1385,8 @@ void WaitForPlace(uint64_t place)
     GPlaceWaits.Micros += took;
     GPlaceWaits.Longest = std::max(GPlaceWaits.Longest, took);
 }
+// of the memory that is given back late (FreeLater): what waits now, and how many since the last line
+uint32_t GLateBytes = 0, GLateCount = 0;
 void ReportPlaceWaits()
 {
     vita::ReportLeftOut();
@@ -1394,6 +1399,9 @@ void ReportPlaceWaits()
     if (GPlaceWaits.Waits)
         vita::Log("waits for a buffer the gpu still read, in 600 frames: %u, %.1f ms in all, longest %.1f ms, %u emptied the queue", unsigned(GPlaceWaits.Waits),
                   GPlaceWaits.Micros / 1000., GPlaceWaits.Longest / 1000., unsigned(GPlaceWaits.Finishes));
+    if (GLateCount)
+        vita::Log("buffers given back after the gpu was past them, in 600 frames: %u, %u KB wait now", unsigned(GLateCount), unsigned(GLateBytes / 1024));
+    GLateCount = 0;
     GPlaceWaits = {};
 }
 // a buffer the gpu reads in place: its draws so far done on the gpu itself. one wait serves every buffer drawn before it
@@ -1434,6 +1442,54 @@ void WaitForBuffer(uint64_t id)
     }
 }
 
+// memory whose buffer was freed or written anew while the gpu had draws of it to do
+struct LateFree {
+    uint64_t End;
+    void* Memory;
+    uint32_t Bytes;
+    void (*Release)(void*);
+};
+std::vector<LateFree> GLateFrees;
+constexpr uint32_t MostLateBytes = 4 * 1024 * 1024;
+
+bool FreeLater(uint64_t id, void* memory, uint32_t bytes, void (*release)(void*), bool forget)
+{
+    if (!id || !memory)
+        return false;
+    SettleBuffer(id);
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    const auto found = GBuffers.find(id);
+    if (found == GBuffers.end() || GpuIsPast(found->second.End) || GLateBytes + bytes > MostLateBytes)
+        return false;
+    GLateFrees.push_back({found->second.End, memory, bytes, release});
+    GLateBytes += bytes;
+    GLateCount++;
+    if (forget)
+        Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
+    return true;
+}
+
+// (the memory goes back without the lock: the heap's own is taken there)
+void FreeLateOnes()
+{
+    std::vector<LateFree> done;
+    {
+        const std::lock_guard<port::RecursiveLock> guard(Lock());
+        for (size_t i = 0; i < GLateFrees.size();) {
+            if (!GpuIsPast(GLateFrees[i].End)) {
+                i++;
+                continue;
+            }
+            done.push_back(GLateFrees[i]);
+            GLateBytes -= GLateFrees[i].Bytes;
+            GLateFrees[i] = GLateFrees.back();
+            GLateFrees.pop_back();
+        }
+    }
+    for (const LateFree& one : done)
+        one.Release(one.Memory);
+}
+
 void WaitForAll()
 {
     SettleDraws();
@@ -1461,7 +1517,7 @@ Texture CreateTexture(const TextureDesc& desc)
     // the first sets vitaGL up, which takes the memory that is free
     if (first) {
         WaitUntil(GWritten);
-        GWaits = {WaitForBuffer, WaitForAll};
+        GWaits = {WaitForBuffer, WaitForAll, std::getenv("EDAY_WAIT_FREES") ? nullptr : FreeLater};
         host::GTakeBackVideo = TakeBackVideo;
     }
     return texture;
@@ -1593,11 +1649,11 @@ Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, u
 uint32_t ShaderId(Shader shader) { return gpu::ShaderId(shader); }
 Shader PreSkinnedForm(Shader vertex) { return gpu::PreSkinnedForm(vertex); }
 uint32_t TexturesOf(Shader pixel) { return gpu::TexturesOf(pixel); }
-const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count) { return gpu::JoinLights(first, lights, count); }
+const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count, bool* waits) { return gpu::JoinLights(first, lights, count, waits); }
 bool IsOneScene() { return gpu::IsOneScene(); }
-const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures)
+const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures, bool* waits)
 {
-    return gpu::MergeShaders(first, secondVertex, secondPixel, secondTextures);
+    return gpu::MergeShaders(first, secondVertex, secondPixel, secondTextures, waits);
 }
 
 // waits until all that was recorded is drawn, so the gpu thread stands still while the texture is read
@@ -2188,6 +2244,7 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
 {
     port::stages::Frame();
     SettleDraws();
+    FreeLateOnes();
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     CENSUS_SCOPE("gpu/writer", "present written (with the wait for the frame before)");
     NoteWriterFrame();
@@ -2215,10 +2272,34 @@ uint64_t GetPlace()
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     return GWritten;
 }
+bool IsBufferPast(uint64_t id)
+{
+    SettleBuffer(id);
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    const auto found = GBuffers.find(id);
+    return found == GBuffers.end() || GpuIsPast(found->second.End);
+}
 bool IsGpuPast(uint64_t place)
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     return GpuIsPast(place);
+}
+uint32_t GetFrame()
+{
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    return GPresentsWritten + 1;
+}
+bool IsFrameDone(uint32_t frame)
+{
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    if (frame <= GGpuFrames)
+        return true;
+    if (frame > GPresentsWritten)
+        return false;
+    // (the end of that frame's present is asked for)
+    if (GPresentsWritten - frame < KeptPresents && GpuIsPast(GPresentPlaces[(frame - 1) % KeptPresents]))
+        GGpuFrames = std::max(GGpuFrames, frame);
+    return frame <= GGpuFrames;
 }
 void FinishGpu()
 {

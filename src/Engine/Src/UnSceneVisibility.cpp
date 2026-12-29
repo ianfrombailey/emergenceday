@@ -1,5 +1,6 @@
 // what each view of a frame sees: the primitives in its frustum, their meshes and lights, the fog and the movement since the last frame.
 #include "PortCensus.h"
+#include "PortStages.h"
 #include "UnScenePrivate.h"
 #include "UnDrawingPolicy.h"
 
@@ -181,6 +182,29 @@ void FSceneRenderer::InitViews()
 
     {
         CENSUS_SCOPE("render/visibility", "primitives held against the frustum");
+#if defined(__vita__)
+        STAGE_SCOPE("views: primitives held against the frustum");
+        for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++) {
+            FViewInfo& view = Views(viewIndex);
+            // (EDAY_HIDE_AFTER=1: everything in the frustum is set up first and what the bake hides is taken out again)
+            static const UBOOL bAfter = std::getenv("EDAY_HIDE_AFTER") != nullptr;
+            const UBOOL bBaked = AsksBakedVisibility(view), bAsks = bBaked && !bAfter;
+            for (FSetBitIterator it = Scene->Primitives.Iterate(); it; ++it) {
+                const FScene::FPlace& place = Scene->Places(*it);
+                if (view.PrimitiveVisibilityMap.IsSet(*it) && view.ViewFrustum.IntersectBox(place.Origin, place.Extent)) {
+                    const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
+                    if (!(bAsks && IsHiddenByBake(view, primitive, place)) && AddVisiblePrimitive(view, primitive, viewIndex == 0)) {
+                        view.PrimitiveFrustumMap.Set(*it);
+                        continue;
+                    }
+                }
+                view.PrimitiveVisibilityMap.Clear(*it);
+            }
+            for (FSetBitIterator it(view.PrimitiveFrustumMap); bBaked && bAfter && it; ++it)
+                if (IsHiddenByBake(view, Scene->Primitives(*it), Scene->Places(*it)))
+                    HidePrimitive(view, *it, 1);
+        }
+#else
         for (FSetBitIterator it = Scene->Primitives.Iterate(); it; ++it) {
             const FPrimitiveSceneInfo* const primitive = Scene->Primitives(*it);
             for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++) {
@@ -195,12 +219,16 @@ void FSceneRenderer::InitViews()
                 }
             }
         }
+#endif
     }
 
 #if defined(__vita__)
     // (before the shadows, which need less for a thing that is not seen)
-    for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++)
-        HideOccluded(Views(viewIndex));
+    {
+        STAGE_SCOPE("views: hidden things looked for");
+        for (INT viewIndex = 0; viewIndex < Views.Num(); viewIndex++)
+            HideOccluded(Views(viewIndex));
+    }
 #endif
 
     for (FSetBitIterator it = Scene->Lights.Iterate(); it; ++it) {
@@ -222,6 +250,7 @@ void FSceneRenderer::InitViews()
 
     if (ViewFamily.ShowFlags & SHOW_DynamicShadows) {
         CENSUS_SCOPE("render/visibility", "shadows set up");
+        STAGE_SCOPE("views: shadows set up");
         InitDynamicShadows();
     }
 #if defined(__vita__)

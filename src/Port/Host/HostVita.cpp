@@ -92,13 +92,15 @@ void NoteThread(const char* name)
         std::snprintf(noted->Name, sizeof(noted->Name), "%s", name);
     // the kernel leaves a thread on the core it began on: the game and the render thread shared one while another stood idle. the
     // heavy ones get a core each: the render thread alone, the mixer with the second recorder, the game with the gpu thread.
+    // a movie is made beside the game's core: the one that loops while a level loads took a third of the core that loads it.
     // EDAY_NO_PINNING: as before
     static const bool pins = std::getenv("EDAY_NO_PINNING") == nullptr;
     static const struct {
         const char* Name;
         int Mask;
     } places[] = {{"game", SCE_KERNEL_CPU_MASK_USER_0}, {"gpu", SCE_KERNEL_CPU_MASK_USER_0}, {"render", SCE_KERNEL_CPU_MASK_USER_1}, {"audio out", SCE_KERNEL_CPU_MASK_USER_2},
-                  {"recorder", SCE_KERNEL_CPU_MASK_USER_2}};
+                  {"recorder", SCE_KERNEL_CPU_MASK_USER_2}, {"movie builder", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2},
+                  {"movie helper", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}, {"movie reader", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}};
     for (const auto& place : places)
         if (pins && name && !std::strcmp(name, place.Name))
             sceKernelChangeThreadCpuAffinityMask(id, place.Mask);

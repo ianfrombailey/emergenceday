@@ -3,6 +3,10 @@
 #include "UnParticleRender.h"
 #include "UnStaticMesh.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
 // a material of the mesh with the colour and the sub image of one particle, vtable 8213042c
 struct FMeshParticleMaterialInstance final : FMaterialInstance {
     const FMaterial* GetMaterial() const override { return Parent->GetMaterial(); }
@@ -118,6 +122,20 @@ void FParticleSystemSceneProxy::RenderMesh(FDynamicMeshEmitterData* data, FPrimi
         if (data->bUseLocalSpace)
             meshToWorld = meshToWorld * LocalToWorld;
 
+#ifdef EDAY_CENSUS
+        // dev aid: a piece larger than any the game has
+        static INT told;
+        if (const FLOAT radius = data->StaticMesh->Bounds.SphereRadius * std::max({particle.Size.X * data->Scale.X, particle.Size.Y * data->Scale.Y, particle.Size.Z * data->Scale.Z});
+            !(radius < 150.f) && told++ < 100) {
+            std::string name;
+            for (const TCHAR* c = *data->StaticMesh->GetName(); *c; c++)
+                name += static_cast<char>(*c);
+            std::fprintf(stderr, "huge piece: %s, radius %.0f, size %.2f %.2f %.2f, base %.2f, scale %.2f, at %.3f of its life, piece %d of %d, stride %d\n", name.c_str(),
+                         static_cast<double>(radius), static_cast<double>(particle.Size.X), static_cast<double>(particle.Size.Y), static_cast<double>(particle.Size.Z),
+                         static_cast<double>(particle.BaseSize.X), static_cast<double>(data->Scale.X), static_cast<double>(particle.RelativeTime), static_cast<int>(i),
+                         static_cast<int>(data->ActiveParticles), static_cast<int>(data->ParticleStride));
+        }
+#endif
         const auto& elements = data->LODs(0).Elements;
         TArray<FMeshParticleMaterialInstance*> materials;
         UBOOL complete = 1;

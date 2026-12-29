@@ -438,6 +438,7 @@ void FShader::FinishCleanup() { delete this; }
 // 8251ab50, 82222350
 void RHISetVertexShaderConstants(FCommandContextRHI* context, WORD baseIndex, const FLOAT* values, INT count)
 {
+    context->TouchVertexRegisters(baseIndex, count);
     FCommandContextRHI::WriteRegisters(context->VertexShaderConstants, context->ChangedVertexConstants, baseIndex, values, count);
     for (INT i = baseIndex >> 2; i <= (baseIndex + count - 1) >> 2; i++)
         context->DirtyVertexConstants |= 0x8000000000000000ull >> i;

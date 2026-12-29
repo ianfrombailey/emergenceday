@@ -404,6 +404,8 @@ INT GetTargetShare()
 }
 QWORD GetDevicePlace() { return gfx::GetPlace(); }
 bool IsDevicePast(QWORD place) { return gfx::IsGpuPast(place); }
+DWORD GetDeviceFrame() { return gfx::GetFrame(); }
+bool IsDeviceFrameDone(DWORD frame) { return gfx::IsFrameDone(frame); }
 void FinishDevice() { gfx::FinishGpu(); }
 #else
 // the backend copies what it is given, so nothing here is the device's to keep
@@ -419,6 +421,8 @@ BYTE* GetSoundMemory(INT& size)
 INT GetTargetShare() { return 0; }
 QWORD GetDevicePlace() { return 0; }
 bool IsDevicePast(QWORD) { return true; }
+DWORD GetDeviceFrame() { return 0; }
+bool IsDeviceFrameDone(DWORD) { return true; }
 void FinishDevice() {}
 #endif
 

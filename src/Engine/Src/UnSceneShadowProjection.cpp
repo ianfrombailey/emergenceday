@@ -1,6 +1,9 @@
 // the shadows over the scene: a projected shadow darkens what lies in its box, a shadow volume what the stencil has marked.
 #include "UnScenePrivate.h"
+#include "EngineXdk.h"
 #include "UnShaderShadow.h"
+#include <algorithm>
+#include <cstdlib>
 
 template <class T>
 static T* FindShader()
@@ -75,6 +78,80 @@ static FRHIPixelShader* SetBranchingShadowPixelShader(FCommandContextRHI* contex
     return shader->GetPixelShader();
 }
 
+// port (vita): a shadow put over the scene in one draw. the disc marks the pixels of its box in the stencil first (both sides of the
+// box, for no colour) and then reads the depth picture up to 17 times a pixel at an edge. here the box's far side is drawn where the
+// scene stands before it, the shader itself finds what is in the box, and four neighbours blended by the place between them are
+// the edge. the registers are those of the disc's shader for the same light, with the box in the place of its sample offsets.
+// EDAY_SHADOWS_AS_DISC=1: the disc's
+#define SHADOW_HEAD(Count, First)                                                         \
+    "#define c pixelConstants\n"                                                          \
+    "uniform float4 c[" #Count "];\n"                                                     \
+    "uniform float4 tv0;\n"                                                               \
+    "uniform sampler2D t0 : TEXUNIT0;\n"                                                  \
+    "uniform sampler2D t1 : TEXUNIT1;\n"                                                  \
+    "void main(\n"                                                                        \
+    "    float4 v0 : TEXCOORD0,\n"                                                        \
+    "    float4 out outColor : COLOR)\n"                                                  \
+    "{\n"                                                                                 \
+    "    float2 screen = v0.xy / v0.w;\n"                                                 \
+    "    float depth = 1.0 / (tex2D(t0, min((screen * c[0].xy + c[0].wz) * tv0.xy, tv0.zw)).x * c[1].z - c[1].w);\n" \
+    "    float3 at = float3(screen * depth, depth);\n"                                    \
+    "    float4 place = at.x * c[" #First "] + at.y * c[" #First " + 1] + at.z * c[" #First " + 2] + c[" #First " + 3];\n" \
+    "    float4 box = c[" #First " + 4];\n"                                               \
+    "    float2 uv = place.xy / place.w;\n"                                               \
+    "    float2 off = abs(uv - box.xy);\n"                                                \
+    "    float inside = (max(off.x, off.y) < box.z && place.z < box.w && place.w > 0.0) ? 1.0 : 0.0;\n" \
+    "    float2 texel = uv * 864.0 - 0.5;\n"                                              \
+    "    float2 first = floor(texel);\n"                                                  \
+    "    float2 part = texel - first;\n"                                                  \
+    "    float2 a = (first + 0.5) / 864.0, b = a + 1.0 / 864.0;\n"                        \
+    "    float4 depths = float4(tex2D(t1, a).x, tex2D(t1, float2(b.x, a.y)).x, tex2D(t1, float2(a.x, b.y)).x, tex2D(t1, b).x);\n" \
+    "    float4 clear = step(min(place.z, 0.999).xxxx, depths);\n"                        \
+    "    float2 rows = lerp(clear.xz, clear.yw, part.x);\n"                               \
+    "    float lit = lerp(1.0, lerp(rows.x, rows.y, part.y), inside);\n"                  \
+    "    lit = lit * lit * lit;\n"
+#define SHADOW_FADE                                                                       \
+    "    float3 to = (c[3].xyz - (at.x * c[4].xyz + at.y * c[5].xyz + at.z * c[6].xyz + c[7].xyz)) * c[3].w;\n" \
+    "    float square = dot(to, to);\n"                                                   \
+    "    float fade = pow(max(saturate(1.0 - square), 1.0e-30), c[8].x);\n"
+#define SHADOW_TAIL                                                                       \
+    "    float4 dark = (c[2] - 1.0) * fade + 1.0;\n"                                      \
+    "    outColor = lerp(dark, float4(1.0, 1.0, 1.0, 1.0), lit);\n"                       \
+    "}\n"
+// (a light's kind, as the light says it: UnSceneVisibility.cpp)
+enum { LIGHTTYPE_Point = 2, LIGHTTYPE_Spot = 3 };
+enum EOwnShadow { SHADOW_Light, SHADOW_Sun, SHADOW_Point, SHADOW_Spot, SHADOW_Count };
+static const char* const GOwnShadowTexts[SHADOW_Count] = {
+    SHADOW_HEAD(7, 2) "    outColor = lit.xxxx;\n}\n",
+    SHADOW_HEAD(8, 3) "    float fade = 1.0;\n" SHADOW_TAIL,
+    SHADOW_HEAD(14, 9) SHADOW_FADE SHADOW_TAIL,
+    SHADOW_HEAD(16, 11) SHADOW_FADE
+        "    float cone = saturate((dot(to, -c[9].xyz) / sqrt(max(square, 1.0e-30)) - c[10].x) * c[10].y);\n"
+        "    fade *= cone * cone;\n" SHADOW_TAIL,
+};
+#undef SHADOW_HEAD
+#undef SHADOW_FADE
+#undef SHADOW_TAIL
+static constexpr INT GOwnShadowRegisters[SHADOW_Count] = {7, 8, 14, 16};
+
+// what of the box the shader tests: the middle and half the size of its place in the depth picture, and how deep it goes
+static void GetShadowBounds(const FProjectedShadowInfo& shadow, const FVector (&corners)[8], FLOAT (&out)[4])
+{
+    constexpr FLOAT texel = 1.f / FProjectedShadowInfo::DepthTextureSize;
+    out[2] = static_cast<FLOAT>(shadow.Resolution) * 0.5f * texel;
+    out[0] = (static_cast<FLOAT>(shadow.X + FProjectedShadowInfo::Border) + 0.5f) * texel + out[2];
+    out[1] = (static_cast<FLOAT>(shadow.Y + FProjectedShadowInfo::Border) + 0.5f) * texel + out[2];
+    out[3] = 0.f;
+    for (const FVector& corner : corners)
+        out[3] = std::max(out[3], TransformPoint(shadow.SubjectAndReceiverMatrix, corner).Z / shadow.MaxSubjectDepth);
+}
+// whether a face of the box turns its back to the outside, as the triangles of a mesh are wound
+static bool IsBoxInsideOut(const FVector (&corners)[8])
+{
+    const FVector a = corners[2] - corners[0], b = corners[3] - corners[0], out = corners[0] - corners[4];
+    return (a.Y * b.Z - a.Z * b.Y) * out.X + (a.Z * b.X - a.X * b.Z) * out.Y + (a.X * b.Y - a.Y * b.X) * out.Z > 0.f;
+}
+
 static const WORD GShadowBoxIndices[36] = {0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5}; // 82083ed0
 static void DrawShadowBox(FCommandContextRHI* context, const FVector (&corners)[8])
 {
@@ -102,6 +179,34 @@ void FProjectedShadowInfo::RenderProjection(FCommandContextRHI* context, const F
     }
 
     auto* const vertexShader = FindShader<FShadowProjectionVertexShader>(); // 82c0e028
+    static const bool asDisc = std::getenv("EDAY_SHADOWS_AS_DISC") != nullptr;
+    const EOwnShadow kind = !bModulate ? SHADOW_Light : LightSceneInfo->LightType == LIGHTTYPE_Point ? SHADOW_Point : LightSceneInfo->LightType == LIGHTTYPE_Spot ? SHADOW_Spot : SHADOW_Sun;
+    FRHIPixelShader* const own = asDisc || bPreShadow || depthPriorityGroup == SDPG_Foreground ? nullptr : Xdk::GetOwnPixelShader(GOwnShadowTexts[kind], GOwnShadowRegisters[kind], 3, 1);
+    if (own) {
+        RHISetDepthState(context, TStaticDepthState<0, CF_GreaterEqual>::GetRHI());
+        RHISetColorWriteEnable(context, 1);
+        if (IsBoxInsideOut(corners))
+            RHISetRasterizerState(context, TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI());
+        else
+            RHISetRasterizerState(context, TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI());
+        RHISetStencilState(context, TStaticStencilState<>::GetRHI());
+        RHISetBlendState(context, FShadowModulateBlendState::GetRHI());
+        // (the disc's shader puts the light, the matrices and the textures where this one reads them)
+        FShadowProjectionVertexShader* const boxShader = bModulate ? FindShader<FModShadowProjectionVertexShader>() : vertexShader;
+        boxShader->SetParameters(context, view);
+        if (!bModulate)
+            FindShader<FShadowProjectionPixelShader>()->SetParameters(context, view, *this);
+        else
+            LightSceneInfo->GetModShadowProjectionPixelShader()->SetParameters(context, view, *this);
+        FLOAT bounds[4];
+        GetShadowBounds(*this, corners, bounds);
+        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, GOwnShadowRegisters[kind] - 1, bounds, 1);
+        context->DirtyPixelConstants |= 0x8000000000000000ull >> ((GOwnShadowRegisters[kind] - 1) >> 2);
+        static FBoundShaderStateRHIRef states[SHADOW_Count];
+        SetGlobalBoundShaderState(context, states[kind], GetPositionVertexDeclaration(), boxShader->GetVertexShader(), own);
+        DrawShadowBox(context, corners);
+        return;
+    }
     if (depthPriorityGroup == SDPG_Foreground && bModulate) {
         // the foreground takes it wherever the box is
         RHISetDepthState(context, TStaticDepthState<0, CF_Always>::GetRHI());

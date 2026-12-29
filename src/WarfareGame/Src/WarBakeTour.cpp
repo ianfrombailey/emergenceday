@@ -528,6 +528,39 @@ private:
     FLOAT Time = 0.f, NextAt = 0.f;
     bool bStarted = false;
 };
+
+// dev aid, EDAY_STAND_AT="seconds x y z yaw": that long into a level the first player is put there, and where he stands is told
+// every two seconds
+class FStander final : public FTickableObject {
+public:
+    FStander() { bWanted = std::sscanf(std::getenv("EDAY_STAND_AT"), "%f %f %f %f %d", &At, &Place.X, &Place.Y, &Place.Z, &Yaw) == 5; }
+    UBOOL IsTickable() override { return 1; }
+    void Tick(FLOAT deltaTime) override
+    {
+        Time += deltaTime;
+        APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
+        if (!player || !player->Pawn)
+            return;
+        if (bWanted && Time >= At) {
+            bWanted = false;
+            const UBOOL bFits = GWorld->FarMoveActor(player->Pawn, Place);
+            player->Rotation.Yaw = player->Pawn->Rotation.Yaw = Yaw;
+            GLog->Logf(TEXT("stand: put there %d"), static_cast<INT>(bFits));
+        }
+        if (Time < NextAt)
+            return;
+        NextAt = Time + 2.f;
+        const FVector& now = player->Pawn->Location;
+        GLog->Logf(TEXT("stand: %.0f s, at %.0f %.0f %.0f, yaw %d"), static_cast<DOUBLE>(Time), static_cast<DOUBLE>(now.X), static_cast<DOUBLE>(now.Y),
+                   static_cast<DOUBLE>(now.Z), static_cast<INT>(player->Rotation.Yaw & 0xffff));
+    }
+
+private:
+    FLOAT At = 0.f, Time = 0.f, NextAt = 0.f;
+    FVector Place = {};
+    INT Yaw = 0;
+    bool bWanted = false;
+};
 #endif
 
 } // namespace
@@ -535,5 +568,6 @@ private:
 void StartBakeTour(AWarCheckpointManager* manager) { new FBakeTour(manager); }
 #if defined(EDAY_CENSUS)
 void StartWaves() { new FWaveStarter; }
+void StartStander() { new FStander; }
 #endif
 #endif

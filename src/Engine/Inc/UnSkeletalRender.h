@@ -68,7 +68,7 @@ private:
     FBufferRHIRef Buffer;              // the one drawn from
     FBufferRHIRef Buffers[NumBuffers]; // without the pool
     INT Current = 0;
-    QWORD TurnedAt = 0; // how far the device's commands went when its buffer was taken or last drawn from
+    DWORD TurnedAt = 0; // the frame in which its buffer was taken or last drawn from
 public:
     void NoteDrawn();
 };

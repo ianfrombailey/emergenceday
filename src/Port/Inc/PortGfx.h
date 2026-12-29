@@ -93,6 +93,10 @@ void PlaceTexture(Texture texture, const void* data);
 // how far the commands go, whether the gpu itself is done with those before a place, and a wait for all of them
 uint64_t GetPlace();
 bool IsGpuPast(uint64_t place);
+// the frame being written, and whether the gpu is done with one. asking does not hand in the lists that are open, as GetPlace does:
+// a frame's present comes after all of them
+uint32_t GetFrame();
+bool IsFrameDone(uint32_t frame);
 void FinishGpu();
 #endif
 // the first level and slice in host byte order, once the gpu is done with it
@@ -291,8 +295,9 @@ struct MergedShaders {
     // the registers the second pair reads, of each stage
     std::vector<uint16_t> VertexRegisters, PixelRegisters;
 };
-// first is the draw of the first pair, complete. null when the two cannot be joined, or when the compiled shaders are not there
-const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures);
+// first is the draw of the first pair, complete. null when the two cannot be joined, when the compiled shaders are not there, or while
+// they are being put together beside the game: waits is set then, and a call that finds it set only takes what is ready
+const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures, bool* waits);
 // the same for up to three lights over a mesh's own draw, each number the pairs have in common sent and worked out once
 constexpr uint32_t MostJoinedLights = 3;
 struct LightPair {
@@ -312,8 +317,8 @@ struct JoinedLights {
     };
     std::vector<Register> VertexRegisters, PixelRegisters;
 };
-// null when they cannot be joined, or when the compiled shaders are not there: fewer lights may do then, or MergeShaders
-const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count);
+// null when they cannot be joined, or when the compiled shaders are not there: fewer lights may do then, or MergeShaders. waits as there
+const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count, bool* waits);
 // whether the scene's colour is kept as it is shown, with no final pass (VitaGfx.cpp)
 bool IsOneScene();
 // a vertex shader with bones in the form for vertices the cpu has skinned already (its bones taken as done: a far shorter
@@ -329,8 +334,13 @@ void Forget(Texture target);
 struct Waits {
     void (*ForBuffer)(uint64_t id);
     void (*ForAll)();
+    // gives memory back once the gpu is past the buffer's draws, in place of a wait for it. forget: the buffer is gone too. false:
+    // nothing reads it, or too much waits already: the caller does it at once
+    bool (*FreeLater)(uint64_t id, void* memory, uint32_t bytes, void (*release)(void*), bool forget);
 };
 inline Waits GWaits = {};
+// the gpu has done every draw of the buffer an id names
+bool IsBufferPast(uint64_t id);
 #endif
 
 }

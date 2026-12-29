@@ -3,13 +3,18 @@
 #include <vitashark.h>
 
 #include <psp2/io/stat.h>
+#include <psp2/kernel/threadmgr.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <mutex>
+#include <string>
+#include <utility>
 #include <unordered_set>
 
+#include "PortThread.h"
 #include "VitaPort.h"
 
 namespace port::vita {
@@ -18,6 +23,55 @@ bool IsCompilerOpen()
 {
     static const bool open = std::getenv("EDAY_COMPILE") != nullptr;
     return open;
+}
+
+namespace {
+struct MissingText {
+    unsigned Number;
+    bool Vertex;
+    std::string Text;
+};
+std::mutex GMissingLock;
+std::deque<MissingText> GMissing;
+SceUID GMissingWake = -1;
+
+int MissingThread(SceSize, void*)
+{
+    port::SetThread("missing shaders", port::WorkPriority + 6);
+    sceIoMkdir("ux0:data/emergenceday/missing", 0777);
+    for (;;) {
+        sceKernelWaitSema(GMissingWake, 1, nullptr);
+        MissingText one;
+        {
+            const std::lock_guard<std::mutex> guard(GMissingLock);
+            one = std::move(GMissing.front());
+            GMissing.pop_front();
+        }
+        char path[64];
+        std::snprintf(path, sizeof(path), "ux0:data/emergenceday/missing/%c%04u.cg", one.Vertex ? 'v' : 'f', one.Number);
+        if (FILE* file = std::fopen(path, "wb")) {
+            std::fwrite(one.Text.data(), 1, one.Text.size(), file);
+            std::fclose(file);
+        }
+    }
+    return 0;
+}
+// the card takes tens of milliseconds for a file, which the drawing threads do not have
+void WriteBehind(MissingText one)
+{
+    const std::lock_guard<std::mutex> guard(GMissingLock);
+    static bool tried;
+    if (!std::exchange(tried, true)) {
+        GMissingWake = sceKernelCreateSema("missing shaders", 0, 0, 0x7fffffff, nullptr);
+        const SceUID thread = GMissingWake >= 0 ? sceKernelCreateThread("missing shaders", MissingThread, 0x10000100, 32 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr) : -1;
+        if (thread < 0 || sceKernelStartThread(thread, 0, nullptr) < 0)
+            GMissingWake = -1;
+    }
+    if (GMissingWake < 0)
+        return;
+    GMissing.push_back(std::move(one));
+    sceKernelSignalSema(GMissingWake, 1);
+}
 }
 
 void KeepMissingShader(const char* text, size_t size, bool isVertex, bool joined)
@@ -42,13 +96,7 @@ void KeepMissingShader(const char* text, size_t size, bool isVertex, bool joined
     }
     Log("%s shader %u is not in the package: %s (%u bytes of text)", isVertex ? "vertex" : "pixel", number,
         joined ? "a joined pair, drawn as two" : "a plain one stands in, or its draws are left out", unsigned(size));
-    sceIoMkdir("ux0:data/emergenceday/missing", 0777);
-    char path[64];
-    std::snprintf(path, sizeof(path), "ux0:data/emergenceday/missing/%c%04u.cg", isVertex ? 'v' : 'f', number);
-    if (FILE* file = std::fopen(path, "wb")) {
-        std::fwrite(text, 1, size, file);
-        std::fclose(file);
-    }
+    WriteBehind({number, isVertex, std::string(text, size)});
 }
 
 }

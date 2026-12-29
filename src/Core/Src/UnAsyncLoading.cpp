@@ -1,4 +1,5 @@
 // loads packages over many frames.
+#include "PortStages.h"
 #include "UnAsyncIO.h"
 #include "UnLinker.h"
 #include "UnMisc.h"
@@ -194,6 +195,9 @@ UBOOL UObject::IsAsyncLoading() { return AsyncPackages.Num() != 0; }
 
 void UObject::ProcessAsyncLoading(UBOOL useTimeLimit, FLOAT timeLimit)
 {
+    if (!AsyncPackages.Num())
+        return;
+    STAGE_SCOPE("game: packages read in");
     while (AsyncPackages.Num() && AsyncPackages(0).Tick(useTimeLimit, timeLimit)) {
         // a callback can ask for more packages and move the array
         const TArray<FAsyncPackage::FCallback> callbacks = AsyncPackages(0).Callbacks;

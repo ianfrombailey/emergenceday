@@ -147,12 +147,15 @@ s32 FXeEqualizer::SetParameter(u8 id, Xdk::XAudioParameterType, const void* valu
     return result;
 }
 
-// 824a26a8: the filters for a sound of 48000 samples a second
+// 824a26a8: the filters. the disc's are for 48000 samples a second, a port may mix at another rate
 void FXeEqualizer::SetCoefficients(const FEqualizerSettings& settings)
 {
-    constexpr DOUBLE halfRadiansPerHertz = 3.14159265358979323846 / 48000.0;
-    constexpr FLOAT radiansPerHertz = 1.3089969e-4f;
-    const auto tangentOf = [](FLOAT frequency) { return static_cast<FLOAT>(std::tan(frequency * halfRadiansPerHertz)); };
+    static const u32 rate = Xdk::XAudioGetMixRate();
+    static const DOUBLE halfRadiansPerHertz = 3.14159265358979323846 / rate;
+    static const FLOAT radiansPerHertz = rate == 48000 ? 1.3089969e-4f : static_cast<FLOAT>(2. * halfRadiansPerHertz);
+    // (a corner has to stay under half the rate)
+    static const FLOAT highest = static_cast<FLOAT>(rate) * 0.47f;
+    const auto tangentOf = [](FLOAT frequency) { return static_cast<FLOAT>(std::tan((frequency < highest ? frequency : highest) * halfRadiansPerHertz)); };
     const auto gainOf = [](FLOAT decibels) { return static_cast<FLOAT>(std::pow(10.0, static_cast<DOUBLE>(decibels * 0.05f))); };
     const auto mixOf = [](FLOAT gain) { return (gain - 1.f) * 0.5f; };
     Current = settings;
@@ -170,7 +173,7 @@ void FXeEqualizer::SetCoefficients(const FEqualizerSettings& settings)
     Peak.Mix = mixOf(Peak.Gain);
     const FLOAT peak = Current.PeakGain <= 0.f ? Peak.Gain : 1.f;
     Peak.Coefficient = (Peak.Tangent - peak) / (Peak.Tangent + peak);
-    Peak.Shift = (1.f - Peak.Coefficient) * -static_cast<FLOAT>(std::cos(static_cast<DOUBLE>(Current.PeakFrequency * radiansPerHertz)));
+    Peak.Shift = (1.f - Peak.Coefficient) * -static_cast<FLOAT>(std::cos(static_cast<DOUBLE>((Current.PeakFrequency < highest ? Current.PeakFrequency : highest) * radiansPerHertz)));
 
     Low.bIsOn = Current.LowGain != 0.f;
     Low.Tangent = tangentOf(Current.LowFrequency);

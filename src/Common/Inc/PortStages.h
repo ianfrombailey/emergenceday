@@ -12,6 +12,7 @@ struct Stage {
     std::atomic<uint64_t> Micros{0};
     std::atomic<uint32_t> Calls{0};
     Stage* Next = nullptr;
+    uint64_t Before = 0; // Micros at the last present
     explicit Stage(const char* name);
 };
 
@@ -28,7 +29,8 @@ struct Scope {
     }
 };
 
-// once a frame (the game's present): every 10 s one log line of each stage's ms and calls a frame
+// once a frame (the game's present): every 10 s one log line of each stage's ms and calls a frame, and one for each frame over
+// EDAY_SLOW_MS (200) with what the stages took in it, the longest first
 void Frame();
 
 }

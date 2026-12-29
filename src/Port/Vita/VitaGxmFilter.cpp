@@ -3,6 +3,7 @@
 // scene; a scene's begin and end forget it all.
 #include "PortCensus.h"
 
+#include "PortLock.h"
 #include "VitaPort.h"
 
 #include <algorithm>
@@ -80,6 +81,64 @@ struct MadeFragment {
 };
 std::vector<MadeFragment>* GMade;
 
+// what the patcher refused, by a hash of the request: it is not asked again while the area is as full as it was then and no
+// shader went. vitaGL asks at every draw, and a refused request searches the whole area and keeps a block of the c allocator
+struct Refusal {
+    uint32_t Key, Epoch, Used;
+    int Error;
+};
+constexpr unsigned RefusalSlots = 1024;
+Refusal GVertexRefusals[RefusalSlots], GFragmentRefusals[RefusalSlots];
+uint32_t GRefusalEpoch = 1;
+bool GAnyVertexRefusal, GAnyFragmentRefusal, GRefusedSince;
+struct RefusalCount {
+    unsigned Asked, Spared; // refused by the patcher itself, and answered from the table
+};
+RefusalCount GVertexRefused, GFragmentRefused;
+// requests to the c allocator less frees inside the refused calls
+int GRefusalBlocks;
+unsigned GRefusalBytes;
+
+uint32_t HashBytes(uint32_t hash, const void* data, size_t size)
+{
+    for (size_t i = 0; i < size; i++)
+        hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 16777619u;
+    return hash;
+}
+
+// the refusal remembered for a request, null when it is to be asked
+const Refusal* Refused(const Refusal* table, uint32_t key, uint32_t used)
+{
+    const Refusal& slot = table[key % RefusalSlots];
+    return slot.Key == key && slot.Epoch == GRefusalEpoch && used >= slot.Used ? &slot : nullptr;
+}
+
+// counts the watched thread's allocator calls for the length of one patcher call
+struct WatchedCall {
+    WatchedCall()
+    {
+        port::vita::GWatchedBlocks.store(0, std::memory_order_relaxed);
+        port::vita::GWatchedBytes.store(0, std::memory_order_relaxed);
+        port::vita::GWatchedThread.store(port::ThreadRegister(), std::memory_order_relaxed);
+    }
+    ~WatchedCall() { port::vita::GWatchedThread.store(0, std::memory_order_relaxed); }
+};
+
+void NoteRefusal(Refusal* table, uint32_t key, uint32_t used, int error, RefusalCount& count, const char* what)
+{
+    table[key % RefusalSlots] = {key, GRefusalEpoch, used, error};
+    GRefusedSince = true;
+    const int blocks = port::vita::GWatchedBlocks.load(std::memory_order_relaxed);
+    if (blocks > 0) {
+        GRefusalBlocks += blocks;
+        GRefusalBytes += port::vita::GWatchedBytes.load(std::memory_order_relaxed);
+    }
+    const unsigned times = ++count.Asked;
+    if ((times & (times - 1)) == 0)
+        port::vita::Log("shader patcher: no %s program, 0x%08x (time %u, %u more not asked again); its area holds %u KB; the refused calls kept %d blocks, %u bytes",
+                        what, static_cast<unsigned>(error), times, count.Spared, used / 1024, GRefusalBlocks, GRefusalBytes);
+}
+
 }
 
 bool GxmInScene()
@@ -91,6 +150,16 @@ void GxmPrograms(const SceGxmVertexProgram** vertex, const SceGxmFragmentProgram
 {
     *vertex = static_cast<const SceGxmVertexProgram*>(GGiven.Vertex);
     *fragment = static_cast<const SceGxmFragmentProgram*>(GGiven.Fragment);
+}
+
+// whether the fragment program was made for this vertex shader (the patcher gives one fragment program to several vertex shaders)
+bool GxmMadeFor(const SceGxmFragmentProgram* fragment, const SceGxmProgram* vertex)
+{
+    if (GMade)
+        for (const MadeFragment& made : *GMade)
+            if (made.Program == fragment && (!made.Vertex || made.Vertex == vertex))
+                return true;
+    return false;
 }
 
 // dev aid (EDAY_GXM_COUNT): the calls passed on and the ones left out, for the gxm count's report
@@ -439,10 +508,33 @@ int __wrap_sceGxmShaderPatcherCreateFragmentProgram(SceGxmShaderPatcher* patcher
             *program = known.Program;
             return 0;
         }
+    const auto keyOf = [&] {
+        const uintptr_t words[6] = {reinterpret_cast<uintptr_t>(id), reinterpret_cast<uintptr_t>(vertex), uintptr_t(format), uintptr_t(samples), uintptr_t(made.Blends), made.Blend};
+        return HashBytes(2166136261u, words, sizeof(words)) | 1;
+    };
+    uint32_t key = 0, used = 0;
+    if (__builtin_expect(GAnyFragmentRefusal, 0)) {
+        key = keyOf();
+        used = sceGxmShaderPatcherGetFragmentUsseMemAllocated(patcher);
+        if (const Refusal* const refused = Refused(GFragmentRefusals, key, used)) {
+            GFragmentRefused.Spared++;
+            GRefusedSince = true;
+            return refused->Error;
+        }
+    }
     CENSUS_SCOPE("gpu/scene", "fragment programs made by the patcher");
-    const int result = __real_sceGxmShaderPatcherCreateFragmentProgram(patcher, id, format, samples, blend, vertex, program);
+    int result;
+    {
+        const WatchedCall watched;
+        result = __real_sceGxmShaderPatcherCreateFragmentProgram(patcher, id, format, samples, blend, vertex, program);
+    }
     if (result < 0) {
-        sceClibPrintf("gxm: no fragment program: 0x%08x, %u made\n", static_cast<unsigned>(result), static_cast<unsigned>(GMade->size()));
+        if (!GAnyFragmentRefusal) {
+            GAnyFragmentRefusal = true;
+            key = keyOf();
+            used = sceGxmShaderPatcherGetFragmentUsseMemAllocated(patcher);
+        }
+        NoteRefusal(GFragmentRefusals, key, used, result, GFragmentRefused, "fragment");
         return result;
     }
     CENSUS_HOLD("gpu/scene", "fragment programs", 1);
@@ -450,6 +542,59 @@ int __wrap_sceGxmShaderPatcherCreateFragmentProgram(SceGxmShaderPatcher* patcher
     made.Program = *program;
     GMade->push_back(made);
     return result;
+}
+
+int __real_sceGxmShaderPatcherCreateVertexProgram(SceGxmShaderPatcher* patcher, SceGxmShaderPatcherId id, const SceGxmVertexAttribute* attributes,
+                                                  unsigned int attributeCount, const SceGxmVertexStream* streams, unsigned int streamCount,
+                                                  SceGxmVertexProgram** program);
+int __wrap_sceGxmShaderPatcherCreateVertexProgram(SceGxmShaderPatcher* patcher, SceGxmShaderPatcherId id, const SceGxmVertexAttribute* attributes,
+                                                  unsigned int attributeCount, const SceGxmVertexStream* streams, unsigned int streamCount,
+                                                  SceGxmVertexProgram** program)
+{
+    const auto keyOf = [&] {
+        uint32_t hash = HashBytes(2166136261u, &id, sizeof(id));
+        hash = HashBytes(hash, attributes, attributeCount * sizeof(*attributes));
+        return HashBytes(hash, streams, streamCount * sizeof(*streams)) | 1;
+    };
+    uint32_t key = 0, used = 0;
+    if (__builtin_expect(GAnyVertexRefusal, 0)) {
+        key = keyOf();
+        used = sceGxmShaderPatcherGetVertexUsseMemAllocated(patcher);
+        if (const Refusal* const refused = Refused(GVertexRefusals, key, used)) {
+            GVertexRefused.Spared++;
+            GRefusedSince = true;
+            return refused->Error;
+        }
+    }
+    int result;
+    {
+        const WatchedCall watched;
+        result = __real_sceGxmShaderPatcherCreateVertexProgram(patcher, id, attributes, attributeCount, streams, streamCount, program);
+    }
+    if (result < 0) {
+        if (!GAnyVertexRefusal) {
+            GAnyVertexRefusal = true;
+            key = keyOf();
+            used = sceGxmShaderPatcherGetVertexUsseMemAllocated(patcher);
+        }
+        NoteRefusal(GVertexRefusals, key, used, result, GVertexRefused, "vertex");
+    }
+    return result;
+}
+
+// a shader's programs all go with it: what is remembered of them is forgotten, another may come to lie where one was
+int __real_sceGxmShaderPatcherForceUnregisterProgram(SceGxmShaderPatcher* patcher, SceGxmShaderPatcherId id);
+int __wrap_sceGxmShaderPatcherForceUnregisterProgram(SceGxmShaderPatcher* patcher, SceGxmShaderPatcherId id)
+{
+    if (GMade) {
+        const SceGxmProgram* const shader = sceGxmShaderPatcherGetProgramFromId(id);
+        GMade->erase(std::remove_if(GMade->begin(), GMade->end(), [&](const MadeFragment& made) { return made.Id == id || (shader && made.Vertex == shader); }),
+                     GMade->end());
+    }
+    GGiven.Vertex = GGiven.Fragment = nullptr;
+    // (another shader may get this id)
+    GRefusalEpoch++;
+    return __real_sceGxmShaderPatcherForceUnregisterProgram(patcher, id);
 }
 
 #ifdef EDAY_GXM_STATES
@@ -524,6 +669,26 @@ void __wrap_sceGxmSetRegionClip(SceGxmContext* context, SceGxmRegionClipMode mod
         __real_sceGxmSetRegionClip(context, mode, xMin, yMin, xMax, yMax);
 }
 #endif
+
+}
+
+namespace port::vita {
+
+bool TakePatcherRefusals()
+{
+    const bool refused = GRefusedSince;
+    GRefusedSince = false;
+    return refused;
+}
+
+void ReportPatcher(const char* when)
+{
+    if (!GVertexRefused.Asked && !GFragmentRefused.Asked)
+        return;
+    Log("shader patcher refusals (%s): vertex programs %u refused and %u more not asked again, fragment programs %u and %u; the refused calls kept %d blocks, "
+        "%u bytes of the c allocator",
+        when, GVertexRefused.Asked, GVertexRefused.Spared, GFragmentRefused.Asked, GFragmentRefused.Spared, GRefusalBlocks, GRefusalBytes);
+}
 
 }
 

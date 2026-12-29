@@ -235,6 +235,14 @@ struct FCommandContextRHI {
 #endif
     }
     FLOAT VertexShaderConstants[NumShaderConstants][4]{}; // 0x700
+    // port: from this register on stand the bones that move nothing, -1 when something was written over them
+    INT StillBonesAt = -1;
+    static constexpr INT NumStillBones = 225;
+    void TouchVertexRegisters(INT first, INT count)
+    {
+        if (StillBonesAt >= 0 && first < StillBonesAt + NumStillBones && first + count > StillBonesAt)
+            StillBonesAt = -1;
+    }
     FLOAT PixelShaderConstants[NumShaderConstants][4]{};  // 0x1700
     FStream Streams[NumStreams];
 };

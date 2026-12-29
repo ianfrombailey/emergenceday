@@ -1,5 +1,7 @@
 // what meshes make after loading: the parts the device draws from, and lists that are not in the file.
+#include "PortStages.h"
 #include "EngineClasses.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -44,46 +46,86 @@ void UStaticMesh::PostLoad()
 // mesh has, within a distance of 1.5% of its radius, so that the vertex buffer stays as it is. the first load of a chapter
 // takes longer for it, once. EDAY_THIN=0: none, EDAY_THIN_ERROR=percent
 static struct {
-    DWORD Meshes, Elements, Before, After[ThinLevelCount], Micros;
+    DWORD Meshes, Elements, Before, After[ThinLevelCount], Micros, Found, MadeHere, Missing;
 } GThinTotals;
 
-// what the thinning gave is kept on the card, a record for each element by what it is made of, so that a mesh is thinned once
-// and not at every load: `ux0:data/emergenceday/thin.bin`
-static std::unordered_map<QWORD, std::vector<WORD>> GThinKept;
-static const char* const ThinPath = "ux0:data/emergenceday/thin.bin";
+// what the thinning gave is kept, a record for each element by what it is made of. the package brings the lists of the levels it was
+// made for (`app0:thin.pack`, sorted, with a table in front). a console takes minutes to make a level's, so what the package has not
+// is drawn whole there. EDAY_THIN_MAKE=1 (the emulator's setup): it is made and kept on the card, which the next package is made of.
+// of both files only the table stays in memory
+struct FThinPlace {
+    QWORD Key;
+    DWORD Offset, Count;
+};
+static_assert(sizeof(FThinPlace) == 16);
+static const char* const ThinPath = "ux0:data/emergenceday/thin-2.bin";
+static const char* const ThinPackPath = "app0:thin.pack";
+static std::vector<FThinPlace> GThinPack;
+static std::unordered_map<QWORD, FThinPlace> GThinCard;
+static FILE *GThinPackFile, *GThinCardFile;
 static void LoadThinKept()
 {
     static UBOOL bLoaded;
     if (bLoaded)
         return;
     bLoaded = 1;
-    FILE* const file = std::fopen(ThinPath, "rb");
-    if (!file)
-        return;
-    for (;;) {
-        QWORD key;
+    // (EDAY_THIN_NO_PACK=1: as if the package had none)
+    GThinPackFile = std::getenv("EDAY_THIN_NO_PACK") ? nullptr : std::fopen(ThinPackPath, "rb");
+    if (GThinPackFile) {
+        char mark[4];
         DWORD count;
-        if (std::fread(&key, 8, 1, file) != 1 || std::fread(&count, 4, 1, file) != 1 || count > 0x200000)
-            break;
-        std::vector<WORD> indices(count);
-        if (count && std::fread(indices.data(), 2, count, file) != count)
-            break;
-        GThinKept[key].swap(indices);
+        if (std::fread(mark, 4, 1, GThinPackFile) == 1 && !std::memcmp(mark, "THN1", 4) && std::fread(&count, 4, 1, GThinPackFile) == 1 && count < 0x100000) {
+            GThinPack.resize(count);
+            if (count && std::fread(GThinPack.data(), sizeof(FThinPlace), count, GThinPackFile) != count)
+                GThinPack.clear();
+        }
     }
-    std::fclose(file);
-    std::fprintf(stderr, "thin levels: %u elements' lists read from the card\n", static_cast<unsigned>(GThinKept.size()));
+    GThinCardFile = std::fopen(ThinPath, "rb");
+    if (GThinCardFile) {
+        std::fseek(GThinCardFile, 0, SEEK_END);
+        const DWORD size = static_cast<DWORD>(std::ftell(GThinCardFile));
+        for (DWORD at = 0; at + 12 <= size;) {
+            FThinPlace place;
+            std::fseek(GThinCardFile, static_cast<long>(at), SEEK_SET);
+            if (std::fread(&place.Key, 8, 1, GThinCardFile) != 1 || std::fread(&place.Count, 4, 1, GThinCardFile) != 1 || place.Count > (size - at - 12) / 2)
+                break;
+            place.Offset = at + 12;
+            GThinCard[place.Key] = place;
+            at = place.Offset + place.Count * 2;
+        }
+    }
+    std::fprintf(stderr, "thin levels: %u lists in the package, %u on the card\n", static_cast<unsigned>(GThinPack.size()), static_cast<unsigned>(GThinCard.size()));
+}
+static UBOOL FindThinKept(QWORD key, std::vector<WORD>& indices)
+{
+    const auto read = [&indices](FILE* file, const FThinPlace& place) -> UBOOL {
+        indices.resize(place.Count);
+        if (!place.Count)
+            return 1;
+        if (!std::fseek(file, static_cast<long>(place.Offset), SEEK_SET) && std::fread(indices.data(), 2, place.Count, file) == place.Count)
+            return 1;
+        indices.clear();
+        return 0;
+    };
+    const auto found = std::lower_bound(GThinPack.begin(), GThinPack.end(), key, [](const FThinPlace& place, QWORD wanted) { return place.Key < wanted; });
+    if (found != GThinPack.end() && found->Key == key && read(GThinPackFile, *found))
+        return 1;
+    const auto kept = GThinCard.find(key);
+    return kept != GThinCard.end() && GThinCardFile && read(GThinCardFile, kept->second);
 }
 static void KeepThin(QWORD key, const std::vector<WORD>& indices)
 {
-    GThinKept[key] = indices;
-    if (FILE* const file = std::fopen(ThinPath, "ab")) {
-        const DWORD count = static_cast<DWORD>(indices.size());
-        std::fwrite(&key, 8, 1, file);
-        std::fwrite(&count, 4, 1, file);
-        if (count)
-            std::fwrite(indices.data(), 2, count, file);
-        std::fclose(file);
-    }
+    FILE* const file = std::fopen(ThinPath, "ab");
+    if (!file)
+        return;
+    std::fseek(file, 0, SEEK_END);
+    const DWORD count = static_cast<DWORD>(indices.size()), at = static_cast<DWORD>(std::ftell(file));
+    const bool good = std::fwrite(&key, 8, 1, file) == 1 && std::fwrite(&count, 4, 1, file) == 1 && (!count || std::fwrite(indices.data(), 2, count, file) == count);
+    if (std::fclose(file) || !good)
+        return;
+    GThinCard[key] = {key, at + 12, count};
+    if (!GThinCardFile)
+        GThinCardFile = std::fopen(ThinPath, "rb");
 }
 
 static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owner)
@@ -135,25 +177,28 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
         mix(&places[places.size() - 3], 12);
         GThinTotals.Elements++;
         GThinTotals.Before += element.NumTriangles;
-        // each level is thinned from the one before it: the first within the bound and with its seams whole, the next ones 3.3 and
-        // 10 times as coarse, in one go, and with seams free to close (EDAY_THIN_KEEP_SEAMS=1: whole). EDAY_THIN_LEVELS=n: fewer
+        // each level is thinned from the one before it and measured against it: the next ones are 3.3 and 10 times as coarse as the
+        // first, and in the last, a few pixels high, faces may cross a seam. EDAY_THIN_LEVELS=n: fewer
         static const INT levels = std::getenv("EDAY_THIN_LEVELS") ? std::min(std::max(std::atoi(std::getenv("EDAY_THIN_LEVELS")), 1), ThinLevelCount) : ThinLevelCount;
-        static const UBOOL bKeepSeams = std::getenv("EDAY_THIN_KEEP_SEAMS") != nullptr;
         constexpr FLOAT coarser[ThinLevelCount] = {1.f, 3.3333f, 10.f};
+        static const UBOOL bMakes = std::getenv("EDAY_THIN_MAKE") != nullptr;
         UBOOL bMade = 0;
         // (the list a level starts from, counted from the element's first vertex)
         std::vector<uint32_t> source = indices;
         for (INT level = 0; level < levels; level++) {
             const FLOAT bound = percent * coarser[level];
             mix(&bound, sizeof(bound));
-            if (level > 0) {
-                const BYTE marks[2] = {static_cast<BYTE>(level), static_cast<BYTE>(bKeepSeams ? 1 : 0)};
-                mix(marks, sizeof(marks));
-            }
+            // (the last byte counts up when the thinning itself changes, and the number in the file's name with it)
+            const BYTE marks[2] = {static_cast<BYTE>(level), 2};
+            mix(marks, sizeof(marks));
             std::vector<WORD> list;
-            if (const auto kept = GThinKept.find(key); kept != GThinKept.end()) {
-                list = kept->second;
+            if (FindThinKept(key, list)) {
+                GThinTotals.Found++;
+            } else if (!bMakes) {
+                GThinTotals.Missing++;
+                break;
             } else {
+                GThinTotals.MadeHere++;
                 port::SimplifyMesh mesh;
                 mesh.Positions = places.data();
                 mesh.Attributes = others.data();
@@ -162,9 +207,9 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
                 mesh.VertexCount = static_cast<uint32_t>(count);
                 mesh.Indices = source.data();
                 mesh.IndexCount = static_cast<uint32_t>(source.size());
-                mesh.FreeSeams = level > 0 && !bKeepSeams;
+                mesh.CrossSeams = level == ThinLevelCount - 1;
                 const FLOAT distance = radius * bound * 0.01f;
-                const std::vector<uint32_t> thin = level == 0 ? port::SimplifyWithin(mesh, distance) : port::Simplify(mesh, distance);
+                const std::vector<uint32_t> thin = port::SimplifyWithin(mesh, distance);
                 // (worth another draw list entry only when a quarter of it went)
                 if (thin.size() >= 3 && thin.size() * 4 <= source.size() * 3)
                     for (const uint32_t index : thin)
@@ -189,8 +234,9 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
     }
     GThinTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     GThinTotals.Meshes++;
-    if (bAny && GThinTotals.Meshes % 50 == 0)
-        std::fprintf(stderr, "thin levels so far: %u meshes, %u elements tried, %u triangles to %u, then %u, then %u, %u ms\n", static_cast<unsigned>(GThinTotals.Meshes),
+    if (GThinTotals.Meshes % 50 == 0)
+        std::fprintf(stderr, "thin levels so far: %u meshes (%u lists found, %u made here, %u elements whole as the package has none), %u elements tried, %u triangles to %u, then %u, then %u, %u ms\n", static_cast<unsigned>(GThinTotals.Meshes),
+                     static_cast<unsigned>(GThinTotals.Found), static_cast<unsigned>(GThinTotals.MadeHere), static_cast<unsigned>(GThinTotals.Missing),
                      static_cast<unsigned>(GThinTotals.Elements), static_cast<unsigned>(GThinTotals.Before), static_cast<unsigned>(GThinTotals.After[0]),
                      static_cast<unsigned>(GThinTotals.After[1]), static_cast<unsigned>(GThinTotals.After[2]), static_cast<unsigned>(GThinTotals.Micros / 1000));
 }
@@ -204,6 +250,8 @@ static struct {
 static void OrderIndexLists(FStaticMeshRenderData& model)
 {
     static const UBOOL bOff = std::getenv("EDAY_KEEP_INDEX_ORDER") != nullptr;
+    // dev aid (EDAY_COUNT_MISSES=1): what the order gains. the counting takes time of its own at every load
+    static const UBOOL bCounts = std::getenv("EDAY_COUNT_MISSES") != nullptr;
     TArray<WORD>& indices = model.IndexBuffer.Indices;
     if (bOff || !indices.Num())
         return;
@@ -213,9 +261,11 @@ static void OrderIndexLists(FStaticMeshRenderData& model)
             return;
         WORD* const list = &indices(firstIndex);
         const DWORD count = static_cast<DWORD>(triangles) * 3;
-        GOrderTotals.MissesBefore += port::VertexCacheMisses(list, count);
+        if (bCounts)
+            GOrderTotals.MissesBefore += port::VertexCacheMisses(list, count);
         port::OrderForVertexCache(list, count, static_cast<DWORD>(firstVertex), static_cast<DWORD>(lastVertex - firstVertex + 1));
-        GOrderTotals.MissesAfter += port::VertexCacheMisses(list, count);
+        if (bCounts)
+            GOrderTotals.MissesAfter += port::VertexCacheMisses(list, count);
         GOrderTotals.Lists++;
         GOrderTotals.Indices += count;
     };
@@ -327,9 +377,15 @@ void FStaticMeshRenderData::InitResources(const UStaticMesh* owner)
 {
 #if defined(__vita__)
     // (the thinning reads the vertices as the disc has them, so the packing comes after it)
-    MakeThinLevels(*this, owner);
-    OrderIndexLists(*this);
-    PackVertices(VertexBuffer);
+    {
+        STAGE_SCOPE("game: meshes' thin levels");
+        MakeThinLevels(*this, owner);
+    }
+    {
+        STAGE_SCOPE("game: meshes' lists ordered and vertices packed");
+        OrderIndexLists(*this);
+        PackVertices(VertexBuffer);
+    }
 #endif
     BeginInitResource(&IndexBuffer);
     if (WireframeIndexBuffer.Indices.Num())

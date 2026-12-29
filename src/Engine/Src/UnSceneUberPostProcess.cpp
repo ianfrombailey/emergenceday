@@ -1,6 +1,9 @@
 // depth of field with bloom, alone and together with the color curves and the gamma of the display.
 #include "EngineXdk.h"
 #include "UnClient.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "UnScenePostProcess.h"
@@ -148,6 +151,28 @@ void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelS
     const FLOAT overlayColor[4] = {over(overlay.R, scale[0]), over(overlay.G, scale[1]), over(overlay.B, scale[2]), 0.f};
     SetPixelShaderValue(context, shader, shader->GammaOverlayColor, overlayColor);
 }
+// x to the power as a sum of its fourth root, its square root and itself: the least squares over 0 to 1
+static void FitGamma(FLOAT power, FLOAT (&out)[3])
+{
+    DOUBLE sums[3][4] = {};
+    for (INT i = 0; i <= 400; i++) {
+        const DOUBLE x = i / 400., root = std::sqrt(x), basis[3] = {std::sqrt(root), root, x}, wanted = std::pow(x, static_cast<DOUBLE>(power));
+        for (INT r = 0; r < 3; r++) {
+            for (INT col = 0; col < 3; col++)
+                sums[r][col] += basis[r] * basis[col];
+            sums[r][3] += basis[r] * wanted;
+        }
+    }
+    for (INT i = 0; i < 3; i++)
+        for (INT r = 0; r < 3; r++)
+            if (r != i) {
+                const DOUBLE by = sums[r][i] / sums[i][i];
+                for (INT col = i; col < 4; col++)
+                    sums[r][col] -= by * sums[i][col];
+            }
+    for (INT i = 0; i < 3; i++)
+        out[i] = static_cast<FLOAT>(sums[i][3] / sums[i][i]);
+}
 UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FViewInfo& view, const FMatrix&)
 {
     const DWORD smallSizeX = GetSmallSize(view.SizeX), smallSizeY = GetSmallSize(view.SizeY);
@@ -213,11 +238,12 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
     // every pixel of the screen. the port's own does what is left of it, with the same numbers: the scene's colour, the curves,
     // the desaturation, the overlay and the gamma. EDAY_FINAL_AS_DISC=1: the disc's
     FRHIPixelShader* own = nullptr;
+    INT form = 0;
     if (bNothingBlurred) {
         static const UBOOL bAsDisc = std::getenv("EDAY_FINAL_AS_DISC") != nullptr;
         static const char* const text =
             "#define c pixelConstants\n"
-            "uniform float4 c[6];\n"
+            "uniform float4 c[7];\n"
             "uniform float4 tv0;\n"
             "uniform sampler2D t0 : TEXUNIT0;\n"
             "void main(\n"
@@ -229,19 +255,90 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
             "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"
             "    outColor = float4(pow(max(saturate(mixed * c[4].xyz), float3(1.0e-30, 1.0e-30, 1.0e-30)), c[4].www), 0.0);\n"
             "}\n";
-        if (!bAsDisc)
-            own = Xdk::GetOwnPixelShader(text, 6, 1, 2);
+        // the powers cost most of this pass. two of its settings leave one of them out: no desaturation and no overlay make them
+        // one, middle tones of 1 are no power at all. the gamma's own is two square roots and a sum fitted to it, less than one
+        // step of 255 off. EDAY_FINAL_POWERS=1: both powers for every pixel
+        static const UBOOL bPowers = std::getenv("EDAY_FINAL_POWERS") != nullptr;
+#define FINAL_HEAD                                                                    \
+    "#define c pixelConstants\n"                                                      \
+    "uniform float4 c[7];\n"                                                          \
+    "uniform float4 tv0;\n"                                                           \
+    "uniform sampler2D t0 : TEXUNIT0;\n"                                              \
+    "void main(\n"                                                                    \
+    "    float4 v1 : TEXCOORD1,\n"                                                    \
+    "    float4 out outColor : COLOR)\n"                                              \
+    "{\n"                                                                             \
+    "    float3 scene = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"                \
+    "    float3 lit = saturate(scene - c[0].xyz) * c[1].xyz;\n"
+#define FINAL_TAIL                                                                    \
+    "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"        \
+    "    float3 root = sqrt(saturate(mixed * c[4].xyz));\n"                           \
+    "    outColor = float4(sqrt(root) * c[6].x + root * (c[6].y + root * c[6].z), 0.0);\n" \
+    "}\n"
+        static const char* const onePower = FINAL_HEAD
+            "    outColor = float4(pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz) * c[4].xyz, 0.0);\n"
+            "}\n";
+        static const char* const noMiddle = FINAL_HEAD "    float3 curved = lit;\n" FINAL_TAIL;
+        static const char* const allOfIt = FINAL_HEAD "    float3 curved = pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n" FINAL_TAIL;
+#undef FINAL_HEAD
+#undef FINAL_TAIL
+        if (!bAsDisc && !bPowers) {
+            const FLinearColor& overlay = view.OverlayColor;
+            const bool noOverlay = !(overlay.A * (overlay.R + overlay.G + overlay.B) > 0.f);
+            form = SceneDesaturation == 0.f && noOverlay ? 1 : SceneMidTones.X == 1.f && SceneMidTones.Y == 1.f && SceneMidTones.Z == 1.f ? 2 : 3;
+            own = Xdk::GetOwnPixelShader(form == 1 ? onePower : form == 2 ? noMiddle : allOfIt, 7, 1, 2);
+            static INT told = 0;
+            if (own && told != form) {
+                told = form;
+                std::fprintf(stderr, "final pass: form %d, middle tones %g %g %g, desaturation %g\n", static_cast<int>(form), static_cast<double>(SceneMidTones.X),
+                             static_cast<double>(SceneMidTones.Y), static_cast<double>(SceneMidTones.Z), static_cast<double>(SceneDesaturation));
+            }
+        }
+        if (!bAsDisc && !own) {
+            form = 0;
+            own = Xdk::GetOwnPixelShader(text, 7, 1, 2);
+        }
     }
     if (own) {
-        FLOAT values[6][4];
+        FLOAT values[7][4] = {};
         fillValues(values);
-        static FBoundShaderStateRHIRef ownState;
+#if defined(__vita__)
+        // (a picture that goes dark or bright: what this pass was told, when it changes by a tenth)
+        static FLOAT last[5];
+        static DWORD changes;
+        const FLOAT now[5] = {view.ColorScale.R, view.OverlayColor.A, SceneHighLights.X, SceneShadows.X, SceneMidTones.X};
+        bool isOther = false;
+        for (INT i = 0; i < 5; i++)
+            isOther |= std::fabs(now[i] - last[i]) >= 0.1f;
+        if (isOther) {
+            std::memcpy(last, now, sizeof(now));
+            if (++changes <= 400)
+                std::fprintf(stderr, "final pass: change %u, form %d, scale %.2f, overlay %.2f, high lights %.2f, shadows %.3f, middle tones %.2f\n", static_cast<unsigned>(changes), static_cast<int>(form),
+                             static_cast<double>(now[0]), static_cast<double>(now[1]), static_cast<double>(now[2]), static_cast<double>(now[3]), static_cast<double>(now[4]));
+        }
+#endif
+        if (form == 1) {
+            // (what is scaled by the light's colour before the power is scaled by its power after it)
+            for (INT i = 0; i < 3; i++) {
+                values[2][i] *= values[4][3];
+                values[4][i] = std::pow(std::max(values[4][i], 0.f), values[4][3]);
+            }
+        } else {
+            static FLOAT fittedTo = 0.f, fitted[3];
+            if (fittedTo != values[4][3]) {
+                fittedTo = values[4][3];
+                FitGamma(fittedTo, fitted);
+            }
+            std::memcpy(values[6], fitted, sizeof(fitted));
+        }
+        static FBoundShaderStateRHIRef ownStates[4];
+        FBoundShaderStateRHIRef& ownState = ownStates[form];
         if (!ownState) {
             const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};
             ownState = RHICreateBoundShaderState(GetFilterVertexDeclaration(), strides, vertexShader->GetVertexShader(), own);
         }
         RHISetBoundShaderState(context, ownState);
-        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, 0, values[0], 6);
+        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, 0, values[0], 7);
         RHISetSamplerState(context, own, 0, TStaticSamplerState<>::GetRHI(), GSceneColorTexture);
     } else {
         SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);

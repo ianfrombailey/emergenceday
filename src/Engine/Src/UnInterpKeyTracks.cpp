@@ -432,7 +432,8 @@ void UInterpTrackAnimControl::UpdateTrack(FLOAT newPosition, UInterpTrackInst* t
 // it. the wait has a limit, so that the scene does not run away from its sound. EDAY_LINE_CUTS=1: each key at its time, as on the disc
 namespace {
 
-constexpr FLOAT LongestWait = 1.5f, SmallWait = 0.03f;
+// (a face's voice is its actor's own and cannot go on beside the next, so that one waits longer)
+constexpr FLOAT LongestWait = 1.5f, LongestFaceWait = 4.f, SmallWait = 0.03f;
 
 bool AreLinesCut()
 {
@@ -503,17 +504,17 @@ FLOAT GetTimeNeeded(FTrackLine& line, const UAudioComponent* component, FLOAT ro
 }
 
 // whether the line of a key that was passed may begin
-bool MayBegin(FTrackLine& line, const UAudioComponent* component, const AActor* speaker, FLOAT needed, FLOAT late)
+bool MayBegin(FTrackLine& line, const UAudioComponent* component, const AActor* speaker, FLOAT needed, FLOAT late, bool bFace)
 {
     needed = std::max(needed, GetLeftLine(speaker));
-    if (needed > SmallWait && late < LongestWait) {
+    if (needed > SmallWait && late < (bFace ? LongestFaceWait : LongestWait)) {
         line.bWaits = true;
         return false;
     }
     if (line.bWaits)
         GLog->Logf(TEXT("matinee line waited: %.2f s after its key, for %s of %s%s"), late,
                    component && component->SoundCue ? *component->SoundCue->GetName() : TEXT("a line"), speaker ? *speaker->GetName() : TEXT("nobody"),
-                   needed > SmallWait ? TEXT(", which is cut: the limit") : TEXT(""));
+                   needed > SmallWait ? bFace ? TEXT(", which is cut: the limit") : TEXT(", which goes on under it: the limit") : TEXT(""));
     line.bWaits = false;
     return true;
 }
@@ -622,7 +623,13 @@ void UInterpTrackSound::UpdateTrack(FLOAT newPosition, UInterpTrackInst* trackIn
                 const INT next = GetNextKey(*line, current);
                 const FLOAT late = (newPosition - Sounds(next).Time) / GetPlayRate(inst);
                 const FLOAT needed = GetTimeNeeded(*line, inst->PlayAudioComp, GetRoom(Sounds, previous, &FSoundTrackKey::Time, inst), newPosition, false);
-                if (MayBegin(*line, inst->PlayAudioComp, actor, needed, late)) {
+                if (MayBegin(*line, inst->PlayAudioComp, actor, needed, late, false)) {
+                    // (at the limit the rest of the last line is said under the next one)
+                    if (inst->PlayAudioComp && needed > SmallWait) {
+                        LeaveLine(inst->PlayAudioComp, actor, needed);
+                        inst->PlayAudioComp->bAutoDestroy = 1;
+                        inst->PlayAudioComp = nullptr;
+                    }
                     NoteBegun(*line, next, current, newPosition);
                     current = next;
                 } else {
@@ -836,7 +843,7 @@ static void UpdateFaceLine(const TArray<FFaceFXTrackKey>& keys, UInterpTrackInst
     if (!bSame) {
         const UAudioComponent* const sound = GetFaceSound(actor);
         const FLOAT needed = GetTimeNeeded(*line, sound, GetRoom(keys, line->Key, &FFaceFXTrackKey::StartTime, inst), newPosition, true);
-        if (!MayBegin(*line, sound, actor, needed, (newPosition - key.StartTime) / GetPlayRate(inst)))
+        if (!MayBegin(*line, sound, actor, needed, (newPosition - key.StartTime) / GetPlayRate(inst), true))
             return;
     }
     NoteBegun(*line, next, current, newPosition);

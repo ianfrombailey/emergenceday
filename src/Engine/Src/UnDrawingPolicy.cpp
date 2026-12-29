@@ -53,8 +53,10 @@ bool FKeptMeshRegisters::IsFor(const FPrimitiveSceneInfo* primitive) const
 void FKeptMeshRegisters::Set(FCommandContextRHI* context) const
 {
     const FRegister* at = Registers;
-    for (INT i = 0; i < NumVertex; i++, at++)
+    for (INT i = 0; i < NumVertex; i++, at++) {
+        context->TouchVertexRegisters(at->Place, 1);
         FCommandContextRHI::WriteRegisters(context->VertexShaderConstants, context->ChangedVertexConstants, at->Place, at->Value, 1);
+    }
     for (INT i = 0; i < NumPixel; i++, at++)
         FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, at->Place, at->Value, 1);
     std::atomic<DWORD>& set = GKept[context->Recorder].Set;
@@ -76,6 +78,7 @@ FCommandContextRHI* FKeptMeshRegisters::Begin(INT recorder)
     if (off || (!Registers && GKeptBytes.load(std::memory_order_relaxed) >= MostKeptBytes))
         return nullptr;
     FCommandContextRHI& blank = GetBlankContext(recorder);
+    blank.StillBonesAt = -1;
     for (FLOAT (*registers)[4] : {blank.VertexShaderConstants, blank.PixelShaderConstants})
         for (INT i = 0; i < MostRegisters * 4; i++)
             std::memcpy(&registers[i / 4][i % 4], &Untouched, sizeof(Untouched));

@@ -248,6 +248,17 @@ struct InsideScope {
     ~InsideScope() { Mine->store(0, std::memory_order_relaxed); }
 };
 
+// counts a request (1) or a free (-1) of the watched thread
+static inline void Watch(int blocks, size_t size)
+{
+    const uintptr_t watched = port::vita::GWatchedThread.load(std::memory_order_relaxed);
+    if (__builtin_expect(watched != 0, 0) && watched == port::ThreadRegister()) {
+        port::vita::GWatchedBlocks.fetch_add(blocks, std::memory_order_relaxed);
+        if (blocks > 0)
+            port::vita::GWatchedBytes.fetch_add(static_cast<unsigned>(size), std::memory_order_relaxed);
+    }
+}
+
 static void* LastResort(struct _reent* reent, size_t size, const void* from, size_t alignment = 8)
 {
     // the game's block first. what the graphics borrowed comes back only when it has no such piece either (not from the gpu's
@@ -286,8 +297,21 @@ static void* LastResort(struct _reent* reent, size_t size, const void* from, siz
     return memory;
 }
 
+// small blocks come from the game's memory first: newlib's 28 MB filled up with them in a long level, and from then on every
+// request searched a full heap before it was sent on. it begins once the graphics have started (VitaGfx.cpp): vitaGL finds
+// newlib's heap by a small block of it, and maps what that lies in for the gpu. EDAY_SMALL_IN_NEWLIB=1: newlib first
+static void* SmallFirst(size_t size)
+{
+    if (size > host::MostSmallBytes || Inside())
+        return nullptr;
+    return host::SmallBlock(size);
+}
+
 extern "C" void* __wrap__malloc_r(struct _reent* reent, size_t size)
 {
+    Watch(1, size);
+    if (void* const small = SmallFirst(size))
+        return small;
     if (void* memory = __real__malloc_r(reent, size))
         return memory;
     if (Inside())
@@ -301,7 +325,10 @@ extern "C" void* __wrap__calloc_r(struct _reent* reent, size_t count, size_t siz
     const unsigned long long whole = static_cast<unsigned long long>(count) * size;
     if (whole > 0x7fffffffull)
         return nullptr;
-    void* memory = __real__malloc_r(reent, static_cast<size_t>(whole));
+    Watch(1, static_cast<size_t>(whole));
+    void* memory = SmallFirst(static_cast<size_t>(whole));
+    if (!memory)
+        memory = __real__malloc_r(reent, static_cast<size_t>(whole));
     if (!memory && !Inside())
         memory = LastResort(reent, whole ? static_cast<size_t>(whole) : 1, __builtin_return_address(0));
     if (memory)
@@ -311,6 +338,8 @@ extern "C" void* __wrap__calloc_r(struct _reent* reent, size_t count, size_t siz
 
 extern "C" void __wrap__free_r(struct _reent* reent, void* memory)
 {
+    if (memory)
+        Watch(-1, 0);
     if (memory && host::FreeLastResort(memory))
         return;
     __real__free_r(reent, memory);

@@ -212,8 +212,9 @@ void FI3DL2Reverb::ProcessMono(const float* Send, float* Left, float* Right, int
 {
     if (!bActive)
         return;
-    // shorter than every line and every diffuser, so that a run reads nothing it writes itself
-    constexpr int Run = 128;
+    // shorter than every line and every diffuser, so that a run reads nothing it writes itself: the shortest is 3.6 ms, 115 samples
+    // at 32000 a second
+    constexpr int Run = 64;
     const float LateScale = ReverbGain * 0.3f, TapScale = ReflectionsGain * 0.4f;
     const auto Moved = [](int Pos, int By, int Size) { return Pos + By >= Size ? Pos + By - Size : Pos + By; };
     alignas(16) float X[Run], Delayed[Run], Rows[Run * Lines];

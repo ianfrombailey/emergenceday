@@ -504,6 +504,15 @@ extern "C" void vgl_port_log(const char* format, ...)
     va_end(args);
     if (std::strstr(text, "fatal internal error"))
         port::vita::GCompilerBroken = true;
+    // a patch the patcher refused or a full table comes at every draw: the first few and then each doubling
+    if (std::strstr(text, "shader patching failed") || std::strstr(text, ": Out of ")) {
+        static std::atomic<unsigned> failed;
+        const unsigned times = ++failed;
+        if (times > 8 && (times & (times - 1)) != 0)
+            return;
+        port::vita::Log("vitaGL: (time %u) %s", times, text);
+        return;
+    }
     // the shader compiler's warnings are noise
     if (length > 0 && !std::strstr(text, "W] "))
         port::vita::Log("vitaGL: %s", text);
@@ -545,6 +554,7 @@ void LogMemory(const char* when)
         static_cast<unsigned>(heap.uordblks) / 1024, static_cast<unsigned>(heap.arena) / 1024, info.size_user / 1024,
         info.size_cdram / 1024, info.size_phycont / 1024);
     host::ReportMemory(when);
+    ReportPatcher(when);
     Log("memory (%s): lock sleepers: %u semaphores made, %u refused, %u sleeps; pthread semaphores alive: %u, refused: %u", when, park::GMade.load(), park::GRefused.load(),
         park::GSleeps.load(), GPthreadMade.load() - GPthreadGone.load(), GPthreadRefused.load());
 }

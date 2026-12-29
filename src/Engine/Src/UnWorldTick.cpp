@@ -1,5 +1,6 @@
 // the actors of a world by tick groups, the levels that streaming volumes ask for and the regular garbage collection.
 #include "PortCensus.h"
+#include "PortStages.h"
 #include "UnActorIterator.h"
 #include "UnMap.h"
 #include "UnMemStack.h"
@@ -420,6 +421,7 @@ DWORD GetStreamingVolumeSum(const FVector& place)
 // the path nodes' places for the renderer's baked visibility, when their list has changed
 static void HandOverPathNodes(const AWorldInfo* worldInfo)
 {
+    STAGE_SCOPE("game: path nodes to the bake");
     static DWORD ticks, lastSum;
     static TArray<FVector> places;
     // (a tour hands over its own)
@@ -444,10 +446,17 @@ static void HandOverPathNodes(const AWorldInfo* worldInfo)
 }
 #endif
 
+#if defined(__vita__)
+// what hangs on bones, and the poses for the renderer (UnSkeletalComponentUpdate.cpp)
+void FollowBones();
+void SendPoses();
+#endif
+
 // 823ceab8. the kind of tick that is asked for does not count, the world info decides
 void UWorld::Tick(INT, FLOAT deltaTime)
 {
     CENSUS_SCOPE("game/frame", "world tick");
+    STAGE_SCOPE("game: world tick");
     UWorld* const world = GWorld;
     FMemMark mark(GMem), engineMark(GEngineMem);
     AWorldInfo* const worldInfo = world->GetWorldInfo();
@@ -495,6 +504,9 @@ void UWorld::Tick(INT, FLOAT deltaTime)
         for (FDynamicActorIterator it; it; ++it)
             if (!IsGoingAway(*it) && !(it->ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
                 it->UpdateComponents(0);
+#if defined(__vita__)
+        FollowBones();
+#endif
     }
 
     if (!world->IsPaused()) {
@@ -525,6 +537,9 @@ void UWorld::Tick(INT, FLOAT deltaTime)
         commands.Empty();
     }
 
+#if defined(__vita__)
+    SendPoses();
+#endif
     world->InTick = 0;
     world->Ticked = !world->Ticked;
     mark.Pop();

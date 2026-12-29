@@ -68,7 +68,9 @@ UBOOL HasSmallPicture()
         "    float4 v0 : TEXCOORD0,\n"
         "    float4 out outColor : COLOR)\n"
         "{\n"
-        "    outColor = tex2D(t0, min(v0.xy * tv0.xy, tv0.zw));\n"
+        "    float4 smoke = tex2D(t0, min(v0.xy * tv0.xy, tv0.zw));\n"
+        // (a resolve divides all four by 8. the colours were written that much larger, what is left of the scene was not)
+        "    outColor = float4(smoke.xyz, saturate(smoke.w * 8.0));\n"
         "}\n";
     if (!GSmall.Shader && !(GSmall.Shader = Xdk::GetOwnPixelShader(text, 0, 1, 1)))
         return 0;
@@ -106,7 +108,14 @@ void EndSmallPicture(FCommandContextRHI* context, const FViewInfo& view)
     SetViewport(view);
     RHISetDepthState(context, TStaticDepthState<0, CF_Always>::GetRHI());
     RHISetRasterizerState(context, TStaticRasterizerState<FM_Solid, CM_None>::GetRHI());
-    RHISetBlendState(context, TStaticBlendState<BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
+    // dev aid: EDAY_SMALL_SHOW=1 the small picture alone, 2 the scene with what it leaves of it and nothing added
+    static const INT show = std::getenv("EDAY_SMALL_SHOW") ? std::atoi(std::getenv("EDAY_SMALL_SHOW")) : 0;
+    if (show == 1)
+        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_One, BF_Zero, BO_Add, BF_Zero, BF_One>::GetRHI());
+    else if (show == 2)
+        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_Zero, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
+    else
+        RHISetBlendState(context, TStaticBlendState<BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
     static FBoundShaderStateRHIRef state;
     if (!state) {
         const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};

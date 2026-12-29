@@ -161,6 +161,8 @@ s32 XAudioSetOutputVolumes(XAudioVoice* voice, const XAudioEntryVolume* volumes,
 void XAudioSetVoiceSpeech(XAudioVoice* voice, bool isSpeech);
 // port: how much of its wave a voice has played
 float XAudioGetPlayedSeconds(XAudioVoice* voice);
+// port: samples a second of the mix
+u32 XAudioGetMixRate();
 // port: the voice's effects are set to change nothing, so the mixer need not run them
 void XAudioSetEffectsIdle(XAudioVoice* voice, bool isIdle);
 s32 XAudioSetEffectParameter(XAudioVoice* voice, u8 effect, u8 id, XAudioParameterType type, const void* value); // 825e8918

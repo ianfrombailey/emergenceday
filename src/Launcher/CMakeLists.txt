@@ -19,7 +19,7 @@ if(VITA)
     # gxm states set to what they are already are left out (VitaGxmFilter.cpp)
     foreach(name sceGxmSetFrontDepthFunc sceGxmSetBackDepthFunc sceGxmSetFrontDepthWriteEnable sceGxmSetBackDepthWriteEnable sceGxmSetFrontStencilRef sceGxmSetBackStencilRef
             sceGxmSetFrontPolygonMode sceGxmSetBackPolygonMode sceGxmSetCullMode sceGxmSetFrontStencilFunc sceGxmSetBackStencilFunc sceGxmSetFrontDepthBias sceGxmSetBackDepthBias
-            sceGxmSetViewport sceGxmSetRegionClip sceGxmDraw)
+            sceGxmSetViewport sceGxmSetRegionClip sceGxmDraw sceGxmShaderPatcherForceUnregisterProgram sceGxmShaderPatcherCreateVertexProgram)
         target_link_options(emergenceday PRIVATE -Wl,--wrap=${name})
     endforeach()
     if(EDAY_CENSUS)
@@ -48,6 +48,11 @@ if(VITA)
             get_filename_component(NAME ${FILE} NAME)
             list(APPEND VPK_FILES FILE ${FILE} bake/${NAME})
         endforeach()
+    endif()
+    # the thinned lists of the levels' meshes (UnMeshResources.cpp): thin.pack
+    set(EDAY_THIN_PACK "" CACHE FILEPATH "the thinned index lists for the vpk")
+    if(EDAY_THIN_PACK)
+        list(APPEND VPK_FILES FILE ${EDAY_THIN_PACK} thin.pack)
     endif()
     # bubble and livearea, palette pngs as the vita requires
     set(LIVEAREA ${CMAKE_SOURCE_DIR}/src/Port/Vita/LiveArea)

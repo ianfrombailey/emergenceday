@@ -181,6 +181,11 @@ FRHIBuffer::FRHIBuffer(DWORD size, DWORD stride, void* externalData)
 }
 FRHIBuffer::~FRHIBuffer()
 {
+#if defined(__vita__)
+    if (!bExternalData && Xdk::FreeBufferLater(*this, bPreSkinned ? [](void* memory) { if (!host::FreeSkinMemory(memory)) GMalloc->PhysicalFree(memory); }
+                                                                  : [](void* memory) { GMalloc->PhysicalFree(memory); }))
+        return;
+#endif
     Xdk::ReleaseBuffer(*this);
 #if defined(__vita__)
     if (bPreSkinned && host::FreeSkinMemory(Data))
