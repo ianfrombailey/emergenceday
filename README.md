@@ -7,12 +7,22 @@
 ![Target](https://img.shields.io/badge/target-Xbox%20360-107C10)
 ![Host](https://img.shields.io/badge/builds%20on-macOS-000000?logo=apple)
 
-EmergenceDay is a work-in-progress decompilation of *Gears of War* for the Xbox 360. The project reconstructs the game's C++ source from `default.xex`.
+EmergenceDay is a decompilation of *Gears of War* for the Xbox 360. The project reconstructs the game's C++ source from `default.xex`.
 
-This decompilation is non-matching.
+This decompilation is non-matching. The code is meant to compile and behave like the original, and the compiled output does not match the original binary.
+
+Every counted function is now accounted for. This branch holds the decompilation only. The ports that make the game playable are on other branches, listed in [Branches](#branches).
 
 > [!IMPORTANT]
 > This repository contains no game files. You need your own copy of the game to build and run the project.
+
+## Branches
+
+| Branch | Contents |
+|---|---|
+| `main` | The decompilation only, with no port work. Builds on macOS but does not run the game. |
+| `portmac` | The macOS port, built on `main`, with all the code changes that make the game playable. If you want to fork the project, this is most likely the branch to start from. |
+| `portvita` | The PlayStation Vita port, built on `portmac`. It is in public beta. |
 
 ## Status
 
@@ -22,7 +32,15 @@ This decompilation is non-matching.
 
 Progress is measured against the game's own code in `default.xex` and weighted by function size. The Xbox 360 system libraries and open source libraries built from their upstream source are excluded. The excluded address ranges are listed in `tools/progress.py`. Upstream functions mixed in with game code are listed one at a time in `progress/upstream.txt`.
 
-A function counts as decompiled once it is implemented in `src/`, compiles, and is listed in `progress/done.txt`. To update the figure above, run:
+A function counts as decompiled once it is implemented in `src/`, compiles, and is listed in `progress/done.txt`.
+
+What has been tested:
+
+- This branch has no graphics, audio or window backend, so it does not run the game. Calls into the Xbox 360 system libraries are in the `*Unported.cpp` files and stop the program with a fatal error. The game runs on the port branches (see [Branches](#branches)).
+- The macOS port runs the campaign levels with graphics and sound.
+- The Vita port runs on hardware and is in public beta.
+
+To update the figure above, run:
 
 ```
 python3 tools/progress.py --readme
@@ -64,13 +82,13 @@ xdvdfs unpack "<path to iso>" <game dir>
 
 ### 2. Link the game files
 
-Create the links in the repository root:
+Create the link in the repository root:
 
 ```
 ln -s <game dir> game
 ```
 
-The links are ignored by git. Game files must never be committed.
+The link is ignored by git. Game files must never be committed.
 
 ### 3. Build
 
@@ -81,8 +99,19 @@ cmake --build build
 
 ### 4. Run
 
+Running the game needs one of the port branches described in [Branches](#branches). There, start it with:
+
 ```
 ./build/src/Launcher/emergenceday
+```
+
+### Troubleshooting
+
+If linking fails with `unknown architecture arm64e.x1`, the installed macOS SDK is newer than the linker. Pass a matching SDK to CMake, for example:
+
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 ```
 
 ## Code requirements
@@ -93,7 +122,12 @@ The code must not depend on pointer size or byte order. The Xbox 360 is a 32-bit
 
 | Path | Contents |
 |---|---|
-| `src/` | Decompiled C++ |
+| `src/` | Decompiled C++, one directory per engine module or library |
+| `src/Core`, `src/Engine`, `src/GameFramework` | Unreal Engine 3 |
+| `src/WarfareGame` | Game code |
+| `src/XeDrv`, `src/XeAudio`, `src/XeVoice`, `src/XeSystem` | Xbox 360 client, viewport, audio, voice and system code |
+| `src/PhysX`, `src/Bink`, `src/FaceFX` | The middleware inside the executable |
+| `src/CRuntime` | The C and C++ runtime parts inside the executable |
 | `docs/` | Findings on the executable, engine and file formats |
 | `tools/` | Extraction, analysis and progress scripts |
 | `symbols/` | Names recovered for functions and data |
@@ -123,3 +157,10 @@ The server is read-only unless started with `--write`. While it runs it holds th
 With the server running, `tools/export_cache.sh` writes the decompiled code, disassembly, references, strings and function list of the whole program to `cache/` in the Ghidra project folder. `tools/cache.sh` then reads the cache without Ghidra, for example `tools/cache.sh fn <addr>`, `tools/cache.sh callers <addr>` or `tools/cache.sh undone <lo> <hi>`. The cache is a snapshot, so export again after renaming functions in Ghidra.
 
 `tools/bsim_matches.sh <out dir>` compares every function with a [BSim](https://github.com/NationalSecurityAgency/ghidra/tree/master/Ghidra/Features/BSim) database of functions from earlier decompilations. `report.csv` in the output folder lists the best match for each function and what that function is in the project it came from: decompiled, named, an upstream library function, or a name Ghidra gave it. The report does not change any files in this repository.
+
+## Credits
+
+- Jean-loup Gailly and Mark Adler for zlib.
+- The NSA's Ghidra team and zeroKilo for XEXLoaderWV. The decompilation was done with both.
+
+*Gears of War* was developed by Epic Games and published by Microsoft Game Studios. This project is not affiliated with or endorsed by Epic Games, Microsoft or the owners of the game.
