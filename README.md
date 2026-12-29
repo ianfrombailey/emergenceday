@@ -1,4 +1,4 @@
-# EmergenceDay
+# Emergence Day
 
 ![decompiled](https://img.shields.io/badge/decompiled-100.00%25-blue)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus)
