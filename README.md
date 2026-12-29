@@ -7,7 +7,7 @@
 ![Target](https://img.shields.io/badge/target-Xbox%20360-107C10)
 ![Host](https://img.shields.io/badge/builds%20on-macOS-000000?logo=apple)
 
-EmergenceDay is a decompilation of *Gears of War* for the Xbox 360. The project reconstructs the game's C++ source from `default.xex`.
+Emergence Day is a decompilation of *Gears of War* for the Xbox 360. The project reconstructs the game's C++ source from `default.xex`.
 
 This decompilation is non-matching. The code is meant to compile and behave like the original, and the compiled output does not match the original binary.
 
