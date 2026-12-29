@@ -1,4 +1,5 @@
 // the life of a particle system component: making and resetting its emitter instances, activation, ticks and bounds.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "UnParticle.h"
 #include "UnParticleRender.h"
@@ -33,6 +34,7 @@ void FParticleDataManager::Remove(UParticleSystemComponent* component)
 void FParticleDataManager::Update()
 {
     CENSUS_SCOPE("game/particles", "effects handed to the renderer");
+    STAGE_SCOPE("tick: effects to the renderer");
     for (INT i = 0; i < Pending.Num(); i++)
         if (UParticleSystemComponent* component = Pending.Pairs(i).Key)
             component->UpdateDynamicData();
@@ -478,6 +480,7 @@ extern UBOOL GPortHasView;
 void UParticleSystemComponent::Tick(FLOAT deltaTime)
 {
     CENSUS_SCOPE("game/particles", "particle systems ticked");
+    STAGE_SCOPE("tick: particle systems");
     if ((!bIsActive && !bAutoActivate) || !Template || EmitterInstances.Num() == 0)
         return;
 #if defined(__vita__)

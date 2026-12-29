@@ -42,6 +42,8 @@ public:
     void UpdateMipCount();   // 825404e8
     void FinalizeMipCount(); // 825408e0
     void CancelUpdate();     // 82540420
+    // port: the last change of mips found no memory and left the texture as it was. asked once it is done, by the game thread
+    bool TakeMipChangeRefusal() { return bMipChangeRefused.exchange(false); }
 
 private:
     std::atomic<INT>& PendingStatus() const { return reinterpret_cast<std::atomic<INT>&>(Owner->PendingMipChangeRequestStatus.Value); }
@@ -54,6 +56,7 @@ private:
     INT IORequestCount = 0;                  // 0xe4
     FTexture2DRHIRef Texture2DRHI;             // 0xe8
     FTexture2DRHIRef IntermediateTextureRHI;   // 0xec
+    std::atomic<bool> bMipChangeRefused{false};
 };
 
 class FTextureCubeResource : public FTextureResource {

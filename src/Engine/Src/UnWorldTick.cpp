@@ -9,6 +9,7 @@
 #include "UnParticle.h"
 #include "UnTickable.h"
 #include "UnPhysicsScene.h"
+#include "UnScenePrivate.h"
 #include "UnBakeTour.h"
 
 constexpr INT TICK_PlayersOnly = 1;
@@ -116,6 +117,7 @@ static void TickOrDefer(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferr
 void UWorld::TickActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred)
 {
     CENSUS_SCOPE("game/actors", "actors ticked");
+    STAGE_SCOPE("tick: actors before the physics");
     SpawnedThisTick.Empty();
     for (FDynamicActorIterator it; it; ++it)
         TickOrDefer(*it, deltaSeconds, tickType, deferred);
@@ -130,6 +132,7 @@ void UWorld::TickActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferr
 void UWorld::TickDeferredActors(FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred, TArray<AActor*>& list)
 {
     CENSUS_SCOPE("game/actors", "actors ticked after those they wait for");
+    STAGE_SCOPE("tick: actors during and after the physics");
     SpawnedThisTick.Empty();
     for (INT i = 0; i < list.Num(); i++)
         TickOrDefer(list(i), deltaSeconds, tickType, deferred);
@@ -347,10 +350,12 @@ static void TickPaused(UWorld* world, FLOAT deltaSeconds, INT tickType)
 static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
 {
     const AWorldInfo* const worldInfo = world->GetWorldInfo();
-    if (!worldInfo->bPlayersOnly && GIsGame)
+    if (!worldInfo->bPlayersOnly && GIsGame) {
+        STAGE_SCOPE("tick: level scripts");
         for (INT i = 0; i < world->CurrentLevel->GameSequences.Num(); i++)
             if (USequence* const sequence = world->CurrentLevel->GameSequences(i))
                 sequence->UpdateOp(deltaSeconds);
+    }
 
     world->TickGroup = TG_PreAsyncWork;
     GDeferredTicks.Reset();
@@ -379,6 +384,7 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
 
 static void TickTickables(FLOAT deltaSeconds, UBOOL bPaused)
 {
+    STAGE_SCOPE("tick: tickables");
     for (INT i = 0; i < FTickableObject::Objects.Num(); i++) {
         FTickableObject* const object = FTickableObject::Objects(i);
         if (object->IsTickable() && (!bPaused || object->IsTickableWhenPaused()))
@@ -452,6 +458,57 @@ void FollowBones();
 void SendPoses();
 #endif
 
+#if defined(__vita__)
+// every 600 ticks: how many things the world holds, the kinds with the most first. a count that grows from one checkpoint
+// load to the next is something that stayed behind
+static void ReportWorldCounts(const UWorld* world)
+{
+    static DWORD ticks;
+    if (++ticks % 600)
+        return;
+    struct FKind {
+        const UClass* Class;
+        INT Count;
+    };
+    FKind kinds[96];
+    INT numKinds = 0, actors = 0, going = 0, components = 0, skeletal = 0, posed = 0;
+    for (FDynamicActorIterator it; it; ++it) {
+        actors++;
+        going += it->bDeleteMe || (it->ObjectFlags & RF_PendingKill) != 0;
+        components += it->AllComponents.Num();
+        for (INT c = 0; c < it->AllComponents.Num(); c++)
+            if (const auto* const mesh = Cast<USkeletalMeshComponent>(it->AllComponents(c))) {
+                skeletal++;
+                posed += mesh->MeshObject != nullptr;
+            }
+        INT k = 0;
+        while (k < numKinds && kinds[k].Class != it->Class)
+            k++;
+        if (k == numKinds && numKinds < 96)
+            kinds[numKinds++] = {it->Class, 0};
+        if (k < numKinds)
+            kinds[k].Count++;
+    }
+    std::sort(kinds, kinds + numKinds, [](const FKind& a, const FKind& b) { return a.Count > b.Count; });
+    char line[700];
+    int at = 0;
+    for (INT k = 0; k < std::min(numKinds, 12) && at < static_cast<int>(sizeof(line)) - 80; k++) {
+        char name[48];
+        int n = 0;
+        const FString whole = kinds[k].Class->GetName();
+        for (const TCHAR* c = *whole; *c && n < 47; c++)
+            name[n++] = static_cast<char>(*c);
+        name[n] = 0;
+        at += std::snprintf(line + at, sizeof(line) - at, "%s %s %d", k ? "," : "", name, kinds[k].Count);
+    }
+    const FScene* const scene = static_cast<const FScene*>(world->Scene);
+    std::fprintf(stderr, "world counts: %d actors that can move in %d levels (%d going away), %d components, %d skeletal meshes (%d drawn ones); objects %d; "
+                         "scene slots: %d primitives, %d lights, %d static meshes; most:%s\n",
+                 actors, world->Levels.Num(), going, components, skeletal, posed, UObject::GObjObjects.Num(), scene ? scene->Primitives.Num() : 0,
+                 scene ? scene->Lights.Num() : 0, scene ? scene->StaticMeshes.Num() : 0, line);
+}
+#endif
+
 // 823ceab8. the kind of tick that is asked for does not count, the world info decides
 void UWorld::Tick(INT, FLOAT deltaTime)
 {
@@ -501,6 +558,7 @@ void UWorld::Tick(INT, FLOAT deltaTime)
 
     {
         CENSUS_SCOPE("game/actors", "all actors looked at for components to update");
+        STAGE_SCOPE("tick: components updated at the end");
         for (FDynamicActorIterator it; it; ++it)
             if (!IsGoingAway(*it) && !(it->ObjectFlags & (RF_ClassDefaultObject | RF_ArchetypeObject)))
                 it->UpdateComponents(0);
@@ -538,7 +596,13 @@ void UWorld::Tick(INT, FLOAT deltaTime)
     }
 
 #if defined(__vita__)
-    SendPoses();
+    {
+        STAGE_SCOPE("tick: poses sent at the end");
+        SendPoses();
+    }
+#endif
+#if defined(__vita__)
+    ReportWorldCounts(world);
 #endif
     world->InTick = 0;
     world->Ticked = !world->Ticked;

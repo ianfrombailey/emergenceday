@@ -1,5 +1,7 @@
 #include "UnTextureMemory.h"
 
+#include <cstdlib>
+
 #include "PortCensus.h"
 
 #include "EngineXdk.h"
@@ -162,8 +164,29 @@ INT GetAvailableTextureMemory()
     return GTexturePool.GetAvailableSize() + sounds + (GIsPoolInDeviceMemory ? Xdk::GetTargetShare() : 0) - GTextureBytesBesidePool;
 }
 
-BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout)
+#if defined(__vita__)
+namespace host {
+void* TryGpuBlock(size_t bytes); // HostVita.h
+}
+static BYTE* OwnTextureMemory(DWORD size, UBOOL bMayFail)
 {
+    return static_cast<BYTE*>(bMayFail ? host::TryGpuBlock(size) : GMalloc->PhysicalAlloc(size, 1));
+}
+#else
+static BYTE* OwnTextureMemory(DWORD size, UBOOL) { return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1)); }
+#endif
+
+BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout, UBOOL bMayFail)
+{
+#if defined(__vita__)
+    // dev aid, EDAY_REFUSE_DETAIL=n: every nth request that may fail does, to see the game go on without
+    if (bMayFail) {
+        static const INT every = std::getenv("EDAY_REFUSE_DETAIL") ? std::atoi(std::getenv("EDAY_REFUSE_DETAIL")) : 0;
+        static INT turn;
+        if (every > 0 && ++turn % every == 0)
+            return nullptr;
+    }
+#endif
     constexpr INT PageSize = 0x1000;
     if (!GTexturePool.IsInitialized()) {
         INT poolSize = 0; // in megabytes
@@ -188,14 +211,16 @@ BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDevice
         CENSUS_ADD("memory/textures", "bytes the pool refused with as much free in pieces", static_cast<INT>(size) <= GTexturePool.GetAvailableSize() ? size : 0);
         CENSUS_OWNER("textures the pool had no room for");
         source = TM_Own;
-        BYTE* const memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+        BYTE* const memory = OwnTextureMemory(size, bMayFail);
+        if (!memory)
+            return nullptr;
         GTexturesBesidePool[memory] = size;
         GTextureBytesBesidePool += static_cast<INT>(size);
         return memory;
     }
     CENSUS_OWNER("textures without the gpu's layout");
     source = TM_Own;
-    return static_cast<BYTE*>(GMalloc->PhysicalAlloc(size, 1));
+    return OwnTextureMemory(size, bMayFail);
 }
 
 struct FPendingTextureMemory {

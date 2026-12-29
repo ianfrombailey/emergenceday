@@ -1,4 +1,5 @@
 // what controllers do every frame: sight checks, the input of local players and what a server checks about remote ones.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "UnNavigation.h"
 
@@ -38,6 +39,7 @@ void UInteraction::Tick(FLOAT deltaTime)
 UBOOL AController::Tick(FLOAT deltaSeconds, INT tickType)
 {
     CENSUS_SCOPE("game/actors", "controllers ticked");
+    STAGE_SCOPE("tick: controllers");
     bTicked = GWorld->Ticked;
     if (tickType == TICK_PlayersOnly || (Pawn && Pawn->bStasis && Pawn->InStasis()) || (bStasis && InStasis()))
         return 1;

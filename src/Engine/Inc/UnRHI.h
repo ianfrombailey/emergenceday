@@ -157,6 +157,7 @@ enum ETextureCreateFlags : DWORD {
     TexCreate_SRGB = 1,
     TexCreate_ResolveTargetable = 2, // has no mip tail and lies in memory of its own
     TexCreate_Linear = 4,            // rows of pixels in the byte order of the processor
+    TexCreate_MayFail = 0x100,       // port: left without memory when there is none, the caller looks
 };
 enum ESamplerFilter { SF_Point, SF_Bilinear, SF_Trilinear };
 enum ESamplerAddressMode { AM_Wrap, AM_Clamp, AM_Mirror };

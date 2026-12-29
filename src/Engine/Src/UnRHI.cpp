@@ -117,8 +117,9 @@ void FRHITexture::Create(DWORD sizeX, DWORD sizeY, BYTE format, DWORD numMips, D
         bHasDeviceLayout = 1;
         size = deviceSize;
     }
-    Memory = AllocateTextureMemory(size, MemorySource, bHasDeviceLayout);
-    std::memset(Memory, 0, size);
+    Memory = AllocateTextureMemory(size, MemorySource, bHasDeviceLayout, (flags & TexCreate_MayFail) != 0);
+    if (Memory)
+        std::memset(Memory, 0, size);
 }
 
 FRHITexture::~FRHITexture()

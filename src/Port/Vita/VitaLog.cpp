@@ -555,6 +555,7 @@ void LogMemory(const char* when)
         info.size_cdram / 1024, info.size_phycont / 1024);
     host::ReportMemory(when);
     ReportPatcher(when);
+    ReportHeapSamples(std::strcmp(when, "running") != 0);
     Log("memory (%s): lock sleepers: %u semaphores made, %u refused, %u sleeps; pthread semaphores alive: %u, refused: %u", when, park::GMade.load(), park::GRefused.load(),
         park::GSleeps.load(), GPthreadMade.load() - GPthreadGone.load(), GPthreadRefused.load());
 }

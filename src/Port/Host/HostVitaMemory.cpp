@@ -296,6 +296,15 @@ public:
 
     size_t SpanBytes(const BYTE* span) const { return ((Info[PageOf(span)] & ~KindMask) >> 8) * PageSize; }
 
+    size_t LargestFree()
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Lock);
+        DWORD largest = 0;
+        for (const DWORD first : FirstFree)
+            for (DWORD page = first; page; page = LinksOf(page).Next)
+                largest = std::max(largest, Info[page] & ~KindMask);
+        return size_t(largest) * PageSize;
+    }
     void Report(const char* when)
     {
         DWORD owned[OWNER_Max], used, peak, largest = 0, pieces = 0;
@@ -643,6 +652,36 @@ public:
             MakeRoom(count, alignment, tries);
         }
     }
+    // one piece kept back for the request that finds none: long play leaves the free memory in hundreds of small pieces, and a
+    // level's next chunk of a megabyte ended the game with 26 MB free. EDAY_RESERVE_MB (4, 0: none)
+    void TakeReserve()
+    {
+        static const size_t bytes = static_cast<size_t>(std::getenv("EDAY_RESERVE_MB") ? std::atoi(std::getenv("EDAY_RESERVE_MB")) : 4) * Megabyte;
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        if (Reserve || !bytes || (ReserveGiven && Range.LargestFree() < 3 * bytes))
+            return;
+        Reserve = Range.Allocate(bytes, OWNER_Game);
+        ReserveBytes = Reserve ? bytes : 0;
+        if (Reserve && ReserveGiven)
+            std::fprintf(stderr, "memory: the reserve of %u KB is kept back again\n", unsigned(bytes / 1024));
+    }
+    bool GiveReserve(DWORD count)
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        if (!Reserve)
+            return false;
+        Range.Free(Reserve);
+        Reserve = nullptr;
+        std::fprintf(stderr, "memory: the reserve of %u KB given up for a request of %u KB (time %u)\n", unsigned(ReserveBytes / 1024), unsigned(count / 1024),
+                     unsigned(++ReserveGiven));
+        return true;
+    }
+    // null when there is no piece, nothing is given back for it
+    void* TryPhysical(DWORD count)
+    {
+        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+        return Get((count + TagBytes + 15 & ~15u) - TagBytes, 16, true);
+    }
     void PhysicalFree(void* original) override { Free(original); }
     void OutOfMemory(DWORD size, DWORD alignment) override
     {
@@ -673,6 +712,9 @@ public:
 
 private:
     static constexpr DWORD MaxPooled = 0x2000;
+    void* Reserve = nullptr;
+    size_t ReserveBytes = 0;
+    DWORD ReserveGiven = 0;
 
     // a run of free blocks, kept in the first of them: 8 bytes, the size of the smallest block
     struct FFreeRun {
@@ -731,7 +773,7 @@ private:
             host::GTakeBackVideo();
         else if (step == 1 && host::GMakeRoom)
             host::GMakeRoom(count);
-        else
+        else if (!GiveReserve(count))
             sceKernelDelayThread(100000);
         if (tells)
             std::fprintf(stderr, "memory: no piece of %u KB, step %u: %u KB free before, %u after\n", unsigned(count / 1024), unsigned(step), unsigned(before / 1024),
@@ -1011,11 +1053,16 @@ void ReportMemory(const char* when)
     PageRange().Report(when);
     GSoundBlock.Report("long sounds");
     GSkinBlock.Report("skinned vertices");
-    if (GVitaMalloc)
+    if (GVitaMalloc) {
         GVitaMalloc->ReportPools();
+        GVitaMalloc->TakeReserve();
+    }
 }
 
 size_t FreeGameMemory() { return PageRange().FreeBytes(); }
+size_t LargestFreeGamePiece() { return PageRange().LargestFree(); }
+void* TryGpuBlock(size_t bytes) { return GVitaMalloc ? GVitaMalloc->TryPhysical(static_cast<DWORD>(bytes)) : nullptr; }
+bool GiveReserve(size_t bytes) { return GVitaMalloc && GVitaMalloc->GiveReserve(static_cast<DWORD>(bytes)); }
 // the graphics may borrow what the game does not use, never its last 24 MB
 void* LendBlock(size_t size) { return PageRange().Allocate(size, OWNER_Graphics, 24 * Megabyte); }
 void FreeLentBlock(void* block) { PageRange().Free(block); }

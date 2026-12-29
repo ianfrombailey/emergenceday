@@ -1,4 +1,5 @@
 // the life of USkeletalMeshComponent in a scene: attach, tick, pose and place.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include <algorithm>
 
@@ -326,6 +327,7 @@ void USkeletalMeshComponent::SetTransformedToWorld()
 void USkeletalMeshComponent::UpdateTransform()
 {
     CENSUS_SCOPE("game/animation", "bones sent to the renderer");
+    STAGE_SCOPE("tick: skeletal transforms");
     if (ParentAnimComponent && bTransformFromAnimParent) {
         CachedParentToWorld = ParentAnimComponent->LocalToWorld;
         SetTransformedToWorld();
@@ -529,6 +531,7 @@ INT TurnsOf(const AActor* bearer, const USkeletalMeshComponent* mesh)
 void USkeletalMeshComponent::Tick(FLOAT deltaTime)
 {
     CENSUS_SCOPE("game/animation", "skeletal meshes ticked");
+    STAGE_SCOPE("tick: skeletal meshes");
 #if defined(__vita__)
     // a character that is small on the screen is animated every second tick, a very small one every third, one that is not
     // drawn every fourth: each new pose is skinned again on the cpu, and the gpu draws them at a third of the disc's rate
@@ -752,6 +755,7 @@ void USkeletalMeshComponent::ApplyRootMotion(FBoneAtom& motion, UBOOL bHasRootMo
 void USkeletalMeshComponent::UpdateSkelPose(FLOAT deltaTime, UBOOL bTickFaceFX)
 {
     CENSUS_SCOPE("game/animation", "poses made");
+    STAGE_SCOPE("tick: poses made");
     if (!SkeletalMesh)
         return;
     const INT bOldIgnoreControllers = bIgnoreControllers;

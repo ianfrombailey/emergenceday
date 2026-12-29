@@ -11334,7 +11334,20 @@ void Present(Texture handle, uint32_t width, uint32_t height)
         // a playing movie keeps its own pace (bink's clock): its frames wait for the next refresh only, so a decode that
         // runs past one 30 a second slot costs 17 ms and not 33
         const bool movie = start - GMovieFrameAt.load(std::memory_order_relaxed) < 100000;
-        vsync_interval = noVsync ? 0 : movie ? std::min<uint32_t>(1, GPresentInterval.load()) : GPresentInterval.load();
+        // a frame that comes later than its slot is shown at the next refresh and nothing waits after it: the wait only holds
+        // fast frames to the console's rate, behind a late one it kept the next frame out of the display queue for up to two
+        // refreshes more. the picture still changes at a refresh, so nothing tears. EDAY_LATE_WAIT=1: every frame waits
+        static const bool lateWaits = std::getenv("EDAY_LATE_WAIT") != nullptr;
+        static unsigned long long lastSwap;
+        static uint32_t lateFrames, allFrames;
+        const bool late = !lateWaits && lastSwap && start - lastSwap > 36000;
+        lastSwap = start;
+        lateFrames += late;
+        if (++allFrames == 1800) {
+            port::vita::Log("present: %u of 1800 frames came after their slot and were shown without the wait that follows", static_cast<unsigned>(lateFrames));
+            allFrames = lateFrames = 0;
+        }
+        vsync_interval = noVsync || late ? 0 : movie ? std::min<uint32_t>(1, GPresentInterval.load()) : GPresentInterval.load();
         if (direct)
             vglSwapBuffersFrom(direct, DisplaySyncOf(direct));
         else

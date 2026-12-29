@@ -5,6 +5,9 @@
 #include "UnMisc.h"
 #include "UnPaths.h"
 
+#include <algorithm>
+#include <cstdio>
+
 void DissociateImportsAndForcedExports(); // UnObjLoad.cpp
 
 // a package on its way (0x58 bytes)
@@ -50,6 +53,60 @@ private:
 };
 static TArray<FAsyncPackage> AsyncPackages; // 82bfc5d4, the first one is worked on
 
+// port: what the package being read has cost so far, for the log line at its end: the waits for the disc, the making and reading
+// of its objects and their post load, and the classes that took the most. only the first package is worked on, so one tally does
+namespace {
+struct FLoadTally {
+    struct FKind {
+        const UClass* Class;
+        DOUBLE Seconds;
+        INT Count;
+    };
+    FKind Kinds[128];
+    INT NumKinds = 0, Ticks = 0, Objects = 0;
+    DOUBLE Disc = 0., Made = 0., PostLoad = 0., Longest = 0.;
+    void Add(const UObject* object, DOUBLE seconds)
+    {
+        if (!object)
+            return;
+        Objects++;
+        INT k = 0;
+        while (k < NumKinds && Kinds[k].Class != object->Class)
+            k++;
+        if (k == NumKinds && NumKinds < 128)
+            Kinds[NumKinds++] = FKind{object->Class, 0., 0};
+        if (k < NumKinds) {
+            Kinds[k].Seconds += seconds;
+            Kinds[k].Count++;
+        }
+    }
+    void Tell(const FString& package, DOUBLE whole)
+    {
+        std::sort(Kinds, Kinds + NumKinds, [](const FKind& a, const FKind& b) { return a.Seconds > b.Seconds; });
+        char line[600];
+        int at = 0;
+        for (INT k = 0; k < std::min(NumKinds, 10) && at < static_cast<int>(sizeof(line)) - 64; k++) {
+            const FString name = Kinds[k].Class ? Kinds[k].Class->GetName() : FString(TEXT("none"));
+            char text[40];
+            int n = 0;
+            for (const TCHAR* c = *name; *c && n < 39; c++)
+                text[n++] = static_cast<char>(*c);
+            text[n] = 0;
+            at += std::snprintf(line + at, sizeof(line) - at, "%s %s %.0f ms (%d)", k ? "," : "", text, Kinds[k].Seconds * 1000., Kinds[k].Count);
+        }
+        char plain[64];
+        int n = 0;
+        for (const TCHAR* c = *package; *c && n < 63; c++)
+            plain[n++] = static_cast<char>(*c);
+        plain[n] = 0;
+        std::fprintf(stderr, "package read in: %s, %.0f ms from first to last in %d ticks (the longest %.0f ms), %d objects: waits for the disc %.0f ms, "
+                             "objects made and read %.0f ms, post load %.0f ms; most:%s\n",
+                     plain, whole * 1000., Ticks, Longest * 1000., Objects, Disc * 1000., Made * 1000., PostLoad * 1000., line);
+    }
+};
+FLoadTally GLoadTally;
+}
+
 UBOOL FAsyncPackage::IsTimeLimitExceeded()
 {
     if (!bTimeLimitExceeded && bUseTimeLimit)
@@ -77,6 +134,14 @@ UBOOL FAsyncPackage::Tick(UBOOL useTimeLimit, FLOAT timeLimit)
             finished = FinishObjects();
     } while (!IsTimeLimitExceeded() && !finished);
     Did(nullptr, nullptr);
+    GLoadTally.Ticks++;
+    GLoadTally.Longest = std::max(GLoadTally.Longest, appSeconds() - TickStartTime);
+    if (finished) {
+        // (the small ones stay out of the log)
+        if (const DOUBLE whole = appSeconds() - LoadStartTime; GLoadTally.Disc + GLoadTally.Made + GLoadTally.PostLoad > 0.25)
+            GLoadTally.Tell(PackageName, whole);
+        GLoadTally = FLoadTally();
+    }
     return finished;
 }
 
@@ -119,11 +184,19 @@ UBOOL FAsyncPackage::CreateExports()
             bTimeLimitExceeded = bUseTimeLimit;
             if (bUseTimeLimit)
                 return 0;
+            // port: the thread that reads the disc gets the core meanwhile, a loop that only asks again kept it from it
+            const DOUBLE before = appSeconds();
+            appSleep(DWORD(0));
+            GLoadTally.Disc += appSeconds() - before;
             continue;
         }
+        const DOUBLE before = appSeconds();
         UObject* const object = Linker->CreateExport(ExportIndex++);
         if (object)
             Linker->Preload(object);
+        const DOUBLE took = appSeconds() - before;
+        GLoadTally.Made += took;
+        GLoadTally.Add(object, took);
         Did(TEXT("creating exports for"), object);
         LoadPercentage = 100.f * ExportIndex / Linker->ExportMap.Num();
     }
@@ -134,7 +207,11 @@ UBOOL FAsyncPackage::PreLoadObjects()
 {
     while (PreLoadIndex < UObject::GObjLoaded.Num() && !IsTimeLimitExceeded()) {
         UObject* const object = UObject::GObjLoaded(PreLoadIndex++);
+        const DOUBLE before = appSeconds();
         object->Linker->Preload(object);
+        const DOUBLE took = appSeconds() - before;
+        GLoadTally.Made += took;
+        GLoadTally.Add(object, took);
         Did(TEXT("preloading"), object);
     }
     return PreLoadIndex == UObject::GObjLoaded.Num();
@@ -143,7 +220,11 @@ UBOOL FAsyncPackage::PostLoadObjects()
 {
     while (PostLoadIndex < UObject::GObjLoaded.Num() && !IsTimeLimitExceeded()) {
         UObject* const object = UObject::GObjLoaded(PostLoadIndex++);
+        const DOUBLE before = appSeconds();
         object->ConditionalPostLoad();
+        const DOUBLE took = appSeconds() - before;
+        GLoadTally.PostLoad += took;
+        GLoadTally.Add(object, took);
         Did(TEXT("postloading"), object);
     }
     return PreLoadIndex == UObject::GObjLoaded.Num() && PostLoadIndex == UObject::GObjLoaded.Num();

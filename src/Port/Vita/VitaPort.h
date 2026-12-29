@@ -38,6 +38,8 @@ inline std::atomic<unsigned> GWatchedBytes{0};
 bool TakePatcherRefusals();
 // one line about the patcher's refusals, when there were any since the start
 void ReportPatcher(const char* when);
+// the code that holds the most heap blocks, by the remembered ones (VitaApp.cpp). always: also when its turn has not come
+void ReportHeapSamples(bool always);
 // finds the player's disc image, or explains and exits
 void FindDisc();
 // the keyboard AskText asked for: opened, kept up and answered at the gpu thread's swaps; true while it shows

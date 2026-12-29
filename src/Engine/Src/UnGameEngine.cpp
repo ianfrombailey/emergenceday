@@ -832,6 +832,7 @@ void UpdateTransition(UGameEngine* engine)
 void UGameEngine::Tick(FLOAT deltaTime)
 {
     CENSUS_SCOPE("game/frame", "engine tick");
+    STAGE_SCOPE("game: engine tick");
     constexpr FLOAT SecondsForLoading = 0.005f;
     constexpr FLOAT AggressiveRateDrop = 5.f;
     if (Client)
@@ -843,7 +844,11 @@ void UGameEngine::Tick(FLOAT deltaTime)
     }
     if (GameViewport && GameViewport->Viewport)
         CaptureViewportMouse(GameViewport->Viewport, !GWorld->IsPaused() && !GameViewport->bDisplayingUIMouseCursor);
-    ProcessAsyncLoading(1, SecondsForLoading);
+    // port: the console gives loading 5 ms of a frame of 33, about a seventh. at a third of its frame rate the same 5 ms are a
+    // sixteenth, and a level was far from loaded where its designer has the game wait for it: the wait was a stop of many
+    // seconds. loading keeps its share of the frame instead. EDAY_LOAD_SHARE: percent of the last frame (15), 0 as the disc
+    static const FLOAT share = (std::getenv("EDAY_LOAD_SHARE") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_LOAD_SHARE"))) : 15.f) / 100.f;
+    ProcessAsyncLoading(1, std::clamp(deltaTime * share, SecondsForLoading, 0.016f));
     if (GIsInSeamlessTravel)
         TickSeamlessTravel();
     if (Client) {

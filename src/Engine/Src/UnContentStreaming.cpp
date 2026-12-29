@@ -23,6 +23,7 @@
 #if defined(__vita__)
 namespace host {
 size_t FreeGameMemory(); // HostVita.h
+size_t LargestFreeGamePiece();
 extern void (*GMakeRoom)(size_t bytes);
 }
 #endif
@@ -35,6 +36,16 @@ FStreamingManagerCollection* GStreamingManager;
 // UnTextureMemory.cpp
 INT GetTextureMemoryRoom();
 extern INT GTextureBytesBesidePool;
+extern std::atomic<DWORD> GTextureDetailRefusedMs; // UnTextureResource.cpp
+extern std::atomic<INT> GTextureDetailRefusals;
+static unsigned LargestPieceKB()
+{
+#if defined(__vita__)
+    return static_cast<unsigned>(host::LargestFreeGamePiece() / 1024);
+#else
+    return 0;
+#endif
+}
 
 namespace {
 
@@ -224,6 +235,9 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
     }
 #endif
     static INT held;
+    // (through 64 bits: the clock's milliseconds do not fit 32, and a straight cast stays at the top value)
+    const DWORD refusedMs = GTextureDetailRefusedMs.load();
+    const bool refusedLately = refusedMs && static_cast<DWORD>(static_cast<QWORD>(appSeconds() * 1000.)) - refusedMs < 2000;
     if (RemainingTicksToDisregardWorldTextures > 0)
         RemainingTicksToDisregardWorldTextures--;
     if (RemainingTicksToSuspendActivity > 0)
@@ -250,9 +264,9 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
             DWORD asked = 0, passed = 0;
             TakeUnseenCounts(asked, passed);
             if (nextAt != 0.)
-                std::fprintf(stderr, "texture streaming in %d ticks: distance factor %.2f to %.2f, memory free for it %d to %d KB (drops below %d, gives back above %d), %d textures, %d looked at a tick; %u of %u far instances passed over as hidden by the baked visibility; %d held back for want of memory\n",
+                std::fprintf(stderr, "texture streaming in %d ticks: distance factor %.2f to %.2f, memory free for it %d to %d KB (drops below %d, gives back above %d), %d textures, %d looked at a tick; %u of %u far instances passed over as hidden by the baked visibility; %d held back for want of memory, %d refused by the render thread so far; largest free piece of the game's memory %u KB\n",
                              ticks, lowFudge, highFudge, lowAvailable / 1024, highAvailable / 1024, DropMipLevelsLimit / 1024, HysteresisLimit / 1024, GNumStreamableTextures, share,
-                             static_cast<unsigned>(passed), static_cast<unsigned>(asked), held);
+                             static_cast<unsigned>(passed), static_cast<unsigned>(asked), held, GTextureDetailRefusals.load(), LargestPieceKB());
             held = 0;
             nextAt = appSeconds() + 20.;
             lowFudge = 1.e9f;
@@ -305,7 +319,8 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
             continue;
         const INT size = texture->GetSize(wantedMips);
         if (wantedMips > texture->ResidentMips) {
-            if (size > spare) {
+            // (after a refusal the others wait two seconds: each asks the render thread for memory that is not there)
+            if (size > spare || refusedLately) {
                 held++;
                 continue;
             }

@@ -55,6 +55,7 @@ enum ETextureMemory { TM_Pool, TM_Own, TM_Shared };
 
 // the pool has the size the settings ask for. a texture that does not fit gets memory of its own.
 // a pool in the device's own memory only takes textures in the device's layout, the processor reads there slowly.
-BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout); // 82587f30
+// bMayFail (port): null when neither the pool nor the game's memory has a piece, in place of the end of the game
+BYTE* AllocateTextureMemory(DWORD size, ETextureMemory& source, UBOOL bHasDeviceLayout, UBOOL bMayFail = 0); // 82587f30
 // the device may still read it: the memory is free after the next frame
 void ReleaseTextureMemory(BYTE* memory, ETextureMemory source);  // 8257b560

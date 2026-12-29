@@ -91,14 +91,17 @@ void NoteThread(const char* name)
     if (noted && name)
         std::snprintf(noted->Name, sizeof(noted->Name), "%s", name);
     // the kernel leaves a thread on the core it began on: the game and the render thread shared one while another stood idle. the
-    // heavy ones get a core each: the render thread alone, the mixer with the second recorder, the game with the gpu thread.
+    // heavy ones get a core each: the game alone, as a fight's frame is as long as its tick; the render thread with the gpu
+    // thread, which it waits for anyway; the mixer with the second recorder, which draws beside the gpu thread.
     // a movie is made beside the game's core: the one that loops while a level loads took a third of the core that loads it.
-    // EDAY_NO_PINNING: as before
+    // EDAY_NO_PINNING: as before. EDAY_GPU_CORE (1): the gpu thread's core
     static const bool pins = std::getenv("EDAY_NO_PINNING") == nullptr;
+    static const int gpuCore = std::getenv("EDAY_GPU_CORE") ? std::atoi(std::getenv("EDAY_GPU_CORE")) : 1;
+    static const int gpuMask = gpuCore == 0 ? SCE_KERNEL_CPU_MASK_USER_0 : gpuCore == 2 ? SCE_KERNEL_CPU_MASK_USER_2 : SCE_KERNEL_CPU_MASK_USER_1;
     static const struct {
         const char* Name;
         int Mask;
-    } places[] = {{"game", SCE_KERNEL_CPU_MASK_USER_0}, {"gpu", SCE_KERNEL_CPU_MASK_USER_0}, {"render", SCE_KERNEL_CPU_MASK_USER_1}, {"audio out", SCE_KERNEL_CPU_MASK_USER_2},
+    } places[] = {{"game", SCE_KERNEL_CPU_MASK_USER_0}, {"gpu", gpuMask}, {"render", SCE_KERNEL_CPU_MASK_USER_1}, {"audio out", SCE_KERNEL_CPU_MASK_USER_2},
                   {"recorder", SCE_KERNEL_CPU_MASK_USER_2}, {"movie builder", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2},
                   {"movie helper", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}, {"movie reader", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}};
     for (const auto& place : places)

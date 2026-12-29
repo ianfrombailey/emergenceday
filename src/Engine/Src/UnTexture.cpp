@@ -537,7 +537,9 @@ UBOOL UTexture2D::UpdateStreamingStatus()
     if (PendingMipChangeRequestStatus.Value == 2) {
         static_cast<FTexture2DResource*>(Resource)->BeginFinalizeMipCount();
     } else if (PendingMipChangeRequestStatus.Value == 0) {
-        if (bHasCancelationPending) {
+        // (asked first: the refusal is taken off either way)
+        const bool refused = Resource && static_cast<FTexture2DResource*>(Resource)->TakeMipChangeRefusal();
+        if (bHasCancelationPending || refused) {
             RequestedMips = ResidentMips;
             bHasCancelationPending = 0;
         } else {

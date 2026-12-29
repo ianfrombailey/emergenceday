@@ -1,4 +1,5 @@
 // the scenes of the physics sdk that belong to a world, the thread that runs them, and what they report.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "UnPhysicsScene.h"
 #include "PortThread.h"
@@ -485,6 +486,7 @@ void StartRBPhysScene(FRBPhysScene* scene, FLOAT deltaSeconds, FLOAT maxTimeStep
 void WaitRBPhysScene(FRBPhysScene* scene)
 {
     CENSUS_SCOPE("game/physics", "physics thread waited for");
+    STAGE_SCOPE("tick: physics thread waited for");
     GPhysicsThread->Wait();
     bool bIsDone[PHYS_SCENE_Count] = {};
     while (!bIsDone[PHYS_SCENE_Software] || !bIsDone[PHYS_SCENE_Hardware])

@@ -8,6 +8,7 @@
 
 #include "UnAsyncIO.h"
 #include "UnCompression.h"
+#include "UnMisc.h"
 #include "UnRenderingThread.h"
 #include "UnSceneRenderTargets.h"
 #include "UnShaderMesh.h"
@@ -157,6 +158,10 @@ void FTexture2DResource::BeginCancelUpdate()
     RunMipCountCommand<&FTexture2DResource::CancelUpdate>(this, TEXT("FCancelUpdateCommand"));
 }
 
+// port: when the render thread last did without more detail for want of memory, and how often
+std::atomic<DWORD> GTextureDetailRefusedMs{0}; // 0: never
+std::atomic<INT> GTextureDetailRefusals{0};
+
 // makes the new texture, copies the mips both have and starts to read the others
 void FTexture2DResource::UpdateMipCount()
 {
@@ -165,7 +170,18 @@ void FTexture2DResource::UpdateMipCount()
     const INT shared = std::min(requested, resident);
     FirstMip = Owner->Mips.Num() - requested;
     const FTexture2DMipMap& first = Owner->Mips(FirstMip);
-    IntermediateTextureRHI = RHICreateTexture2D(first.SizeX, first.SizeY, Owner->Format, requested, Owner->SRGB ? TexCreate_SRGB : 0);
+    // port: more detail is done without when there is no memory for it. less detail is always made: it gives memory back
+    const DWORD mayFail = requested > resident ? TexCreate_MayFail : 0;
+    IntermediateTextureRHI = RHICreateTexture2D(first.SizeX, first.SizeY, Owner->Format, requested, (Owner->SRGB ? TexCreate_SRGB : 0) | mayFail);
+    if (mayFail && !IntermediateTextureRHI->Memory) {
+        IntermediateTextureRHI = nullptr;
+        IORequestCount = 0;
+        bMipChangeRefused = true;
+        GTextureDetailRefusedMs = std::max<DWORD>(1, static_cast<DWORD>(static_cast<QWORD>(appSeconds() * 1000.)));
+        GTextureDetailRefusals++;
+        PendingStatus()--;
+        return;
+    }
 
     const INT source = std::max(0, resident - requested);
     const INT dest = std::max(0, requested - resident);
@@ -199,9 +215,9 @@ void FTexture2DResource::UpdateMipCount()
 void FTexture2DResource::FinalizeMipCount()
 {
     const INT lastMip = Owner->MipTailBaseIdx - Owner->Mips.Num() + Owner->RequestedMips;
-    for (INT mip = 0; mip < Owner->RequestedMips && mip <= lastMip; mip++)
+    for (INT mip = 0; IntermediateTextureRHI && mip < Owner->RequestedMips && mip <= lastMip; mip++)
         RHIUnlockTexture2D(IntermediateTextureRHI, mip);
-    if (!Owner->bHasCancelationPending) {
+    if (IntermediateTextureRHI && !Owner->bHasCancelationPending) {
         TextureRHI = IntermediateTextureRHI.Reference;
         Texture2DRHI = IntermediateTextureRHI;
     }

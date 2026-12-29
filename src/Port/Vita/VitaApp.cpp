@@ -259,6 +259,86 @@ static inline void Watch(int blocks, size_t size)
     }
 }
 
+// who holds the heap's blocks: one request in 32 is remembered by its block until that is freed, and the memory report names the
+// code with the most of them alive. a count that grows from report to report is what stays behind. EDAY_NO_SAMPLES: off
+namespace {
+struct HeapSample {
+    std::atomic<uintptr_t> Block;
+    uint32_t From, Size;
+};
+constexpr unsigned SampleSlots = 16384, SampleEvery = 32;
+HeapSample GSamples[SampleSlots];
+std::atomic<unsigned> GSampleTurn;
+bool GSamplesOff;
+inline HeapSample& SampleOf(const void* block) { return GSamples[(reinterpret_cast<uintptr_t>(block) >> 3) * 2654435761u >> 18]; }
+inline void NoteSample(void* block, size_t size, const void* from)
+{
+    if (!block || GSamplesOff || GSampleTurn.fetch_add(1, std::memory_order_relaxed) % SampleEvery)
+        return;
+    HeapSample& sample = SampleOf(block);
+    sample.From = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(from));
+    sample.Size = static_cast<uint32_t>(size);
+    sample.Block.store(reinterpret_cast<uintptr_t>(block), std::memory_order_relaxed);
+}
+// (operator new asks through malloc: the code that called it is the one to name)
+inline void ResiteSample(const void* block, const void* from)
+{
+    HeapSample& sample = SampleOf(block);
+    if (sample.Block.load(std::memory_order_relaxed) == reinterpret_cast<uintptr_t>(block))
+        sample.From = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(from));
+}
+inline void DropSample(const void* block)
+{
+    HeapSample& sample = SampleOf(block);
+    if (sample.Block.load(std::memory_order_relaxed) == reinterpret_cast<uintptr_t>(block))
+        sample.Block.store(0, std::memory_order_relaxed);
+}
+}
+namespace port::vita {
+void ReportHeapSamples(bool always)
+{
+    static const bool off = GSamplesOff = std::getenv("EDAY_NO_SAMPLES") != nullptr;
+    static unsigned calls;
+    if (off || (calls++ % 6 && !always))
+        return;
+    // (the code is loaded at another place in every run: this function's address places the others in the elf)
+    static bool told;
+    if (!told) {
+        told = true;
+        Log("heap blocks by who asked: ReportHeapSamples is at %p in this run", reinterpret_cast<void*>(&ReportHeapSamples));
+    }
+    struct Site {
+        uint32_t From, Count, Bytes;
+    };
+    static Site sites[512];
+    unsigned numSites = 0, alive = 0, bytes = 0;
+    for (const HeapSample& sample : GSamples) {
+        if (!sample.Block.load(std::memory_order_relaxed))
+            continue;
+        const uint32_t from = sample.From, size = sample.Size;
+        alive++;
+        bytes += size;
+        unsigned s = 0;
+        while (s < numSites && sites[s].From != from)
+            s++;
+        if (s == numSites && numSites < 512)
+            sites[numSites++] = {from, 0, 0};
+        if (s < numSites) {
+            sites[s].Count++;
+            sites[s].Bytes += size;
+        }
+    }
+    std::sort(sites, sites + numSites, [](const Site& a, const Site& b) { return a.Bytes > b.Bytes; });
+    char line[900];
+    int at = 0;
+    for (unsigned s = 0; s < std::min(numSites, 20u) && at < static_cast<int>(sizeof(line)) - 48; s++)
+        at += std::snprintf(line + at, sizeof(line) - at, " %08x %u/%uK", static_cast<unsigned>(sites[s].From), static_cast<unsigned>(sites[s].Count * SampleEvery),
+                            static_cast<unsigned>(sites[s].Bytes / 1024 * SampleEvery));
+    Log("heap blocks by who asked (one in %u remembered, counts times %u): about %u alive with %u KB, from %u places; the most bytes (code blocks/KB):%s", SampleEvery,
+        SampleEvery, alive * SampleEvery, bytes / 1024 * SampleEvery, numSites, line);
+}
+}
+
 static void* LastResort(struct _reent* reent, size_t size, const void* from, size_t alignment = 8)
 {
     // the game's block first. what the graphics borrowed comes back only when it has no such piece either (not from the gpu's
@@ -276,6 +356,8 @@ static void* LastResort(struct _reent* reent, size_t size, const void* from, siz
         if (!memory)
             memory = host::LastResortBlock(size, alignment);
     }
+    if (!memory && host::GiveReserve(size))
+        memory = host::LastResortBlock(size, alignment);
     static std::atomic<unsigned> blocks, bytes, failed;
     static std::atomic<bool> telling;
     const unsigned count = memory ? ++blocks : ++failed;
@@ -310,13 +392,19 @@ static void* SmallFirst(size_t size)
 extern "C" void* __wrap__malloc_r(struct _reent* reent, size_t size)
 {
     Watch(1, size);
-    if (void* const small = SmallFirst(size))
+    if (void* const small = SmallFirst(size)) {
+        NoteSample(small, size, __builtin_return_address(0));
         return small;
-    if (void* memory = __real__malloc_r(reent, size))
+    }
+    if (void* memory = __real__malloc_r(reent, size)) {
+        NoteSample(memory, size, __builtin_return_address(0));
         return memory;
+    }
     if (Inside())
         return nullptr;
-    return LastResort(reent, size ? size : 1, __builtin_return_address(0));
+    void* const last = LastResort(reent, size ? size : 1, __builtin_return_address(0));
+    NoteSample(last, size, __builtin_return_address(0));
+    return last;
 }
 
 // (not newlib's: that one reads the header of the block its malloc gave it to see how much to clear)
@@ -333,19 +421,32 @@ extern "C" void* __wrap__calloc_r(struct _reent* reent, size_t count, size_t siz
         memory = LastResort(reent, whole ? static_cast<size_t>(whole) : 1, __builtin_return_address(0));
     if (memory)
         std::memset(memory, 0, static_cast<size_t>(whole));
+    NoteSample(memory, static_cast<size_t>(whole), __builtin_return_address(0));
     return memory;
 }
 
 extern "C" void __wrap__free_r(struct _reent* reent, void* memory)
 {
-    if (memory)
+    if (memory) {
         Watch(-1, 0);
+        DropSample(memory);
+    }
     if (memory && host::FreeLastResort(memory))
         return;
     __real__free_r(reent, memory);
 }
 
+static void* ReallocBlock(struct _reent* reent, void* memory, size_t size);
 extern "C" void* __wrap__realloc_r(struct _reent* reent, void* memory, size_t size)
+{
+    // (the old block's sample goes, the new one takes its turn like any request)
+    if (memory)
+        DropSample(memory);
+    void* const moved = ReallocBlock(reent, memory, size);
+    NoteSample(moved, size, __builtin_return_address(0));
+    return moved;
+}
+static void* ReallocBlock(struct _reent* reent, void* memory, size_t size)
 {
     if (memory && host::LastResortBlocks()) {
         if (const size_t held = host::LastResortSize(memory)) {
@@ -383,10 +484,14 @@ extern "C" void* __wrap__memalign_r(struct _reent* reent, size_t alignment, size
 {
     {
         const InsideScope inside;
-        if (void* const memory = __real__memalign_r(reent, alignment, size))
+        if (void* const memory = __real__memalign_r(reent, alignment, size)) {
+            NoteSample(memory, size, __builtin_return_address(0));
             return memory;
+        }
     }
-    return LastResort(reent, size ? size : 1, __builtin_return_address(0), alignment);
+    void* const last = LastResort(reent, size ? size : 1, __builtin_return_address(0), alignment);
+    NoteSample(last, size, __builtin_return_address(0));
+    return last;
 }
 
 // the library's, telling who asked for what could not be had
@@ -403,8 +508,10 @@ void* operator new(size_t size)
                                                 static_cast<unsigned>(from)), static_cast<int64_t>(size));
     }
 #endif
-    if (void* const memory = std::malloc(size ? size : 1))
+    if (void* const memory = std::malloc(size ? size : 1)) {
+        ResiteSample(memory, __builtin_return_address(0));
         return memory;
+    }
     port::vita::Log("out of memory in operator new: %u bytes asked from %p", static_cast<unsigned>(size), __builtin_return_address(0));
     port::vita::LogMemory("out");
     std::abort();

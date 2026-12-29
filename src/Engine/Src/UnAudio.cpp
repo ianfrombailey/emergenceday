@@ -1,4 +1,5 @@
 // the sounds that play: the components they belong to, and which of them get a voice of the hardware.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include <algorithm>
 #include <cmath>
@@ -213,6 +214,7 @@ void UAudioDevice::RemoveComponent(UAudioComponent* component)
 void UAudioDevice::Update(UBOOL bRealtime)
 {
     CENSUS_SCOPE("game/audio", "audio device updated");
+    STAGE_SCOPE("game: audio updated");
     CurrentTick++;
     // only the sounds of the menus go on in a pause
     for (INT i = 0; i < Sources.Num() && !bRealtime != !bLastRealtime; i++) {

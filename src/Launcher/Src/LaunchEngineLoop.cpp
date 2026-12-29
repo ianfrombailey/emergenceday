@@ -1,4 +1,5 @@
 // starting, running and ending the game.
+#include "PortStages.h"
 #include "PortCensus.h"
 #include "LaunchEngineLoop.h"
 
@@ -228,6 +229,7 @@ INT FEngineLoop::Init()
 void FEngineLoop::Tick()
 {
     CENSUS_SCOPE("game/frame", "whole frame of the game thread");
+    STAGE_SCOPE("game: frame whole");
     // another thread shows the message, this one stops
     while (GIsCriticalError)
         appSleep(1000);

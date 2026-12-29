@@ -2022,15 +2022,44 @@ void WriteDepth(Texture depthTarget, Texture from, float offset)
 
 // the 3d views are drawn smaller when frames are over budget because they wait on the gpu: the view is drawn in the top left of
 // its targets at ViewScaleSize and the final pass stretches them over the screen. the load is measured at each present (the
-// frame's time, the render thread's run time, the gpu thread's run time, sleep and swap), the size is chosen every half second.
-// dev switches: EDAY_RENDER_SCALE=0.75 pins a scale (0.5 to 1), EDAY_DYNRES=0 turns it off.
+// frame's time, the render thread's run time, the gpu thread's run time, sleep and swap), the size is chosen every quarter second.
+// the rule holds a frame rate: full size while the frame keeps it, smaller only while the gpu is what is waited for, and larger
+// again as soon as the larger size would still keep it, or when the frame is late by the game, where a small picture buys nothing.
+// dev switches: EDAY_RENDER_SCALE=0.75 pins a scale (0.5 to 1), EDAY_DYNRES=0 turns it off, EDAY_DYNRES_FPS sets the rate held
+// (30), EDAY_DYNRES_FLOOR the smallest scale (0.5), EDAY_DYNRES_OLD=1 the rule before this one.
 namespace {
 
 // 1 down to 0.5 of the vita's 960x544 by 1/32 (to 480x272)
 constexpr int ScaleLevels = 17;
-constexpr uint64_t WindowUs = 500000, LogUs = 10000000;
-// a frame's time at the console's present interval (30 a second), with a little room for the display's timing
-double BudgetMs() { return 1000.0 / 30.0 * 1.04; }
+constexpr uint64_t WindowUs = 250000, LogUs = 10000000;
+
+bool HoldsRate()
+{
+    static const bool on = std::getenv("EDAY_DYNRES_OLD") == nullptr;
+    return on;
+}
+// the longest a window's mean frame may be and still count as shown at the rate held: the display shows a frame after a whole
+// number of refreshes, so a window with one frame in twelve a refresh late still passes. the rule before: the console's
+// present interval with a little room
+double BudgetMs()
+{
+    static const double ms = [] {
+        const char* const text = std::getenv("EDAY_DYNRES_FPS");
+        const double fps = text ? std::atof(text) : 30.0;
+        return HoldsRate() ? 1000.0 / std::clamp(fps, 10.0, 60.0) * 1.08 : 1000.0 / 30.0 * 1.04;
+    }();
+    return ms;
+}
+// the last level the rule may choose
+int LastLevel()
+{
+    static const int last = [] {
+        const char* const text = std::getenv("EDAY_DYNRES_FLOOR");
+        const double floor = std::clamp(text ? std::atof(text) : 0.5, 0.5, 1.0);
+        return std::clamp(static_cast<int>((1.0 - floor) * 32.0 + 0.5), 0, ScaleLevels - 1);
+    }();
+    return last;
+}
 
 float LevelScale(int level) { return 1.f - 0.03125f * static_cast<float>(level); }
 
@@ -2054,7 +2083,8 @@ struct ScaleMode {
         else if (Mode == 1)
             vita::Log("dynres: pinned at %.3f (EDAY_RENDER_SCALE)", double(Pinned));
         else
-            vita::Log("dynres: following the load, 3d views 1 to %.3f of full size, budget %.1f ms at the start", double(LevelScale(ScaleLevels - 1)), BudgetMs());
+            vita::Log("dynres: following the load, 3d views 1 to %.3f of full size, a frame of %.1f ms held (%s)", double(LevelScale(LastLevel())), BudgetMs(),
+                      HoldsRate() ? "smaller only while the gpu is waited for" : "the rule before");
     }
 };
 
@@ -2108,21 +2138,75 @@ Load LoadOf(const LoadSums& w)
     return l;
 }
 
-// the frames' choice: a step smaller when over budget and the gpu holds the frame back (two when far behind), a step larger after
-// two calm seconds. a size left for a smaller one waits 8 s before it is tried again, twice as long each time it fails within
-// 15 s of being tried (up to 2 minutes), so the scale does not swing between two sizes.
+// the frames' choice. a size left for a smaller one waits 8 s before it is tried again, twice as long each time it had to be
+// left again soon (up to 2 minutes), so the scale does not swing between two sizes.
 struct ScaleChoice {
     uint64_t Left[ScaleLevels] = {}, Wait[ScaleLevels] = {};
     uint64_t RaisedAt = 0;
-    int RaisedTo = -1, Calm = 0;
+    int RaisedTo = -1, Calm = 0, OverRuns = 0;
     unsigned Downs = 0, Ups = 0;
     const char* Why = "starting";
+
+    // the rule that holds a frame's slot on the display. smaller: while the window is over the slot's time and the gpu thread
+    // stands waiting for the gpu, a sixteenth of the scale at a time. larger: a step at a time while the slot is held, or when
+    // the frame is late and the gpu is not what is waited for
+    void HoldDecide(const Load& l, uint64_t now)
+    {
+        const int level = GScaleLevel.load(), last = LastLevel();
+        if (l.Over && l.GpuBound) {
+            Calm = 0;
+            // (two windows in a row: one late window is a stop of some other kind, not the gpu's load)
+            if (++OverRuns < 2) {
+                Why = "over the frame's time once, waits on the gpu";
+                return;
+            }
+            OverRuns = 0;
+            if (level >= last) {
+                Why = "over the frame's time, waits on the gpu, at the smallest size";
+                return;
+            }
+            // (a step that is not enough yet moves no measured time, the display shows a frame after whole refreshes: it is
+            // not judged, the next one follows)
+            Why = "over the frame's time, waits on the gpu";
+            const int next = std::min(level + 2, last);
+            for (int i = level; i < next; i++) {
+                Wait[i] = RaisedTo == i && now - RaisedAt < 30000000 ? std::min<uint64_t>(std::max<uint64_t>(Wait[i], 8000000) * 2, 120000000) : std::max<uint64_t>(Wait[i], 8000000);
+                Left[i] = now;
+            }
+            GScaleLevel = next;
+            Downs++;
+            return;
+        }
+        OverRuns = 0;
+        const bool gpuFree = l.GpuWait < 0.15 * l.Frame;
+        Why = !l.Over ? "within the frame's time" : gpuFree ? "over the frame's time by the game, the gpu has room" : "over the frame's time, the gpu not the cause";
+        if (level == 0)
+            return;
+        // larger: while the frame is shown in its slot (the next size is a trial: its wait above brings it back), or when the
+        // frame is late and the gpu is not what is waited for
+        const bool room = l.Over ? gpuFree : true;
+        if (!room) {
+            Calm = 0;
+            return;
+        }
+        if (++Calm < (l.Over ? 3 : 8) || now - Left[level - 1] < Wait[level - 1])
+            return;
+        GScaleLevel = level - 1;
+        RaisedAt = now;
+        RaisedTo = level - 1;
+        Calm = 0;
+        Ups++;
+    }
 
     void Decide(const LoadSums& w, uint64_t now)
     {
         if (Mode().Mode != 2 || !w.Frames)
             return;
         const Load l = LoadOf(w);
+        if (HoldsRate()) {
+            HoldDecide(l, now);
+            return;
+        }
         const int level = GScaleLevel.load();
         if (l.Over && l.GpuBound && !l.CpuBound) {
             Why = "over budget, waits on the gpu";

@@ -32,6 +32,12 @@ void LookAtStacks(); // one thread's a call
 #endif
 // what is free of the game's own memory at this moment, in all its pieces
 size_t FreeGameMemory();
+// the largest of those pieces
+size_t LargestFreeGamePiece();
+// a block of it for the gpu, null when no piece is large enough: for what can do without
+void* TryGpuBlock(size_t bytes);
+// frees the piece kept back for a request that found none: false when it is gone already
+bool GiveReserve(size_t bytes);
 #ifdef EDAY_CENSUS
 // who the calling thread asks for memory for, a name that stays
 extern thread_local const char* GMemoryTag;
