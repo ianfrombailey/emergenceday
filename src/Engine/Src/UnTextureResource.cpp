@@ -191,7 +191,8 @@ void FTexture2DResource::UpdateMipCount()
     if (!copied && shared > 0) {
         // (one of the two is not in the gpu's layout: the mips go through the console's tiles. a line at 1, 2, 4, 8 ... of them)
         static DWORD times;
-        if ((++times & (times - 1)) == 0)
+        times++;
+        if ((times & (times - 1)) == 0)
             std::fprintf(stderr, "texture detail: a change of %dx%d to %d mips copied its %d kept ones through tiles (time %u)\n", Owner->Mips(0).SizeX, Owner->Mips(0).SizeY,
                          requested, shared, static_cast<unsigned>(times));
     }

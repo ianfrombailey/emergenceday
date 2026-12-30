@@ -1,6 +1,8 @@
 #include "PxsContext.h"
 
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 
 // 82a78328
 void PxsBody::Initialize(const PxsBodyDesc& desc)
@@ -176,9 +178,34 @@ void PxsDynamicsContext::IntegrateVelocity(PxsBody& body) const
     body.MotionVelocity = velocity;
 }
 
+// port: the solver now and then gives a limb of a pile of dead bodies a speed that takes it kilometres away in one step, and its skin
+// is drawn out over the whole screen. nothing in the game moves at 100 m a second: such a speed is cut to that, one that is no
+// number is dropped, and the joint has the limb back within a few steps
+static void HoldSpeed(PxsSpatial& motionVelocity, PxsSpatial& ownVelocity, u32 index, float inverseMass, float timeStep)
+{
+    constexpr float MostSq = 100.0f * 100.0f;
+    const auto squared = [](const PxcVec3& v) { return v.x * v.x + v.y * v.y + v.z * v.z; };
+    const float motion = squared(motionVelocity.Linear), own = squared(ownVelocity.Linear);
+    const float turns = squared(motionVelocity.Angular) + squared(ownVelocity.Angular);
+    if (motion <= MostSq && own <= MostSq && turns < 3.0e38f)
+        return;
+    static std::atomic<unsigned> times;
+    if (const unsigned time = ++times; (time & (time - 1)) == 0)
+        std::fprintf(stderr, "physics: a body at %.0f m/s (its own %.0f) held to 100, body %u, inverse mass %g, step %.4f, time %u\n", double(std::sqrt(motion)), double(std::sqrt(own)), unsigned(index), double(inverseMass), double(timeStep), time);
+    for (PxsSpatial* const velocity : {&motionVelocity, &ownVelocity})
+    {
+        if (!std::isfinite(squared(velocity->Linear)))
+            velocity->Linear = {0.0f, 0.0f, 0.0f};
+        if (!std::isfinite(squared(velocity->Angular)))
+            velocity->Angular = {0.0f, 0.0f, 0.0f};
+        LimitLength(velocity->Linear, MostSq);
+    }
+}
+
 // 82a6f4b0
 void PxsDynamicsContext::IntegratePose(PxsBody& body) const
 {
+    HoldSpeed(body.MotionVelocity, body.Velocity, body.Index, body.InvMass, TimeStep);
     PxcVec3& linear = body.MotionVelocity.Linear;
     PxcVec3& angular = body.MotionVelocity.Angular;
     PxcTransform& pose = body.Pose;

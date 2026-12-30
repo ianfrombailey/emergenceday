@@ -35,9 +35,13 @@ public:
 
     // the next command, null when there is none. its room is free again after FinishRead.
     FRenderCommand* BeginRead();
-    void FinishRead(INT size) { ReadPointer = ReadPointer + size; }
+    void FinishRead(INT size) { ReadPointer = ReadPointer + RoomOf(size); }
 
 private:
+    // some commands hold matrices, which lie on 16 bytes
+    static constexpr INT CommandAlignment = 16;
+    static constexpr INT RoomOf(INT size) { return (size + CommandAlignment - 1) & ~(CommandAlignment - 1); }
+
     BYTE* Data;                      // 0x00
     BYTE* DataEnd;                   // 0x04
     std::atomic<BYTE*> WritePointer; // 0x08

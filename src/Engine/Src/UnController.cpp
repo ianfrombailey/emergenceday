@@ -166,7 +166,7 @@ INT APlayerController::FindStairRotation(FLOAT deltaTime)
     if (!Pawn || deltaTime > 0.33f)
         return Rotation.Pitch;
     if (Rotation.Pitch > 32768)
-        Rotation.Pitch -= 65536;
+        Rotation.Pitch = (Rotation.Pitch & 0xffff) - 65536;
 
     const FVector dir = MakeRotationMatrix(Rotation).XPlane;
     const FVector eyes = MakeVector(Pawn->Location.X, Pawn->Location.Y, Pawn->Location.Z + Pawn->BaseEyeHeight);

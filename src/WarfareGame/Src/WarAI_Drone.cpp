@@ -1,5 +1,6 @@
 // the ai controller of the locust and the squad mates: enemies, route costs and movement.
 #include <cmath>
+#include <cstdlib>
 
 #include "CoreEnums.h"
 #include "EngineEnums.h"
@@ -51,6 +52,10 @@ void AWarAI_Drone::InterpEnemyLocation(INT idx)
                 AWarPawn* enemy = Cast<AWarPawn>(info.Pawn);
                 if (enemy && enemy->SpecialMove == SM_RoadieRun && enemy->IsHumanControlled())
                     speed *= 2.f;
+                // the share is meant for a thirtieth of a second. EDAY_STEP_BY_FRAME=1: the same at every frame rate
+                static const bool byFrame = std::getenv("EDAY_STEP_BY_FRAME") != nullptr;
+                if (!byFrame && speed > 0.f && speed < 1.f)
+                    speed = 1.f - std::pow(1.f - speed, 30.f * WorldInfo->DeltaSeconds);
                 location = info.InterpLocation + difference * speed;
             }
         }

@@ -101,7 +101,9 @@ void MeshShapeSim::ComputeWorldBounds(NxBounds3& bounds)
     const NxMat34& pose = GetWorldPose();
     const NxVec3 center = pose.Multiply((Mesh->Bounds.max + Mesh->Bounds.min) * 0.5f);
     const NxVec3 extents = RotatedExtents(pose.M, (Mesh->Bounds.max - Mesh->Bounds.min) * 0.5f);
-    bounds = {center - extents, center + extents};
+    // a flat mesh keeps a box with some depth.
+    const NxVec3 margin(1.1920929e-5f, 1.1920929e-5f, 1.1920929e-5f);
+    bounds = {(center - extents) - margin, (center + extents) + margin};
 }
 
 // 829dbbe8

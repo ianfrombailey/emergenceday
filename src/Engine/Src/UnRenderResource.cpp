@@ -2,25 +2,31 @@
 #include "UnMisc.h"
 #include "UnVertexFactory.h"
 
+#include <mutex>
+
 UBOOL GIsThreadedRendering;
 UBOOL GIsRHIInitialized;
 
 static FRenderResource* GResourceList; // 82c0eca4
+static std::mutex GResourceListLock;   // two threads record draws, and a shader is made at its first
 
 void FRenderResource::Init()
 {
     if (bInitialized)
         return;
-    if (GResourceList)
-        GResourceList->PrevLink = &Next;
-    Next = GResourceList;
-    PrevLink = &GResourceList;
-    GResourceList = this;
+    {
+        const std::lock_guard<std::mutex> guard(GResourceListLock);
+        if (GResourceList)
+            GResourceList->PrevLink = &Next;
+        Next = GResourceList;
+        PrevLink = &GResourceList;
+        GResourceList = this;
+    }
     if (GIsRHIInitialized) {
         InitDynamicRHI();
         InitRHI();
     }
-    bInitialized = 1;
+    __atomic_store_n(&bInitialized, 1, __ATOMIC_RELEASE);
 }
 
 void FRenderResource::Release()
@@ -31,12 +37,15 @@ void FRenderResource::Release()
         ReleaseDynamicRHI();
         ReleaseRHI();
     }
-    if (Next)
-        Next->PrevLink = PrevLink;
-    if (PrevLink)
-        *PrevLink = Next;
-    Next = nullptr;
-    PrevLink = nullptr;
+    {
+        const std::lock_guard<std::mutex> guard(GResourceListLock);
+        if (Next)
+            Next->PrevLink = PrevLink;
+        if (PrevLink)
+            *PrevLink = Next;
+        Next = nullptr;
+        PrevLink = nullptr;
+    }
     bInitialized = 0;
 }
 
@@ -149,10 +158,10 @@ void BeginCleanup(FDeferredCleanupInterface* object)
 FRingBuffer GRenderCommandBuffer(256 * 1024);
 
 FRingBuffer::FRingBuffer(INT size)
-    : Data(new BYTE[size]), DataEnd(Data + size), WritePointer(Data), EndPointer(DataEnd), bIsWriting(0), ReadPointer(Data)
+    : Data(static_cast<BYTE*>(::operator new(size, std::align_val_t(CommandAlignment)))), DataEnd(Data + size), WritePointer(Data), EndPointer(DataEnd), bIsWriting(0), ReadPointer(Data)
 {
 }
-FRingBuffer::~FRingBuffer() { delete[] Data; }
+FRingBuffer::~FRingBuffer() { ::operator delete(Data, std::align_val_t(CommandAlignment)); }
 
 FRenderCommand* FRingBuffer::BeginRead()
 {
@@ -167,22 +176,26 @@ FRenderCommand* FRingBuffer::BeginRead()
     return ReadPointer == write ? nullptr : reinterpret_cast<FRenderCommand*>(ReadPointer.load());
 }
 
-FRingBuffer::AllocationContext::AllocationContext(FRingBuffer& buffer, INT size) : Buffer(&buffer), Size(size)
+FRingBuffer::AllocationContext::AllocationContext(FRingBuffer& buffer, INT size) : Buffer(&buffer), Size(RoomOf(size))
 {
     buffer.bIsWriting = 1;
     for (;;) {
         BYTE* read = buffer.ReadPointer;
         BYTE* write = buffer.WritePointer;
         // the writer may not catch up with the reader from behind
-        if (write < read && write + size >= read)
+        if (write < read && write + Size >= read) {
+            appSleep(0);
             continue;
-        if (write + size <= buffer.DataEnd) {
+        }
+        if (write + Size <= buffer.DataEnd) {
             Allocation = write;
             return;
         }
         if (read != buffer.Data) {
             buffer.EndPointer = write;
             buffer.WritePointer = buffer.Data;
+        } else {
+            appSleep(0);
         }
     }
 }

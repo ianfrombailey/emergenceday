@@ -2,6 +2,8 @@
 #include "CoreEnums.h"
 #include "UnNavigation.h"
 #include <cmath>
+#include <cstdlib>
+#include <vector>
 #include "UnInit.h"
 #include "UnKeyNames.h"
 #include "UnMap.h"
@@ -34,6 +36,133 @@ void* FindInputMember(UInput* input, const TCHAR* text)
     return nullptr;
 }
 
+// what is left of the way outside of the dead zone counts as the whole way
+void ScaleOutsideDeadZone(FLOAT& delta, FLOAT deadZone)
+{
+    if (!(deadZone > 0.f && deadZone < 1.f))
+        return;
+    const FLOAT travel = std::max(std::fabs(delta) - deadZone, 0.f) / (1.f - deadZone);
+    delta = delta > 0.f ? travel : -travel;
+}
+
+// what a binding does to the axes, taken out of its text once. every other command of it does nothing for an axis
+struct FAxisPlan {
+    struct FStep {
+        FLOAT* Axis;  // null for a count
+        BYTE* Count;
+        FLOAT Speed, DeadZone, Absolute;
+        INT Invert;
+    };
+    std::vector<FStep> Steps;
+    bool bMade = false, bByText = false; // by its text: something in it that has to be told each time
+};
+
+// the plans of one input object. they are thrown away when a binding or the object's owner is another one
+struct FAxisPlans {
+    const UInput* Input = nullptr;
+    QWORD Stamp = 0;
+    INT Until = 0; // events until the bindings are looked at again
+    std::vector<FAxisPlan> Plans;
+};
+
+QWORD StampOf(const UInput* input)
+{
+    QWORD stamp = 0xcbf29ce484222325ull;
+    const auto add = [&stamp](QWORD value) { stamp = (stamp ^ value) * 0x100000001b3ull; };
+    add(reinterpret_cast<uintptr_t>(input->Outer));
+    add(static_cast<QWORD>(input->Bindings.Num()));
+    for (INT i = 0; i < input->Bindings.Num(); i++) {
+        const FKeyBind& bind = input->Bindings(i);
+        add(static_cast<QWORD>(bind.Name.Index) << 32 | static_cast<DWORD>(bind.Name.Number));
+        for (const TCHAR* c = *bind.Command; *c; c++)
+            add(*c);
+        add(0x10000);
+    }
+    return stamp;
+}
+
+// one command, with an alias looked into once, as UInput::Exec does
+bool AddToPlan(UInput* input, const TCHAR* cmd, FAxisPlan& plan, bool bInAlias)
+{
+    TCHAR token[TokenSize];
+    for (const TCHAR* const word : {TEXT("BUTTON"), TEXT("PULSE"), TEXT("TOGGLE")})
+        if (ParseCommand(&cmd, word))
+            return ParseToken(&cmd, token, TokenSize, 0) && input->FindButtonName(token);
+    if (ParseCommand(&cmd, TEXT("AXIS"))) {
+        FAxisPlan::FStep step = {nullptr, nullptr, 1.f, 0.f, 0.f, 1};
+        step.Axis = ParseToken(&cmd, token, TokenSize, 0) ? input->FindAxisName(token) : nullptr;
+        Parse(cmd, TEXT("SPEED="), step.Speed);
+        Parse(cmd, TEXT("INVERT="), step.Invert);
+        Parse(cmd, TEXT("DEADZONE="), step.DeadZone);
+        Parse(cmd, TEXT("ABSOLUTEAXIS="), step.Absolute);
+        plan.Steps.push_back(step);
+        return step.Axis != nullptr;
+    }
+    if (ParseCommand(&cmd, TEXT("COUNT"))) {
+        FAxisPlan::FStep step = {};
+        step.Count = ParseToken(&cmd, token, TokenSize, 0) ? input->FindButtonName(token) : nullptr;
+        plan.Steps.push_back(step);
+        return step.Count != nullptr;
+    }
+    if (ParseCommand(&cmd, TEXT("KEYBINDING")))
+        return false;
+    if (bInAlias || !ParseToken(&cmd, token, TokenSize, 0))
+        return true;
+    const FName alias(token, FNAME_Find);
+    for (INT i = input->Bindings.Num() - 1; alias != NAME_None && i >= 0; i--)
+        if (input->Bindings(i).Name == alias) {
+            TCHAR line[TokenSize];
+            const TCHAR* rest = *input->Bindings(i).Command;
+            bool bWhole = true;
+            while (ParseLine(rest, line, TokenSize))
+                bWhole &= AddToPlan(input, line, plan, true);
+            return bWhole;
+        }
+    return true;
+}
+
+// null when the text has to be gone through
+const FAxisPlan* FindAxisPlan(UInput* input, INT binding)
+{
+    static const bool off = std::getenv("EDAY_BINDINGS_BY_TEXT") != nullptr;
+    static FAxisPlans all[2]; // one for each player of a split screen
+    if (off)
+        return nullptr;
+    FAxisPlans& plans = all[0].Input == input || (all[1].Input != input && !all[0].Input) ? all[0] : all[1];
+    if (plans.Input != input || --plans.Until < 0 || static_cast<INT>(plans.Plans.size()) != input->Bindings.Num()) {
+        const QWORD stamp = StampOf(input);
+        if (plans.Input != input || plans.Stamp != stamp) {
+            plans.Plans.clear();
+            plans.Plans.resize(input->Bindings.Num());
+        }
+        plans.Input = input;
+        plans.Stamp = stamp;
+        plans.Until = 64;
+    }
+    FAxisPlan& plan = plans.Plans[binding];
+    if (!plan.bMade) {
+        TCHAR line[TokenSize];
+        const TCHAR* rest = *input->Bindings(binding).Command;
+        while (ParseLine(rest, line, TokenSize))
+            plan.bByText |= !AddToPlan(input, line, plan, false);
+        plan.bMade = true;
+    }
+    return plan.bByText ? nullptr : &plan;
+}
+
+// the last binding of the key whose modifier keys are held, or -1
+INT FindBind(const UInput* input, FName key)
+{
+    const auto isHeld = [input](FName left, FName right) { return input->PressedKeys.FindItem(left) != -1 || input->PressedKeys.FindItem(right) != -1; };
+    for (INT i = input->Bindings.Num() - 1; i >= 0; i--) {
+        const FKeyBind& bind = input->Bindings(i);
+        if (bind.Name == key && (!bind.Control || isHeld(KEY_LeftControl, KEY_RightControl)) && (!bind.Shift || isHeld(KEY_LeftShift, KEY_RightShift))
+            && (!bind.Alt || isHeld(KEY_LeftAlt, KEY_RightAlt)))
+            return i;
+    }
+    return -1;
+}
+
 } // namespace
 
 // 82383c18
@@ -44,16 +173,8 @@ FLOAT* UInput::FindAxisName(const TCHAR* name) { return static_cast<FLOAT*>(Find
 // 82383ff8: the last binding of the key whose modifier keys are held
 FString UInput::GetBind(FName key) const
 {
-    const auto isHeld = [this](FName left, FName right) { return PressedKeys.FindItem(left) != -1 || PressedKeys.FindItem(right) != -1; };
-    const UBOOL control = isHeld(KEY_LeftControl, KEY_RightControl);
-    const UBOOL shift = isHeld(KEY_LeftShift, KEY_RightShift);
-    const UBOOL alt = isHeld(KEY_LeftAlt, KEY_RightAlt);
-    for (INT i = Bindings.Num() - 1; i >= 0; i--) {
-        const FKeyBind& bind = Bindings(i);
-        if (bind.Name == key && (!bind.Control || control) && (!bind.Shift || shift) && (!bind.Alt || alt))
-            return bind.Command;
-    }
-    return FString();
+    const INT binding = FindBind(this, key);
+    return binding >= 0 ? Bindings(binding).Command : FString();
 }
 
 // 82384198: a release runs only the commands behind OnRelease and those that change input members
@@ -115,11 +236,7 @@ UBOOL UInput::Exec(const TCHAR* cmd, FOutputDevice& ar)
             Parse(cmd, TEXT("INVERT="), invert);
             Parse(cmd, TEXT("DEADZONE="), deadZone);
             Parse(cmd, TEXT("ABSOLUTEAXIS="), absoluteAxis);
-            // what is left of the way outside of the dead zone counts as the whole way
-            if (deadZone > 0.f && deadZone < 1.f) {
-                const FLOAT travel = std::max(std::fabs(CurrentDelta) - deadZone, 0.f) / (1.f - deadZone);
-                CurrentDelta = CurrentDelta > 0.f ? travel : -travel;
-            }
+            ScaleOutsideDeadZone(CurrentDelta, deadZone);
             if (absoluteAxis != 0.f)
                 speed *= CurrentDeltaTime * absoluteAxis;
             *axis += speed * CurrentDelta * static_cast<FLOAT>(invert);
@@ -188,9 +305,22 @@ UBOOL UInput::InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTim
     CurrentDelta = delta;
     CurrentDeltaTime = deltaTime;
     CurrentEvent = IE_Axis;
-    const FString command = GetBind(key);
-    if (command.Len() <= 0)
+    const INT binding = FindBind(this, key);
+    if (binding < 0 || Bindings(binding).Command.Len() <= 0)
         return 0;
+    if (const FAxisPlan* const plan = FindAxisPlan(this, binding)) {
+        for (const FAxisPlan::FStep& step : plan->Steps) {
+            if (!step.Axis) {
+                ++*step.Count;
+                continue;
+            }
+            ScaleOutsideDeadZone(CurrentDelta, step.DeadZone);
+            const FLOAT speed = step.Absolute != 0.f ? step.Speed * (CurrentDeltaTime * step.Absolute) : step.Speed;
+            *step.Axis += speed * CurrentDelta * static_cast<FLOAT>(step.Invert);
+        }
+        return 1;
+    }
+    const FString command = Bindings(binding).Command;
     ExecInputCommands(*command, *GLog);
     return 1;
 }

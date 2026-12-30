@@ -11,6 +11,7 @@
 #include "UnPhysicsScene.h"
 #include "UnScenePrivate.h"
 #include "UnBakeTour.h"
+#include "UnTickTimes.h"
 
 constexpr INT TICK_PlayersOnly = 1;
 constexpr INT TICK_All = 2;
@@ -73,8 +74,10 @@ static void TickComponents(AActor* actor, FLOAT deltaSeconds, INT tickType, FDef
             deferred->DuringComponents.AddItem(component);
         else if (deferred && GWorld->TickGroup < TG_PostAsyncWork && component->TickGroup == TG_PostAsyncWork)
             deferred->PostComponents.AddItem(component);
-        else if (component->bAttached)
+        else if (component->bAttached) {
+            FTickTime time(component->Class);
             component->Tick(deltaSeconds);
+        }
     }
 }
 
@@ -115,8 +118,11 @@ static void TickOrDefer(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferr
         deferred.DuringActors.AddItem(actor);
     else if (GWorld->TickGroup < TG_PostAsyncWork && actor->TickGroup == TG_PostAsyncWork)
         deferred.PostActors.AddItem(actor);
-    else if (actor->Tick(deltaSeconds, tickType) == 1)
-        TickComponents(actor, deltaSeconds, tickType, &deferred);
+    else {
+        FTickTime time(actor->Class);
+        if (actor->Tick(deltaSeconds, tickType) == 1)
+            TickComponents(actor, deltaSeconds, tickType, &deferred);
+    }
 }
 
 // 823cfec0
@@ -307,8 +313,10 @@ static UBOOL IsServerConnectionPending(const UWorld* world)
 static void TickDeferredComponents(const TArray<UActorComponent*>& components, FLOAT deltaSeconds)
 {
     for (INT i = 0; i < components.Num(); i++)
-        if (!components(i)->IsPendingKill() && components(i)->bAttached)
+        if (!components(i)->IsPendingKill() && components(i)->bAttached) {
+            FTickTime time(components(i)->Class);
             components(i)->Tick(deltaSeconds);
+        }
 }
 
 // a pause stops all but the input of the players and what always ticks
@@ -573,7 +581,8 @@ static UBOOL IsMomentForGarbage([[maybe_unused]] UWorld* world, [[maybe_unused]]
     still = sum == lastSum && count == lastCount ? still + deltaSeconds : 0.f;
     lastSum = sum;
     lastCount = count;
-    if (!bDue)
+    // (what the last one found has to be gone first)
+    if (!bDue || interval <= 0.f || UObject::GObjIncrementalPurgeIsInProgress || UObject::GObjPurgeIsRequired)
         return 0;
     const APlayerController* const player = GEngine->GamePlayers.Num() && GEngine->GamePlayers(0) ? GEngine->GamePlayers(0)->Actor : nullptr;
     const char* why = nullptr;
@@ -707,6 +716,7 @@ void UWorld::Tick(INT, FLOAT deltaTime)
         STAGE_SCOPE("tick: physics step begun");
         StartWorldRBPhysFrameAcross(world, worldInfo->bPlayersOnly ? 0.f : deltaSeconds);
     }
+    ReportTickTimes();
     world->InTick = 0;
     world->Ticked = !world->Ticked;
     mark.Pop();

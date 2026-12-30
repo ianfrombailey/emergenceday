@@ -344,7 +344,7 @@ UBOOL UUIOptionButton::SaveSubscriberValue(TArray<UUIDataStore*>& boundDataStore
         return 0;
     UUIDataProvider* owner = nullptr;
     FString field;
-    INT arrayIndex;
+    INT arrayIndex = -1;
     OptionDataSource.ResolvedDataStore->ParseDataStoreReference(OptionDataSource.DataStoreField.ToString(), owner, field, arrayIndex);
     FString text;
     if (!owner || !GetOptionText(CurrentIndex, text))

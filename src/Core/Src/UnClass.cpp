@@ -89,12 +89,14 @@ UState::UState()
     ::new (&Script) TArray<BYTE>;
     ::new (&ScriptObjectReferences) TArray<UObject*>;
     ::new (&FuncMap) TMap<FName, UFunction*>;
+    GFunctionEpoch++;
 }
 
 UState::UState(ENativeConstructor, INT size, const TCHAR* name, const TCHAR* package)
     : UStruct(EC_NativeConstructor, size, name, package), ProbeMask(0), IgnoreMask(0), StateFlags(0), LabelTableOffset(0),
       FuncMap()
 {
+    GFunctionEpoch++;
 }
 
 // 822ed768
@@ -120,6 +122,7 @@ UClass::UClass()
     ::new (&Script) TArray<BYTE>;
     ::new (&ScriptObjectReferences) TArray<UObject*>;
     ::new (&FuncMap) TMap<FName, UFunction*>;
+    GFunctionEpoch++;
 }
 
 // 822e8e40

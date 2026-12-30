@@ -128,7 +128,7 @@ bool IsNearNode(const UModel* model, INT nodeIndex, const FVector& point, FLOAT 
     for (INT i = 0; i < node.NumVertices; i++) {
         const FVector& vertex = GetNodeVertex(model, node, i);
         const FVector edge = vertex - GetNodeVertex(model, node, (node.NumVertices - 1 + i) % node.NumVertices);
-        if (Dot(edge, edge) < 0.25f)
+        if (Dot(edge, edge) < 4.f)
             continue;
         if (Dot(SafeNormal(Cross(edge, normal)), point - vertex) > distance)
             return false;

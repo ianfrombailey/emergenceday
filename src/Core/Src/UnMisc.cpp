@@ -10,6 +10,9 @@
 #include "Crt.h"
 #include "UnConfig.h"
 #include "UnSystem.h"
+#if defined(__vita__)
+#include <psp2/kernel/processmgr.h>
+#endif
 
 TCHAR GCmdLine[4096];
 UBOOL GIsStarted;
@@ -18,6 +21,10 @@ static TCHAR GThrown[0x1000]; // 82c0f558
 
 DOUBLE appSeconds()
 {
+#if defined(__vita__)
+    // the c++ library's clocks are the time of day here: too large for a FLOAT, and set back when the user sets the clock
+    return static_cast<DOUBLE>(sceKernelGetProcessTimeWide()) * 1e-6;
+#endif
     return std::chrono::duration<DOUBLE>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 

@@ -58,6 +58,11 @@ void FI3DL2Reverb::SetParams(const FI3DL2Params& InParams)
     // lower density spreads the modes out by shortening the lines
     const float Scale = 0.6f + 0.4f * std::clamp(Params.Density, 0.f, 100.f) / 100.f;
     const float Decay = std::max(Params.DecayTime, 0.1f);
+    // a preset's late level is that of the whole tail, however long it rings. the lines add up energy with the time they ring, so
+    // past the time that most rooms have, the level is cut by as much
+    constexpr float ReferenceDecay = 1.49f;
+    if (Decay > ReferenceDecay)
+        ReverbGain *= std::sqrt(ReferenceDecay / Decay);
     const float DecayHF = Decay * std::clamp(Params.DecayHFRatio, 0.1f, 2.f);
     for (int i = 0; i < Lines; i++)
     {

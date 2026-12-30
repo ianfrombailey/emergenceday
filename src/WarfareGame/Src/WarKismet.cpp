@@ -354,7 +354,9 @@ UBOOL USeqEvt_Interaction::CheckActivate(AActor* originator, AActor* instigator,
     const FVector offset = originator->Location - instigator->Location;
     if (bCheckInteractDistance && !(Size(offset) <= InteractDistance))
         return 0;
-    if (bCheckInteractFOV && Dot(RotatorVector(pawn->Rotation), offset) < 1.f - InteractFOV)
+    const FVector ahead = RotatorVector(pawn->Rotation);
+    // (the height does not count)
+    if (bCheckInteractFOV && ahead.X * offset.X + ahead.Y * offset.Y < 1.f - InteractFOV)
         return 0;
     return USequenceEvent::CheckActivate(originator, instigator, bTest, outputs);
 }
@@ -740,9 +742,9 @@ UBOOL USeqAct_DummyWeaponFire::UpdateOp(FLOAT deltaTime)
     AActor* const origin = GetFirstActor(this, TEXT("Origin"));
     if (!origin || !target)
         return 1;
-    AlignWeaponMuzzleToActor(origin, target);
     if (!SpawnedWeapon)
         return 1;
+    AlignWeaponMuzzleToActor(origin, target);
     RemainingFireTime -= deltaTime;
     if (0.f < RemainingFireTime)
         return 0;
@@ -759,7 +761,9 @@ UBOOL USeqAct_DummyWeaponFire::UpdateOp(FLOAT deltaTime)
     } fire = { FiringMode, target->Location, origin, InaccuracyDegrees };
     SendEvent(SpawnedWeapon, TEXT("DummyFire"), &fire);
     ShotsFired++;
-    RemainingFireTime = 60.f / SpawnedWeapon->PRM_RateOfFire.Value(0);
+    // (what the tick went past the shot's time counts for the next one: the rate is the weapon's at any frame rate)
+    const FLOAT between = 60.f / SpawnedWeapon->PRM_RateOfFire.Value(0);
+    RemainingFireTime = between + std::max(RemainingFireTime, -between);
     if (ReplicatedActor) {
         struct {
             AActor* InOriginActor;

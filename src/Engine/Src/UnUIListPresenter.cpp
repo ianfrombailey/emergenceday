@@ -212,6 +212,14 @@ void UUIComp_ListPresenter::RefreshSchema()
     }
 }
 
+// the cells keep the address of their item, and the items move with their array
+static void BindCells(TArray<FUIListItem>& items)
+{
+    for (INT i = 0; i < items.Num(); i++)
+        for (INT j = 0; j < items(i).Cells.Num(); j++)
+            items(i).Cells(j).ContainerElement = &items(i);
+}
+
 // 822ffe90
 INT UUIComp_ListPresenter::InsertElement(INT index, INT element)
 {
@@ -229,6 +237,7 @@ INT UUIComp_ListPresenter::InsertElement(INT index, INT element)
         newItem.DataSource.DataSourceProvider.Interface = nullptr;
     newItem.DataSource.DataSourceIndex = element;
     ListItems.InsertItem(newItem, index);
+    BindCells(ListItems);
 
     FUIListItem& item = ListItems(index);
     item.Cells.Empty(ElementSchema.Cells.Num());
@@ -247,6 +256,7 @@ INT UUIComp_ListPresenter::RemoveElement(INT index)
     if (index < 0 || index >= ListItems.Num())
         return -1;
     ListItems.Remove(index);
+    BindCells(ListItems);
     ReapplyFormatting();
     return index;
 }
@@ -258,6 +268,7 @@ UBOOL UUIComp_ListPresenter::SwapElements(INT indexA, INT indexB)
         return 0;
     if (indexA != indexB)
         std::swap(ListItems(indexA), ListItems(indexB));
+    BindCells(ListItems);
     return 1;
 }
 

@@ -13,6 +13,7 @@ constexpr DOUBLE PI = 3.14159265358979323846;
 INT appTrunc(FLOAT f);
 // 828d0a58: the c runtime's rand, 0 to 32767
 INT appRand();
+void appSRand(DWORD seed); // 828d0a28: for the calling thread
 // integer arithmetic that wraps, as the console's does
 inline INT WrapInt(s64 value) { return static_cast<INT>(static_cast<DWORD>(value)); }
 

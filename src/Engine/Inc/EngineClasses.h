@@ -5558,6 +5558,7 @@ class AVolume : public ABrush
     UBOOL Encompasses(FVector point); // 823c6730
     UBOOL ShouldTrace(UPrimitiveComponent* primitive, AActor* source, DWORD traceFlags) override; // 0x13c, 82323068
     void SetVolumes(const TArray<AActor*>& volumes) override {} // 0x170, 82482408
+    void SetVolumes() override {} // 0x174, 82482408
     class AVolume* GetAVolume() override { return this; } // 82482408
     UBOOL IsVolumeBrush() const override { return 1; } // 0x238, 823e2388
     INT* GetOptimizedRepList(BYTE* recent, void* retirement, INT* list, class UPackageMap* map, class UActorChannel* channel) override; // 0xe4, 8231e180
@@ -7232,6 +7233,7 @@ class USequence : public USequenceOp
     virtual UBOOL QueueSequenceOp(USequenceOp* op, UBOOL bPushTop); // 0x130, 8234d588
     virtual void NotifyMatchStarted(UBOOL bShouldActivateLevelStartupEvents, UBOOL bShouldActivateLevelBeginningEvents, UBOOL bShouldActivateLevelLoadedEvents); // 0x144, 8234b2a0
     void UpdateObject() override {} // 0xec, 82482408
+    UBOOL IsStandalone() const override { return 1; } // 0xf8, 823e2388
     void FinishDestroy() override; // 0x28, 8234b448
     void CheckForErrors() override; // 0xc8, 8234b4c8
     void OnExport() override; // 0xcc, 82335028
@@ -9282,7 +9284,7 @@ class USkeletalMeshComponent : public UMeshComponent
     void TickAnimNodes(FLOAT deltaTime); // 823ec728
     void RecalcRequiredBones(INT lodIndex); // 823f02f8
     void ApplyRootMotion(FBoneAtom& motion, UBOOL bHasRootMotion, FLOAT deltaTime);
-    void ComposeSkeleton(TArray<FBoneAtom>& atoms, const TArray<BYTE>& requiredBones); // 823ed7e0
+    void ComposeSkeleton(TArray<FBoneAtom>& atoms, const TArray<BYTE>& requiredBones, INT firstBone = 0); // 823ed7e0
     void UpdateFaceFX(TArray<FBoneAtom>& atoms, UBOOL bTickFaceFX); // 823ee668
     void BlendInPhysics(); // 82510458
     void UpdateRBBonesFromSpaceBases(UBOOL bMoveUnfixedBodies, UBOOL bTeleport); // 82510678
@@ -14571,6 +14573,7 @@ class USeqVar_External : public USequenceVariable
     void OnConnect(USequenceObject* object, INT linkIndex) override; // 0xd0, 823516d8
     void PostLoad() override;
     FString GetValueStr() override; // 0x11c, 82351788
+    UBOOL IsStandalone() const override { return 1; } // 0xf8, 823e2388
     class UClass* ExpectedType;
     FString VariableLabel{NoInit};
 };
@@ -14639,6 +14642,7 @@ class USeqVar_Named : public USequenceVariable
 
     void OnConnect(USequenceObject* object, INT linkIndex) override; // 0xd0, 82351838
     FString GetValueStr() override; // 0x11c, 823518d8
+    UBOOL IsStandalone() const override { return 1; } // 0xf8, 823e2388
     void PostLoad() override;
     void DrawExtraInfo(class FCanvas* canvas, const FVector& center) override; // 0x130, 8235d8c0
     void PostEditChange(UProperty* property) override; // 0x44, 82351970
@@ -17937,6 +17941,7 @@ class AWorldInfo : public AZoneInfo
     APhysicsVolume* GetDefaultPhysicsVolume(); // 823a1f70
     void SetZone(UBOOL bTest, UBOOL bForceRefresh) override {} // 0x16c, 82482408
     void SetVolumes(const TArray<AActor*>& volumes) override {} // 0x170, 82482408
+    void SetVolumes() override {} // 0x174, 82482408
     void NotifyMatchStarted(UBOOL bShouldActivateLevelStartupEvents, UBOOL bShouldActivateLevelBeginningEvents, UBOOL bShouldActivateLevelLoadedEvents); // 823a2208
     class APostProcessVolume* GetPostProcessSettings(const FVector& viewLocation, FPostProcessSettings& settings); // 823a22b8
     class AReverbVolume* GetReverbSettings(const FVector& viewLocation, FReverbSettings& settings); // 823a23a8

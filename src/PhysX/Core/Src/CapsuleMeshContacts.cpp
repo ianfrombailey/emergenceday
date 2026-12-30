@@ -72,11 +72,15 @@ void CapsuleTriangle::CollideEdges(const NxVec3& normal) const
 // 82a0cf08: the axis is behind the edge.
 void CapsuleTriangle::CollideCrossedEdges(const NxVec3& normal) const
 {
+    // port: an edge that lies almost along the normal gives a depth that is only rounding. the two cannot overlap by more than this
+    const NxVec3* const corners = Triangle.Corners;
+    const NxReal top = std::fmax(normal.Dot(corners[0]), std::fmax(normal.Dot(corners[1]), normal.Dot(corners[2])));
+    const NxReal most = top - std::fmin(normal.Dot(Segment.p0), normal.Dot(Segment.p1)) + 0.02f;
     for (int edge = 0; edge < 3; ++edge)
     {
         NxReal t;
         NxVec3 point;
-        if (SweepEdge(edge, -normal, t, point))
+        if (SweepEdge(edge, -normal, t, point) && t <= most)
             AddContact(point, normal, -(t + Capsule.Radius));
     }
 }

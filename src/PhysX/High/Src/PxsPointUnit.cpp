@@ -220,6 +220,7 @@ void PxsPointUnit::PrepareRows(PxsSolverRows& rows, float dt, const PxcCachedPos
         row.Friction = Manager->GetDynamicFriction();
         row.AngularB = point.Frame;
         row.ResponseB = PxcScale(point.Error, invDt);
+        row.ResponseB.x = PxsHoldError(point.Error.x, 3.0f, "a contact", GetBodyA() ? GetBodyA()->GetIndex() : ~0u, GetBodyB() ? GetBodyB()->GetIndex() : ~0u) * invDt;
         row.Feedback = reportForce ? &Forces[i] : nullptr;
         bounce(row, Manager->GetRestitution());
     }

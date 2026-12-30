@@ -43,7 +43,8 @@ void FindAxesAcross(const FVector& v, FVector& axis1, FVector& axis2)
 void AxisAndAngleBetween(const FVector& from, const FVector& to, FVector& axis, FLOAT& angle)
 {
     axis = Cross(from, to);
-    angle = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(std::sqrt(Dot(axis, axis)))));
+    const FLOAT length = std::sqrt(Dot(axis, axis));
+    angle = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(length < 1.f ? length : 1.f))); // rounding can pass 1
     NormalizeInPlace(axis);
     if (Dot(from, to) < 0.f)
         angle = 3.1415927f - angle;

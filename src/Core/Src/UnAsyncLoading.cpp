@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 void DissociateImportsAndForcedExports(); // UnObjLoad.cpp
 
@@ -274,12 +275,31 @@ FLOAT UObject::GetAsyncLoadPercentage(const FString& packageName)
 }
 UBOOL UObject::IsAsyncLoading() { return AsyncPackages.Num() != 0; }
 
+static bool bProcessingPackages;     // a package is ticked or its callbacks run
+static bool bOnlyBegunPackage;       // the packages that still wait stay in the queue
+
+// the collector keeps neither the linker nor the objects of a package that is half read, so it is finished before a collection
+void UObject::FinishBegunAsyncPackage()
+{
+    static const bool bOff = std::getenv("EDAY_NO_FINISH_BEFORE_COLLECTION") != nullptr;
+    if (bOff || bProcessingPackages || !AsyncPackages.Num() || !AsyncPackages(0).Linker)
+        return;
+    bOnlyBegunPackage = true;
+    FlushAsyncLoading();
+    bOnlyBegunPackage = false;
+}
+
 void UObject::ProcessAsyncLoading(UBOOL useTimeLimit, FLOAT timeLimit)
 {
     if (!AsyncPackages.Num())
         return;
     STAGE_SCOPE("game: packages read in");
-    while (AsyncPackages.Num() && AsyncPackages(0).Tick(useTimeLimit, timeLimit)) {
+    struct FProcessing {
+        bool bBefore = bProcessingPackages;
+        FProcessing() { bProcessingPackages = true; }
+        ~FProcessing() { bProcessingPackages = bBefore; }
+    } processing;
+    while (AsyncPackages.Num() && (!bOnlyBegunPackage || AsyncPackages(0).Linker) && AsyncPackages(0).Tick(useTimeLimit, timeLimit)) {
         // a callback can ask for more packages and move the array
         const TArray<FAsyncPackage::FCallback> callbacks = AsyncPackages(0).Callbacks;
         UPackage* const root = AsyncPackages(0).Linker->LinkerRoot;

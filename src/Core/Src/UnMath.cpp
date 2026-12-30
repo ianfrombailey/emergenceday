@@ -1,6 +1,7 @@
 // vector, rotator and matrix math.
 #include "UnMath.h"
 
+#include <atomic>
 #include <cstdlib>
 
 FGlobalMath GMath;
@@ -21,13 +22,17 @@ INT appTrunc(FLOAT f)
     return static_cast<INT>(f);
 }
 
+// the c runtime keeps the seed per thread. each thread starts at another place, or the emitters of two pool threads would match
+static std::atomic<DWORD> GNextRandSeed{1};
+static thread_local DWORD GRandSeed = GNextRandSeed.fetch_add(0x9e3779b9u, std::memory_order_relaxed);
+
 INT appRand()
 {
-    // the c runtime keeps the seed per thread
-    static thread_local DWORD seed = 1;
-    seed = seed * 0x343fd + 0x269ec3;
-    return static_cast<INT>((seed >> 16) & 0x7fff);
+    GRandSeed = GRandSeed * 0x343fd + 0x269ec3;
+    return static_cast<INT>((GRandSeed >> 16) & 0x7fff);
 }
+
+void appSRand(DWORD seed) { GRandSeed = seed; }
 
 FVector SafeNormal(const FVector& v)
 {
@@ -224,7 +229,7 @@ FQuat QuatFindBetween(const FVector& a, const FVector& b)
     const FLOAT length = std::sqrt(Dot(cross, cross));
     if (length < KINDA_SMALL_NUMBER)
         return MakeQuat(0.f, 0.f, 0.f, 1.f);
-    FLOAT angle = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(length)));
+    FLOAT angle = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(length < 1.f ? length : 1.f))); // rounding can pass 1
     if (Dot(a, b) < 0.f)
         angle = static_cast<FLOAT>(PI - angle);
     const DOUBLE half = angle * 0.5f;

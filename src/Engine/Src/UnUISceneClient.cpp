@@ -498,7 +498,8 @@ UBOOL UGameUISceneClient::InputKey(INT controllerId, FName key, BYTE eventType, 
             }
         }
     for (INT i = ActiveScenes.Num() - 1; i >= 0; i--)
-        if (const UBOOL taken = ActiveScenes(i)->InputKey(controllerId, key, eventType, amountDepressed))
+        // a scene can close others while it takes the key
+        if (const UBOOL taken = i < ActiveScenes.Num() ? ActiveScenes(i)->InputKey(controllerId, key, eventType, amountDepressed) : 0)
             return taken;
     return 0;
 }
@@ -507,7 +508,7 @@ UBOOL UGameUISceneClient::InputKey(INT controllerId, FName key, BYTE eventType, 
 UBOOL UGameUISceneClient::InputAxis(INT controllerId, FName key, FLOAT delta, FLOAT deltaTime)
 {
     for (INT i = ActiveScenes.Num() - 1; i >= 0; i--)
-        if (ActiveScenes(i)->InputAxis(controllerId, key, delta, deltaTime))
+        if (i < ActiveScenes.Num() && ActiveScenes(i)->InputAxis(controllerId, key, delta, deltaTime))
             return 1;
     return 0;
 }
@@ -516,7 +517,7 @@ UBOOL UGameUISceneClient::InputAxis(INT controllerId, FName key, FLOAT delta, FL
 UBOOL UGameUISceneClient::InputChar(INT controllerId, TCHAR character)
 {
     for (INT i = ActiveScenes.Num() - 1; i >= 0; i--)
-        if (ActiveScenes(i)->InputChar(controllerId, character))
+        if (i < ActiveScenes.Num() && ActiveScenes(i)->InputChar(controllerId, character))
             return 1;
     return 0;
 }

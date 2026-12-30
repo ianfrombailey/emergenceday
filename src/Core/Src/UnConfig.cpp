@@ -483,6 +483,7 @@ void FConfigCache::LoadCoalescedFile(const TCHAR* folder)
     const INT size = reader->TotalSize();
     BYTE* data = static_cast<BYTE*>(appMalloc(size));
     reader->Serialize(data, size);
+    delete reader;
     FBufferReaderWithSHA buffer(data, size, 1, *name);
     buffer.ArForceByteSwapping = SwapConsoleFiles;
     // a name and a text for each file

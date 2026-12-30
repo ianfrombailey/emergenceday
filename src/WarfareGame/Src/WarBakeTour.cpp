@@ -19,6 +19,7 @@
 #include "UnWorld.h"
 #include "UnBakeTour.h"
 #include "WarfareGameClasses.h"
+#include "UnNavigation.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -630,6 +631,92 @@ private:
     INT Yaw = 0;
     bool bWanted = false;
 };
+
+// dev aid, EDAY_CAMERA_BLOOD=<seconds>: from then on the camera is hit by a shotgun's blood every three seconds, as a hit from close by does
+class FBloodTest final : public FTickableObject {
+public:
+    UBOOL IsTickable() override { return 1; }
+    void Tick(FLOAT deltaTime) override
+    {
+        static const FLOAT startAt = static_cast<FLOAT>(std::atof(std::getenv("EDAY_CAMERA_BLOOD")));
+        Time += deltaTime;
+        APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
+        if (Time < startAt || Time < NextAt || !player || !player->Pawn)
+            return;
+        NextAt = Time + 3.f;
+        UFunction* const spawn = player->FindFunctionChecked(FName(TEXT("ClientSpawnCameraBlood")));
+        auto* const blood = static_cast<UClass*>(UObject::StaticFindObject(UClass::StaticClass(), reinterpret_cast<UObject*>(-1), TEXT("Emit_CameraBlood_Shotgun")));
+        GLog->Logf(TEXT("camera blood: function %d, its class %d"), static_cast<INT>(spawn != nullptr), static_cast<INT>(blood != nullptr));
+        if (!spawn || !blood || spawn->ParmsSize > 64)
+            return;
+        alignas(16) BYTE parms[64] = {};
+        *reinterpret_cast<UClass**>(parms) = blood;
+        player->ProcessEvent(spawn, parms);
+    }
+
+private:
+    FLOAT Time = 0.f, NextAt = 0.f;
+};
+
+// dev aid, EDAY_LOAD_CHECKPOINT=<seconds>[;<seconds>]: the pause menu's "load last checkpoint" at these times, by the script it runs
+class FCheckpointTest final : public FTickableObject {
+public:
+    UBOOL IsTickable() override { return 1; }
+    void Tick(FLOAT deltaTime) override
+    {
+        static const char* rest = std::getenv("EDAY_LOAD_CHECKPOINT");
+        Time += deltaTime;
+        APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
+        if (!rest || !*rest || !player || !player->Pawn || Time < static_cast<FLOAT>(std::atof(rest)))
+            return;
+        rest = std::strpbrk(rest, ";,");
+        rest = rest ? rest + 1 : nullptr;
+        GLog->Logf(TEXT("checkpoint test: the last one is loaded, %.1f s"), static_cast<DOUBLE>(Time));
+        player->ProcessEvent(player->FindFunctionChecked(FName(TEXT("RealLoadLastCheckpoint"))), nullptr);
+    }
+
+private:
+    FLOAT Time = 0.f;
+};
+
+// dev aid, EDAY_KILL_ENEMIES=<seconds>[;<seconds>]: the enemies die at these times, by the game's own "kill enemies". what lies there is told after
+class FKillTest final : public FTickableObject {
+public:
+    UBOOL IsTickable() override { return 1; }
+    void Tick(FLOAT deltaTime) override
+    {
+        static const char* rest = std::getenv("EDAY_KILL_ENEMIES");
+        Time += deltaTime;
+        APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
+        if (!player || !player->Pawn)
+            return;
+        if (rest && *rest && Time >= static_cast<FLOAT>(std::atof(rest))) {
+            rest = std::strpbrk(rest, ";,");
+            rest = rest ? rest + 1 : nullptr;
+            struct {
+                FString Type = TEXT("enemy");
+            } parms;
+            player->ProcessEvent(player->FindFunctionChecked(FName(TEXT("Kill"))), &parms);
+            ToldAt = Time + 1.f;
+        }
+        if (Time < ToldAt)
+            return;
+        ToldAt = Time + 5.f;
+        INT alive = 0, bodies = 0, moving = 0;
+        for (FActorIterator it; it; ++it) {
+            const AWarPawn* const pawn = Cast<AWarPawn>(*it);
+            if (!pawn)
+                continue;
+            alive += pawn->Health > 0;
+            bodies += pawn->bPlayedDeath;
+            moving += pawn->bPlayedDeath && pawn->Physics == PHYS_RigidBody;
+        }
+        GLog->Logf(TEXT("kill test: %.0f s, %d pawns alive, %d dead, %d of those moved by physics"), static_cast<DOUBLE>(Time), alive, bodies, moving);
+    }
+
+private:
+    FLOAT Time = 0.f, ToldAt = 1e9f;
+};
 #endif
 
 } // namespace
@@ -638,5 +725,8 @@ void StartBakeTour(AWarCheckpointManager* manager) { new FBakeTour(manager); }
 #if defined(EDAY_CENSUS)
 void StartWaves() { new FWaveStarter; }
 void StartStander() { new FStander; }
+void StartBloodTest() { new FBloodTest; }
+void StartCheckpointTest() { new FCheckpointTest; }
+void StartKillTest() { new FKillTest; }
 #endif
 #endif

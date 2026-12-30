@@ -538,8 +538,9 @@ static void BuildLinkup(FAnimSetMeshLinkup& linkup, USkeletalMesh* mesh, UAnimSe
 // 823e58f0
 INT UAnimSet::GetMeshLinkupIndex(USkeletalMesh* mesh)
 {
+    const FString path = mesh->GetPathName();
     for (INT i = 0; i < LinkupCache.Num(); i++)
-        if (mesh->GetPathName() == LinkupCache(i).SkelMeshPathName)
+        if (path == LinkupCache(i).SkelMeshPathName)
             return i;
     const INT index = LinkupCache.AddZeroed();
     BuildLinkup(LinkupCache(index), mesh, this);

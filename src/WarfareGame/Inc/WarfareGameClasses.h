@@ -5444,6 +5444,7 @@ class AWarHUD : public AHUD
     DECLARE_CLASS(AWarHUD, AHUD, UObject, 0xc, "WarfareGame", "Game")
 
     virtual FString RetrieveObjectiveString(const FString& tagName); // 0x288, 821f95c8
+    void ProcessEvent(UFunction* function, void* parms, void* result = nullptr) override;
     BITFIELD bMinimalHUD : 1;
     BITFIELD bTaccomNoOrders : 1;
     BITFIELD bInMultiplayerMode : 1;

@@ -274,7 +274,8 @@ void FEngineLoop::Tick()
     WaitForFence(PendingCleanupObjectsFence, 1);
     delete previous;
 
-    {
+    // (the console adds an empty command each frame, which goes through every handler of the game)
+    if (GRemoteCommand[0]) {
         const std::lock_guard<std::mutex> lock(GRemoteCommandMutex);
         FString command;
         for (const char* c = GRemoteCommand; *c; c++) {

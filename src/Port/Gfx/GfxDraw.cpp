@@ -529,7 +529,7 @@ struct FJoinedDraw {
     const void* Primitive;
     const void* Light;
     const FRHIBuffer* Indices;
-    INT First, Count;
+    INT First, Count, Base;
 };
 enum class ELightMode { None, Capturing, Taking, LightPass };
 // (a kept draw is 8.6 KB: the registers of both stages. the most the placed meshes of a frame keep is 1.2 MB of main memory, taken once)
@@ -588,7 +588,8 @@ bool TakeLightDraw(const FCommandContextRHI* context, const FRHIBuffer* indices,
     if (at.Mode == ELightMode::LightPass) {
         for (const FLightRecorder& recorder : LightRecorders)
             for (const FJoinedDraw& joined : recorder.Joined)
-                if (joined.Primitive == at.Primitive && joined.Light == at.Light && joined.Indices == indices && joined.First == firstIndex && joined.Count == count) {
+                if (joined.Primitive == at.Primitive && joined.Light == at.Light && joined.Indices == indices && joined.First == firstIndex && joined.Count == count &&
+                    joined.Base == baseVertex) {
                     at.Counts.Skipped++;
                     return true;
                 }
@@ -757,7 +758,7 @@ void JoinLightDraw(FCommandContextRHI* context, gfx::DrawState& state, const FRH
         at.Counts.Pairs++;
     }
     for (uint32_t i = 0; i < joined; i++)
-        at.Joined.push_back({at.Primitive, foundLights[i], indices, firstIndex, count});
+        at.Joined.push_back({at.Primitive, foundLights[i], indices, firstIndex, count, baseVertex});
     at.Counts.Joined += joined;
     at.Counts.Apart += num - joined;
 }
@@ -1084,9 +1085,13 @@ void ReleaseShader(FRHIShader& shader)
     shader.DeviceShader = nullptr;
     if (--shared->Users)
         return;
+#if !defined(__vita__)
+    // (on the vita the device shader and its programs stay: without the record the next level's copy would be a new shader with
+    // programs of its own)
     if (shared->Shader)
         gfx::DestroyShader(shared->Shader);
     SharedShaders.erase(QWORD(shared->Key));
+#endif
 }
 void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel)
 {
@@ -1150,6 +1155,15 @@ void BeginLevelLoad([[maybe_unused]] const TCHAR* map)
     for (; *map; map++)
         name += static_cast<char>(*map);
     gfx::WarmLevel(name.c_str());
+#endif
+}
+void BeginPackageLoad([[maybe_unused]] const TCHAR* package)
+{
+#if defined(__vita__)
+    std::string name;
+    for (; *package; package++)
+        name += static_cast<char>(*package);
+    gfx::WarmPackage(name.c_str());
 #endif
 }
 void EndLevelLoad()
@@ -1257,7 +1271,8 @@ void DrawIndexedVertices(FCommandContextRHI* context, const FRHIBuffer* indices,
                          static_cast<unsigned>(indices->Stride));
 #if defined(__vita__)
         port::vita::LeaveOut(LeftOut::PastIndices, 0);
-        if (told <= 24 && GDescribeDrawn)
+        // (only the rendering thread knows whose draw it is, the second recorder would read its mesh as it changes)
+        if (told <= 24 && GDescribeDrawn && context->Recorder != 1)
             std::fprintf(stderr, "  it is of %s\n", GDescribeDrawn());
 #endif
         return;

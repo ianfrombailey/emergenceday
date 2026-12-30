@@ -170,6 +170,9 @@ class UStruct : public UField {
     UBOOL IsChildOf(const UStruct* base) const;
 };
 
+// counts the changes to the functions and parents of classes and states: what FindFunctionChecked remembers holds for one count
+extern DWORD GFunctionEpoch;
+
 class UState : public UStruct {
     DECLARE_CLASS(UState, UStruct, UObject, 0x10040000, "Core", "Engine")
 

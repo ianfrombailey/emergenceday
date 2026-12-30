@@ -262,7 +262,7 @@ void UUIObject::Initialize(UUIScene* scene, UUIObject* owner)
         if (PlayerInputMask != 0xff) {
             struct {
                 BYTE NewInputMask;
-                BITFIELD bRecurse : 1;
+                UBOOL bRecurse; // (a bit field would share the byte's word, the script has it at 4)
             } parms = { PlayerInputMask, 1 };
             child->ProcessEvent(child->FindFunctionChecked(ENGINE_SetInputMask), &parms);
         }

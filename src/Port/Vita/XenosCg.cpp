@@ -1185,6 +1185,9 @@ private:
                              unsigned(i), unsigned(loop >> 8 & 0xff), unsigned(i), unsigned(loop >> 16 & 0xff));
                 if (!EmitBlocks(i + 1, close, close, false, out))
                     return false;
+                // (bit 21: the loop is left when the predicate has the condition's value)
+                if ((loop & 0xff) != 1 && (Clauses[close].W0 >> 21 & 1))
+                    out.Line("    if (p0 %s 0.5) break;", Clauses[close].W1 >> 10 & 1 ? ">" : "<");
                 out.Line("    }");
                 i = close + 1;
                 continue;
@@ -1264,7 +1267,8 @@ private:
                     R.Unsupported = true;
                     continue;
                 }
-                out.Line("    if (pc != %u) break; pc = %u; }", unsigned(i), unsigned(i + 1));
+                const bool leaves = cf.W0 >> 21 & 1;
+                out.Line("    if (pc != %u) break; pc = %u;%s }", unsigned(i), unsigned(i + 1), !leaves ? "" : cf.W1 >> 10 & 1 ? " if (p0 > 0.5) break;" : " if (p0 < 0.5) break;");
                 loops.pop_back();
                 continue;
             }

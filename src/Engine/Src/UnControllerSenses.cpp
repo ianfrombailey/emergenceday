@@ -133,7 +133,7 @@ UBOOL AController::CanHear(const FVector& noiseLocation, FLOAT loudness, AActor*
     GWorld->SingleLineCheck(hit, this, noiseLocation, ears, TRACE_Level);
     if (hit.Time == 1.f)
         return 1;
-    return Pawn->bMuffledHearing && !(perceived < distSquared * 0.25f);
+    return Pawn->bMuffledHearing && perceived < distSquared * 0.25f;
 }
 
 // 8239b0d8

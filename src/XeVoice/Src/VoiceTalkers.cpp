@@ -189,7 +189,7 @@ void LocalTalker::Close()
         u32 expected = InUse;
         if (State.compare_exchange_strong(expected, StopAsked)) {
             while (State != Stopped)
-                std::this_thread::yield();
+                std::this_thread::sleep_for(std::chrono::microseconds(50)); // (yield is empty on the vita)
             break;
         }
         expected = Idle;

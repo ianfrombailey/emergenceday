@@ -29,6 +29,9 @@ void CollideEdgeWithMeshEdge(ContactPair& pair, ShapeSim& shape, MeshShapeSim& m
     PxcVec3 meeting;
     if (!PxcSweepEdgeSegment(ToPxc(edge.p0), ToPxc(edge.p1), ToPxc(up), ToPxc(meshEdge.p0), ToPxc(meshEdge.p1), depth, meeting))
         return;
+    // port: an edge that lies almost along the way out gives a depth that is only rounding. the two cannot be further apart than this
+    if (depth > std::fmax(up.Dot(meshEdge.p0), up.Dot(meshEdge.p1)) - std::fmin(up.Dot(edge.p0), up.Dot(edge.p1)) + 0.02f)
+        return;
     const NxVec3 point = ClosestPointOnSegment(edge.p0, edge.p1 - edge.p0, meshEdge.p0, meshEdge.p1 - meshEdge.p0);
     NxVec3 normal = UnitOrZero((edge.p0 - edge.p1).Cross(meshEdge.p0 - meshEdge.p1));
     if (normal.Dot(up) < 0.0f)

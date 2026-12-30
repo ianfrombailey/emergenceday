@@ -616,7 +616,8 @@ void USeqAct_ApplySoundNode::Activated()
         const AActor* const actor = Cast<AActor>(*targets(i));
         for (INT j = 0; actor && j < actor->Components.Num(); j++) {
             UAudioComponent* const component = Cast<UAudioComponent>(actor->Components(j));
-            if (component && component->SoundCue == PlaySound) {
+            // a second activation while the sound plays would make the node its own child
+            if (component && component->SoundCue == PlaySound && component->CueFirstNode != ApplyNode) {
                 ApplyNode->ChildNodes.AddItem(component->CueFirstNode);
                 component->CueFirstNode = ApplyNode;
             }

@@ -16,6 +16,7 @@
 #include "WarfareGameClasses.h"
 #include "WarfareGameEnums.h"
 #include <cmath>
+#include <cstdlib>
 
 AScout* GetScout();
 
@@ -221,6 +222,27 @@ void UWarLeaderboardWriteBase::UpdateFromPRI(AWarPRI* PRI)
 
 // 821f95c8
 FString AWarHUD::RetrieveObjectiveString(const FString& tagName) { return LocalizeGame(TEXT("OBJECTIVES"), tagName); }
+
+// the script takes a fixed step from each hit marker at every draw. what the frame's length asks for beyond it is taken here, so a
+// marker fades in the same time at every frame rate. EDAY_STEP_BY_FRAME=1: the script's step alone
+void AWarHUD::ProcessEvent(UFunction* function, void* parms, void* result)
+{
+    static const bool byFrame = std::getenv("EDAY_STEP_BY_FRAME") != nullptr;
+    if (byFrame || function->GetFName() != ENGINE_PostRender || !WorldInfo) {
+        Super::ProcessEvent(function, parms, result);
+        return;
+    }
+    constexpr FLOAT Step = 0.05f, StepsPerSecond = 30.f;
+    FLOAT before[3];
+    for (INT i = 0; i < 3; i++)
+        before[i] = HitLocatorList[i].HitLocationFadePercent;
+    Super::ProcessEvent(function, parms, result);
+    for (INT i = 0; i < 3; i++) {
+        FLOAT& now = HitLocatorList[i].HitLocationFadePercent;
+        if (HitLocatorList[i].bFadeHitLocator && std::fabs(before[i] - Step - now) < 0.001f)
+            now = before[i] - Step * StepsPerSecond * WorldInfo->DeltaSeconds;
+    }
+}
 // 821f9560
 FString AWarPointOfInterest::RetrievePOIString(const FString& tagName) { return LocalizeGame(TEXT("POIS"), tagName); }
 // 821f9630

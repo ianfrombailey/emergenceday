@@ -1,12 +1,12 @@
 #include "SystemSettings.h"
 
-#include <cstdlib>
+#include "UnMath.h"
 
 namespace SystemSettings {
 void (*ReadDeviceSettings)();
 void Init()
 {
-    std::srand(0);
+    appSRand(0);
     if (ReadDeviceSettings)
         ReadDeviceSettings();
 }

@@ -225,6 +225,8 @@ void FEmitterInstance::TickLOD(UParticleLODLevel* level, UParticleLODLevel* lowe
     const UParticleLODLevel* first = SpriteTemplate->LODLevels(0);
     for (INT i = 0; i < level->UpdateModules.Num(); i++) {
         UParticleModule* module = level->UpdateModules(i);
+        if (!module)
+            continue;
         UParticleModule* lowerModule = lower->UpdateModules(i);
         const INT offset = GetModuleDataOffset(first->UpdateModules(i));
         if (module->bEnabled)

@@ -312,8 +312,18 @@ UBOOL DrawsIntoSceneColor() { return GDrawsIntoSceneColor; }
 // brought back for whatever is drawn on (4 MB, and a scene more): it is made only while it is needed, and one read
 // long ago does not make it for good
 static DWORD GFramesSinceEarlyRead;
+static UBOOL GSceneColorWaits;
+static DWORD GFramesReadBetween;
+void NoteSceneColorWaits(UBOOL bWaits) { GSceneColorWaits = bWaits; }
+UBOOL IsSceneColorReadBetween() { return GFramesReadBetween != 0 && GFramesReadBetween-- != 0; }
 void NoteSceneColorRead(FShader* shader, INT sampler)
 {
+    if (GSceneColorWaits && Xdk::ReadsTexture(shader->GetPixelShader(), static_cast<DWORD>(sampler))) {
+        GFramesReadBetween = 600;
+        static INT told;
+        if (told++ < 12)
+            GLog->Logf(TEXT("scene colour read between the groups by %s: copied after each for 600 frames"), shader->GetTypeName() ? shader->GetTypeName() : TEXT("a shader"));
+    }
     // (many shaders name the picture among their parameters and never read it)
     if (!GIsInFirstCopy || !Xdk::ReadsTexture(shader->GetPixelShader(), static_cast<DWORD>(sampler)))
         return;

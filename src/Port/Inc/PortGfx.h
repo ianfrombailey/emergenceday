@@ -203,6 +203,8 @@ struct DrawList {
 };
 // thread: 0 the one that writes the ring, 1 the second
 DrawList* MakeDrawList(int thread);
+// called once by the thread that records beside the one that opens the lists
+void SetListsHelper();
 void StartDrawList(DrawList* list, bool onlyReady);
 // no more draws for now: the rest of its memory is free for the next list
 void EndDrawList(DrawList* list);
@@ -279,6 +281,8 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height);
 void ViewScaleSize(int32_t width, int32_t height, int32_t* drawnWidth, int32_t* drawnHeight);
 // around a level's load: the programs its draws need are made ready, a few a frame once it is on screen
 void WarmLevel(const char* map);
+// a package of a level begins to stream in: what its materials were seen drawn with is made ready a little each frame
+void WarmPackage(const char* package);
 void LevelShown();
 // a movie frame was decoded: presents in the next 100 ms wait for the next refresh only
 void MovieFrame();

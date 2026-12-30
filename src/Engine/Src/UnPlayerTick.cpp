@@ -165,6 +165,7 @@ static UBOOL TickLocalPlayer(APlayerController* player, FLOAT deltaSeconds)
 // 823cb580
 UBOOL APlayerController::Tick(FLOAT deltaSeconds, INT tickType)
 {
+    STAGE_SCOPE("tick: the player's controller");
     bTicked = GWorld->Ticked;
     GetViewTarget();
     if (RemoteRole == ROLE_AutonomousProxy && !IsLocalPlayerController())

@@ -31,7 +31,7 @@ UBOOL AActor::Tick(FLOAT deltaSeconds, INT tickType)
 
     if (RemoteRole == ROLE_AutonomousProxy) {
         // the player's own machine moves it, except for what the server always moves
-        APlayerController* const player = GetTopPlayerController();
+        APlayerController* const player = GetOwningPlayerController();
         if ((player && player->IsLocalPlayerController()) || Physics == PHYS_RigidBody || Physics == PHYS_Interpolating) {
             TickAuthoritative(deltaSeconds);
         } else {

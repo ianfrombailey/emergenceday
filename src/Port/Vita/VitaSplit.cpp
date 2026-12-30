@@ -52,8 +52,11 @@ void Record(uint32_t chunk, int thread)
 int SecondThread(SceSize, void*)
 {
     port::SetThread("recorder", RenderPriority + 1);
+    gfx::SetListsHelper();
     for (;;) {
-        sceKernelWaitSema(GWake, 1, nullptr);
+        // (a wait the kernel refuses is a look every half millisecond)
+        if (sceKernelWaitSema(GWake, 1, nullptr) < 0)
+            sceKernelDelayThread(500);
         GInside = true;
         if (GOpen) {
             const uint64_t start = sceKernelGetProcessTimeWide();
@@ -178,7 +181,8 @@ void End()
             // (whichever side clears it has seen the other)
             if (GStates[GFront] != Open && GWaiting.exchange(false))
                 break;
-            sceKernelWaitSema(GDone, 1, nullptr);
+            if (sceKernelWaitSema(GDone, 1, nullptr) < 0)
+                sceKernelDelayThread(500);
         }
         GCounts.WaitMicros += Micros(start);
     }

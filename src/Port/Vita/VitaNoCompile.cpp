@@ -40,10 +40,14 @@ int MissingThread(SceSize, void*)
     port::SetThread("missing shaders", port::WorkPriority + 6);
     sceIoMkdir("ux0:data/emergenceday/missing", 0777);
     for (;;) {
-        sceKernelWaitSema(GMissingWake, 1, nullptr);
+        // (a wait the kernel refuses is a look twice a second)
+        if (sceKernelWaitSema(GMissingWake, 1, nullptr) < 0)
+            sceKernelDelayThread(500000);
         MissingText one;
         {
             const std::lock_guard<std::mutex> guard(GMissingLock);
+            if (GMissing.empty())
+                continue;
             one = std::move(GMissing.front());
             GMissing.pop_front();
         }

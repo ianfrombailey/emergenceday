@@ -12,6 +12,7 @@ namespace {
 
 constexpr uint32_t Remembered = 32;
 constexpr uint32_t MostValence = 32;
+constexpr uint32_t BlockSize = 64;
 
 struct Scores {
     float Place[Remembered];
@@ -82,24 +83,41 @@ void OrderForVertexCache(uint16_t* indices, uint32_t indexCount, uint32_t firstV
         for (uint32_t c = 0; c < 3; c++)
             triangleScore[t] += vertexScore[indices[t * 3 + c] - firstVertex];
 
+    // the best triangle of each block of the list, looked for again only when a score in the block has changed
+    const uint32_t blocks = (triangles + BlockSize - 1) / BlockSize;
+    std::vector<uint32_t> blockBest(blocks, 0);
+    std::vector<uint8_t> isStale(blocks, 1);
+
     std::vector<uint16_t> out;
     out.reserve(triangles * 3);
     uint32_t cache[Remembered + 3], cached = 0, scan = 0;
     int64_t best = -1;
     for (uint32_t emitted = 0; emitted < triangles; emitted++) {
         if (best < 0) {
-            // nothing remembered leads on: the best of all that are left (a walk over the list, rare)
+            // nothing remembered leads on: the best of all that are left, the first of equals
             float bestScore = -1.f;
-            for (uint32_t t = scan; t < triangles; t++)
-                if (!done[t] && triangleScore[t] > bestScore) {
-                    bestScore = triangleScore[t];
-                    best = t;
+            for (uint32_t b = scan; b < blocks; b++) {
+                if (isStale[b]) {
+                    isStale[b] = 0;
+                    blockBest[b] = triangles;
+                    float blockScore = -1.f;
+                    for (uint32_t t = b * BlockSize; t < triangles && t < (b + 1) * BlockSize; t++)
+                        if (!done[t] && triangleScore[t] > blockScore) {
+                            blockScore = triangleScore[t];
+                            blockBest[b] = t;
+                        }
                 }
-            while (scan < triangles && done[scan])
-                scan++;
+                if (blockBest[b] == triangles)
+                    scan += b == scan;
+                else if (triangleScore[blockBest[b]] > bestScore) {
+                    bestScore = triangleScore[blockBest[b]];
+                    best = blockBest[b];
+                }
+            }
         }
         const uint32_t t = uint32_t(best);
         done[t] = 1;
+        isStale[t / BlockSize] = 1;
         uint32_t corners[3];
         for (uint32_t c = 0; c < 3; c++) {
             corners[c] = indices[t * 3 + c] - firstVertex;
@@ -132,8 +150,10 @@ void OrderForVertexCache(uint16_t* indices, uint32_t indexCount, uint32_t firstV
             place[v] = i < Remembered ? int8_t(i) : int8_t(-1);
             const float now = scoreOf(v), change = now - vertexScore[v];
             vertexScore[v] = now;
-            for (uint32_t u = start[v]; u < start[v] + left[v]; u++)
+            for (uint32_t u = start[v]; u < start[v] + left[v]; u++) {
                 triangleScore[users[u]] += change;
+                isStale[users[u] / BlockSize] = 1;
+            }
         }
         best = -1;
         float bestScore = -1.f;

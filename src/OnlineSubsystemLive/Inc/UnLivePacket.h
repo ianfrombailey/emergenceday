@@ -63,12 +63,18 @@ class FLivePacketReader {
 public:
     FLivePacketReader(const BYTE* data, INT numBytes, INT position = 0) : Data(data), NumBytes(numBytes), Position(position) {}
 
-    BYTE ReadByte() { return Data[Position++]; }
+    // the packet comes from another machine: what it does not hold reads as zero
+    BYTE ReadByte() { return Position < NumBytes ? Data[Position++] : 0; }
     void ReadBytes(void* bytes, INT count)
     {
-        memcpy(bytes, Data + Position, count);
-        Position += count;
+        const INT held = std::min(count, GetLeft());
+        memcpy(bytes, Data + Position, held);
+        memset(static_cast<BYTE*>(bytes) + held, 0, count - held);
+        Position += held;
     }
+    INT GetLeft() const { return std::max(NumBytes - Position, 0); }
+    // a number of things that follow, each of them at least one byte
+    INT ReadCount() { return static_cast<INT>(std::min(ReadInt(), static_cast<DWORD>(GetLeft()))); }
     DWORD ReadInt()
     {
         DWORD value = 0;

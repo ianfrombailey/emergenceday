@@ -59,6 +59,9 @@ static void GaussianBlurPass(FCommandContextRHI* context, DWORD sizeX, DWORD siz
     for (INT texel = -integerRadius; texel <= integerRadius; texel += 2) {
         const FLOAT secondWeight = getWeight(texel + 1);
         const FLOAT weight = getWeight(texel) + secondWeight;
+        // (two texels out of a tiny radius' reach weigh nothing)
+        if (weight <= 0.f)
+            continue;
         // between the two texels, so that the sampler mixes them
         const FLOAT offset = static_cast<FLOAT>(texel) + secondWeight / weight;
         offsets[numSamples] = FVector2D{direction.X * offset, direction.Y * offset};

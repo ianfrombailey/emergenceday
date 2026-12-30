@@ -28,6 +28,8 @@ void NameLeftOut(uint32_t pixelShader, uint32_t triangles, const char* whose);
 void ReportLeftOut(); // each present
 // waits (two seconds at most) until the log is on the card
 void FlushLog();
+// whether the calling thread is in the middle of a line of the log, whose lock other threads may wait for
+bool HoldsLog();
 void LogMemory(const char* when);
 // while a thread's register stands here, its requests to the c allocator are counted and its frees taken off: what a call
 // left behind (the shader patcher's refusals, VitaGxmFilter.cpp)

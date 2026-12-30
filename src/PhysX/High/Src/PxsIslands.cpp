@@ -1,5 +1,7 @@
 #include "PxsContext.h"
 
+#include <cstdio>
+
 // 82a75f00
 void PxsSolverBodies::Begin(u32 capacity)
 {
@@ -58,6 +60,18 @@ void PxsDynamicsContext::SolveIsland(PxsBody* island, PxsThreadContext& thread)
     }
 }
 
+// port: a sleeping body still has the list of the last island it was in. as the root of a new one it would tie two islands together
+// and make the solver write past its bodies, so only two bodies that are awake are joined. the rows see a sleeping one as the world
+static bool BothAwake(const PxsBody& a, const PxsBody& b)
+{
+    if (a.IsActive() && b.IsActive())
+        return true;
+    static unsigned times;
+    if ((++times & (times - 1)) == 0)
+        std::fprintf(stderr, "physics: an awake body was tied to a sleeping one, time %u\n", times);
+    return false;
+}
+
 // the first part of 82a6ffd0: bodies that touch or are joined get the same root, and the bodies of a root become a list.
 void PxsDynamicsContext::BuildIslands(PxcSet<PxsBody*>& islands)
 {
@@ -72,7 +86,7 @@ void PxsDynamicsContext::BuildIslands(PxcSet<PxsBody*>& islands)
         for (auto* link = body->Constraints.Next; link != &body->Constraints; link = link->Next)
         {
             const PxsConstraint& constraint = *link->Owner;
-            if (constraint.BodyA && constraint.BodyB)
+            if (constraint.BodyA && constraint.BodyB && BothAwake(*constraint.BodyA, *constraint.BodyB))
                 IslandRoots.Unite(constraint.BodyA->Index, constraint.BodyB->Index);
         }
     }
@@ -88,7 +102,7 @@ void PxsDynamicsContext::BuildIslands(PxcSet<PxsBody*>& islands)
         manager.GetAtoms(atomA, atomB);
         const PxsBody* bodyA = atomA ? atomA->GetBody() : nullptr;
         const PxsBody* bodyB = atomB ? atomB->GetBody() : nullptr;
-        if (bodyA && bodyB)
+        if (bodyA && bodyB && BothAwake(*bodyA, *bodyB))
             IslandRoots.Unite(bodyA->Index, bodyB->Index);
     }
 

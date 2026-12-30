@@ -771,14 +771,16 @@ UBOOL IsSlowerThan(FLOAT deltaTime, FLOAT rate) { return deltaTime > 1.f / (rate
 
 void ShowPendingFailure(UGameEngine* engine, const FString& error)
 {
-    // the message needs a player
-    if (!engine->GamePlayers(0)->Actor && GWorld)
-        engine->GamePlayers(0)->Actor = static_cast<APlayerController*>(
-            GWorld->SpawnActor(APlayerController::StaticClass(), NAME_None, FVector{}, FRotator{}));
-    FString ignored;
-    engine->Browse(ParseURL(&engine->LastURL, TEXT("?failed"), TRAVEL_Relative), ignored);
-    if (engine->GamePlayers(0)->Actor)
-        ShowUnableToConnect();
+    // without a player the load took the old level down: back to the default map with a player for the message.
+    if (!engine->GamePlayers(0)->Actor) {
+        if (GWorld)
+            engine->GamePlayers(0)->Actor = static_cast<APlayerController*>(
+                GWorld->SpawnActor(APlayerController::StaticClass(), NAME_None, FVector{}, FRotator{}));
+        FString ignored;
+        engine->Browse(ParseURL(&engine->LastURL, TEXT("?failed"), TRAVEL_Relative), ignored);
+        if (engine->GamePlayers(0)->Actor)
+            ShowUnableToConnect();
+    }
     engine->SetProgress(*Localize(TEXT("Errors"), TEXT("ConnectionFailed"), TEXT("Engine")), *error, ConnectionErrorSeconds);
 }
 
@@ -859,7 +861,7 @@ void UGameEngine::Tick(FLOAT deltaTime)
 
     if (GameViewport) {
         if (GameViewport->IsProbing(NAME_Tick))
-            CallEvent(GameViewport, TEXT("Tick"), &deltaTime);
+            GameViewport->ProcessEvent(GameViewport->FindFunctionChecked(NAME_Tick), &deltaTime);
         for (INT i = 0; i < GameViewport->GlobalInteractions.Num(); i++)
             GameViewport->GlobalInteractions(i)->Tick(deltaTime);
     }

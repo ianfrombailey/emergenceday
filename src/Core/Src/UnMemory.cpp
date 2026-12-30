@@ -12,6 +12,47 @@ static UBOOL GIsOutOfMemory;           // 82c0e8c0
 #if defined(__vita__)
 FMalloc* MakeHostMalloc(); // HostVitaMemory.cpp
 void appCreateMalloc() { GMalloc = MakeHostMalloc(); }
+#elif defined(EDAY_SANITIZE)
+// dev aid: every block from the system, so that the sanitizer sees each one's ends and when it was freed
+extern "C" int __sanitizer_get_ownership(const volatile void*);
+extern "C" size_t __sanitizer_get_allocated_size(const volatile void*);
+
+class FMallocSanitized final : public FMallocXenon {
+public:
+    void* Malloc(DWORD count, DWORD alignment) override
+    {
+        void* memory = nullptr;
+        return posix_memalign(&memory, std::max<size_t>(alignment, 16), count) ? nullptr : memory;
+    }
+    void* Realloc(void* original, DWORD count, DWORD alignment) override
+    {
+        if (!original)
+            return Malloc(count, alignment);
+        if (!count) {
+            Free(original);
+            return nullptr;
+        }
+        if (!__sanitizer_get_ownership(original))
+            return FMallocXenon::Realloc(original, count, alignment);
+        void* const moved = Malloc(count, alignment);
+        std::memcpy(moved, original, std::min<size_t>(count, __sanitizer_get_allocated_size(original)));
+        std::free(original);
+        return moved;
+    }
+    void Free(void* original) override
+    {
+        if (!original || __sanitizer_get_ownership(original))
+            std::free(original);
+        else
+            FMallocXenon::Free(original);
+    }
+};
+void appCreateMalloc()
+{
+    FMalloc* const made = new (std::calloc(1, sizeof(FMallocSanitized))) FMallocSanitized;
+    GMalloc = new (std::malloc(sizeof(FMallocThreadSafeProxy))) FMallocThreadSafeProxy(made);
+    GMalloc->Init();
+}
 #else
 void appCreateMalloc()
 {

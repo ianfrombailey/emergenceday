@@ -5,7 +5,7 @@
 // 824b25e0
 void FLivePacketReader::ReadString(FString& text)
 {
-    const INT length = static_cast<INT>(ReadInt());
+    const INT length = ReadCount();
     if (length < 1) {
         text = FString();
         return;
@@ -45,7 +45,7 @@ void FLivePacketReader::ReadValue(FSettingsData& value)
         break;
     }
     case SDT_Blob: {
-        const DWORD size = ReadInt();
+        const INT size = ReadCount();
         value.SetData(size, Data + Position);
         Position += size;
         break;

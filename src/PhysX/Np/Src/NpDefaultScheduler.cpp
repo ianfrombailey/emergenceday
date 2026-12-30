@@ -140,7 +140,7 @@ void NpDefaultScheduler::waitTasksComplete()
 {
     while (PollForWork(NP_WAIT_NONE) == NP_WORK_DONE) {}
     while (Simulation.Running != 0)
-        std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::microseconds(50)); // (yield is empty on the vita)
 }
 
 // 82973488
@@ -148,7 +148,7 @@ void NpDefaultScheduler::WaitBackgroundTasksComplete()
 {
     while (PollForBackgroundWork(NP_WAIT_NONE) == NP_WORK_DONE) {}
     while (Background.Running != 0)
-        std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::microseconds(50)); // (yield is empty on the vita)
 }
 
 // 82973298

@@ -559,6 +559,8 @@ extern FOcclusionQueryPool GOcclusionQueryPool2; // 82c0ce3c
 // port (vita): how many screens the sprites of a thing cover this frame, for the small picture of the translucent things
 // (UnDrawingPolicyTranslucency.cpp)
 void NoteSpriteCoverage(const FPrimitiveSceneInfo* primitive, FLOAT screens);
+void EndTranslucentFrame();
+void ForgetSpriteCoverage(const FPrimitiveSceneInfo* primitive); // it is about to be freed, another can get its address
 
 inline void SetViewport(const FViewInfo& view)
 {

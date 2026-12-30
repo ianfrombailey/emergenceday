@@ -7,6 +7,9 @@
 class PxsBody;
 class PxsDynamicsContext;
 
+// port: a contact deeper than 3 m or a joint pulled apart by more than 5 m is no longer a push but a throw: said in the log and held
+float PxsHoldError(float error, float most, const char* of, u32 bodyA, u32 bodyB);
+
 class PxsConstraint
 {
 public:

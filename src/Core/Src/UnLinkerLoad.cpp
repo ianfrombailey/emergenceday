@@ -201,6 +201,7 @@ UBOOL ULinkerLoad::CreateLoader()
         if (const FPackagePrecacheInfo* precached = GPackagePrecacheMap.Find(Filename)) {
             while (*precached->PendingReads)
                 appSleep(DWORD(0));
+            std::atomic_thread_fence(std::memory_order_acquire);
             Loader = new FBufferReaderWithSHA(precached->PackageData, precached->PackageDataSize, 1, *Filename);
             GPackagePrecacheMap.Remove(Filename);
         } else if (uncompressedSize != -1) {
@@ -644,9 +645,12 @@ UObject* ULinkerLoad::CreateExport(INT index)
     if (!object)
         return nullptr;
     setLinker(object);
-    GObjLoaded.AddUniqueItem(object);
-    if (object->IsA(UStruct::StaticClass()) && entry.SuperIndex)
+    // (one that is in the list twice is passed over by each step. looking for it would cost more with every object of the package)
+    GObjLoaded.AddItem(object);
+    if (object->IsA(UStruct::StaticClass()) && entry.SuperIndex) {
         static_cast<UStruct*>(object)->SuperField = static_cast<UStruct*>(IndexToObject(entry.SuperIndex));
+        GFunctionEpoch++;
+    }
     if (object->IsA(UClass::StaticClass()))
         static_cast<UClass*>(object)->Bind();
     if (entry.ExportFlags & EF_ForcedExport)
@@ -761,14 +765,25 @@ FArchive& ULinkerLoad::operator<<(UObject*& object)
     return *this;
 }
 
+FName ULinkerLoad::NameAt(const BYTE* at) const
+{
+    const FName entry = NameMap(NumberAt(*this, at));
+    return entry == NAME_None ? FName(NAME_None) : FName(static_cast<EName>(entry.Index), NumberAt(*this, at + 4));
+}
 FArchive& ULinkerLoad::operator<<(FName& name)
 {
     FArchive& ar = *this;
     INT index, number = 0;
-    ar << index;
+    const BYTE* const both = ArVer >= 0x157 ? Loader->TakeInPlace(8) : nullptr;
+    if (both) {
+        index = NumberAt(ar, both);
+        number = NumberAt(ar, both + 4);
+    } else {
+        ar << index;
+        if (ArVer >= 0x157)
+            ar << number;
+    }
     const FName entry = NameMap(index);
-    if (ArVer >= 0x157)
-        ar << number;
     if (entry == NAME_None)
         name = NAME_None;
     else if (ArVer < 0x157)

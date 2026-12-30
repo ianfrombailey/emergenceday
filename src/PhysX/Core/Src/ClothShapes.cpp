@@ -138,7 +138,7 @@ void Cloth::AttachToCollidingShapes(u32 flags)
     std::vector<std::unique_ptr<PointShape>> shapes;
     for (u32 i = 0; i < count; ++i)
     {
-        auto& shape = dynamic_cast<ShapeSim&>(*found[i]->GetSimulationShape());
+        ShapeSim& shape = *found[i]->GetSimulationShape()->GetSim();
         if (Group == 0xffff || shape.Group == 0xffff || (scene.GetGroupMask(Group) & (1u << shape.Group)))
             shapes.push_back(std::make_unique<PointShape>(shape));
     }
@@ -223,7 +223,7 @@ void Cloth::FindShapeContacts()
     std::vector<std::unique_ptr<PointShape>> shapes;
     for (u32 i = 0; i < ShapeCount; ++i)
     {
-        auto& shape = dynamic_cast<ShapeSim&>(*Shapes[i]->GetSimulationShape());
+        ShapeSim& shape = *Shapes[i]->GetSimulationShape()->GetSim();
         if (Group != 0xffff && shape.Group != 0xffff && !(scene.GetGroupMask(Group) & (1u << shape.Group)))
             continue;
         // triggers do not stop a cloth.

@@ -318,6 +318,7 @@ private:
     INT CurrentFrame = INDEX_NONE;    // 0x1a0
     INT FrameCount = INDEX_NONE;      // 0x1a4
     DOUBLE SecondsPerFrame = 0.0;     // 0x1a8
+    FString SubtitleKey, Subtitle, LoadingText; // port: of the line that shows now, and of the loading movie
 };
 
 static FFullScreenMovieBink* GetBinkMovie() { return static_cast<FFullScreenMovieBink*>(GFullScreenMovie); }
@@ -532,6 +533,10 @@ UBOOL FFullScreenMovieBink::OpenStream(DWORD mode, const TCHAR* fileName, BYTE* 
     GGlobalVolumeMultiplier = 0.f;
     GAreScreenUpdatesEnabled = 0;
     MovieName = fileName;
+    // (the language can have changed since the last movie)
+    SubtitleKey.Empty();
+    Subtitle.Empty();
+    LoadingText.Empty();
     GMovieSubtitles.SetActiveMovie(MovieName);
     return 1;
 }
@@ -614,14 +619,18 @@ UBOOL FFullScreenMovieBink::DrawNextFrame()
         CurrentFrame = realtime.FrameNum;
 
         // a key without a text is shown itself
+        // (looked up once: the game thread reads and writes the same tables while it loads)
         const FString key = GMovieSubtitles.Find(static_cast<DWORD>(CurrentFrame * SecondsPerFrame * 1000.0 + 0.5));
-        FString subtitle;
-        if (key.Len()) {
-            subtitle = Localize(TEXT("Subtitles"), *key, TEXT("Subtitles"), nullptr, 1);
-            if (!subtitle.Len())
-                subtitle = key;
+        if (appStrcmp(*key, *SubtitleKey)) {
+            SubtitleKey = key;
+            Subtitle = key;
+            if (key.Len()) {
+                const FString text = Localize(TEXT("Subtitles"), *key, TEXT("Subtitles"), nullptr, 1);
+                if (text.Len())
+                    Subtitle = text;
+            }
         }
-        DrawFrame(*subtitle);
+        DrawFrame(*Subtitle);
         RHIPresent(1);
         if (!(MovieMode & MF_Looped) && Bink->FrameNum == Bink->Frames) {
             StopCurrentAndPlayNext();
@@ -749,9 +758,10 @@ void FFullScreenMovieBink::DrawFrame(const TCHAR* subtitle)
     FCanvas canvas(&screen);
     if (bIsLoading) {
         FSubtitleRegion region = {0, 0, width - 15, static_cast<INT>(height - (bar + 165.f))};
-        const FString text = Localize(TEXT("WarHud"), TEXT("LoadingString"), TEXT("WarfareGame"));
+        if (!LoadingText.Len())
+            LoadingText = Localize(TEXT("WarHud"), TEXT("LoadingString"), TEXT("WarfareGame"));
         if (GEngine->MediumFont)
-            FSubtitleManager::DisplayLine(&canvas, *text, region);
+            FSubtitleManager::DisplayLine(&canvas, *LoadingText, region);
     }
     if (bHasSubtitle) {
         FSubtitleRegion region = {0, 0, width, static_cast<INT>(height - (bar + 120.f))};

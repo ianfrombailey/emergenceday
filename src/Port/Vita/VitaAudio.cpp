@@ -43,7 +43,9 @@ int AudioThread(SceSize, void*)
     for (int block = 0; GRunning.load(); block = (block + 1) % GAhead) {
         {
             CENSUS_SCOPE("audio/output", "thread: idle, waiting for the port");
-            sceKernelWaitSema(GFree, 1, nullptr);
+            // (a wait the kernel refuses: a block's time, or a thread this far up would take a core for itself)
+            if (sceKernelWaitSema(GFree, 1, nullptr) < 0)
+                sceKernelDelayThread(Grain * 1000000u / GRate);
         }
         if (!GRunning.load())
             break;

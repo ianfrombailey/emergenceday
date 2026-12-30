@@ -87,6 +87,10 @@ void FScene::RemovePrimitive_RenderThread(FPrimitiveSceneInfo* primitive)
         if (!environment.Lights.Num() && !environment.Primitives.Num())
             LightEnvironments.Remove(primitive->LightEnvironment);
     }
+#if defined(__vita__)
+    ForgetDrawnPrimitive(primitive);
+    ForgetSpriteCoverage(primitive);
+#endif
     Primitives.Remove(primitive->Id);
     primitive->ReleaseSceneResources();
 }

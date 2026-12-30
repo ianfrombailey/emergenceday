@@ -6,6 +6,7 @@
 #include "UnNames.h"
 #include "UnMisc.h"
 #include <cstring>
+#include <mutex>
 
 IMPLEMENT_CLASS(UShaderCache)
 
@@ -324,8 +325,7 @@ FArchive& operator<<(FArchive& ar, FShaderParameter& parameter) { return ar << p
 // a shader is given to the device when it is used for the first time
 void SetVertexShaderValue(FCommandContextRHI* context, FShader* shader, const FShaderParameter& parameter, const FLOAT* values, INT count)
 {
-    if (!shader->bInitialized)
-        shader->Init();
+    shader->InitOnce();
     if (parameter.IsBound())
         RHISetVertexShaderConstants(context, parameter.BaseIndex, values, count);
 }
@@ -408,18 +408,25 @@ void FShader::ReleaseRHI()
     VertexShaderRHI = nullptr;
     PixelShaderRHI = nullptr;
 }
+// port: two threads record draws, and both can be the first to use a shader
+void FShader::InitOnce()
+{
+    if (__atomic_load_n(&bInitialized, __ATOMIC_ACQUIRE))
+        return;
+    static std::mutex lock;
+    const std::lock_guard<std::mutex> guard(lock);
+    Init();
+}
 // 82536238
 FRHIVertexShader* FShader::GetVertexShader()
 {
-    if (!bInitialized)
-        Init();
+    InitOnce();
     return VertexShaderRHI.Reference;
 }
 // 82536288
 FRHIPixelShader* FShader::GetPixelShader()
 {
-    if (!bInitialized)
-        Init();
+    InitOnce();
     return PixelShaderRHI.Reference;
 }
 // 825365f0: the render thread may still use the shader, it is deleted when that is past it

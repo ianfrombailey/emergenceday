@@ -167,8 +167,8 @@ UBOOL UUIStyle::IsReferencingStyle(const UUIStyle* style) const
 // 82360d38
 UBOOL UUIStyle::IsDefaultStyle() const
 {
-    return StyleTag == FName(TEXT("DefaultImageStyle")) || StyleTag == FName(TEXT("DefaultTextStyle")) ||
-           StyleTag == FName(TEXT("DefaultComboStyle"));
+    static const FName image(TEXT("DefaultImageStyle")), text(TEXT("DefaultTextStyle")), combo(TEXT("DefaultComboStyle"));
+    return StyleTag == image || StyleTag == text || StyleTag == combo;
 }
 
 // 82360e30
@@ -402,12 +402,13 @@ FName FUIStyleReference::GetStyleTag(UUISkin* skin, UBOOL* bFound) const
         return DefaultStyleTag;
     }
     if (RequiredStyleClass) {
+        static const FName text(TEXT("DefaultTextStyle")), image(TEXT("DefaultImageStyle")), combo(TEXT("DefaultComboStyle"));
         if (RequiredStyleClass->IsChildOf(UUIStyle_Text::StaticClass()))
-            return FName(TEXT("DefaultTextStyle"));
+            return text;
         if (RequiredStyleClass->IsChildOf(UUIStyle_Image::StaticClass()))
-            return FName(TEXT("DefaultImageStyle"));
+            return image;
         if (RequiredStyleClass->IsChildOf(UUIStyle_Combo::StaticClass()))
-            return FName(TEXT("DefaultComboStyle"));
+            return combo;
     }
     return NAME_None;
 }

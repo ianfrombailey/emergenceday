@@ -1,3 +1,5 @@
+#include <cstdlib>
+
 #include "UnCanvas.h"
 #include "UnBatchedElements.h"
 #include "UnClient.h"
@@ -159,6 +161,12 @@ void DrawTile(FCanvas* canvas, FLOAT x, FLOAT y, FLOAT sizeX, FLOAT sizeY, FLOAT
 {
     FLinearColor tileColor = color;
     tileColor.A *= canvas->AlphaModulate;
+#if defined(__vita__)
+    // (menus keep faded out pictures as large as the screen: each would be blended with nothing. EDAY_DRAW_UNSEEN_TILES=1: drawn)
+    static const UBOOL bAll = std::getenv("EDAY_DRAW_UNSEEN_TILES") != nullptr;
+    if (tileColor.A < 0.001f && !canvas->HitProxyConsumer && !bAll)
+        return;
+#endif
     FTexture* const texture = resource ? const_cast<FTextureResource*>(resource) : GWhiteTexture;
     FBatchedElements* const elements = canvas->GetBatchedElements(FCanvas::ELEMENT_Triangle, texture, BLEND_Translucent);
     const INT hitProxyId = canvas->GetHitProxyId();

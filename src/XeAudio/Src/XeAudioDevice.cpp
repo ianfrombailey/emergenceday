@@ -139,9 +139,10 @@ void UXeAudioDevice::FreeResource(USoundNodeWave* wave)
     FXeSoundBuffer* const buffer = WaveBufferMap.FindRef(wave->ResourceID);
     // port: a voice may still read the wave when the collector takes the two in one go
     const FSoundStopReason reason(TEXT("its wave was collected"));
-    FXeSoundSource::ReleaseEnds(buffer);
     for (INT i = 0; buffer && i < Sources.Num(); i++)
         static_cast<FXeSoundSource*>(Sources(i))->StopIfPlaying(buffer);
+    // (after the sources: one that stops can leave the end of its line to play on)
+    FXeSoundSource::ReleaseEnds(buffer);
     for (INT i = Buffers.Num() - 1; i >= 0; i--)
         if (Buffers(i) == buffer)
             Buffers.Remove(i);

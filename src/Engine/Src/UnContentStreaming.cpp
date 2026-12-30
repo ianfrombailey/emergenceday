@@ -476,10 +476,15 @@ INT FStreamingHandlerTextureLevelForced::GetWantedMips(UTexture2D* texture, cons
             return maxMips;
     return INDEX_NONE;
 }
+#if defined(__vita__)
+DOUBLE GetTextureAgeClock(); // UnGameViewportDraw.cpp
+#else
+static DOUBLE GetTextureAgeClock() { return GCurrentTime; }
+#endif
 // 82446478
 INT FStreamingHandlerTextureLastRender::GetWantedMips(UTexture2D* texture, const TArray<FStreamingViewInfo>&, FLOAT, INT maxMips)
 {
-    const FLOAT sinceRender = static_cast<FLOAT>(GCurrentTime - texture->Resource->LastRenderTime);
+    const FLOAT sinceRender = static_cast<FLOAT>(GetTextureAgeClock() - texture->Resource->LastRenderTime);
     if (sinceRender < 45.f)
         return maxMips;
     return sinceRender < 90.f ? maxMips - 1 : 0;

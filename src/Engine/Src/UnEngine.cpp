@@ -103,7 +103,7 @@ void UEngine::Init()
     RegisterKeyNames();
     InitURLDefaults();
     GEngineMem.Init(EngineMemChunkSize);
-    std::srand(GIsBenchmarking ? 0 : static_cast<unsigned>(appCycles()));
+    appSRand(GIsBenchmarking ? 0 : static_cast<DWORD>(appCycles()));
     ObjectFlags |= RF_RootSet;
 
     LoadClassObject(UEngine::StaticClass());

@@ -72,6 +72,7 @@ void PrepareBufferWrite(FRHIBuffer& buffer);
 // around the load of a map, for what a port makes ready ahead
 void BeginLevelLoad(const TCHAR* map);
 void EndLevelLoad();
+void BeginPackageLoad(const TCHAR* package);
 // the picture that was resolved to a texture, into its memory
 void ReadTexture(FRHITexture& texture);
 // all of a depth surface from the depth in a texture with the offset added, and the stencil to 0

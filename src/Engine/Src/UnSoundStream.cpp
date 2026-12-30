@@ -216,8 +216,8 @@ struct FStreamer {
         static const size_t most = std::max(8, (std::getenv("EDAY_SOUND_STREAM_KB") ? std::atoi(std::getenv("EDAY_SOUND_STREAM_KB")) : 2048) * 1024 / FSoundPieces::PieceBytes);
         return most;
     }
-    // (with the lock)
-    void MakeRoom()
+    // (with the lock. what leaves is freed by the caller without it: the heap may be waited for, and the mixer waits for this lock)
+    void MakeRoom(std::vector<BYTE*>& gone)
     {
         constexpr unsigned recent = 64; // what was touched in the last calls is about to be played
         while (Loaded.size() >= MostPieces()) {
@@ -228,7 +228,7 @@ struct FStreamer {
             FStreamedWave::FPiece& piece = Loaded[oldest].first->Pieces[Loaded[oldest].second];
             if (Clock - piece.Used < recent && Loaded.size() < MostPieces() * 2)
                 return;
-            FreeSoundPiece(piece.Data);
+            gone.push_back(piece.Data);
             piece.Data = nullptr;
             Loaded.erase(Loaded.begin() + static_cast<std::ptrdiff_t>(oldest));
         }
@@ -236,14 +236,18 @@ struct FStreamer {
     void Run()
     {
         static FPackageReader reader;
+        std::vector<BYTE*> gone;
         std::unique_lock<std::mutex> lock(Lock);
         for (;;) {
             Changed.wait(lock, [this] { return !Asked.empty(); });
             const auto [wave, index] = Asked.front();
             Asked.pop_front();
             Reading = wave;
-            MakeRoom();
+            MakeRoom(gone);
             lock.unlock();
+            for (BYTE* const piece : gone)
+                FreeSoundPiece(piece);
+            gone.clear();
             const INT bytes = wave->BytesOf(index);
             BYTE* data = AllocateSoundPiece(FSoundPieces::PieceBytes);
             const bool good = data && reader.Read(wave->File, wave->Chunks, wave->Flags, wave->Start + index * FSoundPieces::PieceBytes, bytes, data);
@@ -333,6 +337,7 @@ FStreamedWave::~FStreamedWave()
     streamer.Asked.erase(std::remove_if(streamer.Asked.begin(), streamer.Asked.end(), isMine), streamer.Asked.end());
     streamer.Changed.wait(lock, [&] { return streamer.Reading != this; });
     streamer.Loaded.erase(std::remove_if(streamer.Loaded.begin(), streamer.Loaded.end(), isMine), streamer.Loaded.end());
+    lock.unlock();
     for (FPiece& piece : Pieces)
         if (piece.Data)
             FreeSoundPiece(piece.Data);

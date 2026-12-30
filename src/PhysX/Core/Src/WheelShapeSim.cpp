@@ -199,10 +199,9 @@ void WheelShapeSim::Advance(NxReal dt, NxReal inverseDt)
     }
 
     RollAngle = speed * dt + RollAngle;
-    while (RollAngle > TWO_PI)
-        RollAngle -= TWO_PI;
-    while (RollAngle < -TWO_PI)
-        RollAngle += TWO_PI;
+    // the console takes off one turn at a time, which never ends for an angle too large to change by one.
+    if (!(std::fabs(RollAngle) <= TWO_PI))
+        RollAngle = std::isfinite(RollAngle) ? std::fmod(RollAngle, TWO_PI) : 0.0f;
 
     if (ContactDistance == NX_MAX_REAL)
         ReleaseConstraints();

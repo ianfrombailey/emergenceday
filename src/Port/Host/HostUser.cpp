@@ -70,9 +70,13 @@ void MakeFolders(const std::string& path)
 }
 bool ReadWhole(const std::string& path, std::vector<BYTE>& data)
 {
-    std::FILE* const file = std::fopen(path.c_str(), "rb");
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    // (the vita's rename deletes the old file first: a power cut there leaves the new one under its first name)
+    if (!file)
+        file = std::fopen((path + ".part").c_str(), "rb");
     if (!file)
         return false;
+    std::setvbuf(file, nullptr, _IONBF, 0);
     std::fseek(file, 0, SEEK_END);
     data.resize(static_cast<size_t>(std::max(std::ftell(file), 0l)));
     std::rewind(file);
@@ -347,10 +351,10 @@ DWORD XContentGetMarketplaceCounts(DWORD, DWORD, DWORD, FLiveOfferCounts* counts
 }
 DWORD XStringVerify(DWORD, const char*, DWORD count, const FLiveVerifyText*, DWORD resultSize, FLiveVerifyResult* result, FLiveOverlapped* overlapped)
 {
-    if (resultSize < sizeof(FLiveVerifyResult) + count * sizeof(INT))
+    if (resultSize < sizeof(FLiveVerifyResult))
         return LIVE_InsufficientBuffer;
+    // the game has set the place of the codes. they do not lie behind the result, and its size does not count them.
     result->NumTexts = static_cast<WORD>(count);
-    result->Results = reinterpret_cast<INT*>(result + 1);
     std::fill_n(result->Results, count, 0);
     return Finish(overlapped, LIVE_Ok);
 }

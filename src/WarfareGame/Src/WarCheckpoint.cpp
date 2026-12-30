@@ -24,6 +24,9 @@ void NotifyStreamingOfLevelChange(); // slot 0xc of 82be81e4
 void StartBakeTour(AWarCheckpointManager* manager); // WarBakeTour.cpp
 void StartWaves(); // the same, dev builds only
 void StartStander();
+void StartBloodTest();
+void StartCheckpointTest();
+void StartKillTest();
 #endif
 
 DOUBLE GCheckpointWarmupEnd = 0.0; // 82bed098
@@ -477,6 +480,7 @@ void LoadCheckpoint(AWarCheckpointManager* manager, UBOOL bIsFirstLoad)
     GFullScreenMovie->GameThreadPlayMovie(MOVIE_StreamedLoop, TEXT("Startup.sfd"), 0);
     FCheckpointHeader header;
     ReadHeader(manager->CheckpointData, header);
+    std::fprintf(stderr, "checkpoint: %s, %d bytes of it\n", bIsFirstLoad ? "the chapter begins" : "the last one is loaded again", static_cast<int>(manager->CheckpointData.Num()));
     AWorldInfo* const info = manager->WorldInfo;
 
     for (AController* controller = info->ControllerList; controller; controller = controller->NextController) {
@@ -634,6 +638,12 @@ void StartGameFromOptions()
             StartWaves();
         if (std::getenv("EDAY_STAND_AT"))
             StartStander();
+        if (std::getenv("EDAY_CAMERA_BLOOD"))
+            StartBloodTest();
+        if (std::getenv("EDAY_LOAD_CHECKPOINT"))
+            StartCheckpointTest();
+        if (std::getenv("EDAY_KILL_ENEMIES"))
+            StartKillTest();
 #endif
 #endif
         GCheckpointWarmupEnd = static_cast<DOUBLE>(appCycles()) * GSecondsPerCycle + manager->CurrCheckpoint->ChapterLoadTextureWarmupPause + 10.0;

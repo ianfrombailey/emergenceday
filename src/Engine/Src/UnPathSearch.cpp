@@ -1,4 +1,6 @@
 // the search over the paths of a level and the route a controller gets from it.
+#include <cstdlib>
+#include <vector>
 #include "Decomp.h"
 #include "UnMatrix.h"
 #include "UnNavigation.h"
@@ -372,6 +374,90 @@ static FPathStep PopStep(TArray<FPathStep>& steps)
     return last;
 }
 
+// port: the search below with each step linked to the one before it. the console copies the whole way for each step it tries and sorts the
+// copies. the steps are compared, sorted and taken out in the same order, so the way found is the same
+struct FLinkedStep {
+    ANavigationPoint* Nav;
+    INT Parent;
+    FLOAT Cost, Estimate;
+};
+static UBOOL FindShortestPathByLinks(APawn* pawn, ANavigationPoint* start, ANavigationPoint* goal, FLOAT maxLength, UBOOL bReturnPartial, FPathStep& result,
+    INT radius, INT height, INT maxFallSpeed, INT moveFlags)
+{
+    // (a cost can run a script, and one that looks for a way itself is turned away before it gets here)
+    static std::vector<FLinkedStep> steps;
+    static std::vector<INT> open; // the shortest way is the last one
+    steps.clear();
+    open.clear();
+    steps.push_back({start, -1, 0.f, start != goal ? Distance(start, goal) : 0.f});
+    open.push_back(0);
+    INT closest = -1;
+    FLOAT closestCost = 0.f, closestEstimate = 0.f;
+    UBOOL bFoundGoal = 0;
+    while (!open.empty() && steps[open.back()].Nav != goal) {
+        const INT current = open.back();
+        open.pop_back();
+        const ANavigationPoint* const nav = steps[current].Nav;
+        for (INT i = 0; i < nav->PathList.Num(); i++) {
+            UReachSpec* const path = nav->PathList(i);
+            ANavigationPoint* const next = path ? path->End.Nav : nullptr;
+            if (!next || !Supports(path, radius, height, moveFlags, maxFallSpeed))
+                continue;
+            INT before = current;
+            while (before != -1 && steps[before].Nav != next)
+                before = steps[before].Parent;
+            if (before != -1)
+                continue;
+            const FLOAT cost = steps[current].Cost + static_cast<FLOAT>(path->CostFor(pawn));
+            const FLOAT estimate = next != goal ? Distance(next, goal) : 0.f;
+            if (static_cast<FLOAT>(static_cast<INT>(cost)) < maxLength) {
+                UBOOL bWorse = 0;
+                for (size_t k = 0; k < open.size(); k++)
+                    if (steps[open[k]].Nav == next) {
+                        bWorse = steps[open[k]].Cost < cost;
+                        if (!bWorse)
+                            open.erase(open.begin() + static_cast<std::ptrdiff_t>(k));
+                        break;
+                    }
+                if (bWorse)
+                    continue;
+                if (next == goal)
+                    bFoundGoal = 1;
+                open.push_back(static_cast<INT>(steps.size()));
+                steps.push_back({next, current, cost, estimate});
+            } else if (closestCost + closestEstimate == 0.f || estimate < closestEstimate) {
+                closest = static_cast<INT>(steps.size());
+                closestCost = cost;
+                closestEstimate = estimate;
+                steps.push_back({next, current, cost, estimate});
+            }
+        }
+        Sort(open.data(), static_cast<INT>(open.size()), [](const INT& a, const INT& b) {
+            const FLOAT lengthA = steps[a].Cost + steps[a].Estimate, lengthB = steps[b].Cost + steps[b].Estimate;
+            return lengthA < lengthB ? 1 : lengthA > lengthB ? -1 : 0;
+        });
+    }
+
+    INT last = closest;
+    if (bFoundGoal) {
+        while (steps[open.back()].Nav != goal)
+            open.pop_back();
+        last = open.back();
+    } else if (!bReturnPartial || closest == -1) {
+        return 0;
+    }
+    INT count = 0;
+    for (INT i = last; i != -1; i = steps[i].Parent)
+        count++;
+    result.Path.Empty(count);
+    result.Path.AddZeroed(count);
+    for (INT i = last; i != -1; i = steps[i].Parent)
+        result.Path(--count) = steps[i].Nav;
+    result.Cost = steps[last].Cost;
+    result.Estimate = 0.f;
+    return bFoundGoal || result.Path.Num() > 1;
+}
+
 // 8241ff28: a star. with bReturnPartial the way that comes closest will do
 static UBOOL FindShortestPath(APawn* pawn, ANavigationPoint* start, ANavigationPoint* goal, FLOAT maxLength, UBOOL bReturnPartial, FPathStep& result)
 {
@@ -379,6 +465,10 @@ static UBOOL FindShortestPath(APawn* pawn, ANavigationPoint* start, ANavigationP
     const INT height = static_cast<INT>(pawn->bCanCrouch ? pawn->CrouchHeight : pawn->CylinderComponent->CollisionHeight);
     const INT maxFallSpeed = static_cast<INT>(pawn->AIMaxFallSpeedFactor * pawn->MaxFallSpeed);
     const INT moveFlags = pawn->calcMoveFlags();
+
+    static const bool copies = std::getenv("EDAY_PATH_COPIES") != nullptr;
+    if (!copies)
+        return FindShortestPathByLinks(pawn, start, goal, maxLength, bReturnPartial, result, radius, height, maxFallSpeed, moveFlags);
 
     TArray<FPathStep> open;
     FPathStep first, closest;
@@ -428,9 +518,9 @@ void FPathStep::SetRoute(AController* controller, FLOAT startDist) const
     while (pawn && route.Num() && pawn->ReachedDestination(route(0)))
         route.Remove(0);
     if (pawn && startDist > 0.f && route.Num() > 1 && IsCloseToNext(pawn, route(0), route(1))) {
-        // a skip can be seen, so a player who looks at the pawn needs a long way to its anchor first
+        // a pawn that was drawn lately may skip at once, one nobody saw needs a long way to its anchor first
         const AWorldInfo* const info = GWorld->GetWorldInfo();
-        if ((info->NetMode != NM_Standalone || !(info->TimeSeconds - pawn->LastRenderTime < 5.f) || startDist > 250.f) && CanSkipTo(controller, route(1)))
+        if ((info->NetMode != NM_Standalone || info->TimeSeconds - pawn->LastRenderTime < 5.f || startDist > 250.f) && CanSkipTo(controller, route(1)))
             route.Remove(0);
     }
     for (INT i = 0; i < route.Num(); i++)

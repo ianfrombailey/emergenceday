@@ -24,7 +24,7 @@ NxMat34 ToMatrix(const Pose& pose)
 
 // 829beb98
 ShapeSim::ShapeSim(const ShapeCoreDesc& desc, Scene* scene, u32 broadPhaseGroup)
-    : Compound(dynamic_cast<ShapeSim*>(desc.compound)), Local{desc.orientation, desc.position}, ApiBase(desc.apiBase),
+    : Compound(desc.compound ? desc.compound->GetSim() : nullptr), Local{desc.orientation, desc.position}, ApiBase(desc.apiBase),
       ApiShape(desc.apiShape), SkinWidth(desc.skinWidth), ApiActor(desc.actor), OwnerBody(static_cast<Body*>(desc.body)),
       OwnerScene(scene), GroupsMask(desc.groupsMask), BroadPhaseGroup(broadPhaseGroup), ActorGroup(desc.actorGroup),
       Material(desc.material), Flags(static_cast<u16>(desc.shapeFlags)), Skeleton(desc.ccdSkeleton)

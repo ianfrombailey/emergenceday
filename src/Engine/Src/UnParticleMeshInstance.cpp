@@ -11,7 +11,7 @@ FQuat FindQuatBetween(const FVector& from, const FVector& to)
     if (!(length >= 0.0001))
         return MakeQuat(0.f, 0.f, 0.f, 1.f);
     constexpr DOUBLE pi = 3.1415927f;
-    FLOAT angle = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(length)));
+    FLOAT angle = static_cast<FLOAT>(std::asin(static_cast<DOUBLE>(length < 1.f ? length : 1.f))); // rounding can pass 1
     if (from.Y * to.Y + from.X * to.X + from.Z * to.Z < 0.f)
         angle = static_cast<FLOAT>(pi - angle);
     const FLOAT half = angle * 0.5f;

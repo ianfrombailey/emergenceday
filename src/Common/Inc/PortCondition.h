@@ -39,9 +39,9 @@ public:
     template <class Rep, class Period, class Ready>
     bool wait_for(std::unique_lock<std::mutex>& lock, const std::chrono::duration<Rep, Period>& time, Ready ready)
     {
-        const auto end = std::chrono::steady_clock::now() + time;
+        const auto end = Clock::now() + time;
         while (!ready()) {
-            if (std::chrono::steady_clock::now() >= end)
+            if (Clock::now() >= end)
                 return false;
             lock.unlock();
             sceKernelDelayThread(1000);

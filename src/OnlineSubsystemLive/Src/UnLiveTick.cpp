@@ -4,6 +4,7 @@
 #include "UnTcpNet.h"
 #include "UnUI.h"
 #include "UnWorld.h"
+#include <cstdlib>
 
 
 // 824a6f08
@@ -81,6 +82,12 @@ UBOOL UOnlineSubsystemLive::Init()
 // 824a8290
 UBOOL UOnlineSubsystemLive::CreateVoice()
 {
+#if defined(__vita__)
+    // no headset is ever found here, and the library keeps a thread that wakes a hundred times a second and a silent voice in the
+    // mix for one. EDAY_VOICE=1: started all the same
+    if (!std::getenv("EDAY_VOICE"))
+        return 0;
+#endif
     static constexpr XeVoice::Mode chat = XeVoice::ChatMode; // 8205a810
     XeVoice::EngineSettings settings = {};
     settings.MaxLocalTalkers = std::min(MaxLocalTalkers, 4);
@@ -110,8 +117,14 @@ void UOnlineSubsystemLive::Tick(FLOAT deltaTime)
         ProcessNotification(id, parameter);
     FinishTasks();
     TickBeacon(this, deltaTime);
-    if (VoiceEngine)
+    if (VoiceEngine) {
         TickVoice();
+        return;
+    }
+    // nobody plays what the others say: it would pile up
+    for (INT i = 0; i < GVoiceData.RemotePackets.Num(); i++)
+        GVoiceData.RemotePackets(i)->Release();
+    GVoiceData.RemotePackets.Empty();
 }
 
 enum ELiveNotice : DWORD {

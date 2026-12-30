@@ -155,6 +155,10 @@ public:
             SceneHighLights = SceneMidTones = FVector{1.f, 1.f, 1.f};
             SceneDesaturation = 0.f;
         }
+        // (the shader is given one over these)
+        for (FLOAT* const light : {&SceneHighLights.X, &SceneHighLights.Y, &SceneHighLights.Z})
+            if (std::fabs(*light) < 1.e-4f)
+                *light = 1.e-4f;
     }
     UBOOL Render(FCommandContextRHI* context, DWORD depthPriorityGroup, FViewInfo& view, const FMatrix& canvasTransform) override; // 82544148
 
@@ -396,7 +400,29 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
 #endif
     }
     NoteMoment(soft != nullptr, notSoftWhat, notSoftWhy, softLeftOut);
-    if (bNothingBlurred && !soft)
+    // port (vita): with nothing blurred the disc's shader still reads the depth and the small picture and works out the focus for
+    // every pixel of the screen. the port's own does what is left of it, with the same numbers: the scene's colour, the curves,
+    // the desaturation, the overlay and the gamma. EDAY_FINAL_AS_DISC=1: the disc's
+    FRHIPixelShader* own = nullptr;
+    INT form = 0;
+    if (bNothingBlurred) {
+        if (!bAsDisc && !bPowers) {
+            form = pickForm();
+            own = soft ? soft : Xdk::GetOwnPixelShader(form == 1 ? onePower : form == 2 ? noMiddle : allOfIt, 7, 1, 2);
+            static INT told = 0;
+            if (own && told != form) {
+                told = form;
+                std::fprintf(stderr, "final pass: form %d, middle tones %g %g %g, desaturation %g\n", static_cast<int>(form), static_cast<double>(SceneMidTones.X),
+                             static_cast<double>(SceneMidTones.Y), static_cast<double>(SceneMidTones.Z), static_cast<double>(SceneDesaturation));
+            }
+        }
+        if (!bAsDisc && !own) {
+            form = 0;
+            own = Xdk::GetOwnPixelShader(text, 7, 1, 2);
+        }
+    }
+    // (only the disc's shader reads the empty small picture)
+    if (bNothingBlurred && !own && !bOneScene)
         Gather(context, view, smallSizeX, smallSizeY, 1);
     else if (!bNothingBlurred && GathersThisFrame())
         Gather(context, view, smallSizeX, smallSizeY);
@@ -449,29 +475,10 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
         return 1;
     }
 
+    // (the gather sets these, and a frame can go without it: the blending of the last translucent thing would still be on)
+    SetPostProcessStates(context);
     auto* const vertexShader = GetPostProcessShader<FDOFAndBloomBlendVertexShader>();
     auto* const pixelShader = GetPostProcessShader<FUberPostProcessBlendPixelShader>();
-    // port (vita): with nothing blurred the disc's shader still reads the depth and the small picture and works out the focus for
-    // every pixel of the screen. the port's own does what is left of it, with the same numbers: the scene's colour, the curves,
-    // the desaturation, the overlay and the gamma. EDAY_FINAL_AS_DISC=1: the disc's
-    FRHIPixelShader* own = nullptr;
-    INT form = 0;
-    if (bNothingBlurred) {
-        if (!bAsDisc && !bPowers) {
-            form = pickForm();
-            own = soft ? soft : Xdk::GetOwnPixelShader(form == 1 ? onePower : form == 2 ? noMiddle : allOfIt, 7, 1, 2);
-            static INT told = 0;
-            if (own && told != form) {
-                told = form;
-                std::fprintf(stderr, "final pass: form %d, middle tones %g %g %g, desaturation %g\n", static_cast<int>(form), static_cast<double>(SceneMidTones.X),
-                             static_cast<double>(SceneMidTones.Y), static_cast<double>(SceneMidTones.Z), static_cast<double>(SceneDesaturation));
-            }
-        }
-        if (!bAsDisc && !own) {
-            form = 0;
-            own = Xdk::GetOwnPixelShader(text, 7, 1, 2);
-        }
-    }
     if (own) {
         FLOAT values[10][4] = {};
         fillValues(values);

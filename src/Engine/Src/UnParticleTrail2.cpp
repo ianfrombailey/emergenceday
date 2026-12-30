@@ -162,7 +162,10 @@ void FParticleTrail2EmitterInstance::Tick(FLOAT deltaTime, UBOOL bSuppressSpawni
 
     // the way of the sources since the last particle
     for (INT i = 0; i < ActiveParticles; i++) {
-        const INT trail = GetTrailData(*GetParticle(i)).TrailIndex;
+        const FTrail2TypeDataPayload& data = GetTrailData(*GetParticle(i));
+        if (data.GetPlace() != TRAIL_Start)
+            continue;
+        const INT trail = data.TrailIndex;
         const FVector last = LastSourcePosition(trail);
         const FVector current = SourceModule ? CurrentSourcePosition(trail) : GetOrigin(Component);
         const FVector way = current - last;
@@ -172,7 +175,9 @@ void FParticleTrail2EmitterInstance::Tick(FLOAT deltaTime, UBOOL bSuppressSpawni
             LastSourcePosition(trail) = current;
     }
 
-    if (!bSuppressSpawning && MaySpawn(required, EmitterDuration, 0)) {
+    // unlike sprites and beams, a trail spawns during its delay too
+    const INT loops = required.EmitterLoops;
+    if (!bSuppressSpawning && (loops == 0 || LoopCount < loops || SecondsSinceCreation < loops * EmitterDuration)) {
         const FLOAT rate = GetValue(required.SpawnRate, EmitterTime, Component);
         INT burst = 0;
         const FLOAT burstRate = GetCurrentBurstRateOffset(deltaTime, burst);

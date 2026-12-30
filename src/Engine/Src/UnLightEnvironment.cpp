@@ -1,7 +1,9 @@
 // light environments: the lights around an actor boiled down to a point light, a sky light and a light that only throws the shadow.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include "Decomp.h"
 #include "UnAnim.h"
@@ -68,7 +70,8 @@ FSHVector SHBasisFunction(const FVector& v)
 {
     const FLOAT phi = static_cast<FLOAT>(std::atan2(static_cast<DOUBLE>(v.Y), static_cast<DOUBLE>(v.X)));
     const INT angle = static_cast<INT>(phi * 65536.f * 0.15915494309189535);
-    const FLOAT across = -std::sqrt(-(v.Z * v.Z - 1.f));
+    // a vertical unit vector can be a rounding step longer than 1.
+    const FLOAT across = -std::sqrt(std::max(-(v.Z * v.Z - 1.f), 0.f));
     FSHVector result;
     result.V[0] = GSHTables.Normalization[0];
     result.V[1] = GSHTables.Normalization[1] * GMath.SinTab(angle) * across;
@@ -176,7 +179,15 @@ private:
         FVector LastOwnerPosition = {};
     };
 
+    // what the lights that are there were made from
+    struct FMadeFrom {
+        FSHVectorRGB Light, Shadow;
+        FBoxSphereBounds Bounds = {};
+        FLightingChannelContainer Channels = {};
+    };
+
     UBOOL IsLightVisible(const ULightComponent* light);
+    UBOOL AreLightsStillRight() const;
     void CreateDominantLight(FSHVectorRGB& light, UBOOL bAddLight, UBOOL bCastShadows);
     template <class T> T* AllocateLight();
 
@@ -189,6 +200,7 @@ private:
     FSHVectorRGB StaticEnvironment;                        // 0x48, follows the static lights slowly
     FSHVectorRGB DynamicEnvironment;                       // 0x78
     FSHVectorRGB ShadowEnvironment;                        // 0xa8
+    FMadeFrom MadeFrom;                                    // the port's own
 };
 
 static FDynamicLightEnvironmentState* GetState(const UDynamicLightEnvironmentComponent* component)
@@ -350,6 +362,7 @@ void FDynamicLightEnvironmentState::CreateDominantLight(FSHVectorRGB& light, UBO
 void FDynamicLightEnvironmentState::CreateEnvironmentLights()
 {
     FSHVectorRGB light = StaticEnvironment + DynamicEnvironment;
+    MadeFrom = {light, ShadowEnvironment, OwnerBounds, OwnerLightingChannels};
     UnusedLights = Component->Lights;
     for (INT i = 0; i < Component->Lights.Num(); i++)
         Component->Lights(i)->ConditionalDetach();
@@ -391,6 +404,34 @@ void FDynamicLightEnvironmentState::CreateEnvironmentLights()
     Component->Lights.AddItem(sky);
 }
 
+// whether two lights differ by less than the eye or the lights' 8-bit colours tell
+static UBOOL IsSameLight(const FSHVectorRGB& a, const FSHVectorRGB& b)
+{
+    const FSHVector* const now[] = {&a.R, &a.G, &a.B};
+    const FSHVector* const then[] = {&b.R, &b.G, &b.B};
+    FLOAT most = 0.f, apart = 0.f;
+    for (INT c = 0; c < 3; c++)
+        for (INT i = 0; i < 4; i++) {
+            most = std::max(most, std::fabs(then[c]->V[i]));
+            apart = std::max(apart, std::fabs(now[c]->V[i] - then[c]->V[i]));
+        }
+    return apart <= most * (1.f / 512.f);
+}
+
+// the console makes the three lights again each tick, for an actor that stands still too. each time the scene takes them out,
+// puts them in and pairs them with the actor's meshes again
+UBOOL FDynamicLightEnvironmentState::AreLightsStillRight() const
+{
+    static const bool off = std::getenv("EDAY_LIGHTS_EACH_TICK") != nullptr;
+    if (off || !GIsGame || !Component->Lights.Num())
+        return 0;
+    const FVector moved = OwnerBounds.Origin - MadeFrom.Bounds.Origin;
+    const FLOAT radius = MadeFrom.Bounds.SphereRadius, far = radius * 0.02f;
+    return !std::memcmp(&OwnerLightingChannels, &MadeFrom.Channels, sizeof(OwnerLightingChannels))
+        && moved.X * moved.X + moved.Y * moved.Y + moved.Z * moved.Z <= far * far && std::fabs(OwnerBounds.SphereRadius - radius) <= far
+        && IsSameLight(StaticEnvironment + DynamicEnvironment, MadeFrom.Light) && IsSameLight(ShadowEnvironment, MadeFrom.Shadow);
+}
+
 // in 82525b60: an actor nobody sees waits longer
 void FDynamicLightEnvironmentState::Tick(FLOAT deltaTime)
 {
@@ -399,7 +440,16 @@ void FDynamicLightEnvironmentState::Tick(FLOAT deltaTime)
         return;
     LastUpdateTime = time;
     UpdateEnvironment(deltaTime);
-    CreateEnvironmentLights();
+    const UBOOL bKeep = AreLightsStillRight();
+    static DWORD made, kept;
+    bKeep ? kept++ : made++;
+    if (made + kept == 6000) {
+        std::fprintf(stderr, "light environments: of 6000 updates %u made their lights again, %u kept them\n", static_cast<unsigned>(made),
+                     static_cast<unsigned>(kept));
+        made = kept = 0;
+    }
+    if (!bKeep)
+        CreateEnvironmentLights();
 }
 
 // 82525ae0

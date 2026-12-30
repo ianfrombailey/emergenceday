@@ -10,6 +10,7 @@
 #include "PlainShaders.h"
 #include "VitaPort.h"
 #include "VitaShaderCompiler.h"
+#include "VitaJoinRecord.h"
 #include "VitaShaderJoin.h"
 #include "XenosCg.h"
 
@@ -82,6 +83,7 @@ void* vglReserveUniformCircularPoolBuffer(uint32_t size); // from the frame's pa
 void* get_free_render_target(int w, int h);
 void SpreadScenes(const SceGxmRenderTarget* target, unsigned width, unsigned height, unsigned scenes);
 extern uint64_t vgl_last_shader_hash; // (patched in: the cache name of the last shader compiled)
+extern GLboolean vgl_gpu_is_idle; // (patched in: glDeleteProgram does not wait for the gpu itself)
 extern const void* (*vgl_find_shader)(int vertex, uint64_t hash, size_t* size); // (patched in: compiled shaders of our own)
 extern void *vdm_ring_buffer_addr[], *vertex_ring_buffer_addr[], *fragment_ring_buffer_addr[];
 void __real_glViewport(GLint x, GLint y, GLsizei width, GLsizei height);
@@ -124,11 +126,13 @@ extern "C" void LogTlsHot();
 bool GxmInScene();
 void GxmPrograms(const SceGxmVertexProgram** vertex, const SceGxmFragmentProgram** fragment);
 bool GxmMadeFor(const SceGxmFragmentProgram* fragment, const SceGxmProgram* vertex);
+void GxmReleaseVertexProgram(SceGxmShaderPatcher* patcher, SceGxmVertexProgram* program);
 
 namespace port::gfx::gpu {
 
 // the gpu's scene fence (VitaGxmFilter.cpp): scenes ended so far, and those whose fragments are done
 uint32_t ScenesEnded();
+const SceGxmValidRegion* RegionOf(const SceGxmColorSurface* surface);
 uint32_t ScenesDone();
 // lines whose questions are answered are only written with EDAY_FULL_LOG=1: each costs a write to the card
 static bool FullLog()
@@ -182,9 +186,11 @@ bool CountsMemory()
 }
 // what was given to vitaGL to free is free at once (it waits four frames). vita3k's older builds crashed on it: dev aid EDAY_COLLECT=1
 extern "C" int garbage_collector(unsigned int args, void* arg);
+uint32_t GCollections; // what was cut from the frame's memory before one may be gone
 void Collect()
 {
     static const bool forced = std::getenv("EDAY_COLLECT") != nullptr;
+    GCollections++;
     if (CountsMemory() || forced)
         for (int i = 0; i < 4; i++)
             garbage_collector(0, nullptr);
@@ -302,7 +308,7 @@ struct Timed {
     }
 };
 
-// one frame every ten seconds is drawn a pass at a time, each waited for, and logged: what a pass costs the cpu and the gpu (always on:
+// one frame every thirty seconds (EDAY_GAUGE_MS) is drawn a pass at a time, each waited for, and logged: what a pass costs the cpu and the gpu (always on:
 // the emulator cannot tell)
 struct GaugedPass {
     uint32_t Width, Height, Format, Draws;
@@ -397,6 +403,7 @@ struct HostTexture {
     float HeldColour[4] = {}, HeldDepth = 1.f;
     GLint HeldStencil = 0;
     bool Sampled = false; // read by a draw (never swapped away)
+    uint32_t RenewedAt = 0; // the frame its written memory was last changed for new (RenewStorage)
     // what a direct draw gave for it last: good while GTexturesAt is QuickAt and the draw's sampler is the same
     uint32_t QuickAt = 0, QuickSampler = 0;
     SceGxmTexture* QuickTexture = nullptr;
@@ -437,6 +444,9 @@ void MakeScreen(HostTexture* texture)
     static const bool scaled = std::getenv("EDAY_SCREEN_SCALED") != nullptr;
     if (scaled || !texture || texture->Screen || texture->DepthData || texture->Desc.DepthStencil)
         return;
+    // (a scene open on it was begun for a part)
+    if (texture->View && in_use_framebuffer == active_write_fb)
+        dirty_framebuffer = GL_TRUE;
     texture->Screen = true;
     texture->View = false;
     texture->DrawnX = texture->DrawnY = 1.f;
@@ -507,6 +517,7 @@ struct HostShader {
     std::atomic<bool> Waits{false};
     mutable std::atomic<uint32_t> LeftOut{0};
     uint32_t MergedConstants = 0, MergedAttributes = 0, MergedSizes = 0;
+    uint64_t TextName = 0; // joined by a record (joinrecords): there is no Text, this is its compiled shader's name
     uint32_t MergedInterpolators = 0; // a pixel shader's: the slots its vertex shader must fill (0: as ProgramForFull finds)
     std::vector<uint16_t> MergedMap;
     // a skinned vertex shader's other form, for vertices the cpu has skinned (PreSkinnedForm): the same microcode translated with
@@ -562,13 +573,26 @@ struct ProgramKey {
     uint32_t Reversed, Swapped;
     uint64_t Bools; // a hash of those it reads
     uint32_t Views; // dynamic resolution: the samplers reading screen sized pictures, bit 31 drawing into one
-    bool operator<(const ProgramKey& o) const
+    bool operator==(const ProgramKey& o) const
     {
-        return std::tie(Vertex, Pixel, Flags, Components, Reversed, Swapped, Bools, Views) < std::tie(o.Vertex, o.Pixel, o.Flags, o.Components, o.Reversed, o.Swapped, o.Bools, o.Views);
+        return std::tie(Vertex, Pixel, Flags, Components, Reversed, Swapped, Bools, Views) == std::tie(o.Vertex, o.Pixel, o.Flags, o.Components, o.Reversed, o.Swapped, o.Bools, o.Views);
+    }
+};
+struct ProgramHash {
+    size_t operator()(const ProgramKey& key) const
+    {
+        // (shaders come from the heap, so the lowest bits of their addresses say nothing)
+        uint32_t hash = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(key.Vertex) >> 3) * 0x9e3779b1u;
+        const uint32_t parts[] = {static_cast<uint32_t>(reinterpret_cast<uintptr_t>(key.Pixel) >> 3), key.Flags, static_cast<uint32_t>(key.Components),
+                                  static_cast<uint32_t>(key.Components >> 32), key.Reversed, key.Swapped, static_cast<uint32_t>(key.Bools), static_cast<uint32_t>(key.Bools >> 32), key.Views};
+        for (const uint32_t part : parts)
+            hash = ((hash << 5 | hash >> 27) ^ part) * 0x9e3779b1u;
+        return hash ^ hash >> 15;
     }
 };
 
-std::map<ProgramKey, Program> GPrograms;
+// (asked for at each change of shaders while drawing; a program's address stays the same while others come and go)
+std::unordered_map<ProgramKey, Program, ProgramHash> GPrograms;
 // counted up when programs are let go of: whoever remembers one looks it up again
 uint32_t GProgramEpoch = 1;
 // the program Prepare last made current, while nothing else drew or changed targets since (0 when unknown). vitaGL's
@@ -824,8 +848,8 @@ GLuint Compile(GLenum kind, const std::string& textIn, const char* name)
     if (!Step() && ListShader(kind, text, isCompiled))
         return 0;
     // programs that differ in their other shader share this one
-    static std::map<std::pair<GLenum, size_t>, GLuint> made;
-    GLuint& kept = made[{kind, std::hash<std::string>()(text)}];
+    static std::map<std::pair<GLenum, uint64_t>, GLuint> made;
+    GLuint& kept = made[{kind, VITAGL_XXH3_64bits(text.data(), text.size())}];
     if (kept && !GCompileNow)
         return kept;
     // with the compiler shut the text only names its compiled shader. vitaGL is not asked: it would load the compiler's module first,
@@ -906,6 +930,19 @@ uint64_t Mix(uint64_t hash, const void* data, size_t bytes)
     const uint8_t* at = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < bytes; i++)
         hash = (hash ^ at[i]) * 0x100000001b3ull;
+    return hash;
+}
+
+// the same a word at a time, for keys that live in memory only. bytes: a multiple of four
+uint64_t MixWords(uint64_t hash, const void* data, size_t bytes)
+{
+    const uint8_t* const at = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < bytes; i += 4) {
+        uint32_t word;
+        std::memcpy(&word, at + i, 4);
+        hash = (hash ^ word) * 0x100000001b3ull;
+        hash ^= hash >> 32;
+    }
     return hash;
 }
 
@@ -1033,6 +1070,7 @@ void OpenIndex(const std::string& folder, bool isFromPack)
     size_t at = 2;
     bool good = false;
     if (FILE* file = std::fopen(path.c_str(), "rb")) {
+        std::setvbuf(file, nullptr, _IONBF, 0);
         uint64_t written = 0;
         good = std::fread(&written, 1, 8, file) == 8 && written == stamp;
         if (good) {
@@ -1102,20 +1140,63 @@ void OpenIndex(const std::string& folder, bool isFromPack)
                                    : " (new)");
 }
 
+// what play learns of programs is written while a loading movie runs: the smallest write holds the card, and the thread that makes it,
+// for a tenth of a second and more. with the compiler open (the emulator's lists) it is written at once, a run may end at any time
+namespace latewrites {
+struct Late {
+    SceUID* File;
+    std::string Path;
+    std::vector<uint8_t> Data;
+};
+std::mutex Lock;
+std::vector<Late> Waiting;
+
+void Write(const Late& late)
+{
+    if (*late.File < 0 || sceIoWrite(*late.File, late.Data.data(), SceSize(late.Data.size())) == int(late.Data.size()))
+        return;
+    // a suspend takes the handle. a record that is half there ends its file at the next start, which goes on from its place
+    sceIoClose(*late.File);
+    *late.File = sceIoOpen(late.Path.c_str(), SCE_O_WRONLY | SCE_O_APPEND, 0777);
+    if (*late.File >= 0)
+        sceIoWrite(*late.File, late.Data.data(), SceSize(late.Data.size()));
+}
+void Add(SceUID& file, const std::string& path, const void* data, size_t bytes)
+{
+    const uint8_t* const from = static_cast<const uint8_t*>(data);
+    const std::lock_guard<std::mutex> guard(Lock);
+    if (vita::IsCompilerOpen()) {
+        Write({&file, path, std::vector<uint8_t>(from, from + bytes)});
+        return;
+    }
+    for (Late& late : Waiting)
+        if (late.File == &file) {
+            late.Data.insert(late.Data.end(), from, from + bytes);
+            return;
+        }
+    Waiting.push_back({&file, path, std::vector<uint8_t>(from, from + bytes)});
+}
+void Flush()
+{
+    const std::lock_guard<std::mutex> guard(Lock);
+    size_t bytes = 0;
+    for (const Late& late : Waiting) {
+        bytes += late.Data.size();
+        Write(late);
+    }
+    if (bytes)
+        vita::Log("programs met in play: %u bytes of records written", unsigned(bytes));
+    Waiting.clear();
+}
+}
+
 void AppendIndex(uint32_t kind, uint64_t key, const std::vector<uint32_t>& rest)
 {
     if (GIndex.File < 0)
         return;
     std::vector<uint32_t> words = {kind, uint32_t(rest.size() + 4), uint32_t(key), uint32_t(key >> 32)};
     words.insert(words.end(), rest.begin(), rest.end());
-    const SceSize bytes = SceSize(words.size() * 4);
-    if (sceIoWrite(GIndex.File, words.data(), bytes) == int(bytes))
-        return;
-    // a suspend takes the handle. a record that is half there ends the index at the next start, which goes on from its place
-    sceIoClose(GIndex.File);
-    GIndex.File = sceIoOpen(GIndex.Path.c_str(), SCE_O_WRONLY | SCE_O_APPEND, 0777);
-    if (GIndex.File >= 0)
-        sceIoWrite(GIndex.File, words.data(), bytes);
+    latewrites::Add(GIndex.File, GIndex.Path, words.data(), words.size() * 4);
 }
 
 void KeepProgram(uint64_t key, const ProgramRecord& r)
@@ -1277,6 +1358,8 @@ GLuint LoadCompiled(GLenum kind, uint64_t name)
 struct WarmList {
     std::mutex Lock;
     std::string Wanted; // by the game thread, as a level's load nears its end
+    std::vector<std::string> Packages; // by the game thread, as each begins to stream in
+    bool InPlay = false; // what is left was asked for with the world on screen: a little a frame
     std::string Level;
     std::set<std::pair<uint64_t, uint64_t>> Known;
     std::vector<std::pair<uint64_t, uint64_t>> Todo;
@@ -1284,15 +1367,84 @@ struct WarmList {
     SceUID File = -1;
 } GWarm;
 
+// the level's list by the packages whose materials it draws (cgtool/warmsplit.sh): all of the game's chapters are one level's packages, and
+// the whole list was made at every start, more objects than vitaGL's table may hold, of which the first trim let go again
+struct PackageList {
+    char Name[48];
+    uint32_t At, Count;
+};
+std::vector<PackageList> GPackageLists;
+uint32_t GPackageListsAt;
+bool GTrimAhead; // a package begins to come in: old programs make room for its own before they are needed (TrimPrograms)
+bool OpenPackageLists()
+{
+    static bool tried;
+    if (std::exchange(tried, true) || std::getenv("EDAY_WARM_WHOLE"))
+        return !GPackageLists.empty();
+    for (const ShaderPack::File& file : GPack.Files) {
+        uint32_t count = 0;
+        if (std::strcmp(file.Path, "packages.warm") != 0 || !ReadPack(&count, 4, file.Place) || count > 4096)
+            continue;
+        GPackageLists.resize(count);
+        if (!ReadPack(GPackageLists.data(), uint32_t(count * sizeof(PackageList)), file.Place + 4))
+            GPackageLists.clear();
+        GPackageListsAt = file.Place;
+    }
+    return !GPackageLists.empty();
+}
+void WantPackage(const std::string& name)
+{
+    for (const PackageList& list : GPackageLists) {
+        if (name != list.Name)
+            continue;
+        const size_t before = GWarm.Todo.size();
+        GWarm.Todo.resize(before + list.Count);
+        if (!ReadPack(GWarm.Todo.data() + before, list.Count * 16, GPackageListsAt + list.At))
+            GWarm.Todo.resize(before);
+        // (a program two packages share is made once, and what is there counts as new for the trim)
+        const auto isMade = [](const std::pair<uint64_t, uint64_t>& names) {
+            const auto has = [](GLenum kind, uint64_t shader) {
+                const auto at = GCompiledObjects.find({kind, shader});
+                if (at == GCompiledObjects.end() || !at->second)
+                    return false;
+                GCompiledFrame[at->second] = GFrame;
+                return true;
+            };
+            const bool vertex = has(GL_CG_VERTEX_SHADER_EXT, names.first), fragment = has(GL_CG_FRAGMENT_SHADER_EXT, names.second);
+            return vertex && fragment;
+        };
+        GWarm.Todo.erase(std::remove_if(GWarm.Todo.begin() + before, GWarm.Todo.end(), isMade), GWarm.Todo.end());
+        vita::Log("programs of package %s: %u, %u of them to make ready, %u shader objects there", name.c_str(), unsigned(list.Count), unsigned(GWarm.Todo.size() - before),
+                  unsigned(GCompiledObjects.size()));
+    }
+}
+
 void BeginWarm()
 {
     std::string level;
+    std::vector<std::string> packages;
     {
         const std::lock_guard<std::mutex> guard(GWarm.Lock);
         level.swap(GWarm.Wanted);
+        packages.swap(GWarm.Packages);
     }
-    if (level.empty())
-        return;
+    const auto wantPackages = [&] {
+        if (!packages.empty() && OpenPackageLists())
+            for (const std::string& package : packages) {
+                WantPackage(package);
+                GTrimAhead = true;
+            }
+    };
+    if (level.empty()) {
+        if (!packages.empty() && GWarm.Next == GWarm.Todo.size()) {
+            GWarm.Todo.clear();
+            GWarm.Next = 0;
+            GWarm.InPlay = true;
+        }
+        return wantPackages();
+    }
+    GWarm.InPlay = false;
+    latewrites::Flush();
     if (GWarm.File >= 0)
         sceIoClose(GWarm.File);
     GWarm.Level = level;
@@ -1311,6 +1463,11 @@ void BeginWarm()
     std::vector<uint8_t> data;
     if (ReadPackFile("warm/" + level, data))
         take(data);
+    if (GWarm.Todo.size() > 512 && OpenPackageLists()) {
+        GWarm.Todo.clear();
+        WantPackage("always");
+        wantPackages();
+    }
     const std::string folder = std::string(ShaderCache) + "/warm";
     sceIoMkdir(folder.c_str(), 0777);
     GWarm.File = sceIoOpen((folder + "/" + level).c_str(), SCE_O_RDWR | SCE_O_CREAT, 0777);
@@ -1323,11 +1480,28 @@ void BeginWarm()
     vita::Log("programs of %s: %u to make ready", level.c_str(), unsigned(GWarm.Todo.size()));
 }
 
-// for as long as given; all of them once the loading screen is gone
+// for as long as given; all of them once the loading screen is gone. while a movie is on screen (the level's own map is ready long
+// before what streams in behind it) a present has room for this much. EDAY_WARM_AT_ONCE=1: as long as given there too
 void StepWarm(unsigned microseconds)
 {
     BeginWarm();
     const unsigned long long start = sceKernelGetProcessTimeWide();
+    static const bool atOnce = std::getenv("EDAY_WARM_AT_ONCE") != nullptr;
+    const bool movie = !atOnce && ::GMovieFrameAt.load(std::memory_order_relaxed) + 1000000 > start;
+    if (movie) {
+        microseconds = 20000;
+        latewrites::Flush();
+    }
+    if (!movie && GWarm.InPlay)
+        microseconds = std::min(microseconds, 3000u);
+    static bool wasMovie;
+    if (std::exchange(wasMovie, movie) && !movie && GWarm.Next < GWarm.Todo.size())
+        vita::Log("programs of %s: %u not ready when the movie ended", GWarm.Level.c_str(), unsigned(GWarm.Todo.size() - GWarm.Next));
+    // (past this the trim would let go of them before they are drawn)
+    if (GWarm.Next < GWarm.Todo.size() && GCompiledObjects.size() > 2800) {
+        vita::Log("programs of %s: %u left out, %u shader objects are there", GWarm.Level.c_str(), unsigned(GWarm.Todo.size() - GWarm.Next), unsigned(GCompiledObjects.size()));
+        GWarm.Next = GWarm.Todo.size();
+    }
     while (GWarm.Next < GWarm.Todo.size() && sceKernelGetProcessTimeWide() - start < microseconds) {
         CENSUS_SCOPE("gpu", "programs made ready ahead");
         const auto& names = GWarm.Todo[GWarm.Next++];
@@ -1343,7 +1517,7 @@ void NoteWarm(uint64_t vertex, uint64_t pixel)
     if (GWarm.File < 0 || !vertex || !pixel || !GWarm.Known.insert({vertex, pixel}).second)
         return;
     const uint64_t names[2] = {vertex, pixel};
-    sceIoWrite(GWarm.File, names, sizeof(names));
+    latewrites::Add(GWarm.File, std::string(ShaderCache) + "/warm/" + GWarm.Level, names, sizeof(names));
 }
 
 // the game's memory once the gpu has it mapped
@@ -1657,7 +1831,7 @@ void Open()
         host::StartSmallBlocks();
     host::TakeSkinBlock(&block, &blockSize);
     const int skinMapped = block ? sceGxmMapMemory(block, blockSize, SCE_GXM_MEMORY_ATTRIB_READ) : -1;
-    vita::Log("skinned vertices: %u KB of uncached memory at %p, mapped %x", static_cast<unsigned>(blockSize / 1024), block, static_cast<unsigned>(skinMapped));
+    vita::Log("skinned vertices: %u KB of memory of their own at %p, mapped %x", static_cast<unsigned>(blockSize / 1024), block, static_cast<unsigned>(skinMapped));
     if (skinMapped >= 0) {
         GSkinBlock = {static_cast<const uint8_t*>(block), blockSize};
         host::SkinBlockReady();
@@ -1978,7 +2152,7 @@ uint32_t TexelBytes(uint32_t format)
 {
     switch (format) {
     case 2: case 8: case 9: return 1;
-    case 3: case 4: case 10: case 15: case 24: case 27: case 30: return 2;
+    case 3: case 4: case 5: case 10: case 11: case 12: case 15: case 24: case 27: case 30: return 2;
     case 21: case 26: case 29: case 32: case 34: case 37: return 8;
     case 35: case 38: return 16;
     default: return 4;
@@ -2436,6 +2610,7 @@ void MakeTargetStorage(HostTexture* texture)
         sceDmacMemset(idle, 0, room);
         head->Data = idle;
         sceGxmTextureInitLinear(gxm, idle, sceGxmTextureGetFormat(gxm), texture->Desc.Width, texture->Desc.Height, 1);
+        texture->WrapS = texture->WrapT = -1; // (it starts with the gxm's own)
         if (!kept) {
             texture->Lent = idle;
             texture->LentTarget = true;
@@ -2492,12 +2667,10 @@ bool LendDepth()
 void FillDepth(void* depth, void* stencil, size_t texels)
 {
     CENSUS_SCOPE("gpu/memory", "depth memory filled by the dma");
-    static uint32_t* row;
     constexpr size_t RowBytes = 64 * 1024;
-    if (!row) {
-        row = static_cast<uint32_t*>(memalign(64, RowBytes));
+    alignas(64) static uint32_t row[RowBytes / 4];
+    if (!row[0])
         std::fill_n(row, RowBytes / 4, 0xbf800000u);
-    }
     for (size_t at = 0; at < texels * 4; at += RowBytes)
         sceDmacMemcpy(static_cast<uint8_t*>(depth) + at, row, std::min(RowBytes, texels * 4 - at));
     sceDmacMemset(stencil, 0, texels);
@@ -2507,6 +2680,13 @@ void FillDepth(void* depth, void* stencil, size_t texels)
 bool MakeDepth(HostTexture* depth)
 {
     depth->TargetUsed = GFrame;
+    // (one that found no memory is looked at again every few seconds: its passes have no depth to read until there is room)
+    if (depth->Unkept && depth->NoRoom && GFrame - depth->NoRoom >= 300) {
+        const size_t texels = size_t((depth->Desc.Width + 31) & ~31u) * ((depth->Desc.Height + 31) & ~31u);
+        const bool room = VideoHolds(texels * 5 + 30) || ContiguousHolds(texels * 5 + 30) || BudgetHolds(texels * 4 + 15, texels + 15);
+        depth->Unkept = !room;
+        depth->NoRoom = room ? 0 : GFrame;
+    }
     if (depth->DepthData || depth->Unkept)
         return true;
     const uint32_t width = (depth->Desc.Width + 31) & ~31u, height = (depth->Desc.Height + 31) & ~31u;
@@ -2562,6 +2742,7 @@ bool MakeDepth(HostTexture* depth)
     if (!data || !stencil) {
         vita::Log("no memory for a %ux%u depth target", static_cast<unsigned>(width), static_cast<unsigned>(height));
         MakeUnkeptDepth(depth);
+        depth->NoRoom = GFrame ? GFrame : 1;
         return true;
     }
     // 1, with the mask bit set
@@ -2966,6 +3147,8 @@ uint32_t GHeldCount;
 
 // swaps, pictures given back by a copy, debts dropped by a whole clear (logged with the copies)
 uint32_t GSwapCounts[3];
+// what was copied back in the last 600 frames, and the target drawn before it
+std::map<std::string, uint32_t> GCopiedBack;
 
 // dev aid: EDAY_NO_HOLD clears at once, loads and stores the depth of every scene that has one
 bool HoldsClears()
@@ -3022,6 +3205,36 @@ const void* GDepthScene; // the framebuffer whose scene began with the two above
 const HostTexture *GBoundColour, *GBoundDepth;
 const void* GBoundScene;
 
+// how much of its target the scene about to begin can touch. a screen sized picture is only ever drawn, cleared, copied and read in
+// the part of this frame, and the gpu loads and stores every tile of a scene's valid region whether something is drawn there or not:
+// at half size three of four tiles were moved for nothing. EDAY_WHOLE_SCENES=1: whole targets. the boot's self test has the last word
+SceGxmValidRegion GRegionTested = {};
+bool GRegionsBad;
+uint32_t GRegionScenes, GRegionWhole;
+bool GBoundOwnDepth;
+}
+const SceGxmValidRegion* RegionOf(const SceGxmColorSurface* surface)
+{
+    if (GRegionTested.xMax)
+        return &GRegionTested;
+    static const bool off = std::getenv("EDAY_WHOLE_SCENES") != nullptr;
+    if (off || GRegionsBad || !active_write_fb || active_write_fb != GBoundScene || !GBoundColour || !surface)
+        return nullptr;
+    const auto isPart = [](const HostTexture* t) { return t->View && t->Desc.Width == 960 && t->Desc.Height == 544; };
+    if (!isPart(GBoundColour) || (GBoundOwnDepth && !isPart(GBoundDepth)) || (GViewX >= 1.f && GViewY >= 1.f)) {
+        GRegionWhole++;
+        return nullptr;
+    }
+    // (whole tiles, and the last pixel's number: the same tiles whether the end counts or not)
+    static SceGxmValidRegion region;
+    region.xMax = std::min((uint32_t(ViewPixels(960, GViewX)) + 31) & ~31u, 960u) - 1;
+    region.yMax = std::min((uint32_t(ViewPixels(544, GViewY)) + 31) & ~31u, 544u) - 1;
+    if (GRegionScenes++ % 20000 == 0)
+        vita::Log("scenes kept to the part drawn: %u so far, now %ux%u of 960x544; %u others whole", unsigned(GRegionScenes), unsigned(region.xMax + 1), unsigned(region.yMax + 1), unsigned(GRegionWhole));
+    return &region;
+}
+namespace {
+
 void SceneDepth(bool tests, bool writes)
 {
     if (!GOwnDepth)
@@ -3058,9 +3271,11 @@ void SceneDepth(bool tests, bool writes)
 
 void BeginTargets(HostTexture* colour, HostTexture* depth, bool ownDepth)
 {
+    const HostTexture* const before = GBoundColour;
     GBoundColour = colour;
     GBoundDepth = depth;
     GBoundScene = active_write_fb;
+    GBoundOwnDepth = ownDepth;
     GOwnDepth = ownDepth && depth->DepthData && HoldsClears() && !NoDepthModes();
     if (in_use_framebuffer != active_write_fb)
         GDepthScene = nullptr;
@@ -3094,6 +3309,12 @@ void BeginTargets(HostTexture* colour, HostTexture* depth, bool ownDepth)
         from->Owed.erase(std::remove(from->Owed.begin(), from->Owed.end(), colour), from->Owed.end());
         colour->Owes = nullptr;
         GSwapCounts[1]++;
+        {
+            char name[96];
+            std::snprintf(name, sizeof(name), "%ux%u f%u%s after %ux%u f%u%s", unsigned(colour->Desc.Width), unsigned(colour->Desc.Height), unsigned(colour->Desc.Format), colour->Screen ? " shown" : "",
+                          before ? unsigned(before->Desc.Width) : 0u, before ? unsigned(before->Desc.Height) : 0u, before ? unsigned(before->Desc.Format) : 0u, before == colour ? " (itself)" : "");
+            GCopiedBack[name]++;
+        }
         CENSUS_SCOPE("gpu/copy", "pictures copied back after a swapped resolve");
         GPU_TALLY("gpu/copy", "pixels copied back so", size_t(colour->Desc.Width) * colour->Desc.Height);
 #ifdef EDAY_CENSUS
@@ -3116,7 +3337,8 @@ bool NoDepthModes()
     return keep;
 }
 
-// (the draw gauge is in every build: the hardware log names the costly draws; EDAY_CENSUS adds the callers and the pixels)
+// (the draw gauge is in every build and runs with EDAY_GAUGE_DRAWS=1: the hardware log then names the costly draws; EDAY_CENSUS adds
+// the callers and the pixels)
 // every fourth gauged frame goes a few draws at a time (those of one pixel shader, eight at most), GroupsAFrame such groups a frame: what
 // each costs the gpu, and the pixels that pass their depth test (a gxm visibility test). each group's gpu time holds ~0.8-1.3 ms of
 // the wait itself (scene ended, stored and loaded again)
@@ -3342,14 +3564,19 @@ void GaugeFrame()
     static unsigned long long next = 10000000;
     {
     static uint32_t gauged;
+    // (a frame gauged draw by draw is a stop of a fifth of a second that a player sees: only when asked for)
+#ifdef EDAY_CENSUS
+    static const bool draws = true;
+#else
+    static const bool draws = std::getenv("EDAY_GAUGE_DRAWS") != nullptr;
+#endif
     if (GGauging && GGaugingDraws) {
         EndGroups();
         GGauging = GGaugingDraws = false;
         next = sceKernelGetProcessTimeWide() + pause;
         return;
     }
-    // (a frame gauged draw by draw is a stop of a fifth of a second: one in four)
-    GGaugingDraws = !GGauging && sceKernelGetProcessTimeWide() > next && ++gauged % 4 == 0;
+    GGaugingDraws = draws && !GGauging && sceKernelGetProcessTimeWide() > next && ++gauged % 4 == 0;
     }
     if (GGauging) {
         GaugePass(nullptr, nullptr);
@@ -3748,11 +3975,15 @@ int Thread(SceSize, void*)
 {
     port::SetThread("joiner", port::WorkPriority + 4);
     for (;;) {
-        sceKernelWaitSema(Wake, 1, nullptr);
+        // (a wait the kernel refuses is a look twenty times a second)
+        if (sceKernelWaitSema(Wake, 1, nullptr) < 0)
+            sceKernelDelayThread(50000);
         std::function<void()> job;
         size_t left;
         {
             const std::lock_guard<std::mutex> guard(Lock);
+            if (Jobs.empty())
+                continue;
             job = std::move(Jobs.front());
             Jobs.pop_front();
             left = Jobs.size();
@@ -5011,6 +5242,99 @@ struct Job {
 }
 static void MakeJoined(const manyjoin::Job& job, manyjoin::Made& made);
 
+// what earlier joins came to: the package's records (made from the disc's shaders ahead) and those this console found besides. a
+// record takes the place of translating and joining up to four pairs, hundreds of milliseconds for texts that only name two compiled
+// shaders. one thread at a time is in here: the joiner, or whoever holds manyjoin::Lock. EDAY_NO_JOIN_RECORDS=1: every set from its texts
+namespace joinrecords {
+struct Place {
+    uint32_t Key, At; // the key's low half, the record's first word
+};
+bool Opened;
+std::vector<Place> Places;
+SceUID Pack = -1, File = -1;
+uint32_t Base = 0, Taken = 0, Kept = 0;
+std::unordered_map<uint64_t, std::vector<uint32_t>> Own;
+
+bool IsOff()
+{
+    static const bool off = std::getenv("EDAY_NO_JOIN_RECORDS") != nullptr;
+    return off;
+}
+void Open()
+{
+    if (std::exchange(Opened, true))
+        return;
+    const uint64_t stamp = joinrecord::StampOf(xenos::TranslatorStamp());
+    // the package's: the stamp, how many, their places by key, then the records
+    for (const ShaderPack::File& file : GPack.Files) {
+        if (std::strcmp(file.Path, "joins.rec") != 0)
+            continue;
+        Pack = sceIoOpen("app0:shaders.pack", SCE_O_RDONLY, 0);
+        struct {
+            uint64_t Stamp;
+            uint32_t Count, Unused;
+        } head = {};
+        if (Pack < 0 || sceIoPread(Pack, &head, sizeof(head), file.Place) != int(sizeof(head)) || head.Stamp != stamp || sizeof(head) + head.Count * sizeof(Place) > file.Size) {
+            vita::Log("joined shaders: THE PACK'S RECORDS ARE OF ANOTHER TRANSLATOR or cannot be read: every set is made from its texts");
+            break;
+        }
+        Places.resize(head.Count);
+        const SceSize bytes = SceSize(head.Count * sizeof(Place));
+        if (sceIoPread(Pack, Places.data(), bytes, file.Place + sizeof(head)) != int(bytes))
+            Places.clear();
+        Base = file.Place + uint32_t(sizeof(head)) + bytes;
+    }
+    const std::string path = std::string(ShaderCache) + "/joins.rec";
+    File = sceIoOpen(path.c_str(), SCE_O_RDWR | SCE_O_CREAT, 0777);
+    size_t whole = 0;
+    if (File >= 0) {
+        std::vector<uint32_t> words(size_t(std::clamp<SceOff>(sceIoLseek(File, 0, SCE_SEEK_END), 0, 4 * 1024 * 1024)) / 4);
+        if (words.size() >= 2 && sceIoPread(File, words.data(), SceSize(words.size() * 4), 0) == int(words.size() * 4) && std::memcmp(words.data(), &stamp, 8) == 0)
+            for (whole = 2; whole + 5 <= words.size() && words[whole] == joinrecord::Mark && words[whole + 1] >= 5 && whole + words[whole + 1] <= words.size(); whole += words[whole + 1])
+                Own[words[whole + 2] | uint64_t(words[whole + 3]) << 32].assign(words.begin() + whole, words.begin() + whole + words[whole + 1]);
+        if (!whole) {
+            sceIoClose(File);
+            File = sceIoOpen(path.c_str(), SCE_O_RDWR | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+            if (File >= 0)
+                sceIoWrite(File, &stamp, 8);
+        } else {
+            sceIoLseek(File, SceOff(whole) * 4, SCE_SEEK_SET);
+        }
+    }
+    vita::Log("joined shaders: %u records in the package, %u found on this console", unsigned(Places.size()), unsigned(Own.size()));
+}
+bool Find(uint64_t key, joinrecord::Record& record)
+{
+    Open();
+    if (const auto own = Own.find(key); own != Own.end())
+        return joinrecord::Read(own->second.data(), own->second.size(), key, record);
+    for (auto at = std::lower_bound(Places.begin(), Places.end(), uint32_t(key), [](const Place& place, uint32_t k) { return place.Key < k; }); at != Places.end() && at->Key == uint32_t(key); ++at) {
+        uint32_t words[512];
+        int got = sceIoPread(Pack, words, sizeof(words), SceOff(Base) + SceOff(at->At) * 4);
+        if (got < 0) {
+            // (a suspend takes the handle)
+            sceIoClose(Pack);
+            Pack = sceIoOpen("app0:shaders.pack", SCE_O_RDONLY, 0);
+            got = sceIoPread(Pack, words, sizeof(words), SceOff(Base) + SceOff(at->At) * 4);
+        }
+        if (got > 0 && joinrecord::Read(words, size_t(got) / 4, key, record))
+            return true;
+    }
+    return false;
+}
+void Keep(uint64_t key, const joinrecord::Record& record)
+{
+    Open();
+    std::vector<uint32_t>& words = Own[key];
+    if (!words.empty())
+        return;
+    words = joinrecord::Write(key, record);
+    Kept++;
+    if (File >= 0)
+        latewrites::Add(File, std::string(ShaderCache) + "/joins.rec", words.data(), words.size() * 4);
+}
+}
+
 const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count, bool* waits)
 {
     const HostShader* const vertexA = static_cast<const HostShader*>(first.VertexShader);
@@ -5050,7 +5374,7 @@ const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, 
         inSlot[i] = first.Textures[i];
         nameInSlot[i] = nameOf(pixelA, i);
     }
-    uint64_t key = Mix(0xcbf29ce484222325ull, &count, sizeof(count));
+    uint64_t key = MixWords(0xcbf29ce484222325ull, &count, sizeof(count));
     for (uint32_t h = 1; h <= count; h++) {
         xenos::CgVariant& variant = variants[h];
         variant = variants[0];
@@ -5085,15 +5409,15 @@ const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, 
         variants[count].Curve = xenos::CurveWhole;
     for (uint32_t h = 0; h <= count; h++) {
         const xenos::CgVariant& v = variants[h];
-        key = Mix(key, &vertices[h], sizeof(vertices[h]));
-        key = Mix(key, &pixels[h], sizeof(pixels[h]));
+        key = MixWords(key, &vertices[h], sizeof(vertices[h]));
+        key = MixWords(key, &pixels[h], sizeof(pixels[h]));
         const uint32_t looks[] = {v.AlphaFunc, v.ColorScale, v.ScreenSpace, v.DepthBias, v.ClipPlanes, v.ViewSamplers, v.ViewTarget, v.Reversed, v.Swapped, v.Curve};
-        key = Mix(key, looks, sizeof(looks));
+        key = MixWords(key, looks, sizeof(looks));
     }
-    key = Mix(key, &variants[0].Components, sizeof(variants[0].Components));
-    key = Mix(key, &variants[0].ColorMin, sizeof(float));
-    key = Mix(key, &variants[0].ColorMax, sizeof(float));
-    key = Mix(key, slots, sizeof(slots));
+    key = MixWords(key, &variants[0].Components, sizeof(variants[0].Components));
+    key = MixWords(key, &variants[0].ColorMin, sizeof(float));
+    key = MixWords(key, &variants[0].ColorMax, sizeof(float));
+    key = MixWords(key, slots, sizeof(slots));
 
     const auto valuesOf = [&](uint32_t half, bool pixel) {
         const float* const all = half ? (pixel ? lights[half - 1].PixelConstants : lights[half - 1].VertexConstants) : pixel ? first.PixelConstants : first.VertexConstants;
@@ -5151,6 +5475,60 @@ const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, 
     return given(made);
 }
 
+static uint64_t KeyOf(const manyjoin::Job& job)
+{
+    static const bool straightReads = FrameForm("straight", "EDAY_STRAIGHT_READS");
+    joinrecord::Half halves[MostJoinedLights + 1];
+    static_assert(MostJoinedLights + 1 <= joinrecord::MostHalves);
+    for (uint32_t h = 0; h <= job.Count; h++)
+        halves[h] = {job.Vertices[h]->Content, job.Pixels[h]->Content, job.Vertices[h]->Names.get(), job.Pixels[h]->Names.get(), &job.Variants[h], job.Vertices[h]->PreSkinned, job.Slots[h], joinrecord::ReadsOf(job.Vertices[h]->Parsed)};
+    return joinrecord::KeyOf(halves, job.Count + 1, straightReads);
+}
+// the two joined shaders as a draw takes them. texts: null for a record's, which has their names only
+static bool TakeJoined(const manyjoin::Job& job, manyjoin::Made& made, const joinrecord::Record& record, const std::string* const* texts)
+{
+    static uint32_t ids = 0x18000;
+    static_assert(SecondRegister == 256 && ConstantRegisters == 512);
+    HostShader* shaders[2] = {};
+    std::vector<JoinedLights::Register> registers[2];
+    std::vector<uint16_t> maps[2];
+    for (int pixel = 0; pixel < 2; pixel++) {
+        if (!joinrecord::MapOf(record.Constants[pixel], maps[pixel]))
+            return false;
+        for (size_t i = 0; i < maps[pixel].size(); i++)
+            if (const shaderjoin::From& one = record.Constants[pixel][i]; one.Half)
+                registers[pixel].push_back({uint8_t(one.Half - 1), one.Register, maps[pixel][i]});
+    }
+    for (int pixel = 0; pixel < 2; pixel++) {
+        HostShader* const shader = shaders[pixel] = new HostShader;
+        shader->Pixel = pixel != 0;
+        shader->Hlsl = shader->Merged = shader->Valid = true;
+        shader->Id = ++ids;
+        shader->MergedConstants = uint32_t(maps[pixel].size());
+        shader->MergedMap = std::move(maps[pixel]);
+        shader->MergedAttributes = record.Attributes;
+        if (texts)
+            shader->Text = *texts[pixel];
+        else
+            shader->TextName = record.Texts[pixel];
+        shader->Content = record.Contents[pixel];
+        const std::lock_guard<std::mutex> guard(GShadersLock);
+        GShaders.push_back(shader);
+    }
+    shaders[1]->Textures = job.Taken;
+    shaders[1]->MergedSizes = record.Sizes;
+    made.Shaders.Vertex = shaders[0];
+    made.Shaders.Pixel = shaders[1];
+    made.Shaders.VertexRegisters = std::move(registers[0]);
+    made.Shaders.PixelRegisters = std::move(registers[1]);
+    for (uint32_t h = 1; h <= job.Count; h++)
+        std::copy_n(job.Slots[h], 16, made.Shaders.Slots[h - 1]);
+    for (const shaderjoin::Same& s : record.Sames)
+        (s.Pixel ? made.PixelSames : made.VertexSames).push_back({s.A.Half, s.B.Half, s.A.Register, s.B.Register});
+    made.Good = true;
+    return true;
+}
+
 static void MakeJoinedTexts(const manyjoin::Job& job, manyjoin::Made& made)
 {
     const uint32_t count = job.Count, taken = job.Taken;
@@ -5163,6 +5541,8 @@ static void MakeJoinedTexts(const manyjoin::Job& job, manyjoin::Made& made)
         if (manyjoin::Refused++ < 40)
             vita::Log("lights in the first draw: v%u f%u with %u lights (v%u f%u first) not joined: %s", unsigned(vertexA->Id), unsigned(pixelA->Id), unsigned(count),
                       unsigned(vertices[1]->Id), unsigned(pixels[1]->Id), why);
+        if (!joinrecords::IsOff())
+            joinrecords::Keep(KeyOf(job), joinrecord::Record());
     };
 
     static const std::vector<xenos::CgLink> noLinks;
@@ -5225,10 +5605,18 @@ static void MakeJoinedTexts(const manyjoin::Job& job, manyjoin::Made& made)
 
     // on the console the compiled shaders are in the pack, or the lights are drawn the way without it
     const std::string *const texts[2] = {&joined.Vertex, &joined.Pixel};
+    joinrecord::Record record;
+    record.Attributes = attributes;
+    record.Sizes = sizes;
+    if (!joinrecord::Take(record, joined, VITAGL_XXH3_64bits(joined.Vertex.data(), joined.Vertex.size()), VITAGL_XXH3_64bits(joined.Pixel.data(), joined.Pixel.size())))
+        return refuse("more constants than there are registers");
+    // (one whose compiled shaders are missing too: the next run need not make the texts to know it)
+    if (!joinrecords::IsOff())
+        joinrecords::Keep(KeyOf(job), record);
     if (!vita::IsCompilerOpen()) {
         bool missing = false;
         for (int pixel = 0; pixel < 2; pixel++)
-            if (!IsPacked(!pixel, VITAGL_XXH3_64bits(texts[pixel]->data(), texts[pixel]->size()))) {
+            if (!IsPacked(!pixel, record.Texts[pixel])) {
                 vita::KeepMissingShader(texts[pixel]->data(), texts[pixel]->size(), !pixel);
                 missing = true;
             }
@@ -5239,55 +5627,36 @@ static void MakeJoinedTexts(const manyjoin::Job& job, manyjoin::Made& made)
             return;
         }
     }
-    static uint32_t ids = 0x18000;
-    const auto make = [&](bool pixel) -> HostShader* {
-        const std::vector<shaderjoin::From>& from = pixel ? joined.PixelConstants : joined.VertexConstants;
-        std::vector<JoinedLights::Register>& registers = pixel ? made.Shaders.PixelRegisters : made.Shaders.VertexRegisters;
-        HostShader* const shader = new HostShader;
-        shader->Pixel = pixel;
-        shader->Hlsl = shader->Merged = shader->Valid = true;
-        shader->Id = ++ids;
-        shader->Text = *texts[pixel];
-        shader->MergedConstants = uint32_t(from.size());
-        uint32_t next = SecondRegister;
-        for (const shaderjoin::From& one : from) {
-            if (!one.Half) {
-                shader->MergedMap.push_back(one.Register);
-                continue;
-            }
-            registers.push_back({uint8_t(one.Half - 1), one.Register, uint16_t(next)});
-            shader->MergedMap.push_back(uint16_t(next++));
-        }
-        if (next > ConstantRegisters)
-            return nullptr;
-        shader->MergedAttributes = attributes;
-        // (the program index goes by the content, and keeps the constants' places)
-        shader->Content = Mix(ContentOf(*shader), shader->MergedMap.data(), shader->MergedMap.size() * sizeof(uint16_t));
-        const std::lock_guard<std::mutex> shaders(GShadersLock);
-        GShaders.push_back(shader);
-        return shader;
-    };
-    HostShader* const vertex = make(false);
-    HostShader* const pixel = make(true);
-    if (!vertex || !pixel)
-        return refuse("more constants than there are registers");
-    pixel->Textures = taken;
-    pixel->MergedSizes = sizes;
-    made.Shaders.Vertex = vertex;
-    made.Shaders.Pixel = pixel;
-    for (uint32_t h = 1; h <= count; h++)
-        std::copy_n(slots[h], 16, made.Shaders.Slots[h - 1]);
-    for (const shaderjoin::Same& s : joined.Sames)
-        (s.Pixel ? made.PixelSames : made.VertexSames).push_back({s.A.Half, s.B.Half, s.A.Register, s.B.Register});
-    made.Good = true;
+    TakeJoined(job, made, record, texts);
     if (uint32_t told = ++manyjoin::Joined[count]; told <= 8 || told % 32 == 0)
         vita::Log("lights in the first draw: v%u f%u with %u lights as v%u f%u (%u of this many lights; %d of 40 numbers, %d straight reads, %u and %u registers, samplers %04x)", unsigned(vertexA->Id),
-                  unsigned(pixelA->Id), unsigned(count), unsigned(vertex->Id), unsigned(pixel->Id), unsigned(told), joined.Numbers, joined.Straight, unsigned(vertex->MergedConstants),
-                  unsigned(pixel->MergedConstants), unsigned(taken));
+                  unsigned(pixelA->Id), unsigned(count), unsigned(static_cast<const HostShader*>(made.Shaders.Vertex)->Id), unsigned(static_cast<const HostShader*>(made.Shaders.Pixel)->Id), unsigned(told),
+                  joined.Numbers, joined.Straight, unsigned(joined.VertexConstants.size()), unsigned(joined.PixelConstants.size()), unsigned(taken));
 }
 static void MakeJoined(const manyjoin::Job& job, manyjoin::Made& made)
 {
-    MakeJoinedTexts(job, made);
+    // (with the compiler open the texts are wanted, so that a run finds those still to compile)
+    joinrecord::Record record;
+    const bool found = !vita::IsCompilerOpen() && !joinrecords::IsOff() && joinrecords::Find(KeyOf(job), record);
+    if (!found && !vita::IsCompilerOpen() && !joinrecords::IsOff()) {
+        // (what its key was made of, to set beside the package's)
+        static std::atomic<int> told{0};
+        for (uint32_t h = 0; h <= job.Count && told < 48; h++, told++) {
+            const xenos::CgVariant& v = job.Variants[h];
+            vita::Log("joined set without a record, %u of %u: v%016llx p%016llx form %llx %x %x reads %x, alpha %u scale %u screen %u bias %u clip %x views %x target %u curve %u colours %g %g skinned %u", unsigned(h), unsigned(job.Count),
+                      static_cast<unsigned long long>(job.Vertices[h]->Content), static_cast<unsigned long long>(job.Pixels[h]->Content), static_cast<unsigned long long>(v.Components), unsigned(v.Reversed),
+                      unsigned(v.Swapped), unsigned(joinrecord::ReadsOf(job.Vertices[h]->Parsed)), unsigned(v.AlphaFunc), unsigned(v.ColorScale), unsigned(v.ScreenSpace), unsigned(v.DepthBias), unsigned(v.ClipPlanes),
+                      unsigned(v.ViewSamplers), unsigned(v.ViewTarget), unsigned(v.Curve), double(v.ColorMin), double(v.ColorMax), unsigned(job.Vertices[h]->PreSkinned));
+        }
+    }
+    if (!found)
+        MakeJoinedTexts(job, made);
+    else if (record.Good && (!IsPacked(true, record.Texts[0]) || !IsPacked(false, record.Texts[1])))
+        manyjoin::Missing++;
+    else if (record.Good)
+        TakeJoined(job, made, record, nullptr);
+    if (found && joinrecords::Taken++ % 32 == 0)
+        vita::Log("joined shaders: %u sets taken from their records, %u made from their texts", unsigned(joinrecords::Taken), unsigned(joinrecords::Kept));
     made.Done.store(true, std::memory_order_release);
 }
 
@@ -5543,7 +5912,7 @@ Program* ProgramForReads(const DrawState& state)
         const HostShader* Pixel = nullptr;
         uint32_t Flags = 0;
         uint64_t Components = 0;
-        uint32_t Reversed = 0, Swapped = 0;
+        uint32_t Reversed = 0, Swapped = 0, Views = 0;
         uint32_t Bools[8] = {};
         Program* Found = nullptr;
     } last;
@@ -5552,7 +5921,7 @@ Program* ProgramForReads(const DrawState& state)
         lastEpoch = GProgramEpoch;
         last.Found = nullptr;
     }
-    if (last.Found && vertex == last.Vertex && pixel == last.Pixel && flags == last.Flags && variant.Components == last.Components && variant.Reversed == last.Reversed && variant.Swapped == last.Swapped) {
+    if (last.Found && vertex == last.Vertex && pixel == last.Pixel && flags == last.Flags && variant.Components == last.Components && variant.Reversed == last.Reversed && variant.Swapped == last.Swapped && views == last.Views) {
         bool same = true;
         for (uint32_t i = 0; i < 8 && same; i++)
             same = (boolValues[i] & ReadMask(vertex, pixel, i)) == last.Bools[i];
@@ -5591,6 +5960,7 @@ Program* ProgramForReads(const DrawState& state)
         last.Components = variant.Components;
         last.Reversed = variant.Reversed;
         last.Swapped = variant.Swapped;
+        last.Views = views;
         for (uint32_t i = 0; i < 8; i++)
             last.Bools[i] = boolValues[i] & ReadMask(vertex, pixel, i);
         last.Found = &found->second;
@@ -5630,6 +6000,11 @@ Program* ProgramForReads(const DrawState& state)
             for (auto at = lent; at != program.VertexMap.end(); ++at)
                 program.LentMap.push_back(uint16_t(*at & 0x7fff));
             program.VertexMap.erase(lent, program.VertexMap.end());
+            // (two joined sets may have one text and stand at other registers: the places are the shader's own)
+            if (vertex->Merged)
+                program.VertexMap = vertex->MergedMap;
+            if (pixel->Merged)
+                program.PixelMap = pixel->MergedMap;
             program.Textures = record.Textures;
             attributes = record.Attributes;
             sizes = record.Sizes;
@@ -5712,9 +6087,17 @@ Program* ProgramForReads(const DrawState& state)
         }
         char name[32];
         std::snprintf(name, sizeof(name), "v%u_%x", static_cast<unsigned>(vertex->Id), static_cast<unsigned>(interpolators));
-        vertexObject = Compile(GL_CG_VERTEX_SHADER_EXT, vertexText, name);
+        const auto objectOf = [&name](GLenum kind, const HostShader* shader, const std::string& text) {
+            if (!shader->TextName)
+                return Compile(kind, text, name);
+            const GLuint object = LoadCompiled(kind, shader->TextName);
+            if (object)
+                GCacheNames[object] = shader->TextName;
+            return object;
+        };
+        vertexObject = objectOf(GL_CG_VERTEX_SHADER_EXT, vertex, vertexText);
         std::snprintf(name, sizeof(name), "f%u", static_cast<unsigned>(pixel->Id));
-        pixelObject = Compile(GL_CG_FRAGMENT_SHADER_EXT, pixelText, name);
+        pixelObject = objectOf(GL_CG_FRAGMENT_SHADER_EXT, pixel, pixelText);
         const bool standsIn = (!vertexObject || !pixelObject) && StandIn(state, program, variant, interpolators, sizes, attributes, vertexObject, pixelObject);
         if (!vertexObject || !pixelObject) {
             // (a joined pair the compiler does not take is drawn as two again from the next frame on)
@@ -5778,6 +6161,7 @@ Program* ProgramForReads(const DrawState& state)
     glGetProgramiv(id, GL_LINK_STATUS, &good);
     if (!good) {
         vita::Log("program v%u f%u does not link", static_cast<unsigned>(vertex->Id), static_cast<unsigned>(pixel->Id));
+        glDeleteProgram(id); // (vitaGL has 2048 places)
         return nullptr;
     }
     program.Id = id;
@@ -5924,32 +6308,60 @@ struct ProgramInputs {
     const VertexLayout* Layout;
     uint32_t Look; // LookOf its state twice, and 1 when it has a colour target
     uint32_t Bools[8];
+    uint32_t Views; // the samplers reading screen sized pictures, bit 31 drawing into one: the texts differ
+    uint32_t ReadsScene; // a texture in the scene colour's format: such a draw has no curve (CurveFor)
+    uint32_t Unused[2];
 };
 struct SeenProgram {
     ProgramInputs Inputs;
     Program* Found = nullptr;
 };
 
-// look: the state's number
-Program* ProgramFor(const DrawState& state, uint32_t look)
+// what a draw's program depends on of its textures and targets: the samplers reading screen sized pictures, bit 31 drawing into one,
+// and bit 32 a read of a texture in the scene colour's format
+uint64_t ReadsOf(const DrawState& state)
+{
+    // (a slot the shader does not read may name a texture that is gone)
+    uint32_t views = 0, readsScene = 0;
+    if (const HostShader* const pixel = static_cast<const HostShader*>(state.PixelShader))
+        for (uint32_t left = pixel->Textures & 0xffff; left; left &= left - 1) {
+            const int i = __builtin_ctz(left);
+            if (const HostTexture* const bound = static_cast<const HostTexture*>(state.Textures[i])) {
+                if (bound->View)
+                    views |= 1u << i;
+                if (bound->Desc.Format == 63)
+                    readsScene = 1;
+            }
+        }
+    if (const HostTexture* const drawn = static_cast<const HostTexture*>(state.Targets[0] ? state.Targets[0] : state.DepthTarget); drawn && drawn->View)
+        views |= 1u << 31;
+    return uint64_t(readsScene) << 32 | views;
+}
+
+// look: the state's number, reads: ReadsOf the draw
+Program* ProgramFor(const DrawState& state, uint32_t look, uint64_t reads)
 {
     static int devAidsState = -1;
     if (__builtin_expect(devAidsState < 0, 0))
         devAidsState = (std::getenv("EDAY_STEPS") || std::getenv("EDAY_BOOLS_OFF")) ? 1 : 0;
     if (devAidsState != 0)
         return ProgramForFull(state);
-    alignas(16) uint32_t now[12];
+    alignas(16) uint32_t now[16];
     static_assert(sizeof(ProgramInputs) == sizeof(now), "no padding");
     now[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(state.VertexShader));
     now[1] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(state.PixelShader));
     now[2] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(state.Layout));
     now[3] = look << 1 | (state.Targets[0] ? 1u : 0u);
     std::memcpy(now + 4, state.BoolConstants, 32);
+    now[12] = static_cast<uint32_t>(reads);
+    now[13] = static_cast<uint32_t>(reads >> 32);
+    now[14] = now[15] = 0;
     const auto is = [&now](const SeenProgram& seen) {
         const uint32_t* const then = reinterpret_cast<const uint32_t*>(&seen.Inputs);
         uint32x4_t differs = veorq_u32(vld1q_u32(then), vld1q_u32(now));
         differs = vorrq_u32(differs, veorq_u32(vld1q_u32(then + 4), vld1q_u32(now + 4)));
         differs = vorrq_u32(differs, veorq_u32(vld1q_u32(then + 8), vld1q_u32(now + 8)));
+        differs = vorrq_u32(differs, veorq_u32(vld1q_u32(then + 12), vld1q_u32(now + 12)));
         const uint32x2_t any = vorr_u32(vget_low_u32(differs), vget_high_u32(differs));
         return !(vget_lane_u32(any, 0) | vget_lane_u32(any, 1)) && seen.Found;
     };
@@ -6261,11 +6673,19 @@ void ConvertVertices(const VertexForm& form, const DrawState& state, uint32_t fi
 }
 
 // a converted copy of one stream that keeps its contents
+// a buffer that changes all the time is not kept. one that changed often once, as a level came in, gets another try after 300 frames
+template <class T> bool ChangesTooOften(T& kept)
+{
+    kept.Changes = GFrame - kept.ChangedAt > 300 ? 1 : kept.Changes + 1;
+    return kept.Changes > 8;
+}
+
 struct KeptVertices {
     uint8_t* Data = nullptr;
     size_t Bytes = 0;
     uint32_t Generation = 0;
     uint32_t Changes = 0;
+    uint32_t ChangedAt = 0; // the frame it was last made anew
 };
 using VertexKey = std::tuple<uint64_t, const void*, uint32_t, uint32_t, uint32_t>;
 std::map<VertexKey, KeptVertices> GVertices;
@@ -6275,6 +6695,7 @@ struct KeptIndices {
     uint32_t Generation = 0;
     size_t Size = 0;
     uint32_t Changes = 0;
+    uint32_t ChangedAt = 0; // the frame it was last made anew
 };
 std::unordered_map<uint64_t, KeptIndices> GIndices;
 // the last draw's entry, for the next draw of the same buffer (nodes do not move; ForgetBuffer drops it with its entry)
@@ -6287,6 +6708,7 @@ size_t GIndexCopies; // bytes of index buffers that have a copy of vitaGL's now
 // bound for as long as nothing else was drawn
 struct DrawChain {
     Program* Of = nullptr;  // the last plain draw's program
+    uint64_t Reads = 0;     // ReadsOf the draw it was looked up for
     Program* Set = nullptr; // the program Prepare last set textures for
     const VertexForm* Form = nullptr;
     int32_t Base = 0;
@@ -6327,7 +6749,7 @@ struct GxmProgram {
     std::vector<GxmVertices> Forms;
     // the uniform buffers last made of them, good for a frame and while nothing is written past this record
     const void *VertexSent = nullptr, *PixelSent = nullptr;
-    uint32_t SentFrame = ~0u;
+    uint32_t SentFrame = ~0u, SentCollections = 0;
 };
 
 // the bases and strides a draw's streams are read from (ResolveKept, or a copy of its own)
@@ -6517,13 +6939,23 @@ struct PoolUse {
 } GPoolUse;
 
 // the constants, once the programs are set; what SendFloats changed lies in vitaGL's copy. current: the context has this program's
-void SendDirectConstants(const Program& program, bool current)
+// false when there is no memory for them: the draw is left out
+bool SendDirectConstants(const Program& program, bool current)
 {
     GxmProgram& g = *program.Gxm;
-    const bool kept = g.SentFrame == vgl_framecount;
+    const bool kept = g.SentFrame == vgl_framecount && g.SentCollections == GCollections;
+    const auto none = [&g] {
+        g.SentFrame = ~0u;
+        static uint32_t told;
+        if (told++ < 8)
+            vita::Log("direct draws: no memory for a draw's constants: left out");
+        return false;
+    };
     if (g.VertexBytes && (dirty_shader_vert_unifs || !kept || !current)) {
         if (dirty_shader_vert_unifs || !kept) {
             void* const to = vglReserveUniformCircularPoolBuffer(g.VertexBytes);
+            if (!to)
+                return none();
             std::memcpy(to, g.VertexMemory, g.VertexBytes);
             GPU_TALLY("gpu/direct", "bytes of constants copied", g.VertexBytes);
             GPoolUse.VertexConstants += g.VertexBytes;
@@ -6535,6 +6967,8 @@ void SendDirectConstants(const Program& program, bool current)
     if (g.PixelBytes && (dirty_shader_frag_unifs || !kept || !current)) {
         if (dirty_shader_frag_unifs || !kept) {
             void* const to = vglReserveUniformCircularPoolBuffer(g.PixelBytes);
+            if (!to)
+                return none();
             std::memcpy(to, g.PixelMemory, g.PixelBytes);
             GPU_TALLY("gpu/direct", "bytes of constants copied", g.PixelBytes);
             GPoolUse.PixelConstants += g.PixelBytes;
@@ -6543,7 +6977,9 @@ void SendDirectConstants(const Program& program, bool current)
         sceGxmSetFragmentDefaultUniformBuffer(gxm_context, g.PixelSent);
     }
     g.SentFrame = vgl_framecount;
+    g.SentCollections = GCollections;
     dirty_shader_vert_unifs = dirty_shader_frag_unifs = GL_FALSE;
+    return true;
 }
 
 // the patcher made no program for want of room: TrimPrograms lets go of old ones at the frame's end
@@ -6653,7 +7089,10 @@ Program* Prepare(const DrawState& state)
         GChain.Form = nullptr;
     }
     Timed timed(1);
-    Program* program = GChain.Plain && GShares.Program && GChain.Of && !Step() ? GChain.Of : nullptr;
+    // (the same shaders with other textures may need another program: ReadsOf)
+    const bool mayShare = GChain.Plain && GShares.Program && GChain.Of && !Step();
+    const uint64_t reads = mayShare && GShares.Textures ? GChain.Reads : ReadsOf(state);
+    Program* program = mayShare && reads == GChain.Reads ? GChain.Of : nullptr;
     const bool stateSame = GSet.At == GStateAt || std::memcmp(&GSet.State, &state.State, sizeof(GSet.State)) == 0;
     if (stateSame)
         GSet.At = GStateAt;
@@ -6663,12 +7102,14 @@ Program* Prepare(const DrawState& state)
             look = LookOf(state.State);
         if (stateSame)
             GSet.Look = look;
-        program = ProgramFor(state, look);
+        program = ProgramFor(state, look, reads);
     }
     if (program)
         program->Used = GFrame;
-    if (GChain.Plain)
+    if (GChain.Plain) {
         GChain.Of = program;
+        GChain.Reads = reads;
+    }
     Program* const setBefore = GChain.Set;
     // dev aid: EDAY_SKIP_PS=n,n compiles but leaves out the draws with those pixel shaders, EDAY_SKIP_WIDTH=n those into targets that wide
     static std::vector<int> skipPixels;
@@ -7576,7 +8017,7 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
         }
         KeptVertices& kept = at->second;
         if (!kept.Data || kept.Generation != stream.Generation || kept.Bytes != bytes) {
-            if (kept.Data && ++kept.Changes > 8) {
+            if (kept.Data && ChangesTooOften(kept)) {
                 GNotKept.Changed++;
                 return false;
             }
@@ -7594,10 +8035,10 @@ bool ResolveKept(const VertexForm& form, const DrawState& state, StreamPlaces* p
                         kept.Data = static_cast<uint8_t*>(vglAlloc(static_cast<uint32_t>(bytes), type));
                 if (!kept.Data) {
                     GNotKept.NoMemory++;
-                    kept.Changes = 8;
                     return false;
                 }
                 GBufferBytes += bytes;
+                kept.ChangedAt = GFrame;
             }
             ConvertVertices(whole, state, 0, count, kept.Data);
             (!asIs ? GCopiedFor.Order : !InGpuPools(stream.Data) ? GCopiedFor.Place : GCopiedFor.Stride) += bytes;
@@ -7726,17 +8167,22 @@ void TrimPrograms()
 {
     static const uint32_t every = std::getenv("EDAY_TRIM_FRAMES") ? uint32_t(std::max(std::atoi(std::getenv("EDAY_TRIM_FRAMES")), 8)) : 0;
     static const bool off = std::getenv("EDAY_NO_TRIM") != nullptr;
-    static uint32_t nextAt, age = 1800, trims;
-    if (off || GxmInScene() || (!GPatcherRefused && int32_t(GFrame - nextAt) < 0))
+    static uint32_t nextAt, age = 1800, trims, trimmedAt;
+    // (a refusal comes back at every draw of the program that has no room, and each trim waits for the gpu: 30 frames apart)
+    const bool refusalDue = GPatcherRefused && (!trims || GFrame - trimmedAt >= 30);
+    if (off || GxmInScene() || (!refusalDue && !GTrimAhead && int32_t(GFrame - nextAt) < 0))
         return;
+    // (while a package loads a trim is hardly seen, in the fight after it it is: half full is enough then)
+    const bool ahead = std::exchange(GTrimAhead, false);
+    const uint32_t quarters = ahead ? 2 : 3;
     const bool refused = GPatcherRefused;
     GPatcherRefused = false;
     constexpr uint32_t MostPrograms = 2048, MostObjects = 4096; // vitaGL's tables
-    const auto isFull = [](uint32_t& vertexUsed, uint32_t& fragmentUsed) {
+    const auto isFull = [quarters](uint32_t& vertexUsed, uint32_t& fragmentUsed) {
         vertexUsed = sceGxmShaderPatcherGetVertexUsseMemAllocated(gxm_shader_patcher);
         fragmentUsed = sceGxmShaderPatcherGetFragmentUsseMemAllocated(gxm_shader_patcher);
-        return vertexUsed > PatcherVertexBytes / 4 * 3 || fragmentUsed > PatcherFragmentBytes / 4 * 3 || GPrograms.size() > MostPrograms / 4 * 3 ||
-               GCompiledObjects.size() > MostObjects / 4 * 3;
+        return vertexUsed > PatcherVertexBytes / 4 * quarters || fragmentUsed > PatcherFragmentBytes / 4 * quarters || GPrograms.size() > MostPrograms / 4 * quarters ||
+               GCompiledObjects.size() > MostObjects / 4 * quarters;
     };
     uint32_t vertexBefore, fragmentBefore;
     const bool full = isFull(vertexBefore, fragmentBefore);
@@ -7750,8 +8196,16 @@ void TrimPrograms()
         age = std::min(age, 120u);
     if (every)
         age = every;
+    // (this one takes what is old and no more, and leaves the next one's age alone)
+    const uint32_t ageAfter = age;
+    if (ahead && !refused && !every)
+        age = 900;
     glUseProgram(0);
     GUsedProgram = 0;
+    // (one wait for all that go)
+    trimmedAt = GFrame;
+    FinishAll();
+    vgl_gpu_is_idle = GL_TRUE;
     const uint32_t before = static_cast<uint32_t>(GPrograms.size());
     uint32_t forms = 0, objects = 0;
     std::set<GLuint> held;
@@ -7774,7 +8228,7 @@ void TrimPrograms()
         if (GxmProgram* const g = program.Gxm) {
             for (const GxmVertices& v : g->Forms)
                 if (v.Program) {
-                    sceGxmShaderPatcherReleaseVertexProgram(gxm_shader_patcher, v.Program);
+                    GxmReleaseVertexProgram(gxm_shader_patcher, v.Program);
                     forms++;
                 }
             // (its registration goes when vitaGL unregisters the shader: another program may share it until then)
@@ -7800,6 +8254,7 @@ void TrimPrograms()
         at = GCompiledObjects.erase(at);
         objects++;
     }
+    vgl_gpu_is_idle = GL_FALSE;
     // whoever remembers a program, a form or a vertex program looks it up again
     GProgramEpoch++;
     GKeptEpoch++;
@@ -7809,9 +8264,14 @@ void TrimPrograms()
     const bool still = isFull(vertexNow, fragmentNow);
     vita::Log("programs trimmed (time %u%s): %u of %u not drawn for %u frames let go of, with %u vertex programs and %u shader objects; vertex area %u to %u KB of %u, "
               "fragment area %u to %u KB of %u",
-              ++trims, refused ? ", the patcher had refused one" : "", unsigned(gone.size()), before, age, forms, objects, vertexBefore / 1024, vertexNow / 1024,
+              ++trims, refused ? ", the patcher had refused one" : ahead ? ", a package comes in" : "", unsigned(gone.size()), before, age, forms, objects, vertexBefore / 1024, vertexNow / 1024,
               PatcherVertexBytes / 1024, fragmentBefore / 1024, fragmentNow / 1024, PatcherFragmentBytes / 1024);
     // still full: the next one takes younger programs
+    if (ahead && !refused && !every) {
+        age = ageAfter;
+        nextAt = GFrame + 60;
+        return;
+    }
     age = still ? std::max(age / 2, 60u) : 1800;
     nextAt = GFrame + (every ? every : still ? 60 : 300);
 }
@@ -8182,6 +8642,44 @@ void SelfTest()
         ForgetUnits(storage);
         glDeleteTextures(1, &storage);
     }
+    // a scene's valid region (RegionOf): a 128x128 target cleared to green whole, then to red in a scene of its first 64x64. a red that does not
+    // reach the region's own pixels turns the regions off. (the emulator draws all of it, and reads back zeros)
+    {
+        GLuint storage, framebuffer;
+        glGenTextures(1, &storage);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, storage);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, storage, 0);
+        SetScissor(nullptr);
+        glViewport(0, 0, 128, 128);
+        clearTo(0.f, 1.f, 0.f, 1.f);
+        glBindFramebuffer(GL_FRAMEBUFFER, plain);
+        glFinish();
+        GRegionTested.xMax = GRegionTested.yMax = 63;
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glViewport(0, 0, 128, 128);
+        clearTo(1.f, 0.f, 0.f, 1.f);
+        glBindFramebuffer(GL_FRAMEBUFFER, plain);
+        glFinish();
+        GRegionTested = {};
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        uint8_t inside[4] = {}, edge[4] = {}, outside[4] = {};
+        glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, inside);
+        glReadPixels(63, 63, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, edge);
+        glReadPixels(100, 100, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, outside);
+        const bool reads = inside[0] | inside[1] | edge[0] | edge[1] | outside[0] | outside[1];
+        GRegionsBad = reads && (inside[0] < 200 || edge[0] < 200);
+        vita::Log("selftest scene region: inside %u %u, its last pixel %u %u, outside %u %u (%s)", inside[0], inside[1], edge[0], edge[1], outside[0], outside[1],
+                  !reads ? "no reading" : GRegionsBad ? "BAD: scenes stay whole" : outside[1] > 200 ? "good: tiles outside are left alone" : "tiles outside are drawn all the same");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        FinishAll();
+        glDeleteFramebuffers(1, &framebuffer);
+        ForgetUnits(storage);
+        glDeleteTextures(1, &storage);
+    }
     // what a full screen scene costs the gpu by the memory and format of its target: the emulator cannot tell (EDAY_NO_SPEEDTEST: left out)
     if (!std::getenv("EDAY_NO_SPEEDTEST")) {
         struct Kind {
@@ -8220,10 +8718,12 @@ void SelfTest()
                 glDisable(GL_CULL_FACE);
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 SetScissor(nullptr);
-                // a scene of each sort: cleared only, four opaque full screen draws, four blended ones
-                unsigned took[3] = {};
-                for (int sort = 0; sort < 3; sort++) {
+                // a scene of each sort: cleared only, four opaque full screen draws, four blended ones, cleared in a region of a quarter
+                unsigned took[4] = {};
+                for (int sort = 0; sort < 4; sort++) {
                     glFinish();
+                    if (sort == 3)
+                        GRegionTested = {479, 287};
                     const unsigned long long start = sceKernelGetProcessTimeWide();
                     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
                     glViewport(0, 0, 960, 544);
@@ -8240,16 +8740,17 @@ void SelfTest()
                     glUniform4f(GBlitScale, 1.f, 1.f, 1.f, 1.f);
                     glActiveTexture(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D, greenTexture);
-                    for (int i = 0; sort && i < 4; i++)
+                    for (int i = 0; sort && sort < 3 && i < 4; i++)
                         DrawCorners();
                     glDisable(GL_BLEND);
                     // (the scene ends when another target is bound)
                     glBindFramebuffer(GL_FRAMEBUFFER, plain);
                     glFinish();
                     took[sort] = unsigned(sceKernelGetProcessTimeWide() - start);
+                    GRegionTested = {};
                 }
-                vita::Log("selftest speed %s in %s memory (960x544, ms): cleared only %.2f, four opaque draws %.2f, four blended draws %.2f",
-                          wideTarget == 1 ? "half float" : wideTarget ? "10-bit float" : "8 bit", kind.Name, took[0] / 1000., took[1] / 1000., took[2] / 1000.);
+                vita::Log("selftest speed %s in %s memory (960x544, ms): cleared only %.2f, four opaque draws %.2f, four blended draws %.2f, cleared in a region of 480x288 %.2f",
+                          wideTarget == 1 ? "half float" : wideTarget ? "10-bit float" : "8 bit", kind.Name, took[0] / 1000., took[1] / 1000., took[2] / 1000., took[3] / 1000.);
                 // what the vertex stage and the tiling take, with the shortest vertex program: small triangles from a list of their
                 // own corners, a smaller set of them with vertices of 8 and of 44 bytes (what a vertex's size costs), then a grid whose
                 // corners are shared, in rows and in a mixed order (what the order of an index list costs)
@@ -8709,7 +9210,7 @@ extern "C" int garbage_collector(unsigned int args, void* arg);
 size_t GReleaseBytes; // destroyed since the last release
 void ReleaseFreedWhenDue()
 {
-    // (each waits for the gpu to run dry. one that gave nothing back makes the next one wait twice as long, up to 32 s)
+    // (each waits for the gpu to run dry. one that gave nothing back makes the next one wait twice as long, up to some 17 minutes)
     static unsigned long long lastLow, pause = 2000000;
     const unsigned long long now = sceKernelGetProcessTimeWide();
     bool due = GReleaseBytes > 2 * 1024 * 1024;
@@ -8734,7 +9235,7 @@ void ReleaseFreedWhenDue()
         garbage_collector(0, nullptr);
     const size_t after = vglMemFree(VGL_MEM_VRAM), afterMain = vglMemFree(VGL_MEM_RAM);
     const bool gained = after > before + 256 * 1024 || afterMain > beforeMain + 256 * 1024;
-    pause = gained ? 2000000 : std::min(pause * 2, 32000000ull);
+    pause = gained ? 2000000 : std::min(pause * 2, 1024000000ull);
     if (gained || after < 8 * 1024 * 1024)
         vita::Log("released freed memory: cdram %u -> %u KB free, main %u -> %u KB free", unsigned(before / 1024), unsigned(after / 1024),
                   unsigned(beforeMain / 1024), unsigned(afterMain / 1024));
@@ -8748,6 +9249,7 @@ void ReleaseFreedNow()
         return;
     const size_t before = vglMemFree(VGL_MEM_VRAM), beforeMain = vglMemFree(VGL_MEM_RAM);
     FinishAll();
+    GCollections++;
     for (int i = 0; i < 4; i++)
         garbage_collector(0, nullptr);
     vita::Log("released freed memory for a request: cdram %u -> %u KB free, main %u -> %u KB free", unsigned(before / 1024),
@@ -8766,6 +9268,10 @@ void DestroyTexture(Texture handle)
     GTargets.erase(texture);
     GUnlent.erase(texture);
     GStaying.erase(texture);
+    if (GBoundColour == texture || GBoundDepth == texture) {
+        GBoundScene = nullptr;
+        GBoundColour = GBoundDepth = nullptr;
+    }
     DropRim(texture);
     // the targets whose pictures it holds get them back first
     Settle(texture, true);
@@ -8785,9 +9291,11 @@ void DestroyTexture(Texture handle)
             ++it;
         }
     }
-    if (texture->DepthData) {
-        // (textures that read it keep the pointer, so the record stays)
-        DropDepth(texture, true);
+    // (textures it was resolved to and the depths shared by targets without one keep the pointer, so the record stays, also when its
+    // memory went to others before)
+    if (texture->DepthData || texture->Desc.DepthStencil) {
+        if (texture->DepthData)
+            DropDepth(texture, true);
         return;
     }
     if (texture->TargetMade && !texture->Lent && !texture->NoColour && texture->Id) {
@@ -8978,6 +9486,22 @@ static bool ReadInPlace(HostTexture* texture, uint32_t level, const void* data, 
     return true;
 }
 
+// a level that is there already is about to be written: vitaGL moves a texture that was drawn in the last frames to new memory
+// first, as the gpu may still read the old, but it does not see the draws that are sent past it. it is told here (the frame of the
+// last draw stands in front of its record). EDAY_WRITE_DRAWN=1: written where the gpu reads. (the texture is bound)
+static void RenewStorage(HostTexture* texture)
+{
+    static const bool off = std::getenv("EDAY_WRITE_DRAWN") != nullptr;
+    if (off || !texture->Sampled || texture->RenewedAt == GFrame + 1)
+        return;
+    texture->RenewedAt = GFrame + 1;
+    reinterpret_cast<uint32_t*>(HeadOf(vglGetGxmTexture(texture->Target)))[-1] = vgl_framecount;
+    static uint32_t times;
+    if (++times == 1 || times % 4096 == 0)
+        vita::Log("textures written again after draws of them: %u so far, this one %ux%u format %u", unsigned(times), unsigned(texture->Desc.Width), unsigned(texture->Desc.Height),
+                  unsigned(texture->Desc.Format));
+}
+
 void UploadTexture(Texture handle, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height)
 {
     GTexturesAt++;
@@ -9117,13 +9641,14 @@ void UploadTexture(Texture handle, uint32_t level, uint32_t slice, const void* d
             sceGxmTextureSetFormat(vglGetGxmTexture(texture->Target), moded);
     } else if (TexelBytes(format) == 1 && texture->Desc.Swizzle[0] == 4 && texture->Desc.Swizzle[3] == 0 && rowBytes == width) {
         // alpha alone (the movies' planes)
-        // a level that is there already is filled in place: new storage each frame churns the gpu's heap
-        if (level < texture->Levels)
+        if (level < texture->Levels) {
+            RenewStorage(texture);
             glTexSubImage2D(target, static_cast<GLint>(level), 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_ALPHA,
                             GL_UNSIGNED_BYTE, data);
-        else
+        } else {
             glTexImage2D(target, static_cast<GLint>(level), GL_ALPHA, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_ALPHA,
                          GL_UNSIGNED_BYTE, data);
+        }
     } else if (ByteGxmFormat(texture->Desc, &byteFormat) && !texture->TargetMade) {
         static std::vector<uint8_t> packed;
         const void* from = data;
@@ -9134,6 +9659,7 @@ void UploadTexture(Texture handle, uint32_t level, uint32_t slice, const void* d
             from = packed.data();
         }
         if (level < texture->Levels) {
+            RenewStorage(texture);
             glTexSubImage2D(target, static_cast<GLint>(level), 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_ALPHA,
                             GL_UNSIGNED_BYTE, from);
         } else {
@@ -9220,9 +9746,11 @@ void UploadTexture(Texture handle, uint32_t level, uint32_t slice, const void* d
             GTextureBytes += pixels.size();
             FormatBucket(texture) += pixels.size();
         }
-        if (level < texture->Levels && texture->Target == GL_TEXTURE_2D)
+        if (level < texture->Levels && texture->Target == GL_TEXTURE_2D) {
+            RenewStorage(texture);
             glTexSubImage2D(target, static_cast<GLint>(level), 0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA,
                             GL_UNSIGNED_BYTE, pixels.data());
+        }
         else
             glTexImage2D(target, static_cast<GLint>(level), GL_RGBA, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
                          GL_UNSIGNED_BYTE, pixels.data());
@@ -9395,6 +9923,10 @@ bool DropTarget(HostTexture* target)
     if (!target->LentTarget)
         return false;
     DropViews(target);
+    // (the targets whose pictures lay in it have nothing to get back: they would be drawn from memory that is somebody else's)
+    for (HostTexture* const owing : target->Owed)
+        owing->Owes = nullptr;
+    target->Owed.clear();
     for (auto it = GFramebuffers.begin(); it != GFramebuffers.end();) {
         if (it->first.first != target) {
             ++it;
@@ -9451,6 +9983,12 @@ bool MustFit(size_t bytes)
         if (fits())
             return true;
     }
+    // (four times what is asked for first: the last step costs every texture's copy)
+    LendTextures(4 * bytes, 2);
+    FinishAll();
+    Collect();
+    if (fits())
+        return true;
     LendTextures(~size_t(0), 2);
     FinishAll();
     Collect();
@@ -9597,8 +10135,9 @@ void* SpareTarget(size_t bytes)
         return nullptr;
     if (void* block = host::LendBlock(bytes))
         return block;
+    // (what an idle one gives back may be the room itself: the targets' share of the game's block is one of the two places it goes)
     DropIdleTarget(bytes);
-    return nullptr;
+    return host::LendBlock(bytes);
 }
 
 // before a target is made: textures not on screen give way to it
@@ -9609,6 +10148,12 @@ void MakeRoom(size_t bytes)
         FinishAll();
         Collect();
     }
+    if (VideoFree() >= bytes + 2 * 1024 * 1024)
+        return;
+    // (as much as is missing, and all of them only when that was not enough)
+    LendTextures(bytes + 2 * 1024 * 1024 - VideoFree(), 2);
+    FinishAll();
+    Collect();
     if (VideoFree() >= bytes + 2 * 1024 * 1024)
         return;
     LendTextures(~size_t(0), 2);
@@ -9787,6 +10332,13 @@ Shader CreateShader(bool pixel, const void* code)
     return shader;
 }
 
+// a draw Prepare set up that is not sent this way: the constants it wrote for the program are newer than the copy the gxm has
+void NotSent(Program* program)
+{
+    if (program && program->Gxm)
+        program->Gxm->SentFrame = ~0u;
+}
+
 void TellDraw(const char* kind, const DrawState& state, uint32_t start, uint32_t count, int32_t base);
 void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count)
 {
@@ -9799,7 +10351,7 @@ void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t c
     Program* program = Prepare(state);
     GDirect.Wanted = false;
     if (!program || !count)
-        return;
+        return NotSent(program);
     const VertexForm& form = FormFor(*program, state);
     if (GDirect.Taken) {
         const uint16_t* const order = InOrder(count);
@@ -9808,8 +10360,8 @@ void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t c
                                    SetDirectCopy(*program, form, state, start, count));
         if (set) {
             GPU_TALLY("gpu/direct", "draws with vertices in order", 1);
-            SendDirectConstants(*program, GDirect.Current);
-            sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), SCE_GXM_INDEX_FORMAT_U16, order, count);
+            if (SendDirectConstants(*program, GDirect.Current))
+                sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), SCE_GXM_INDEX_FORMAT_U16, order, count);
             return;
         }
         GUsedProgram = 0;
@@ -9843,7 +10395,7 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
     Program* program = Prepare(state);
     GDirect.Wanted = false;
     if (!program || !count)
-        return;
+        return NotSent(program);
     uint32_t least = 0xffffffff, most = 0;
     const auto index = [&](uint32_t i) {
         return indexBytes == 2 ? uint32_t(static_cast<const uint16_t*>(indices)[i]) : static_cast<const uint32_t*>(indices)[i];
@@ -9858,8 +10410,10 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
         }
     }
     const uint32_t vertices = most - least + 1;
-    if (vertices > 65536)
+    if (vertices > 65536) {
+        NotSent(program);
         return vita::LeaveOut(vita::LeftOut::TooFarApart, ShaderId(state.PixelShader));
+    }
     const VertexForm& form = FormFor(*program, state);
     if (GDirect.Taken) {
         uint16_t* const to = static_cast<uint16_t*>(vglReserveUniformCircularPoolBuffer(count * 2));
@@ -9875,8 +10429,8 @@ void DrawIndexed(const DrawState& state, uint32_t primitive, const void* indices
                 for (uint32_t i = 0; i < count; i++)
                     to[i] = static_cast<uint16_t>(index(i) - least);
             GPU_TALLY("gpu/direct", "draws with copied indices", 1);
-            SendDirectConstants(*program, GDirect.Current);
-            sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), SCE_GXM_INDEX_FORMAT_U16, to, count);
+            if (SendDirectConstants(*program, GDirect.Current))
+                sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), SCE_GXM_INDEX_FORMAT_U16, to, count);
             return;
         }
         GUsedProgram = 0;
@@ -9999,8 +10553,8 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
         for (uint32_t left = program->Textures; left; left &= left - 1) {
             const uint32_t i = static_cast<uint32_t>(__builtin_ctz(left));
             HostTexture* const bound = static_cast<HostTexture*>(state.Textures[i]);
-            // (a picture that was scaled as it went is drawn back first)
-            if (!bound || (bound->Owes && bound->OwesScale != 1.f))
+            // (a picture that was scaled as it went is drawn back first, a screen sized one or the scene's may need another program)
+            if (!bound || (bound->Owes && bound->OwesScale != 1.f) || bound->View || bound->Desc.Format == 63)
                 return false;
             const HostTexture* const texture = Read(bound);
             const SamplerState& sampler = state.Samplers[i];
@@ -10040,8 +10594,8 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
         SendStage(program->PixelConstants, state.PixelConstants, program->PixelCount, program->PixelMap, 1, &program->Sent[1]);
     if (program->LentConstants != -1)
         SendStage(program->LentConstants, state.PixelConstants, uint32_t(program->LentMap.size()), program->LentMap, 1, &program->Sent[2]);
-    SendDirectConstants(*program, true);
-    sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices, count);
+    if (SendDirectConstants(*program, true))
+        sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices, count);
     GSameState++;
     GDraws++;
     GIndicesDrawn += count;
@@ -10081,14 +10635,17 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
     }
     KeptIndices& kept = inPlace ? none : *GLastIndices;
     const bool fresh = !inPlace && (!kept.Buffer || kept.Generation != source.Generation || kept.Size != source.Size);
-    if (fresh && kept.Buffer && ++kept.Changes > 8)
+    if (fresh && kept.Buffer && ChangesTooOften(kept))
         return false;
+    if (fresh)
+        kept.ChangedAt = GFrame;
     GDirect.Wanted = !fresh && DirectPrimitive(primitive);
     Program* program = Prepare(state);
     GDirect.Wanted = false;
     if (!program || !count) {
         // (nothing sent: vitaGL has not given its textures to the gxm)
         GChain.Set = nullptr;
+        NotSent(program);
         return true;
     }
     Timed last(9);
@@ -10122,14 +10679,15 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
             }
             GPU_TALLY("gpu/direct", "draws with indices read in place", inPlace);
             GPU_TALLY("gpu/direct", "of them with 32 bit indices", wide);
-            SendDirectConstants(*program, GDirect.Current);
-            sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices + size_t(startIndex) * source.Bytes, count);
+            if (SendDirectConstants(*program, GDirect.Current))
+                sceGxmDraw(gxm_context, GxmPrimitiveOf(primitive), wide ? SCE_GXM_INDEX_FORMAT_U32 : SCE_GXM_INDEX_FORMAT_U16, indices + size_t(startIndex) * source.Bytes, count);
             return true;
         }
         GUsedProgram = 0;
         GDraws--;
         if (wide) {
             GChain.Set = nullptr;
+            NotSent(program);
             return false;
         }
         program = Prepare(state);
@@ -10462,6 +11020,10 @@ uint8_t* LevelData(HostTexture* texture, uint32_t level, bool make, uint32_t* wi
 void DropView(TextureView* view)
 {
     GSet.Known = false;
+    if (GBoundColour == &view->Host) {
+        GBoundScene = nullptr;
+        GBoundColour = nullptr;
+    }
     for (auto it = GFramebuffers.begin(); it != GFramebuffers.end();) {
         if (it->first.first == &view->Host) {
             if (it->first.second && it->first.second->Colour == &view->Host)
@@ -11076,6 +11638,8 @@ void KeepPicture(Texture fromHandle, Texture keptHandle)
         }
     }
     Resolve(fromHandle, nullptr, keptHandle, 0, 0, 0, 1.f);
+    // (a write to the card is not felt here, and a player who leaves from the pause menu loads no other level)
+    latewrites::Flush();
 }
 
 // a depth texture written into a depth target, through the blit's vertex shader
@@ -11340,6 +11904,8 @@ void Present(Texture handle, uint32_t width, uint32_t height)
     const bool dialog = vita::PollTextDialog();
     // the front's own memory for the display (ShowsDirect): a whole screen of plain bytes, in no dev view
     void* direct = nullptr;
+    static void* lastDirect;
+    static uint32_t againFrames;
     static const bool showsTargets = std::getenv("EDAY_SHOW_TARGETS") != nullptr;
     if (ShowsDirect() && !dialog && !GShown && !showsTargets && front && front->Filled && !front->View) {
         HostTexture* const stored = Read(front);
@@ -11355,15 +11921,21 @@ void Present(Texture handle, uint32_t width, uint32_t height)
                 // (its scenes were begun without an object: copied this time, right from the next on)
                 DisplaySyncOf(direct);
                 direct = nullptr;
+            } else if (direct == lastDirect) {
+                // (the display still reads it, or was to: this frame's scenes were drawn over the picture on the screen)
+                againFrames++;
+                direct = nullptr;
             }
         }
     }
+    lastDirect = direct;
     static uint32_t directFrames, copiedFrames;
     (direct ? directFrames : copiedFrames)++;
     if ((directFrames + copiedFrames) % 600 == 0 && ShowsDirect()) {
-        vita::Log("shown from the picture's own memory in %u of %u frames, the display's last answer %x", unsigned(directFrames), unsigned(directFrames + copiedFrames),
+        vita::Log("shown from the picture's own memory in %u of %u frames, %u copied as the display had the same memory, the display's last answer %x", unsigned(directFrames), unsigned(directFrames + copiedFrames),
+                  unsigned(againFrames),
                   unsigned(vgl_display_result));
-        directFrames = copiedFrames = 0;
+        directFrames = copiedFrames = againFrames = 0;
     }
     if (!direct) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -11679,6 +12251,14 @@ void Present(Texture handle, uint32_t width, uint32_t height)
             vita::Log("targets in a frame:%s", GTargetTrace.substr(at, 900).c_str());
         GTargetTrace.clear();
     }
+    if (frames % 600 == 599 && !GCopiedBack.empty()) {
+        std::string line;
+        for (const auto& [name, count] : GCopiedBack)
+            if (line.size() < 700)
+                line += " | " + name + ": " + std::to_string(count);
+        vita::Log("pictures copied back in 600 frames%s", line.c_str());
+        GCopiedBack.clear();
+    }
     if (UploadLog() && frames % 300 == 299) {
         vita::Log("buffer draws in 300 frames: %u, of them %u repeat the one before but for up to 12 registers (at most %u changed)", unsigned(GBufferDraws),
                   unsigned(GRepeats), unsigned(GRepeatRegisters));
@@ -11743,6 +12323,15 @@ void port::gfx::WarmLevel(const char* map)
 // a world is on screen (from a load's end until the game quits to the main menu): only then are 3d views scaled
 // (VitaSubmit.cpp ViewScaleSize)
 std::atomic<bool> GWorldShown{false};
+
+void port::gfx::WarmPackage(const char* package)
+{
+    std::string name;
+    for (; *package; package++)
+        name += char(std::tolower(static_cast<unsigned char>(*package)));
+    const std::lock_guard<std::mutex> guard(port::gfx::gpu::GWarm.Lock);
+    port::gfx::gpu::GWarm.Packages.push_back(std::move(name));
+}
 
 void port::gfx::LevelShown()
 {

@@ -79,6 +79,7 @@ public:
 // level coarser than the one before. drawn when the mesh is small on screen. no triangles when the element has none of that level
 struct FThinLevel {
     INT FirstIndex, NumTriangles;
+    UBOOL bOrdered; // in the gpu's order as it came from the package
 };
 constexpr INT ThinLevelCount = 3;
 // radii of the mesh from which each level is drawn, before the detail bias

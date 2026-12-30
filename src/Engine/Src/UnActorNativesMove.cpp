@@ -206,12 +206,19 @@ static const FTimerData* FindTimer(const AActor* actor, FName funcName, const UO
     return nullptr;
 }
 
+// (a script asks for its timers at every tick: the name is made once)
+static const FName& DefaultTimer()
+{
+    static const FName name(TEXT("Timer"));
+    return name;
+}
+
 // 822a6b58
 void AActor::execSetTimer(FFrame& Stack, RESULT_DECL)
 {
     P_GET_FLOAT(rate);
     P_GET_UBOOL_OPTX(bLoop, 0);
-    P_GET_NAME_OPTX(timerFunc, FName(TEXT("Timer")));
+    P_GET_NAME_OPTX(timerFunc, DefaultTimer());
     P_GET_OPTX(UObject*, object, nullptr);
     P_FINISH;
     SetTimer(rate, bLoop, timerFunc, object);
@@ -220,7 +227,7 @@ void AActor::execSetTimer(FFrame& Stack, RESULT_DECL)
 // 822a6cf0
 void AActor::execClearTimer(FFrame& Stack, RESULT_DECL)
 {
-    P_GET_NAME_OPTX(timerFunc, FName(TEXT("Timer")));
+    P_GET_NAME_OPTX(timerFunc, DefaultTimer());
     P_GET_OPTX(UObject*, object, nullptr);
     P_FINISH;
     if (!object)
@@ -233,7 +240,7 @@ void AActor::execClearTimer(FFrame& Stack, RESULT_DECL)
 // 822a6e70
 void AActor::execIsTimerActive(FFrame& Stack, RESULT_DECL)
 {
-    P_GET_NAME_OPTX(timerFunc, FName(TEXT("Timer")));
+    P_GET_NAME_OPTX(timerFunc, DefaultTimer());
     P_GET_OPTX(UObject*, object, nullptr);
     P_FINISH;
     const FTimerData* const timer = FindTimer(this, timerFunc, object ? object : this);
@@ -243,7 +250,7 @@ void AActor::execIsTimerActive(FFrame& Stack, RESULT_DECL)
 // 822a7020
 void AActor::execGetTimerCount(FFrame& Stack, RESULT_DECL)
 {
-    P_GET_NAME_OPTX(timerFunc, FName(TEXT("Timer")));
+    P_GET_NAME_OPTX(timerFunc, DefaultTimer());
     P_GET_OPTX(UObject*, object, nullptr);
     P_FINISH;
     const FTimerData* const timer = FindTimer(this, timerFunc, object ? object : this);
@@ -253,7 +260,7 @@ void AActor::execGetTimerCount(FFrame& Stack, RESULT_DECL)
 // 822a71b0
 void AActor::execGetTimerRate(FFrame& Stack, RESULT_DECL)
 {
-    P_GET_NAME_OPTX(timerFunc, FName(TEXT("Timer")));
+    P_GET_NAME_OPTX(timerFunc, DefaultTimer());
     P_GET_OPTX(UObject*, object, nullptr);
     P_FINISH;
     const FTimerData* const timer = FindTimer(this, timerFunc, object ? object : this);
@@ -399,13 +406,19 @@ void SetTraceHitInfo(const FCheckResult& hit, FTraceHitInfo& info)
 enum { SCRIPTTRACE_Bullet = 1, SCRIPTTRACE_PhysicsVolumes = 2, SCRIPTTRACE_ComplexCollision = 4 };
 
 #if defined(__vita__)
+// whether a log line that comes every so many seconds is due. the world's clock begins again with each map
+static bool IsTimeFor(FLOAT nextAt, FLOAT every)
+{
+    const FLOAT now = GWorld->GetTimeSeconds();
+    return now >= nextAt || nextAt > now + every;
+}
 // port dev aid, EDAY_PROBE_PAWNS=1: every five seconds a grid of lines is sent past each pawn near the player, with the flags of a
 // shot, and what stops on the pawn says how far its collision reaches from where it stands (a man is about 35 wide and 90 high)
 static void ProbePawns(AActor* player, DWORD traceFlags)
 {
     static const UBOOL bOn = std::getenv("EDAY_PROBE_PAWNS") != nullptr;
     static FLOAT nextAt;
-    if (!bOn || GWorld->GetTimeSeconds() < nextAt)
+    if (!bOn || !IsTimeFor(nextAt, 5.f))
         return;
     nextAt = GWorld->GetTimeSeconds() + 5.f;
     for (APawn* pawn = GWorld->GetWorldInfo()->PawnList; pawn; pawn = pawn->NextPawn) {
@@ -495,7 +508,7 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
     // port: who is alive, every 20 seconds (a fight that does not end has someone left in it: where, and when last seen)
     if (controller && const_cast<AController*>(controller)->IsLocalPlayerController()) {
         static FLOAT nextList;
-        if (GWorld->GetTimeSeconds() >= nextList) {
+        if (IsTimeFor(nextList, 20.f)) {
             nextList = GWorld->GetTimeSeconds() + 20.f;
             INT listed = 0;
             for (APawn* pawn = GWorld->GetWorldInfo()->PawnList; pawn && listed < 16; pawn = pawn->NextPawn, listed++)
@@ -510,7 +523,7 @@ void AActor::execTrace(FFrame& Stack, RESULT_DECL)
         const FLOAT x = hit.Location.X - traceStart.X, y = hit.Location.Y - traceStart.Y, z = hit.Location.Z - traceStart.Z;
         const FLOAT distanceSquared = x * x + y * y + z * z;
         static FLOAT nextAt;
-        if (distanceSquared < 500.f * 500.f && GWorld->GetTimeSeconds() >= nextAt) {
+        if (distanceSquared < 500.f * 500.f && IsTimeFor(nextAt, 1.f)) {
             nextAt = GWorld->GetTimeSeconds() + 1.f;
             const UStaticMeshComponent* const meshComponent = hit.Component && hit.Component->IsA(UStaticMeshComponent::StaticClass())
                                                                 ? static_cast<const UStaticMeshComponent*>(hit.Component) : nullptr;

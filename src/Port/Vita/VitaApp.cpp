@@ -294,6 +294,7 @@ inline void DropSample(const void* block)
         sample.Block.store(0, std::memory_order_relaxed);
 }
 }
+extern "C" void (*vgl_note_caller)(const void* block, const void* from); // (patched into vitaGL)
 namespace port::vita {
 void ReportHeapSamples(bool always)
 {
@@ -305,6 +306,7 @@ void ReportHeapSamples(bool always)
     static bool told;
     if (!told) {
         told = true;
+        vgl_note_caller = [](const void* block, const void* from) { ResiteSample(block, from); };
         Log("heap blocks by who asked: ReportHeapSamples is at %p in this run", reinterpret_cast<void*>(&ReportHeapSamples));
     }
     struct Site {
@@ -346,7 +348,8 @@ static void* LastResort(struct _reent* reent, size_t size, const void* from, siz
     void* memory = host::LastResortBlock(size, alignment);
     static std::atomic<bool> asking;
     static std::atomic<unsigned> tookBack;
-    if (!memory && host::GTakeBackVideo && sceKernelGetThreadId() != port::gfx::GpuThreadId && !asking.exchange(true)) {
+    // (nor for a line of the log: the gpu's thread, which is waited for, may stand before the log's lock)
+    if (!memory && host::GTakeBackVideo && sceKernelGetThreadId() != port::gfx::GpuThreadId && !port::vita::HoldsLog() && !asking.exchange(true)) {
         host::GTakeBackVideo();
         asking = false;
         const unsigned times = ++tookBack;
@@ -509,6 +512,18 @@ void* operator new(size_t size)
     }
 #endif
     if (void* const memory = std::malloc(size ? size : 1)) {
+        ResiteSample(memory, __builtin_return_address(0));
+        return memory;
+    }
+    port::vita::Log("out of memory in operator new: %u bytes asked from %p", static_cast<unsigned>(size), __builtin_return_address(0));
+    port::vita::LogMemory("out");
+    std::abort();
+}
+
+// (the library's asks for the memory itself, and every block would have the library's name)
+void* operator new(size_t size, std::align_val_t alignment)
+{
+    if (void* const memory = memalign(std::max(static_cast<size_t>(alignment), sizeof(void*)), size ? size : 1)) {
         ResiteSample(memory, __builtin_return_address(0));
         return memory;
     }

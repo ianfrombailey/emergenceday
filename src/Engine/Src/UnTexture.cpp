@@ -289,8 +289,8 @@ void UTextureFlipBook::Tick(FLOAT deltaTime)
                 SetStartFrame();
         }
     } else if (FBMethod == 8) {
-        CurrentColumn = static_cast<INT>(static_cast<FLOAT>(HorizontalImages) * static_cast<FLOAT>(rand() & 0x7fff) * 3.0518509e-05f);
-        CurrentRow = static_cast<INT>(static_cast<FLOAT>(VerticalImages) * static_cast<FLOAT>(rand() & 0x7fff) * 3.0518509e-05f);
+        CurrentColumn = static_cast<INT>(static_cast<FLOAT>(HorizontalImages) * static_cast<FLOAT>(appRand()) * 3.0518509e-05f);
+        CurrentRow = static_cast<INT>(static_cast<FLOAT>(VerticalImages) * static_cast<FLOAT>(appRand()) * 3.0518509e-05f);
     }
     TimeSinceLastFrame = 0.f;
 }
@@ -454,8 +454,9 @@ INT UTexture2D::GetSize(INT mipCount) const
 }
 void UTexture2D::UpdateResource()
 {
+    // (the vita's c++ library has an empty yield)
     while (UpdateStreamingStatus())
-        std::this_thread::yield();
+        appSleep(0);
     Super::UpdateResource();
 }
 

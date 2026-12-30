@@ -204,6 +204,7 @@ public:
     void ReleaseShape() override { ShapeSim::ReleaseShape(); }
     NxShapeType GetType() const override { return Type; }                       // 829bd550
     Shape* GetShape() override { return this; }
+    ShapeSim* GetSim() override { return this; }
     NpShape* GetNpShape() const override { return ApiBase; }                    // 82991ab8
     NxShape* const* GetNxShapes() const override { return &ApiShape; }         // 829bd520
     NxShape* GetNxShape() const override { return ApiShape; }                   // 82991ac0

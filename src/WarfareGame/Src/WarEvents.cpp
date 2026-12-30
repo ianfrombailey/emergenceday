@@ -7,7 +7,8 @@ FVector APawn::eventGetPawnViewLocation()
     struct {
         FVector ReturnValue;
     } parms = {{}};
-    ProcessEvent(FindFunctionChecked(FName(TEXT("GetPawnViewLocation"))), &parms);
+    static const FName event(TEXT("GetPawnViewLocation"));
+    ProcessEvent(FindFunctionChecked(event), &parms);
     return parms.ReturnValue;
 }
 

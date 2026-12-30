@@ -32,14 +32,14 @@ static UBOOL IsVisibleInAnyView(const TArray<FViewInfo>& views, const FPrimitive
 }
 
 // twice as many texels as the sphere has pixels, between the two limits of the light
-static DWORD GetShadowResolution(const FViewInfo& view, const FBoxSphereBounds& bounds, DWORD minResolution, DWORD maxResolution)
+static DWORD GetShadowResolution(const FViewInfo& view, const FBoxSphereBounds& bounds, DWORD minResolution, DWORD maxResolution, FLOAT pixelScale = 1.f)
 {
     constexpr DWORD largest = FProjectedShadowInfo::DepthTextureSize - 2 * FProjectedShadowInfo::Border;
     const FLOAT scaleX = view.SizeX * view.ProjectionMatrix.XPlane.X * 0.5f, scaleY = view.SizeY * view.ProjectionMatrix.YPlane.Y * 0.5f;
     const FMatrix& m = view.ViewProjectionMatrix;
     const FLOAT w = bounds.Origin.Z * m.ZPlane.W + m.YPlane.W * bounds.Origin.Y + m.XPlane.W * bounds.Origin.X + m.WPlane.W;
     const FLOAT radius = (scaleX - scaleY >= 0.f ? scaleX : scaleY) / (w - 1.f >= 0.f ? w : 1.f) * bounds.SphereRadius;
-    const DWORD wanted = static_cast<DWORD>(static_cast<INT>(radius * 2.f));
+    const DWORD wanted = static_cast<DWORD>(static_cast<INT>(radius * 2.f * pixelScale));
     const DWORD low = std::min(minResolution, largest), high = std::min(maxResolution - 2 * FProjectedShadowInfo::Border, largest);
     return wanted < low ? low : std::min(wanted, high);
 }
@@ -88,7 +88,15 @@ void FSceneRenderer::CreateProjectedShadow(const FLightPrimitiveInteraction* int
 
     // it fades out before it gets too small
     const DWORD range = maxResolution == minResolution ? 1 : maxResolution - minResolution;
-    const FLOAT fadeAlpha = static_cast<FLOAT>(std::pow(static_cast<FLOAT>(resolution - minResolution) / static_cast<FLOAT>(range), 0.2f));
+    // how large it is on the console's 720 lines: with fewer lines it would be gone at three quarters of the distance.
+    // EDAY_SHADOW_FADE_BY_PIXELS=1: by the pixels there are
+    static const bool byPixels = std::getenv("EDAY_SHADOW_FADE_BY_PIXELS") != nullptr;
+    const FLOAT lines = Views.Num() ? static_cast<FLOAT>(Views(0).SizeY) : 720.f;
+    const FLOAT consoleScale = byPixels || !(lines > 0.f && lines < 720.f) ? 1.f : 720.f / lines;
+    DWORD consoleResolution = 0;
+    for (INT i = 0; i < Views.Num(); i++)
+        consoleResolution = std::max(consoleResolution, GetShadowResolution(Views(i), bounds, minResolution, maxResolution, consoleScale));
+    const FLOAT fadeAlpha = static_cast<FLOAT>(std::pow(static_cast<FLOAT>(consoleResolution - minResolution) / static_cast<FLOAT>(range), 0.2f));
     if (!(fadeAlpha > 0.f))
         return;
 

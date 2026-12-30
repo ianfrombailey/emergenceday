@@ -6,6 +6,7 @@
 #include "PortLock.h"
 #include "VitaPort.h"
 
+#include <map>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -27,6 +28,8 @@ namespace port::gfx::gpu {
 void TellPair(const SceGxmProgram* vertex, const SceGxmProgram* pixel);
 // scenes begun anew because a draw read the depth the scene was writing, since the last call
 uint32_t TakeDepthReadBreaks();
+// the part of its target the scene about to begin can touch, null for all of it
+const SceGxmValidRegion* RegionOf(const SceGxmColorSurface* surface);
 }
 
 namespace {
@@ -80,6 +83,8 @@ struct MadeFragment {
     SceGxmFragmentProgram* Program;
 };
 std::vector<MadeFragment>* GMade;
+// the vertex programs made and not given back, each with its shader
+std::vector<std::pair<const SceGxmProgram*, SceGxmVertexProgram*>>* GMadeVertices;
 
 // what the patcher refused, by a hash of the request: it is not asked again while the area is as full as it was then and no
 // shader went. vitaGL asks at every draw, and a refused request searches the whole area and keeps a block of the c allocator
@@ -150,6 +155,19 @@ void GxmPrograms(const SceGxmVertexProgram** vertex, const SceGxmFragmentProgram
 {
     *vertex = static_cast<const SceGxmVertexProgram*>(GGiven.Vertex);
     *fragment = static_cast<const SceGxmFragmentProgram*>(GGiven.Fragment);
+}
+
+// gives back a vertex program made by the patcher
+void GxmReleaseVertexProgram(SceGxmShaderPatcher* patcher, SceGxmVertexProgram* program)
+{
+    if (GMadeVertices)
+        for (size_t i = 0; i < GMadeVertices->size(); i++)
+            if ((*GMadeVertices)[i].second == program) {
+                (*GMadeVertices)[i] = GMadeVertices->back();
+                GMadeVertices->pop_back();
+                sceGxmShaderPatcherReleaseVertexProgram(patcher, program);
+                return;
+            }
 }
 
 // whether the fragment program was made for this vertex shader (the patcher gives one fragment program to several vertex shaders)
@@ -401,6 +419,8 @@ int __wrap_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const Sc
     bool small = false;
     target = SpreadTarget(target, &small);
     const SceUInt64 begun = sceKernelGetProcessTimeWide();
+    if (!region)
+        region = port::gfx::gpu::RegionOf(colour);
     const int result = __real_sceGxmBeginScene(context, flags, target, region, vertexSync, fragmentSync, colour, depth);
     // (scenes that waited for a slot of their render target, logged every 300 frames)
     if (const SceUInt64 waited = sceKernelGetProcessTimeWide() - begun; waited > 1000) {
@@ -422,10 +442,60 @@ int __wrap_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const Sc
             GWaits[i] = false;
             __wrap_sceGxmSetFragmentTexture(context, i, &GWaiting[i]);
         }
-    if (result < 0)
-        sceClibPrintf("gxm: no scene: 0x%08x\n", static_cast<unsigned>(result));
+    if (result < 0) {
+        // (everything drawn until the next scene is lost)
+        static unsigned refused;
+        if (const unsigned times = ++refused; (times & (times - 1)) == 0)
+            port::vita::Log("gxm: NO SCENE begun: 0x%08x (time %u)", static_cast<unsigned>(result), times);
+    }
     return result;
 }
+
+#ifdef EDAY_CENSUS
+// whether the vertex program writes every coordinate the fragment program reads. the console draws a pair that does not fit
+// wrongly and says nothing, vita3k ends on it. the block after a program's header has a vertex program's outputs in three bits a
+// coordinate, and a fragment program's inputs as a list with the coordinate's number in bits 12 to 15
+static bool Fits(const SceGxmProgram* vertex, const SceGxmProgram* fragment)
+{
+    const auto word = [](const SceGxmProgram* program, uint32_t at) {
+        uint32_t value;
+        std::memcpy(&value, reinterpret_cast<const uint8_t*>(program) + at, 4);
+        return value;
+    };
+    const uint32_t outputs = 0x2c + word(vertex, 0x2c), inputs = 0x2c + word(fragment, 0x2c);
+    const uint32_t written = word(vertex, outputs + 20), count = word(fragment, inputs + 12) & 0xffff;
+    for (uint32_t i = 0; i < std::min(count, 32u); i++)
+        if (const uint32_t which = word(fragment, inputs + 20 + 16 * i) >> 12 & 15; which < 10 && !(written >> (3 * which) & 7))
+            return false;
+    return true;
+}
+static std::map<std::pair<const void*, const void*>, bool>* GFits;
+static bool FitsNow()
+{
+    static const void* last[2];
+    static bool lastFits = true;
+    if (GFits && last[0] == GGiven.Vertex && last[1] == GGiven.Fragment)
+        return lastFits;
+    if (!GGiven.Vertex || !GGiven.Fragment)
+        return true;
+    if (!GFits)
+        GFits = new std::map<std::pair<const void*, const void*>, bool>;
+    last[0] = GGiven.Vertex;
+    last[1] = GGiven.Fragment;
+    // (by the shaders: a vertex program let go of by a trim leaves its address to another)
+    const SceGxmProgram* const vertex = sceGxmVertexProgramGetProgram(static_cast<const SceGxmVertexProgram*>(GGiven.Vertex));
+    const SceGxmProgram* const fragment = sceGxmFragmentProgramGetProgram(static_cast<const SceGxmFragmentProgram*>(GGiven.Fragment));
+    const auto found = GFits->try_emplace({vertex, fragment}, true);
+    if (found.second) {
+        found.first->second = !vertex || !fragment || Fits(vertex, fragment);
+        if (!found.first->second) {
+            port::vita::Log("PAIR THAT DOES NOT FIT: the vertex program does not write what the fragment program reads, its draws are left out");
+            port::gfx::gpu::TellPair(vertex, fragment);
+        }
+    }
+    return lastFits = found.first->second;
+}
+#endif
 
 // dev aid (EDAY_PAIR_LOG): programs drawn together with a state for the first time, which is when vita3k makes a pipeline
 int __real_sceGxmDraw(SceGxmContext* context, SceGxmPrimitiveType type, SceGxmIndexFormat format, const void* indices, unsigned int count);
@@ -455,13 +525,17 @@ int __wrap_sceGxmDraw(SceGxmContext* context, SceGxmPrimitiveType type, SceGxmIn
             port::gfx::gpu::TellPair(vertex ? sceGxmVertexProgramGetProgram(vertex) : nullptr, fragment ? sceGxmFragmentProgramGetProgram(fragment) : nullptr);
         }
     }
+#ifdef EDAY_CENSUS
+    if (!FitsNow())
+        return 0;
+#endif
     return __real_sceGxmDraw(context, type, format, indices, count);
 }
 
 int __real_sceGxmEndScene(SceGxmContext* context, const SceGxmNotification* vertexNotification, const SceGxmNotification* fragmentNotification);
-// port: a fence the gpu writes when a scene's fragments are done (scenes that bring their own notification are passed by):
-// how far the gpu has got, for memory the gpu reads in place (the movies' planes, VitaGfx.cpp ReadInPlace)
-constexpr unsigned kFenceSlot = 400; // (vitaGL uses the first word of the region for its query fence)
+// how far the gpu has got, for memory it reads in place. vitaGL ends every scene with a notification of its own, whose value goes up
+// by one a scene: the number of the last one ended, and the word the gpu writes when that scene's fragments are done.
+// EDAY_NO_SCENE_FENCE=1: told nothing, a frame then counts as done once the gpu's thread has handed it on
 std::atomic<uint32_t> GScenesEnded{0};
 
 int __wrap_sceGxmEndScene(SceGxmContext* context, const SceGxmNotification* vertexNotification, const SceGxmNotification* fragmentNotification)
@@ -469,22 +543,11 @@ int __wrap_sceGxmEndScene(SceGxmContext* context, const SceGxmNotification* vert
     Forget();
     GInScene = false;
     CENSUS_SCOPE("gpu/scene", "scenes ended");
-    SceGxmNotification fence;
-    if (!fragmentNotification) {
-        static bool started;
-        if (!started) {
-            started = true;
-            sceGxmGetNotificationRegion()[kFenceSlot] = 0;
-        }
-        fence.address = sceGxmGetNotificationRegion() + kFenceSlot;
-        fence.value = GScenesEnded.load(std::memory_order_relaxed) + 1;
-        fragmentNotification = &fence;
-        const int result = __real_sceGxmEndScene(context, vertexNotification, fragmentNotification);
-        if (result >= 0)
-            GScenesEnded.store(fence.value, std::memory_order_release);
-        return result;
-    }
-    return __real_sceGxmEndScene(context, vertexNotification, fragmentNotification);
+    const int result = __real_sceGxmEndScene(context, vertexNotification, fragmentNotification);
+    static const bool off = std::getenv("EDAY_NO_SCENE_FENCE") != nullptr;
+    if (result >= 0 && fragmentNotification && fragmentNotification->address == sceGxmGetNotificationRegion() && !off)
+        GScenesEnded.store(fragmentNotification->value, std::memory_order_release);
+    return result;
 }
 
 // no blending and a whole mask given as no blend info at all: the gpu then skips what such a surface hides
@@ -503,9 +566,10 @@ int __wrap_sceGxmShaderPatcherCreateFragmentProgram(SceGxmShaderPatcher* patcher
         std::memcpy(&made.Blend, blend, 4);
     if (!GMade)
         GMade = new std::vector<MadeFragment>;
-    for (const MadeFragment& known : *GMade)
+    for (MadeFragment& known : *GMade)
         if (known.Id == id && known.Vertex == vertex && known.Blend == made.Blend && known.Blends == made.Blends && known.Format == format && known.Samples == samples) {
             *program = known.Program;
+            std::swap(known, GMade->front()); // the few that alternate are found at once
             return 0;
         }
     const auto keyOf = [&] {
@@ -578,20 +642,45 @@ int __wrap_sceGxmShaderPatcherCreateVertexProgram(SceGxmShaderPatcher* patcher, 
             used = sceGxmShaderPatcherGetVertexUsseMemAllocated(patcher);
         }
         NoteRefusal(GVertexRefusals, key, used, result, GVertexRefused, "vertex");
+    } else {
+        if (!GMadeVertices)
+            GMadeVertices = new std::vector<std::pair<const SceGxmProgram*, SceGxmVertexProgram*>>;
+        GMadeVertices->push_back({sceGxmShaderPatcherGetProgramFromId(id), *program});
     }
     return result;
 }
 
-// a shader's programs all go with it: what is remembered of them is forgotten, another may come to lie where one was
+// a shader's programs are given back before it goes, those made of it and the fragment programs made for it as the vertex shader.
+// the patcher knows them by the shaders' addresses: the next shader to lie there would be given a program of the old one
 int __real_sceGxmShaderPatcherForceUnregisterProgram(SceGxmShaderPatcher* patcher, SceGxmShaderPatcherId id);
 int __wrap_sceGxmShaderPatcherForceUnregisterProgram(SceGxmShaderPatcher* patcher, SceGxmShaderPatcherId id)
 {
+    const SceGxmProgram* const shader = sceGxmShaderPatcherGetProgramFromId(id);
     if (GMade) {
-        const SceGxmProgram* const shader = sceGxmShaderPatcherGetProgramFromId(id);
-        GMade->erase(std::remove_if(GMade->begin(), GMade->end(), [&](const MadeFragment& made) { return made.Id == id || (shader && made.Vertex == shader); }),
-                     GMade->end());
+        const auto goes = [&](const MadeFragment& made) {
+            if (made.Id != id && (!shader || made.Vertex != shader))
+                return false;
+            sceGxmShaderPatcherReleaseFragmentProgram(patcher, made.Program);
+            return true;
+        };
+        GMade->erase(std::remove_if(GMade->begin(), GMade->end(), goes), GMade->end());
+    }
+    if (GMadeVertices && shader) {
+        const auto goes = [&](const std::pair<const SceGxmProgram*, SceGxmVertexProgram*>& made) {
+            if (made.first != shader)
+                return false;
+            sceGxmShaderPatcherReleaseVertexProgram(patcher, made.second);
+            return true;
+        };
+        GMadeVertices->erase(std::remove_if(GMadeVertices->begin(), GMadeVertices->end(), goes), GMadeVertices->end());
     }
     GGiven.Vertex = GGiven.Fragment = nullptr;
+#ifdef EDAY_CENSUS
+    if (GFits) {
+        delete GFits;
+        GFits = nullptr;
+    }
+#endif
     // (another shader may get this id)
     GRefusalEpoch++;
     return __real_sceGxmShaderPatcherForceUnregisterProgram(patcher, id);
@@ -694,5 +783,5 @@ void ReportPatcher(const char* when)
 
 namespace port::gfx::gpu {
 uint32_t ScenesEnded() { return GScenesEnded.load(std::memory_order_acquire); }
-uint32_t ScenesDone() { return sceGxmGetNotificationRegion()[kFenceSlot]; }
+uint32_t ScenesDone() { return *sceGxmGetNotificationRegion(); }
 }

@@ -151,6 +151,8 @@ class ULinkerLoad : public ULinker, public FArchive {
 
     // as an archive. the loader reads what objects ask for.
     void Serialize(void* data, INT length) override { Loader->Serialize(data, length); } // 82499a78
+    const BYTE* TakeInPlace(INT length) override { return Loader->TakeInPlace(length); }
+    FName NameAt(const BYTE* at) const; // port: a name of the file at a place in memory (from version 0x15b on)
     void Preload(UObject* object) override;               // 82498820
     FArchive& operator<<(UObject*& object) override;      // 824997d8
     FArchive& operator<<(FName& name) override;           // 82499880

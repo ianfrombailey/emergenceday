@@ -223,7 +223,7 @@ UBOOL FLiveReadProfileTask::ReadBlocks(UOnlineSubsystemLive* live, FLiveReadProf
     TArray<FOnlineProfileSetting> settings;
     if (data->DataSize) {
         FLivePacketReader reader(data->Data, data->DataSize);
-        const INT count = static_cast<INT>(reader.ReadInt());
+        const INT count = reader.ReadCount();
         settings.AddZeroed(count);
         for (INT i = 0; i < count; i++) {
             settings(i).Owner = reader.ReadByte();

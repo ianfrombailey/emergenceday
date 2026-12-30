@@ -3,6 +3,7 @@
 #if defined(__vita__)
 
 #include <malloc.h>
+#include <psp2/kernel/clib.h>
 #include <psp2/kernel/dmac.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -15,10 +16,23 @@
 #include <iterator>
 #include <mutex>
 
+#include "UnClass.h"
 #include "HostCensus.h"
 #include "HostVita.h"
 #include "PortLock.h"
 #include "UnMalloc.h"
+
+// frees of what is not taken. told with the memory's lock held, where the log's lock must not be asked for: the console's own print,
+// and a line of the next report
+static std::atomic<unsigned> GBadFrees;
+static std::atomic<void*> GBadFree, GBadFrom;
+static void TellBadFree(const char* line, void* memory, void* from)
+{
+    GBadFree = memory;
+    GBadFrom = from;
+    if (GBadFrees++ < 16)
+        sceClibPrintf(line, memory, from);
+}
 
 extern "C" unsigned int _newlib_heap_size_user; // (VitaApp.cpp)
 
@@ -49,7 +63,9 @@ bool InBlock(const void* memory)
 // of them are the block's. EDAY_OLD_MEMORY_MAP=1: they stay with vitaGL)
 constexpr size_t IdleInVitaGL = 6 * Megabyte;
 constexpr size_t LeftForOthers = 55 * Megabyte - IdleInVitaGL;
-constexpr size_t LargestBlock = 260 * Megabyte + IdleInVitaGL;
+// (the skinned vertices are in contiguous memory, so the block has their part of the main memory. EDAY_SKIN_IN_MAIN=1: they are in it)
+constexpr size_t SkinBlockBytes = 6 * Megabyte;
+constexpr size_t LargestBlock = 260 * Megabyte + IdleInVitaGL + SkinBlockBytes;
 
 // a block of memory of its own, given out by pages. nothing in it is made or freed by the allocators it stands beside
 template <DWORD MaxPages>
@@ -60,9 +76,8 @@ public:
     void Take(const char* name, SceKernelMemBlockType type, size_t bytes)
     {
         const std::lock_guard<port::RecursiveLock> lock(Lock);
-        if (Asked)
+        if (Base)
             return;
-        Asked = true;
         const SceUID block = bytes && bytes <= MaxPages * PageSize ? sceKernelAllocMemBlock(name, type, static_cast<SceSize>(bytes), nullptr) : -1;
         void* base = nullptr;
         if (block < 0 || sceKernelGetMemBlockBase(block, &base) < 0)
@@ -121,13 +136,12 @@ public:
 
 private:
     port::RecursiveLock Lock;
-    bool Asked = false;
     DWORD Next = 0, Used = 0, Peak = 0, Refused = 0;
     u16 Length[MaxPages] = {}; // of the block that begins at a page
 };
-// (the contiguous memory is 26 MB and only targets that found no other room use it: they keep 6)
+// (the contiguous memory is 26 MB: the long sounds' and the skinned vertices'. a target that finds no other room is in the game's block)
 // (skinned vertices: a buffer rests two frames before another mesh takes it, so the block is some three times what the meshes hold)
-constexpr size_t SoundBlockBytes = 20 * Megabyte, SkinBlockBytes = 6 * Megabyte;
+constexpr size_t SoundBlockBytes = 20 * Megabyte;
 // (used by the first malloc, before anything is constructed)
 __constinit FSideBlock<SoundBlockBytes / 0x1000> GSoundBlock;
 __constinit FSideBlock<SkinBlockBytes / 0x1000> GSkinBlock;
@@ -149,6 +163,11 @@ public:
         if (const char* const sounds = std::getenv("EDAY_SOUND_BLOCK"); !sounds || std::atoi(sounds))
             GSoundBlock.Take("sounds", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, SoundBlockBytes);
         GSoundBlock.Ready = GSoundBlock.Base != nullptr;
+        const char* const skin = std::getenv("EDAY_SKIN_BLOCK");
+        const char* const skinInMain = std::getenv("EDAY_SKIN_IN_MAIN");
+        if ((!skin || std::atoi(skin)) && !(skinInMain && std::atoi(skinInMain)))
+            GSkinBlock.Take("skinned vertices", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_NC_RW, SkinBlockBytes);
+        const size_t skinPart = GSkinBlock.Base ? SkinBlockBytes : 0;
         SceKernelFreeMemorySizeInfo free = {};
         free.size = sizeof(free);
         sceKernelGetFreeMemorySize(&free);
@@ -156,9 +175,9 @@ public:
         const char* const megabytes = std::getenv("EDAY_ARENA_MB");
         const char* const oldMap = std::getenv("EDAY_OLD_MEMORY_MAP");
         const size_t kept = oldMap && std::atoi(oldMap) ? IdleInVitaGL : 0;
-        LeftAtStart = LeftForOthers + kept;
+        LeftAtStart = LeftForOthers + kept - skinPart;
         Bytes = megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte
-                          : std::min(LargestBlock - kept, FreeAtStart > LeftAtStart ? (FreeAtStart - LeftAtStart) & ~(Megabyte - 1) : 0);
+                          : std::min(LargestBlock - kept - (SkinBlockBytes - skinPart), FreeAtStart > LeftAtStart ? (FreeAtStart - LeftAtStart) & ~(Megabyte - 1) : 0);
         SceUID block = Bytes ? Take(Bytes) : -1;
         // (one that is refused all the same: the next smaller)
         for (constexpr size_t step = 4 * Megabyte, smallest = 96 * Megabyte; block < 0 && Bytes > smallest;) {
@@ -665,23 +684,33 @@ public:
     void TakeReserve()
     {
         static const size_t bytes = static_cast<size_t>(std::getenv("EDAY_RESERVE_MB") ? std::atoi(std::getenv("EDAY_RESERVE_MB")) : 4) * Megabyte;
-        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
-        if (Reserve || !bytes || (ReserveGiven && Range.LargestFree() < 3 * bytes))
-            return;
-        Reserve = Range.Allocate(bytes, OWNER_Game);
-        ReserveBytes = Reserve ? bytes : 0;
-        if (Reserve && ReserveGiven)
+        // (the log is never written with this lock held: its own strings come from here)
+        bool again;
+        {
+            const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+            if (Reserve || !bytes || (ReserveGiven && Range.LargestFree() < 3 * bytes))
+                return;
+            Reserve = Range.Allocate(bytes, OWNER_Game);
+            ReserveBytes = Reserve ? bytes : 0;
+            again = Reserve && ReserveGiven;
+        }
+        if (again)
             std::fprintf(stderr, "memory: the reserve of %u KB is kept back again\n", unsigned(bytes / 1024));
     }
     bool GiveReserve(DWORD count)
     {
-        const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
-        if (!Reserve)
-            return false;
-        Range.Free(Reserve);
-        Reserve = nullptr;
-        std::fprintf(stderr, "memory: the reserve of %u KB given up for a request of %u KB (time %u)\n", unsigned(ReserveBytes / 1024), unsigned(count / 1024),
-                     unsigned(++ReserveGiven));
+        size_t bytes;
+        unsigned time;
+        {
+            const std::lock_guard<port::RecursiveLock> lock(Range.Lock);
+            if (!Reserve)
+                return false;
+            Range.Free(Reserve);
+            Reserve = nullptr;
+            bytes = ReserveBytes;
+            time = unsigned(++ReserveGiven);
+        }
+        std::fprintf(stderr, "memory: the reserve of %u KB given up for a request of %u KB (time %u)\n", unsigned(bytes / 1024), unsigned(count / 1024), time);
         return true;
     }
     // null when there is no piece, nothing is given back for it
@@ -712,7 +741,8 @@ public:
                 taken += TakenCounts[i] * Sizes[i];
             }
         }
-        std::fprintf(stderr, "memory: small blocks %u KB in pools of %u KB\n", unsigned(taken / 1024), unsigned(pools / 1024));
+        std::fprintf(stderr, "memory: small blocks %u KB in pools of %u KB, those of packages %u in %u\n", unsigned(taken / 1024), unsigned(pools / 1024),
+                     unsigned(SetTakenBytes[1] / 1024), unsigned(SetPoolBytes[1] / 1024));
 #ifdef EDAY_CENSUS
         ReportTags();
 #endif
@@ -735,7 +765,8 @@ private:
         FPool *Next, *Previous; // of the pools with room
         BYTE* Start;
         u16 Taken, Index;
-        DWORD Unused[3]; // to a multiple of 16
+        DWORD Set;       // of WithRoom
+        DWORD Unused[2]; // to a multiple of 16
     };
 
     DWORD IndexOf(DWORD bytes) const { return SizeToIndex[(bytes + 7) / 8]; }
@@ -805,16 +836,21 @@ private:
             return Tag(memory, Held(memory), count);
         }
         const DWORD index = IndexOf(bytes);
-        FPool* pool = WithRoom[index];
-        if (!pool && !(pool = MakePool(index)))
+        // (what a package's load makes goes with its level, what play makes stays or goes on its own: in one pool a block that stays
+        // holds the pages of all that went. EDAY_POOLS_TOGETHER=1: they share)
+        static const bool together = std::getenv("EDAY_POOLS_TOGETHER") != nullptr;
+        const DWORD set = UObject::GObjBeginLoadCount > 0 && !together ? 1 : 0;
+        FPool* pool = WithRoom[index][set];
+        if (!pool && !(pool = MakePool(index, set)))
             return nullptr;
         // blocks are taken from the end of a run
         FFreeRun* const run = pool->Free;
         BYTE* const memory = reinterpret_cast<BYTE*>(run) + --run->Blocks * Sizes[index];
+        pool->Taken++;
         if (!run->Blocks && !(pool->Free = run->Next))
             Unlink(pool);
-        pool->Taken++;
         TakenCounts[index]++;
+        SetTakenBytes[set] += Sizes[index];
         return Tag(memory, Sizes[index], count);
     }
     void Give(void* original)
@@ -828,17 +864,19 @@ private:
         Untag(original, Held(original));
         if (!start) {
             if (!Range.Free(original))
-                std::fprintf(stderr, "a free of %p that is not taken, from %p\n", original, __builtin_return_address(0));
+                TellBadFree("a free of %p that is not taken, from %p\n", original, __builtin_return_address(0));
             return;
         }
         FPool* const pool = PoolAt(start);
         const DWORD index = pool->Index;
         TakenCounts[index]--;
+        SetTakenBytes[pool->Set] -= Sizes[index];
         // (the last pool of a small size stays, or a block that comes and goes would make it anew each time)
-        if (!--pool->Taken && !(Sizes[index] <= 1024 && pool->Free && WithRoom[index] == pool && !pool->Next)) {
+        if (!--pool->Taken && !(Sizes[index] <= 1024 && pool->Free && WithRoom[index][pool->Set] == pool && !pool->Next)) {
             if (pool->Free)
                 Unlink(pool);
             PoolCounts[index]--;
+            SetPoolBytes[pool->Set] -= PoolBytes(index);
             Range.FreeSpan(start, PoolPages(Sizes[index]));
             return;
         }
@@ -857,22 +895,23 @@ private:
         return static_cast<DWORD>(Range.SizeOf(memory));
     }
     FPool* PoolAt(BYTE* start) const { return reinterpret_cast<FPool*>(start + Range.SpanBytes(start)) - 1; }
-    FPool* MakePool(DWORD index)
+    FPool* MakePool(DWORD index, DWORD set)
     {
         const DWORD pages = PoolPages(Sizes[index]);
         BYTE* const start = Range.AllocateSpan(pages);
         if (!start)
             return nullptr;
         FPool* const pool = reinterpret_cast<FPool*>(start + pages * FPageRange::PageSize) - 1;
-        *pool = {reinterpret_cast<FFreeRun*>(start), nullptr, nullptr, start, 0, static_cast<u16>(index), {}};
+        *pool = {reinterpret_cast<FFreeRun*>(start), nullptr, nullptr, start, 0, static_cast<u16>(index), set, {}};
         *pool->Free = {nullptr, static_cast<DWORD>((pages * FPageRange::PageSize - sizeof(FPool)) / Sizes[index])};
         PoolCounts[index]++;
+        SetPoolBytes[set] += PoolBytes(index);
         Link(pool);
         return pool;
     }
     void Link(FPool* pool)
     {
-        FPool*& first = WithRoom[pool->Index];
+        FPool*& first = WithRoom[pool->Index][pool->Set];
         pool->Previous = nullptr;
         pool->Next = first;
         if (first)
@@ -886,7 +925,7 @@ private:
         if (pool->Previous)
             pool->Previous->Next = pool->Next;
         else
-            WithRoom[pool->Index] = pool->Next;
+            WithRoom[pool->Index][pool->Set] = pool->Next;
         pool->Next = pool->Previous = nullptr;
     }
 
@@ -950,7 +989,8 @@ private:
     u16 Sizes[96] = {};
     BYTE SizeToIndex[MaxPooled / 8 + 1] = {};
     DWORD NumSizes = 0;
-    FPool* WithRoom[96] = {};
+    FPool* WithRoom[96][2] = {};
+    DWORD SetPoolBytes[2] = {}, SetTakenBytes[2] = {};
     DWORD PoolCounts[96] = {}, TakenCounts[96] = {};
 };
 FMallocVita* GVitaMalloc;
@@ -1064,6 +1104,8 @@ void ReportMemory(const char* when)
     PageRange().Report(when);
     GSoundBlock.Report("long sounds");
     GSkinBlock.Report("skinned vertices");
+    if (const unsigned bad = GBadFrees)
+        std::fprintf(stderr, "memory: %u FREES OF WHAT IS NOT TAKEN so far, the last %p from %p\n", bad, GBadFree.load(), GBadFrom.load());
     if (GVitaMalloc) {
         GVitaMalloc->ReportPools();
         GVitaMalloc->TakeReserve();
@@ -1125,9 +1167,7 @@ bool FreeLastResort(void* block)
         GNewlibBlocks--;
     } else {
         // newlib would break its heap with it
-        static std::atomic<unsigned> told;
-        if (told++ < 16)
-            std::fprintf(stderr, "a free of the game's memory %p from %p: left out\n", block, __builtin_return_address(0));
+        TellBadFree("a free of the game's memory %p from %p: left out\n", block, __builtin_return_address(0));
     }
     return true;
 }

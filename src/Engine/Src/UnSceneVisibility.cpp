@@ -102,7 +102,8 @@ void FSceneRenderer::InitFog()
         for (INT i = 0; i < count; i++) {
             const INT index = order[i];
             const FHeightFogSceneInfo& layer = Scene->HeightFogs(index);
-            view.Fog.DistanceScale[i] = static_cast<FLOAT>(std::log(static_cast<double>(1.f - layer.Density))) / static_cast<FLOAT>(std::log(2.0));
+            // (a density of 1 has no logarithm)
+            view.Fog.DistanceScale[i] = static_cast<FLOAT>(std::log(static_cast<double>(std::max(1.f - layer.Density, 1.e-6f)))) / static_cast<FLOAT>(std::log(2.0));
             view.Fog.MinHeight[i] = index + 1 < count ? Scene->HeightFogs(index + 1).Height : -262144.f;
             view.Fog.MaxHeight[i] = layer.Height;
             const FLOAT scale = 1.f / static_cast<FLOAT>(std::log(0.5));

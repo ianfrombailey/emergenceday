@@ -63,6 +63,7 @@ static const char* const ThinPackPath = "app0:thin.pack";
 static std::vector<FThinPlace> GThinPack;
 static std::unordered_map<QWORD, FThinPlace> GThinCard;
 static FILE *GThinPackFile, *GThinCardFile;
+static UBOOL GThinPackOrdered; // its lists are in the gpu's order already (THN2)
 static void LoadThinKept()
 {
     static UBOOL bLoaded;
@@ -72,9 +73,12 @@ static void LoadThinKept()
     // (EDAY_THIN_NO_PACK=1: as if the package had none)
     GThinPackFile = std::getenv("EDAY_THIN_NO_PACK") ? nullptr : std::fopen(ThinPackPath, "rb");
     if (GThinPackFile) {
+        // (whole lists are read: the c library's 1 KB buffer would cut each into many reads)
+        std::setvbuf(GThinPackFile, nullptr, _IONBF, 0);
         char mark[4];
         DWORD count;
-        if (std::fread(mark, 4, 1, GThinPackFile) == 1 && !std::memcmp(mark, "THN1", 4) && std::fread(&count, 4, 1, GThinPackFile) == 1 && count < 0x100000) {
+        if (std::fread(mark, 4, 1, GThinPackFile) == 1 && (!std::memcmp(mark, "THN1", 4) || !std::memcmp(mark, "THN2", 4)) && std::fread(&count, 4, 1, GThinPackFile) == 1 && count < 0x100000) {
+            GThinPackOrdered = mark[3] == '2';
             GThinPack.resize(count);
             if (count && std::fread(GThinPack.data(), sizeof(FThinPlace), count, GThinPackFile) != count)
                 GThinPack.clear();
@@ -82,12 +86,18 @@ static void LoadThinKept()
     }
     GThinCardFile = std::fopen(ThinPath, "rb");
     if (GThinCardFile) {
+        std::setvbuf(GThinCardFile, nullptr, _IONBF, 0);
         std::fseek(GThinCardFile, 0, SEEK_END);
         const DWORD size = static_cast<DWORD>(std::ftell(GThinCardFile));
         for (DWORD at = 0; at + 12 <= size;) {
             FThinPlace place;
+            BYTE head[12];
             std::fseek(GThinCardFile, static_cast<long>(at), SEEK_SET);
-            if (std::fread(&place.Key, 8, 1, GThinCardFile) != 1 || std::fread(&place.Count, 4, 1, GThinCardFile) != 1 || place.Count > (size - at - 12) / 2)
+            if (std::fread(head, 12, 1, GThinCardFile) != 1)
+                break;
+            std::memcpy(&place.Key, head, 8);
+            std::memcpy(&place.Count, head + 8, 4);
+            if (place.Count > (size - at - 12) / 2)
                 break;
             place.Offset = at + 12;
             GThinCard[place.Key] = place;
@@ -96,22 +106,57 @@ static void LoadThinKept()
     }
     std::fprintf(stderr, "thin levels: %u lists in the package, %u on the card\n", static_cast<unsigned>(GThinPack.size()), static_cast<unsigned>(GThinCard.size()));
 }
-static UBOOL FindThinKept(QWORD key, std::vector<WORD>& indices)
+// a level asks for its lists in about the order they lie in the file, and most are small: they are read through one block
+static UBOOL ReadThrough(FILE* file, const char* path, DWORD offset, void* data, DWORD bytes)
 {
-    const auto read = [&indices](FILE* file, const FThinPlace& place) -> UBOOL {
+    constexpr DWORD BlockBytes = 64 * 1024;
+    static std::vector<BYTE> block;
+    static const char* of; // the file it is a piece of
+    static DWORD from, filled;
+    if (bytes > BlockBytes / 2)
+        return !std::fseek(file, static_cast<long>(offset), SEEK_SET) && std::fread(data, 1, bytes, file) == bytes;
+    if (path != of || offset < from || offset + bytes > from + filled) {
+        block.resize(BlockBytes);
+        of = nullptr;
+        if (std::fseek(file, static_cast<long>(offset), SEEK_SET))
+            return 0;
+        filled = static_cast<DWORD>(std::fread(block.data(), 1, BlockBytes, file));
+        from = offset;
+        if (filled < bytes)
+            return 0;
+        of = path;
+    }
+    std::memcpy(data, &block[offset - from], bytes);
+    return 1;
+}
+static UBOOL FindThinKept(QWORD key, std::vector<WORD>& indices, UBOOL& bOrdered)
+{
+    bOrdered = 0;
+    const auto read = [&indices](FILE*& file, const char* path, const FThinPlace& place) -> UBOOL {
         indices.resize(place.Count);
         if (!place.Count)
             return 1;
-        if (!std::fseek(file, static_cast<long>(place.Offset), SEEK_SET) && std::fread(indices.data(), 2, place.Count, file) == place.Count)
-            return 1;
+        for (INT attempt = 0; attempt < 2; attempt++) {
+            if (attempt) {
+                // (a suspend takes the open file)
+                if (file)
+                    std::fclose(file);
+                if ((file = std::fopen(path, "rb")))
+                    std::setvbuf(file, nullptr, _IONBF, 0);
+            }
+            if (file && ReadThrough(file, path, place.Offset, indices.data(), place.Count * 2))
+                return 1;
+        }
         indices.clear();
         return 0;
     };
     const auto found = std::lower_bound(GThinPack.begin(), GThinPack.end(), key, [](const FThinPlace& place, QWORD wanted) { return place.Key < wanted; });
-    if (found != GThinPack.end() && found->Key == key && read(GThinPackFile, *found))
+    if (found != GThinPack.end() && found->Key == key && read(GThinPackFile, ThinPackPath, *found)) {
+        bOrdered = GThinPackOrdered;
         return 1;
+    }
     const auto kept = GThinCard.find(key);
-    return kept != GThinCard.end() && GThinCardFile && read(GThinCardFile, kept->second);
+    return kept != GThinCard.end() && read(GThinCardFile, ThinPath, kept->second);
 }
 static void KeepThin(QWORD key, const std::vector<WORD>& indices)
 {
@@ -125,7 +170,8 @@ static void KeepThin(QWORD key, const std::vector<WORD>& indices)
         return;
     GThinCard[key] = {key, at + 12, count};
     if (!GThinCardFile)
-        GThinCardFile = std::fopen(ThinPath, "rb");
+        if ((GThinCardFile = std::fopen(ThinPath, "rb")))
+            std::setvbuf(GThinCardFile, nullptr, _IONBF, 0);
 }
 
 static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owner)
@@ -202,7 +248,8 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
             const BYTE marks[2] = {static_cast<BYTE>(level), static_cast<BYTE>(lightPair > 0 ? 3 : 2)};
             mix(marks, sizeof(marks));
             std::vector<WORD> list;
-            if (FindThinKept(key, list)) {
+            UBOOL bOrdered = 0;
+            if (FindThinKept(key, list, bOrdered)) {
                 GThinTotals.Found++;
             } else if (!bMakes) {
                 GThinTotals.Missing++;
@@ -234,7 +281,7 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
             const INT firstIndex = model.IndexBuffer.Indices.Num();
             for (const WORD index : list)
                 model.IndexBuffer.Indices.AddItem(index);
-            element.Thin[level] = {firstIndex, static_cast<INT>(list.size() / 3)};
+            element.Thin[level] = {firstIndex, static_cast<INT>(list.size() / 3), bOrdered};
             GThinTotals.After[level] += static_cast<DWORD>(list.size() / 3);
             bMade = 1;
             source.resize(list.size());
@@ -243,6 +290,9 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
         }
         bAny = bAny || bMade;
     }
+    // (the list grew by single indices: the room it took ahead would stay with the mesh)
+    if (bAny)
+        model.IndexBuffer.Indices.Shrink();
     GThinTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     GThinTotals.Meshes++;
     if (GThinTotals.Meshes % 50 == 0)
@@ -256,7 +306,7 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
 // each element, and of its thinned level, are put in an order that names the same vertices again soon.
 // EDAY_KEEP_INDEX_ORDER=1: the disc's order
 static struct {
-    DWORD Lists, Indices, MissesBefore, MissesAfter, Micros;
+    DWORD Lists, Found, Indices, MissesBefore, MissesAfter, Micros;
 } GOrderTotals;
 static void OrderIndexLists(FStaticMeshRenderData& model)
 {
@@ -274,24 +324,47 @@ static void OrderIndexLists(FStaticMeshRenderData& model)
         const DWORD count = static_cast<DWORD>(triangles) * 3;
         if (bCounts)
             GOrderTotals.MissesBefore += port::VertexCacheMisses(list, count);
-        port::OrderForVertexCache(list, count, static_cast<DWORD>(firstVertex), static_cast<DWORD>(lastVertex - firstVertex + 1));
-        if (bCounts)
-            GOrderTotals.MissesAfter += port::VertexCacheMisses(list, count);
         GOrderTotals.Lists++;
         GOrderTotals.Indices += count;
+        // (a long list's order is in the package, by what the list holds: working it out takes milliseconds)
+        QWORD key = 0x9ae16a3b2f90404full;
+        std::vector<WORD> kept;
+        const UBOOL bLong = triangles >= 128;
+        if (bLong) {
+            LoadThinKept();
+            for (DWORD i = 0; i < count; i++)
+                key = (key ^ list[i]) * 0x100000001b3ull;
+            UBOOL bOrdered;
+            if (FindThinKept(key, kept, bOrdered) && kept.size() == count) {
+                const auto [low, high] = std::minmax_element(kept.begin(), kept.end());
+                if (*low >= firstVertex && *high <= lastVertex) {
+                    std::memcpy(list, kept.data(), count * sizeof(WORD));
+                    GOrderTotals.Found++;
+                    if (bCounts)
+                        GOrderTotals.MissesAfter += port::VertexCacheMisses(list, count);
+                    return;
+                }
+            }
+        }
+        port::OrderForVertexCache(list, count, static_cast<DWORD>(firstVertex), static_cast<DWORD>(lastVertex - firstVertex + 1));
+        static const UBOOL bMakes = std::getenv("EDAY_THIN_MAKE") != nullptr;
+        if (bLong && bMakes)
+            KeepThin(key, std::vector<WORD>(list, list + count));
+        if (bCounts)
+            GOrderTotals.MissesAfter += port::VertexCacheMisses(list, count);
     };
     for (INT e = 0; e < model.Elements.Num(); e++) {
         const FStaticMeshElement& element = model.Elements(e);
         order(element.FirstIndex, element.NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
         for (INT level = 0; level < ThinLevelCount; level++)
-            if (const FThinLevel* const thin = FindThinLevel(&element, level))
+            if (const FThinLevel* const thin = FindThinLevel(&element, level); thin && !thin->bOrdered)
                 order(thin->FirstIndex, thin->NumTriangles, element.MinVertexIndex, element.MaxVertexIndex);
     }
     GOrderTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     static DWORD meshes;
     if (++meshes % 50 == 0)
-        std::fprintf(stderr, "index order so far: %u lists, %u indices, vertices brought in %u before and %u after (16 remembered), %u ms\n",
-                     static_cast<unsigned>(GOrderTotals.Lists), static_cast<unsigned>(GOrderTotals.Indices), static_cast<unsigned>(GOrderTotals.MissesBefore),
+        std::fprintf(stderr, "index order so far: %u lists (%u from the package), %u indices, vertices brought in %u before and %u after (16 remembered), %u ms\n",
+                     static_cast<unsigned>(GOrderTotals.Lists), static_cast<unsigned>(GOrderTotals.Found), static_cast<unsigned>(GOrderTotals.Indices), static_cast<unsigned>(GOrderTotals.MissesBefore),
                      static_cast<unsigned>(GOrderTotals.MissesAfter), static_cast<unsigned>(GOrderTotals.Micros / 1000));
 }
 
@@ -300,7 +373,7 @@ static void OrderIndexLists(FStaticMeshRenderData& model)
 // within the range becomes two half floats (a step of 1/1024 at most below 2, 1/512 below 4). a pair with larger values (a
 // surface tiled many times) stays as floats. EDAY_VERTEX_FLOATS=1: as on the disc, EDAY_PACK_UV_RANGE=n: the range (4)
 static struct {
-    DWORD Meshes, BytesBefore, BytesAfter, HalfPairs, FloatPairs, Kept;
+    DWORD Meshes, BytesBefore, BytesAfter, HalfPairs, FloatPairs, Kept, Micros;
 } GPackTotals;
 static WORD HalfFromFloat(FLOAT value)
 {
@@ -334,6 +407,7 @@ static void PackVertices(FStaticMeshVertexBuffer& buffer)
         GPackTotals.Kept += !bOff && count > 0;
         return;
     }
+    const auto start = std::chrono::steady_clock::now();
     const BYTE* const from = vertices.GetData();
     BYTE halfPairs = 0, offsets[MAX_TEXCOORDS] = {};
     INT newStride = newPairs;
@@ -376,11 +450,12 @@ static void PackVertices(FStaticMeshVertexBuffer& buffer)
     buffer.Stride = newStride;
     GPackTotals.BytesBefore += static_cast<DWORD>(count * oldStride);
     GPackTotals.BytesAfter += static_cast<DWORD>(count * newStride);
+    GPackTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     if (++GPackTotals.Meshes % 50 == 0)
-        std::fprintf(stderr, "packed vertices so far: %u meshes, %u KB to %u KB, pairs as halves %u, as floats %u (past %.1f), meshes left as they were %u\n",
+        std::fprintf(stderr, "packed vertices so far: %u meshes, %u KB to %u KB, pairs as halves %u, as floats %u (past %.1f), meshes left as they were %u, %u ms\n",
                      static_cast<unsigned>(GPackTotals.Meshes), static_cast<unsigned>(GPackTotals.BytesBefore / 1024), static_cast<unsigned>(GPackTotals.BytesAfter / 1024),
                      static_cast<unsigned>(GPackTotals.HalfPairs), static_cast<unsigned>(GPackTotals.FloatPairs), static_cast<double>(range),
-                     static_cast<unsigned>(GPackTotals.Kept));
+                     static_cast<unsigned>(GPackTotals.Kept), static_cast<unsigned>(GPackTotals.Micros / 1000));
 }
 #endif
 

@@ -203,15 +203,14 @@ u32 Wait(std::unique_lock<port::Lock>& lock, HandleObject* const* objects, u32 c
     while (*last)
         last = &(*last)->Next;
     *last = &waiter;
-    using Clock = std::chrono::steady_clock;
-    const Clock::time_point start = Clock::now();
+    const port::Clock::time_point start = port::Clock::now();
     u32 left = milliseconds;
     while (!waiter.Done && left) {
         lock.unlock();
         waiter.Signal.Sleep(left);
         lock.lock();
         if (milliseconds != Xdk::Infinite) {
-            const auto gone = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+            const auto gone = std::chrono::duration_cast<std::chrono::milliseconds>(port::Clock::now() - start).count();
             left = gone < milliseconds ? milliseconds - static_cast<u32>(gone) : 0;
         }
     }
@@ -497,8 +496,8 @@ u32 ResumeThread(void* handle)
 
 u32 KeTimeStampTickCount()
 {
-    static const auto start = std::chrono::steady_clock::now();
-    return static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+    static const auto start = port::Clock::now();
+    return static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(port::Clock::now() - start).count());
 }
 
 }

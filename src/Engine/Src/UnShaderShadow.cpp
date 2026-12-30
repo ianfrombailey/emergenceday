@@ -212,7 +212,7 @@ void FShadowProjectionPixelShader::SetParameters(FCommandContextRHI* context, co
     static const FLOAT grid[16][2] = {{-1.5f, -1.5f}, {-0.5f, -1.5f}, {0.5f, -1.5f}, {1.5f, -1.5f}, {-1.5f, -0.5f}, {-0.5f, -0.5f},
                                       {0.5f, -0.5f},  {1.5f, -0.5f},  {-1.5f, 0.5f}, {-0.5f, 0.5f}, {0.5f, 0.5f},   {1.5f, 0.5f},
                                       {-1.5f, 1.5f},  {-0.5f, 1.5f},  {0.5f, 1.5f},  {1.5f, 1.5f}};
-    constexpr DOUBLE angle = 1.8213495f;
+    constexpr DOUBLE angle = 0.7853981852531433; // an eighth of a turn
     const FLOAT cosine = static_cast<FLOAT>(std::cos(angle)), sine = static_cast<FLOAT>(std::sin(angle));
     for (INT i = 0; i < 16; i += 2) {
         const FLOAT *a = grid[i], *b = grid[i + 1];

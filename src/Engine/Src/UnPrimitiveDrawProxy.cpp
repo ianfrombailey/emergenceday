@@ -57,7 +57,11 @@ BYTE FPrimitiveSceneProxy::GetDepthPriorityGroup(const FSceneView* view) const
     // the aim camera puts the player and the weapon into the foreground group, drawn after the world with passes of its own.
     // here they stay in the world's group: the same picture but for a weapon held into a wall, and no second set of passes
     // while the aim is held. EDAY_AIM_FOREGROUND=1: the disc's way
-    static const bool asDisc = std::getenv("EDAY_AIM_FOREGROUND") != nullptr;
+    // 2: the player and what they carry are there all the time, a test of the group's passes
+    static const char* const text = std::getenv("EDAY_AIM_FOREGROUND");
+    static const bool asDisc = text != nullptr, always = text && *text == '2';
+    if (always && IsOwnedByViewer(view))
+        return SDPG_Foreground;
     return asDisc && bUseViewOwnerDepthPriorityGroup && IsOwnedByViewer(view) ? ViewOwnerDepthPriorityGroup : DepthPriorityGroup;
 }
 

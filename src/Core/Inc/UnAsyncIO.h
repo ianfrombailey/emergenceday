@@ -98,6 +98,14 @@ public:
     ~FArchiveAsync() override;                     // 8242c250
     using FArchive::operator<<;
     void Serialize(void* data, INT length) override; // 8242c690
+    const BYTE* TakeInPlace(INT length) override
+    {
+        if (CurrentPos < WindowStart || length > WindowEnd - CurrentPos)
+            return nullptr;
+        const BYTE* const at = Window + (CurrentPos - WindowStart);
+        CurrentPos += length;
+        return at;
+    }
     INT Tell() override { return CurrentPos; }
     INT TotalSize() override { return FileSize; }
     void Seek(INT position) override { CurrentPos = position; } // 8242c790

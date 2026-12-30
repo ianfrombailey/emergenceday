@@ -8,6 +8,7 @@
 #include "UnWorld.h"
 
 #include <cmath>
+#include <cstdlib>
 
 // the body that leads the actor. null when the actor does not follow a body.
 static URB_BodyInstance* FindLeadingBody(UPrimitiveComponent* component, UBOOL& bKeepsStill)
@@ -21,6 +22,17 @@ static URB_BodyInstance* FindLeadingBody(UPrimitiveComponent* component, UBOOL& 
     }
     const UPhysicsAssetInstance* const asset = skeletal->PhysicsAssetInstance;
     return asset && asset->RootBodyIndex != -1 ? asset->Bodies(asset->RootBodyIndex) : nullptr;
+}
+
+// whether a component stands where its body does, to less than a rotation's own steps (1 of 65536). one with a scale is not told of here
+static bool StandsAt(const FMatrix& component, const FMatrix& body)
+{
+    constexpr FLOAT MostApart = 0.01f, MostTurned = 2e-4f;
+    const auto isNear = [](const FPlane& a, const FPlane& b, FLOAT most) {
+        return std::fabs(a.X - b.X) <= most && std::fabs(a.Y - b.Y) <= most && std::fabs(a.Z - b.Z) <= most;
+    };
+    return isNear(component.WPlane, body.WPlane, MostApart) && isNear(component.XPlane, body.XPlane, MostTurned)
+        && isNear(component.YPlane, body.YPlane, MostTurned) && isNear(component.ZPlane, body.ZPlane, MostTurned);
 }
 
 // 823ba240
@@ -39,6 +51,18 @@ void AActor::SyncActorToRBPhysics()
     body->PreviousVelocity = body->Velocity;
     body->Velocity = body->GetUnrealWorldVelocity();
     Velocity = body->Velocity;
+
+    // a body at rest that its actor has reached: no way to go, so no need to work it out
+    static const bool noShortWay = std::getenv("EDAY_SYNC_RESTING") != nullptr;
+    if (!noShortWay && !bAlwaysEncroachCheck && Physics == PHYS_RigidBody && body->GetNxActor()->isSleeping()
+        && StandsAt(CollisionComponent->LocalToWorld, bodyToWorld)) {
+        CheckStillInWorld();
+        if (!bDeleteMe && bIsMoving) {
+            ForceUpdateComponents(0);
+            bIsMoving = 0;
+        }
+        return;
+    }
 
     // the component can stand away from the actor, the body belongs to the component
     const FMatrix componentToActor = CollisionComponent->LocalToWorld * MatrixInverse(LocalToWorld());
@@ -219,8 +243,6 @@ void AActor::physRigidBody(FLOAT)
         forces.Damping = PhysicsVolume->RigidBodyDamping >= 0.f ? PhysicsVolume->RigidBodyDamping : 0.f;
         forces.MaxDampingForce = PhysicsVolume->MaxDampingForce;
         forces.Velocity = U2NPosition(PhysicsVolume->ZoneVelocity);
-        if (PhysicsVolume->BrushComponent)
-            GetTransformAndScale(PhysicsVolume->BrushComponent, volumeToWorld, volumeScale);
     }
     const FLOAT extraGravity = GetGravityZ() - GWorld->GetRBGravityZ();
     if (!(std::fabs(extraGravity) > KINDA_SMALL_NUMBER) && !(forces.Damping > 0.f))
@@ -239,6 +261,8 @@ void AActor::physRigidBody(FLOAT)
     }
     if (!skeletal->PhysicsAssetInstance)
         return;
+    if (PhysicsVolume && PhysicsVolume->BrushComponent)
+        GetTransformAndScale(PhysicsVolume->BrushComponent, volumeToWorld, volumeScale);
     const FLOAT scale = DrawScale * skeletal->Scale;
     const FVector scale3D = MakeVector(skeletal->Scale3D.X * DrawScale3D.X * scale, skeletal->Scale3D.Y * DrawScale3D.Y * scale, skeletal->Scale3D.Z * DrawScale3D.Z * scale);
     for (INT i = 0; i < skeletal->PhysicsAssetInstance->Bodies.Num(); i++) {

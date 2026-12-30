@@ -6,6 +6,7 @@
 #include <new>
 #include <utility>
 
+#include "PortLock.h"
 #include "VoiceEffects.h"
 #include "XeVoiceXdk.h"
 
@@ -149,10 +150,10 @@ void Engine::RunThread()
     }
     Started.notify_all();
     constexpr std::chrono::milliseconds Period(10);
-    auto next = std::chrono::steady_clock::now() + Period;
+    auto next = port::Clock::now() + Period;
     while (!bQuit) {
-        std::this_thread::sleep_until(next);
-        next = std::max(next + Period, std::chrono::steady_clock::now());
+        std::this_thread::sleep_for(next - port::Clock::now());
+        next = std::max(next + Period, port::Clock::now());
         Tick();
     }
 }

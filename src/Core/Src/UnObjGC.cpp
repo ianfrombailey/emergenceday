@@ -1,4 +1,5 @@
 // the garbage collector.
+#include "UnTickTimes.h"
 #include "PortCensus.h"
 #include "PortStages.h"
 #include "UnClass.h"
@@ -189,8 +190,12 @@ void MarkWithOthers(bool pool)
         }
         share.Wanting.fetch_sub(1);
         if (!share.Spare.Num()) {
-            // (all have none: the mark is over. the count stays so that the others see it too)
+            // (all have none: the mark is over. each leaves the count as it goes, the next mark begins when none is left)
             share.bDone = true;
+            if (pool)
+                share.ByPool.fetch_add(marked);
+            share.Idle--;
+            share.Workers--;
             break;
         }
         share.Idle--;
@@ -199,8 +204,6 @@ void MarkWithOthers(bool pool)
             own.AddItem(share.Spare(share.Spare.Num() - 1 - i));
         share.Spare.Remove(share.Spare.Num() - taken, taken);
     }
-    if (pool)
-        share.ByPool.fetch_add(marked);
 }
 class FMarkWork final : public FQueuedWork {
 public:
@@ -231,11 +234,11 @@ static void MarkFrom(TArray<UObject*>& objects)
             if (!work.bQueued.exchange(true))
                 GThreadPool->AddQueuedWork(&work);
         MarkWithOthers(false);
-        // (the others have seen the end when all of them are idle)
+        // (one that still sleeps in here would take the next mark for its own)
         for (;;) {
             {
                 const std::lock_guard<std::mutex> lock(share.Lock);
-                if (share.Idle >= share.Workers)
+                if (!share.Workers)
                     break;
             }
             appSleep(DWORD(0));
@@ -287,7 +290,9 @@ void UObject::CollectGarbage(QWORD keepFlags, UBOOL fullPurge)
 {
     CENSUS_SCOPE("game/loading", "garbage collected");
     STAGE_SCOPE("game: garbage looked for");
+    FinishBegunAsyncPackage();
     RunCallbacks(GPreGarbageCollectionCallbacks);
+    ForgetTickTimes();
     GIsGarbageCollecting = 1;
     // the last one has to be done
     if (GObjIncrementalPurgeIsInProgress || GObjPurgeIsRequired)

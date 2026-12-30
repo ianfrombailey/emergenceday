@@ -7,6 +7,11 @@ static PxsSolverBody* SolverBodyOf(PxsBody* body)
     return body ? body->GetSolverBody() : nullptr;
 }
 
+static u32 BodyNumber(const PxsBody* body)
+{
+    return body ? body->GetIndex() : ~0u;
+}
+
 // 82a785a8
 void PxsContactForce::Update(const PxsSolverRow& row)
 {
@@ -266,7 +271,7 @@ void PxsPatchUnit::PrepareContact(PxsSolverRows& rows, float invDt, PxsContactPa
     row.Patch = &patch;
     row.LinearA = normal;
     row.LinearB = normal;
-    row.Bias = (Manager->GetRestOffset() + group.Separations[i]) * invDt;
+    row.Bias = PxsHoldError(Manager->GetRestOffset() + group.Separations[i], 3.0f, "a contact", BodyNumber(GetBodyA()), BodyNumber(GetBodyB())) * invDt;
     row.AngularA = PxcCross(PxcSub(group.Points[i], poseA.p), normal);
     const PxcVec3 angularB = PxcCross(PxcSub(group.Points[i], poseB.p), normal);
     row.AngularB = {angularB.x, angularB.y, angularB.z, 0.0f};

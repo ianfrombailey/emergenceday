@@ -544,6 +544,8 @@ void PxsJoint::PrepareRows(PxsSolverRows& rows, float dt)
     pose.AxesB[2] = PxcAxisZ(b.q);
     const PxcTransform local = PxcToLocal(a, b);
     pose.Offset = local.p;
+    if (const float apart = std::sqrt(PxcDot(local.p, local.p)); !(apart <= 5.0f))
+        pose.Offset = PxcScale(local.p, PxsHoldError(apart, 5.0f, "a joint", BodyA ? BodyA->GetIndex() : ~0u, BodyB ? BodyB->GetIndex() : ~0u) / apart);
     pose.Rotation = local.q;
     pose.Dt = dt;
     pose.InvDt = 1.0f / dt;

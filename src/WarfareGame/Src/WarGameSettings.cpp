@@ -345,7 +345,7 @@ void AWarGame::RegisterGameWithLive()
     struct {
         AWorldInfo* WorldInfo;
         BYTE ControllerIndex;
-        BITFIELD ReturnValue : 1;
+        UBOOL ReturnValue; // (a bit field would share the byte's word, the script writes it at 8)
     } parms = {GWorld->GetWorldInfo(), 0, 0};
     store->ProcessEvent(store->FindFunctionChecked(FName(TEXT("CreateGame"))), &parms);
 }

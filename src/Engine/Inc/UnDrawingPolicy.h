@@ -334,6 +334,7 @@ UBOOL GiveBackUnready(const FCommandContextRHI* context, const FShader* vertexSh
 // whose draws follow, for the log line of a lost draw (UnSceneDrawnName.cpp)
 void NoteDrawnMesh(const FStaticMesh* mesh);
 void NoteDrawnPrimitive(const FPrimitiveSceneInfo* primitive);
+void ForgetDrawnPrimitive(const FPrimitiveSceneInfo* primitive); // it is about to be freed
 // what the draw of a mesh reads of it, and then of its primitive and its index buffer
 inline void PrefetchMesh(const FStaticMesh* mesh)
 {

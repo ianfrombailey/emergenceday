@@ -641,9 +641,10 @@ void USoundNodeDistanceCrossFade::ParseNodes(USoundNode* parent, INT childIndex,
         const FRadii fadeIn = GetRange(input.FadeInDistance), fadeOut = GetRange(input.FadeOutDistance);
         const FLOAT distance = DistanceToListener(component);
         FLOAT volume = 0.f;
-        if (distance >= fadeIn.MinRadius && distance <= fadeIn.MaxRadius)
+        // the far end belongs to the next part: a range of no length would be 0 / 0
+        if (distance >= fadeIn.MinRadius && distance < fadeIn.MaxRadius)
             volume = (distance - fadeIn.MinRadius) / (fadeIn.MaxRadius - fadeIn.MinRadius) * input.Volume;
-        else if (distance >= fadeOut.MinRadius && distance <= fadeOut.MaxRadius)
+        else if (distance >= fadeOut.MinRadius && distance < fadeOut.MaxRadius)
             volume = (1.f - (distance - fadeOut.MinRadius) / (fadeOut.MaxRadius - fadeOut.MinRadius)) * input.Volume;
         else if (distance >= fadeIn.MaxRadius && distance <= fadeOut.MinRadius)
             volume = input.Volume;

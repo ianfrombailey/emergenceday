@@ -125,6 +125,11 @@ class ULevel : public ULevelBase {
     UBOOL bIsPhysicsMade = 0;          // 0x18c
     UBOOL bAreBodiesMade = 0;          // 0x190
     INT NumActorsWithBodies = 0;       // 0x194, how far that is
+    // port: how far the actors are that are made ready and begin to play over many frames. Step: 0 not begun, then the pass
+    struct FActorsLeft {
+        INT Step = 0, Next = 0;
+    };
+    FActorsLeft ActorsLeft;
 
     void StaticConstructor();              // 8243ee88
     void Serialize(FArchive& ar) override; // 8243eff0

@@ -46,6 +46,8 @@ public:
     virtual UBOOL SetCompressionMap(TArray<FCompressedChunk>* chunks, DWORD flags) { return 0; } // 0x4c
     virtual void Flush() {}                               // 0x50
     virtual UBOOL Close() { return !ArIsError; }          // 0x54, 821b5b68
+    // port: the next bytes where they lie in memory, as read. null, with nothing read, when they are not there in one piece
+    virtual const BYTE* TakeInPlace([[maybe_unused]] INT length) { return nullptr; }
 
     INT ArVer;              // 0x04
     INT ArNetVer;           // 0x08
@@ -108,6 +110,13 @@ FArchive& SerializeNumber(FArchive& ar, T& value)
     ar.Serialize(bytes, sizeof(T));
     std::reverse(bytes, bytes + sizeof(T));
     return ar;
+}
+// a number of the file at a place in memory
+inline INT NumberAt(const FArchive& ar, const BYTE* at)
+{
+    DWORD value;
+    std::memcpy(&value, at, sizeof(value));
+    return static_cast<INT>(ar.ArForceByteSwapping ? __builtin_bswap32(value) : value);
 }
 inline FArchive& operator<<(FArchive& ar, WORD& value) { return SerializeNumber(ar, value); }
 inline FArchive& operator<<(FArchive& ar, INT& value) { return SerializeNumber(ar, value); }

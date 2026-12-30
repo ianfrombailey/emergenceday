@@ -105,6 +105,7 @@ void WatchPose(const USkeletalMeshComponent* mesh)
         FLOAT Jump;
         DWORD Since;
         std::bitset<256> Drawn; // the bones that were far from their parents at the last look
+        BYTE Looks;
     };
     static FSeen seen[64];
     FSeen& was = seen[reinterpret_cast<std::uintptr_t>(mesh) / 16 % 64];
@@ -130,7 +131,7 @@ void WatchPose(const USkeletalMeshComponent* mesh)
                      static_cast<double>(mesh->MaxDistanceFactor), static_cast<double>(GWorld->GetWorldInfo()->DeltaSeconds));
     };
     if (was.Of != mesh || was.Index != mesh->Index) {
-        was = {mesh, mesh->Index, place, place, 0.f, 0, {}};
+        was = {mesh, mesh->Index, place, place, 0.f, 0, {}, 0};
     } else if (const FLOAT step = distance(place, was.Last); step > 24.f) {
         if (was.Since < 4 && was.Jump > 24.f && distance(place, was.Before) < std::min(was.Jump, step) * 0.5f)
             tell("there and back,", step, -1);
@@ -145,6 +146,10 @@ void WatchPose(const USkeletalMeshComponent* mesh)
     // (the bones that are posed. the others keep what they had and nothing is drawn with them)
     if (mesh->ParentAnimComponent || !mesh->SkeletalMesh)
         return;
+    // (all bones of a mesh at one pose in eight: a drawn out limb stays for longer than that. EDAY_WATCH_POSES=1: at every pose)
+    static const bool every = std::getenv("EDAY_WATCH_POSES") != nullptr;
+    if (!every && ++was.Looks % 8 != 1)
+        return;
     // (a limb that is drawn out: a bone much farther from its parent than in the mesh's own skeleton. where the whole body is does not
     // count, a scene's animation may walk it away from its actor)
     const TArray<FMeshBone>& skeleton = RefSkeleton(mesh->SkeletalMesh);
@@ -155,13 +160,18 @@ void WatchPose(const USkeletalMeshComponent* mesh)
         const INT parent = skeleton(bone).ParentIndex;
         if (parent < 1 || parent >= mesh->SpaceBases.Num())
             continue;
-        const FLOAT far = distance(MatrixRow(mesh->SpaceBases(bone), 3), MatrixRow(mesh->SpaceBases(parent), 3));
+        const FVector apart = MatrixRow(mesh->SpaceBases(bone), 3) - MatrixRow(mesh->SpaceBases(parent), 3);
+        const FLOAT square = Dot(apart, apart);
+        // (nearer than any limit below: most bones end here)
+        if (square < 24.f * 24.f && !(bone < 256 && was.Drawn[bone]))
+            continue;
+        const FLOAT far = std::sqrt(square);
         const FVector& own = skeleton(bone).BonePos.Position;
         const bool isDrawn = !(far < std::sqrt(Dot(own, own)) * 2.f + 24.f);
         // (told when it begins: some skeletons have a bone that is always far off)
         if (bone < 256 && isDrawn != was.Drawn[bone]) {
             was.Drawn[bone] = isDrawn;
-            if (isDrawn)
+            if (isDrawn && GLatePoses.Counts.Told < 40)
                 tell(("bone " + plain(skeleton(bone).Name.ToString()) + " far from its parent,").c_str(), far, bone);
         }
     }
@@ -355,6 +365,7 @@ void USkeletalMeshComponent::UpdateTransform()
         return;
     }
 
+    STAGE_SCOPE("tick: what hangs on bones placed");
     for (INT i = 0; i < Attachments.Num(); i++) {
         const FAttachment& attachment = Attachments(i);
         INT boneIndex = -1;
@@ -778,7 +789,15 @@ struct FSkelPoseJob {
     FBoneAtom Motion = BoneAtomIdentity;
     INT bHasRootMotion = 0;
     UBOOL bPosed = 0; // there is something to pose
+    INT NumPlaced = 0; // of the required bones, those that are placed already
+    UBOOL bHasBox = 0; // the box of the bodies was made for a mesh that stands at BoxPlace
+    FBox Box = {};
+    FMatrix BoxPlace = {};
 };
+INT ComposeFreeBones(USkeletalMeshComponent* mesh); // UnSkelControl.cpp
+
+// the job whose pose is being used
+static const FSkelPoseJob* GPlacedJob;
 
 // false when there is nothing to pose
 static UBOOL PrepareSkelPose(FSkelPoseJob& job)
@@ -852,18 +871,43 @@ static void BlendSkelPose(FSkelPoseJob& job)
     }
 }
 
-static void FinishSkelPose(FSkelPoseJob& job)
+static void PlaceRootAtom(USkeletalMeshComponent* mesh)
 {
-    USkeletalMeshComponent* const mesh = job.Mesh;
-    if (job.DeltaTime > 0.f)
-        mesh->ApplyRootMotion(job.Motion, job.bHasRootMotion, job.DeltaTime);
-
     FBoneAtom& root = mesh->LocalAtoms(0);
     if (mesh->bForceDiscardRootMotion) {
         root.Translation = FVector{};
         root.Rotation = QuatIdentity;
     }
     mesh->RootBoneTranslation = root.Translation - RefSkeleton(mesh->SkeletalMesh)(0).BonePos.Position;
+}
+
+#if defined(__vita__)
+// what a pool thread can do of the rest: the bones no controller moves, and the box round the bodies when all are placed.
+// a face moves its bones first, on the game thread. EDAY_COMPOSE_IN_TURN=1: all of it there
+static void ComposeBesideBlend(FSkelPoseJob& job)
+{
+    static const bool off = std::getenv("EDAY_COMPOSE_IN_TURN") != nullptr;
+    USkeletalMeshComponent* const mesh = job.Mesh;
+    if (off || mesh->SkeletalMesh->FaceFXAsset)
+        return;
+    PlaceRootAtom(mesh);
+    job.NumPlaced = ComposeFreeBones(mesh);
+    if (job.NumPlaced < mesh->RequiredBones.Num() || !mesh->PhysicsAsset || mesh->ParentAnimComponent || mesh->SkeletalMesh->BoundsPreviewAsset
+        || mesh->PhysicsWeight > 0.f || mesh->bEnableFullAnimWeightBodies)
+        return;
+    job.Box = mesh->PhysicsAsset->CalcAABB(mesh);
+    job.BoxPlace = mesh->LocalToWorld;
+    job.bHasBox = 1;
+}
+#endif
+
+static void FinishSkelPose(FSkelPoseJob& job)
+{
+    USkeletalMeshComponent* const mesh = job.Mesh;
+    if (job.DeltaTime > 0.f)
+        mesh->ApplyRootMotion(job.Motion, job.bHasRootMotion, job.DeltaTime);
+
+    PlaceRootAtom(mesh);
 
     mesh->ActiveMorphs.Empty();
     if (UAnimTree* tree = Cast<UAnimTree>(mesh->Animations))
@@ -873,7 +917,8 @@ static void FinishSkelPose(FSkelPoseJob& job)
 
     if (mesh->SkeletalMesh->FaceFXAsset)
         mesh->UpdateFaceFX(mesh->LocalAtoms, job.bTickFaceFX);
-    mesh->ComposeSkeleton(mesh->LocalAtoms, mesh->RequiredBones);
+    mesh->ComposeSkeleton(mesh->LocalAtoms, mesh->RequiredBones, job.NumPlaced);
+    STAGE_SCOPE("tick: bodies brought to their bones");
     if (job.bTeleportBodies)
         mesh->UpdateRBBonesFromSpaceBases(1, 1);
     if (mesh->PhysicsAssetInstance && mesh->bUpdateJointsFromAnimation)
@@ -900,8 +945,10 @@ static void PlaceAfterPose(USkeletalMeshComponent* mesh)
         mesh->ConditionalUpdateTransform(mesh->Owner->LocalToWorld());
     else if (mesh->bAttached)
         mesh->UpdateTransform();
-    if (!mesh->bUseSingleBodyPhysics && mesh->PhysicsAssetInstance && mesh->bUpdateKinematicBonesFromAnimation && !mesh->bNotUpdatingKinematicDueToDistance)
+    if (!mesh->bUseSingleBodyPhysics && mesh->PhysicsAssetInstance && mesh->bUpdateKinematicBonesFromAnimation && !mesh->bNotUpdatingKinematicDueToDistance) {
+        STAGE_SCOPE("tick: bodies brought to their bones");
         mesh->UpdateRBBonesFromSpaceBases(0, 0);
+    }
 }
 
 #if defined(__vita__)
@@ -924,12 +971,13 @@ bool BlendNextPose(bool pool)
     FPoseBatch& batch = GPoseBatch;
     batch.InFlight.fetch_add(1);
     INT index = batch.Next.load();
-    while (index < batch.Count.load() && !batch.Next.compare_exchange_weak(index, index + 1)) {
-    }
-    const bool took = index < batch.Count.load();
+    bool took = false;
+    while (!took && index < batch.Count.load())
+        took = batch.Next.compare_exchange_weak(index, index + 1);
     if (took && batch.Jobs[static_cast<size_t>(index)].bPosed) {
         STAGE_SCOPE("tick: poses blended (all threads)");
         BlendSkelPose(batch.Jobs[static_cast<size_t>(index)]);
+        ComposeBesideBlend(batch.Jobs[static_cast<size_t>(index)]);
         if (pool)
             __atomic_fetch_add(&batch.ByPool, 1, __ATOMIC_RELAXED);
     }
@@ -1006,8 +1054,11 @@ void MakeOwedPoses()
             continue;
         if (job.bPosed)
             FinishSkelPose(job);
-        if (batch.Jobs[i].Mesh)
+        if (batch.Jobs[i].Mesh) {
+            GPlacedJob = &job;
             PlaceAfterPose(job.Mesh);
+            GPlacedJob = nullptr;
+        }
         batch.Made += job.bPosed != 0;
     }
     batch.Jobs.clear();
@@ -1041,6 +1092,11 @@ UBOOL USkeletalMeshComponent::LegLineCheck(const FVector& start, const FVector& 
 // 823f11b0: the bodies give the best box, then the box of the mesh
 void USkeletalMeshComponent::UpdateBounds()
 {
+    STAGE_SCOPE("tick: boxes round the meshes' bodies");
+    if (GPlacedJob && GPlacedJob->Mesh == this && GPlacedJob->bHasBox && !std::memcmp(&LocalToWorld, &GPlacedJob->BoxPlace, sizeof(LocalToWorld))) {
+        Bounds = BoxBounds(GPlacedJob->Box);
+        return;
+    }
     const UBOOL bCanUseBodies = IsUniform(TotalScale(this)) && SpaceBases.Num() > 0;
     if (SkeletalMesh && SkeletalMesh->BoundsPreviewAsset && bCanUseBodies) {
         Bounds = BoxBounds(SkeletalMesh->BoundsPreviewAsset->CalcAABB(this));

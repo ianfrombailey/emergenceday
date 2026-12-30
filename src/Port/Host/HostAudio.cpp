@@ -73,6 +73,22 @@ struct FXmaData {
     u32 Size = 0;
     port::WaveStream* Stream = nullptr; // the data stays on the disc
 
+    // tells a wave from another one that lay at the same address. some of eight packets over its whole length: waves that begin
+    // in silence have the same first frame
+    u64 Mark() const
+    {
+        if (Stream)
+            return Stream->SeekWords ? Stream->Seek[Stream->SeekWords - 1] : 0;
+        u64 mark = 0;
+        const u32 packets = Size / XmaDecoder::PacketSize;
+        for (u32 i = 0; i < 8 && packets; i++) {
+            u64 part;
+            std::memcpy(&part, Packet(static_cast<u32>(u64(packets - 1) * i / 7), nullptr) + 8, sizeof(part));
+            mark = (mark ^ part) * 0x100000001b3ull;
+        }
+        return mark;
+    }
+
     // a packet where it lies, or its copy. null for one that is not read yet
     const u8* Packet(u32 index, u8* copy) const
     {
@@ -185,12 +201,8 @@ std::shared_ptr<const FWaveIndex> IndexOf(const FXmaData& data, u32 numStreams)
 {
     static std::mutex lock;
     static auto& made = *new std::unordered_map<const void*, std::shared_ptr<const FWaveIndex>>;
-    // (memory is used again for other waves: the size and some of the data tell)
-    u64 head = 0;
-    if (data.Stream)
-        head = data.Stream->SeekWords ? data.Stream->Seek[data.Stream->SeekWords - 1] : 0;
-    else if (data.Size >= 16)
-        std::memcpy(&head, static_cast<const u8*>(data.Start()) + 8, sizeof(head));
+    // (memory is used again for other waves: the size and the mark tell)
+    const u64 head = data.Mark();
     const std::lock_guard<std::mutex> guard(lock);
     if (const auto found = made.find(data.Start()); found != made.end() && found->second->Size == data.Size && found->second->Head == head &&
         found->second->Streams.size() == numStreams)
@@ -214,7 +226,8 @@ struct FPacketState : FXmaData {
     bool Decoded = false;
     u64 End = 0; // what the voice had made when the last sample of the packet was decoded
     std::shared_ptr<const FWaveIndex> Index; // of an xma wave, null until it is asked for
-    const struct FLoopWave* Loop = nullptr; // the whole wave decoded once (a short one that loops for good), null for none
+    std::shared_ptr<const struct FLoopWave> Loop; // the whole wave decoded once (a short one that loops for good), null for none
+    std::shared_ptr<struct FLoopWave> Making;     // the same wave while this packet's own decoding fills it
 };
 
 // where the decoding of a packet stands
@@ -418,6 +431,9 @@ void DecodePcm(XAudioVoice& voice, FPacketState& packet)
         packet.Loops--;
 }
 
+void KeepLoop(const XAudioVoice& voice, FPacketState& packet, const float* from, size_t count, size_t at);
+bool TakeLoop(const XAudioVoice& voice, FPacketState& packet, size_t length);
+
 // one more packet for each stream that ran out, then the samples that all of them have. (State.Waits: one is not there yet)
 void DecodeXma(XAudioVoice& voice, FPacketState& packet)
 {
@@ -486,6 +502,8 @@ void DecodeXma(XAudioVoice& voice, FPacketState& packet)
         from.erase(from.begin(), from.begin() + static_cast<std::ptrdiff_t>(samples * own));
         channel += own;
     }
+    if (packet.Making)
+        KeepLoop(voice, packet, voice.Samples.data() + start * voice.Channels, count, state.Position + first);
     voice.Produced += count;
     state.Discard -= static_cast<u32>(std::min<size_t>(state.Discard, samples));
     state.Position += static_cast<u32>(samples);
@@ -494,68 +512,131 @@ void DecodeXma(XAudioVoice& voice, FPacketState& packet)
     if (packet.Loops && (atLoopEnd || (finished && state.Position))) {
         if (packet.Loops != XAudioLoopForever)
             packet.Loops--;
-        voice.State = DecodeFrom(voice, packet, packet.LoopBegin);
+        if (TakeLoop(voice, packet, atLoopEnd ? size_t(packet.LoopEnd) + 1 : state.Position)) {
+            voice.State = FDecoding();
+            voice.State.Position = packet.LoopBegin;
+        } else {
+            voice.State = DecodeFrom(voice, packet, packet.LoopBegin);
+        }
     } else if (finished) {
         FinishDecoding(voice, packet);
     }
 }
 
-// a short wave that loops for good (the ambiences: a hum, a drip, a fire) is decoded once, when it is first given to a voice,
-// and every voice that plays it reads the samples from there: a heard loop cost the decoder as much as a line of speech, all
-// the time. kept by the wave's memory, its size and its first bytes. EDAY_LOOP_CACHE_MB=n megabytes of samples in all (6), 0
-// for none; EDAY_LOOP_SECONDS=n: the longest wave kept (3)
+// a short wave that loops for good (the ambiences: a hum, a drip, a fire) is decoded once: the first voice that plays it through
+// keeps its samples as it goes, and from then on it and every voice that plays the wave read them from there. a heard loop cost the
+// decoder as much as a line of speech, all the time. kept by the wave's memory, its size and its mark. those of a level that is gone
+// make room for new ones once no voice plays them. EDAY_LOOP_CACHE_MB=n megabytes of samples in all (6), 0 for none;
+// EDAY_LOOP_SECONDS=n: the longest wave kept (8)
+constexpr float LoopScale = 16384.f; // (kept in 16 bits with room up to twice full volume)
 struct FLoopWave {
-    std::vector<float> Samples; // every channel of a sample after the other
-    u32 Count = 0;              // samples
-    u32 Size = 0;
+    std::vector<s16> Samples; // every channel of a sample after the other
+    u32 Count = 0;              // samples, 0 until all are there (under GLoopLock)
+    u32 Size = 0, LoopEnd = 0;
     u64 Head = 0;
+    size_t Room = 0; // bytes taken for it
+    std::chrono::steady_clock::time_point Asked; // when a voice was last given it
 };
 std::mutex GLoopLock;
-std::unordered_map<const void*, std::unique_ptr<FLoopWave>> GLoopWaves;
-size_t GLoopBytes;
-std::atomic<u32> GLoopServed{0};
+std::unordered_map<const void*, std::shared_ptr<FLoopWave>> GLoopWaves;
+std::atomic<size_t> GLoopBytes{0};
+// room for so many bytes more: the waves that no voice plays and none asked for in a minute go, the oldest first
+bool MakeLoopRoom(size_t bytes, size_t most, std::chrono::steady_clock::time_point now)
+{
+    while (GLoopBytes + bytes > most) {
+        auto oldest = GLoopWaves.end();
+        for (auto it = GLoopWaves.begin(); it != GLoopWaves.end(); ++it)
+            if (it->second.use_count() == 1 && now - it->second->Asked > std::chrono::seconds(60) &&
+                (oldest == GLoopWaves.end() || it->second->Asked < oldest->second->Asked))
+                oldest = it;
+        if (oldest == GLoopWaves.end())
+            return false;
+        GLoopBytes -= oldest->second->Room;
+        GLoopWaves.erase(oldest);
+    }
+    return true;
+}
+std::atomic<u32> GLoopServed{0}, GLoopDecoded{0};
 
-const FLoopWave* LoopOf(XAudioVoice& voice, const FPacketState& packet)
+// gives a packet the samples of its wave, or the task to keep them
+void FindLoop(const XAudioVoice& voice, FPacketState& packet)
 {
     static const size_t most = static_cast<size_t>(std::getenv("EDAY_LOOP_CACHE_MB") ? std::atoi(std::getenv("EDAY_LOOP_CACHE_MB")) : 6) * 1024 * 1024;
-    static const u32 seconds = std::getenv("EDAY_LOOP_SECONDS") ? static_cast<u32>(std::atoi(std::getenv("EDAY_LOOP_SECONDS"))) : 3;
+    static const u32 seconds = std::getenv("EDAY_LOOP_SECONDS") ? static_cast<u32>(std::atoi(std::getenv("EDAY_LOOP_SECONDS"))) : 8;
     if (!most || packet.Stream || voice.SampleType != XAudioSampleTypeXma || packet.Loops != XAudioLoopForever || !packet.Start() || packet.Size < 64 || !voice.Channels)
-        return nullptr;
-    u64 head;
-    std::memcpy(&head, static_cast<const u8*>(packet.Start()) + 8, sizeof(head));
+        return;
+    const u64 head = packet.Mark();
     const std::lock_guard<std::mutex> guard(GLoopLock);
-    if (const auto found = GLoopWaves.find(packet.Start()); found != GLoopWaves.end())
-        return found->second->Size == packet.Size && found->second->Head == head && found->second->Count ? found->second.get() : nullptr;
+    const auto now = std::chrono::steady_clock::now();
+    if (const auto found = GLoopWaves.find(packet.Start()); found != GLoopWaves.end()) {
+        const std::shared_ptr<FLoopWave>& wave = found->second;
+        if (wave->Size == packet.Size && wave->Head == head && wave->LoopEnd == packet.LoopEnd) {
+            wave->Asked = now;
+            if (wave->Count) {
+                packet.Loop = wave;
+            } else if (wave.use_count() == 1) {
+                // (the voice that kept it was stopped before the end)
+                wave->Samples.clear();
+                packet.Making = wave;
+            }
+            return;
+        }
+        // (the memory is another wave's now. a voice that still plays the old samples keeps them)
+        GLoopBytes -= wave->Room;
+        GLoopWaves.erase(found);
+    }
     // (how long it is, by its frames, before anything is decoded)
     const u32 frames = FXmaIndex(packet, 0).GetNumFrames();
-    const size_t bytes = size_t(frames) * XmaDecoder::SamplesPerFrame * voice.Channels * sizeof(float);
-    if (!frames || frames * XmaDecoder::SamplesPerFrame > seconds * voice.Rate || GLoopBytes + bytes > most)
-        return nullptr;
-    // decoded by a voice of its own with the same streams, once through
-    const std::unique_ptr<XAudioVoice> once = std::make_unique<XAudioVoice>();
-    once->SampleType = voice.SampleType;
-    once->Rate = voice.Rate;
-    once->Channels = voice.Channels;
-    once->StreamChannels = voice.StreamChannels;
-    FPacketState whole = packet;
-    whole.Loops = 0;
-    whole.Decoded = false;
-    once->Queue.push_back(whole);
-    StartPacket(*once, once->Queue.front());
-    for (u32 turns = 0; !once->Queue.front().Decoded && turns < frames * 4 + 64; turns++)
-        DecodeXma(*once, once->Queue.front());
-    std::unique_ptr<FLoopWave> made = std::make_unique<FLoopWave>();
+    const size_t values = size_t(frames + 1) * XmaDecoder::SamplesPerFrame * voice.Channels, bytes = values * sizeof(s16);
+    if (!frames || frames * XmaDecoder::SamplesPerFrame > seconds * voice.Rate || bytes > most || !MakeLoopRoom(bytes, most, now))
+        return;
+    const std::shared_ptr<FLoopWave> made = std::make_shared<FLoopWave>();
+    made->Asked = now;
     made->Size = packet.Size;
+    made->LoopEnd = packet.LoopEnd;
     made->Head = head;
-    if (once->Queue.front().Decoded) {
-        made->Samples.swap(once->Samples);
-        made->Count = static_cast<u32>(made->Samples.size() / voice.Channels);
-        GLoopBytes += made->Samples.size() * sizeof(float);
+    made->Room = bytes;
+    made->Samples.reserve(values);
+    GLoopBytes += bytes;
+    GLoopWaves[packet.Start()] = made;
+    packet.Making = made;
+}
+
+// the samples a voice just decoded, from the place at in the wave. with a piece missing (it was not heard for a while) or decoded
+// coarsely it starts again at the wave's next beginning
+void KeepLoop(const XAudioVoice& voice, FPacketState& packet, const float* from, size_t count, size_t at)
+{
+    std::vector<s16>& samples = packet.Making->Samples;
+    const size_t values = count * voice.Channels;
+    if (!at)
+        samples.clear();
+    if (voice.Coarse || at * voice.Channels != samples.size() || samples.size() + values > samples.capacity()) {
+        samples.clear();
+        return;
     }
-    // (one that did not come to its end is kept empty, so that it is not tried again)
-    const FLoopWave* const kept = made->Count ? made.get() : nullptr;
-    GLoopWaves[packet.Start()] = std::move(made);
-    return kept;
+    for (size_t i = 0; i < values; i++)
+        samples.push_back(static_cast<s16>(std::clamp(from[i] * LoopScale, -32768.f, 32767.f)));
+}
+
+// at the end of a loop's round of length samples: whether the wave is there as a whole from now on
+bool TakeLoop(const XAudioVoice& voice, FPacketState& packet, size_t length)
+{
+    if (packet.Loops != XAudioLoopForever || packet.Stream)
+        return false;
+    const std::lock_guard<std::mutex> guard(GLoopLock);
+    if (packet.Making) {
+        if (!length || packet.Making->Samples.size() != length * voice.Channels)
+            return false;
+        packet.Making->Count = static_cast<u32>(length);
+        packet.Loop = std::move(packet.Making);
+        packet.Making = nullptr;
+        return true;
+    }
+    const auto found = GLoopWaves.find(packet.Start());
+    if (found == GLoopWaves.end() || !found->second->Count || found->second->Size != packet.Size || found->second->LoopEnd != packet.LoopEnd || found->second->Head != packet.Mark())
+        return false;
+    packet.Loop = found->second;
+    return true;
 }
 
 // a block of a kept loop's samples for a voice, its place going round the loop
@@ -570,8 +651,11 @@ void ServeLoop(XAudioVoice& voice, FPacketState& packet)
     if (state.Position >= end)
         state.Position = begin;
     const u32 count = std::min<u32>(end - state.Position, BlockSize);
-    const float* const from = wave.Samples.data() + size_t(state.Position) * voice.Channels;
-    voice.Samples.insert(voice.Samples.end(), from, from + size_t(count) * voice.Channels);
+    const s16* const from = wave.Samples.data() + size_t(state.Position) * voice.Channels;
+    const size_t before = voice.Samples.size(), values = size_t(count) * voice.Channels;
+    voice.Samples.resize(before + values);
+    for (size_t i = 0; i < values; i++)
+        voice.Samples[before + i] = static_cast<float>(from[i]) * (1.f / LoopScale);
     voice.Produced += count;
     state.Position += count;
     GLoopServed.fetch_add(1, std::memory_order_relaxed);
@@ -712,6 +796,7 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard = true)
         } else {
             if (voice.State.Stale)
                 voice.State = DecodeFrom(voice, packet, voice.State.Position + voice.State.Discard);
+            GLoopDecoded.fetch_add(packet.Loops != 0, std::memory_order_relaxed);
             DecodeXma(voice, packet);
         }
         AddPart(GDecodeMicros, start);
@@ -802,7 +887,9 @@ bool Resample(XAudioVoice& voice, FChannels& out, bool isHeard = true)
         const size_t whole = static_cast<size_t>(end >> 32);
         voice.Fraction = static_cast<u32>(end);
         voice.ReadPosition += whole;
-        voice.Consumed = std::min<u64>(voice.Consumed + whole, voice.Produced);
+        // (a place at or past the last sample has played all there is. counted by the steps alone, samples jumped over in a gap
+        // were missing for good, and the last packet never came to its end)
+        voice.Consumed = voice.ReadPosition >= available ? voice.Produced : std::min<u64>(voice.Consumed + whole, voice.Produced);
     }
     // played samples leave now and then, the one before the place is still needed
     if (const size_t played = std::min(voice.ReadPosition, voice.Samples.size() / channels); played >= 1024) {
@@ -1088,7 +1175,11 @@ void MixBlock(float (&out)[BlockSize * 2])
     for (XAudioVoice* voice : held) {
         if (voice->IsSubmix) {
             voice->Fed = false;
-            voice->FoldsNow = FoldsThisBlock(*voice);
+            {
+                // (the game may be giving it other outputs)
+                const FGuard guard(voice->Own);
+                voice->FoldsNow = FoldsThisBlock(*voice);
+            }
             std::memset(voice->Mix, 0, sizeof(voice->Mix[0]) * voice->Channels);
             lastStage = std::max(lastStage, voice->Stage);
         }
@@ -1298,7 +1389,7 @@ void AddEffect(XAudioVoice& voice, const XAudioEffect& effect)
     XAudioCustomEffect* made = nullptr;
     if (GEffects[index].QuerySize(&effect, size) >= 0) {
         void* const memory = std::malloc(size);
-        if (GEffects[index].Create(&effect, memory, made) >= 0 && made)
+        if (memory && GEffects[index].Create(&effect, memory, made) >= 0 && made)
             voice.Effects.push_back(made);
         else
             std::free(memory);
@@ -1456,9 +1547,8 @@ s32 XAudioSubmitPacket(XAudioVoice* voice, const XAudioPacket& packet)
     }
     if (state.Stream)
         state.Stream->Want(16); // (the first 16 are in memory)
-    // (a loop's wave is decoded here, before the voice's lock: the mixer waits on that lock. the voice's format does not change
-    // once it is made)
-    state.Loop = LoopOf(*voice, state);
+    // (before the voice's lock, which the mixer waits on. the voice's format does not change once it is made)
+    FindLoop(*voice, state);
     const FGuard guard(voice->Own);
     Enqueue(*voice, state);
     return 0;
@@ -1752,9 +1842,9 @@ bool port::DescribeAudio(char* text, unsigned size)
     std::snprintf(text, size,
                   "audio mix: %u blocks, %.1f voices a block, %.1f heard, %.1f not decoded; %.2f ms a block of %.2f, the longest %.2f: decoding %.2f, rates %.2f, sums %.2f, effects %.2f, "
                   "reverbs %.2f, the rest %.2f; left out by the cap %.1f a block (%.2f of them not loops), %u times one that had begun; speech %.2f a block; coarse %.1f; ends "
-                  "smoothed %u, blocks turned down %u, two sides from the start %u, waits for the disc %u, gaps in the output %u; loops kept %u KB",
+                  "smoothed %u, blocks turned down %u, two sides from the start %u, waits for the disc %u, gaps in the output %u; loops kept %u KB, %.2f pieces a block read from them, %.2f of other loops decoded",
                   unsigned(blocks), voices, heard, skipped, all, BlockSize * 1000. / MixRate(), GLongestBlock.exchange(0) / 1000., decode, rates, adds, submix - reverb, reverb,
                   all - decode - rates - adds - submix, cutAll, cutOnce, unsigned(GFadedOut.exchange(0)), speech, coarse, unsigned(GTailed.exchange(0)),
-                  unsigned(GHeldDown.exchange(0)), unsigned(GFoldedBlocks.exchange(0)), unsigned(GStreamWaits.exchange(0)), port::TakeAudioGaps(), unsigned(GLoopBytes / 1024));
+                  unsigned(GHeldDown.exchange(0)), unsigned(GFoldedBlocks.exchange(0)), unsigned(GStreamWaits.exchange(0)), port::TakeAudioGaps(), unsigned(GLoopBytes / 1024), each(GLoopServed), each(GLoopDecoded));
     return true;
 }

@@ -104,6 +104,53 @@ void FSceneRenderer::FinishViews()
     }
 }
 
+static UBOOL HasPostProcess(const TArray<FViewInfo>& views, DWORD depthPriorityGroup)
+{
+    for (INT i = 0; i < views.Num(); i++)
+        for (INT j = 0; j < views(i).PostProcessSceneProxies.Num(); j++)
+            if (const FPostProcessSceneProxy* const proxy = views(i).PostProcessSceneProxies(j); proxy && proxy->DepthPriorityGroup == depthPriorityGroup)
+                return 1;
+    return 0;
+}
+
+#if defined(__vita__)
+// what the scene's copies into its texture were made for. each makes the next draw bring the picture back
+enum ESceneCopy { SceneCopy_AfterFirstPass, SceneCopy_ForReader, SceneCopy_AfterTranslucent, SceneCopy_Owed, SceneCopy_Count };
+static DWORD GSceneCopies[SDPG_UnrealEdForeground + 1][SceneCopy_Count];
+static void NoteSceneCopy(DWORD group, ESceneCopy reason) { GSceneCopies[group][reason]++; }
+static void NoteSceneReader(const FPrimitiveSceneInfo* primitive, DWORD group)
+{
+    static DWORD told;
+    static const FPrimitiveSceneInfo* last;
+    if (primitive == last || told >= 24)
+        return;
+    last = primitive;
+    told++;
+    std::string name;
+    const FString wide = primitive->Owner ? primitive->Owner->GetName() : primitive->Component->GetName();
+    for (const TCHAR* c = *wide; *c; c++)
+        name += static_cast<char>(*c);
+    std::fprintf(stderr, "scene colour copied for %s, which reads it, group %u\n", name.c_str(), static_cast<unsigned>(group));
+}
+static void LogSceneCopies()
+{
+    static DWORD frames;
+    if (++frames < 600)
+        return;
+    frames = 0;
+    for (DWORD group = 0; group <= SDPG_UnrealEdForeground; group++) {
+        DWORD* const n = GSceneCopies[group];
+        if (n[0] + n[1] + n[2] + n[3])
+            std::fprintf(stderr, "scene colour copies in 600 frames, group %u: after the first pass %u, for a reader %u, after translucent things %u, owed %u\n", static_cast<unsigned>(group),
+                         static_cast<unsigned>(n[0]), static_cast<unsigned>(n[1]), static_cast<unsigned>(n[2]), static_cast<unsigned>(n[3]));
+        std::fill_n(n, static_cast<INT>(SceneCopy_Count), 0u);
+    }
+}
+#define NOTE_SCENE_COPY(group, reason) NoteSceneCopy(group, reason)
+#else
+#define NOTE_SCENE_COPY(group, reason)
+#endif
+
 // 82553258
 void FSceneRenderer::Render()
 {
@@ -133,6 +180,11 @@ void FSceneRenderer::Render()
     }
 
     const QWORD showFlags = ViewFamily.ShowFlags;
+    // port: the groups draw into one picture. where a copy into the texture ends a scene, and the next draw brings the picture back,
+    // it is made once after the last group, unless something between them reads it. EDAY_COPY_EACH_GROUP=1: after each
+    static const UBOOL bEachGroup = std::getenv("EDAY_COPY_EACH_GROUP") != nullptr;
+    const UBOOL bMayWait = GIsGame && !bEachGroup && DrawsInFewScenes() && !IsSceneColorReadBetween();
+    UBOOL bWaits = 0;
     for (DWORD group = SDPG_UnrealEdBackground; group <= SDPG_UnrealEdForeground; group++) {
         // the outer groups belong to the editor
         if (GIsGame && (group == SDPG_UnrealEdBackground || group == SDPG_UnrealEdForeground))
@@ -173,8 +225,12 @@ void FSceneRenderer::Render()
             if (!DrawsIntoSceneColor())
                 RHICopyFromResolveTarget(GSceneColorSurface);
             RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
+        } else if (bDrawn && bMayWait) {
+            bWaits = 1;
+            NoteSceneColorWaits(1);
         } else if (bDrawn) {
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
+            NOTE_SCENE_COPY(group, SceneCopy_AfterFirstPass);
         }
 
         UBOOL bChanged = 0;
@@ -198,8 +254,16 @@ void FSceneRenderer::Render()
         for (INT i = 0; i < Views.Num() && !bReadsScene; i++)
             bReadsScene = Views(i).TranslucentPrimitives[group].SceneColorPrimitives.Num() > 0;
         UBOOL bOwed = 0;
-        if (bChanged || (bWorld && DrawsIntoSceneColor())) {
+        if (bChanged || bWaits || (bWorld && DrawsIntoSceneColor())) {
+            bWaits = 0;
+            NoteSceneColorWaits(0);
             if (bReadsScene) {
+#if defined(__vita__)
+                NoteSceneCopy(group, SceneCopy_ForReader);
+                for (INT i = 0; i < Views.Num(); i++)
+                    if (const TArray<FSortedPrimitive>& readers = Views(i).TranslucentPrimitives[group].SceneColorPrimitives; readers.Num())
+                        NoteSceneReader(readers(0).Primitive, group);
+#endif
                 RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
                 NoteSceneColorResolved();
             } else {
@@ -217,19 +281,30 @@ void FSceneRenderer::Render()
         // port: what bends the picture, as the scene's last draws (it reads the texture, so it comes before the copy)
         if (showFlags & SHOW_Translucency)
             bTranslucent |= RenderMomentDistortion(group, bReadsScene && !bOwed && DrawsInFewScenes());
+        if (bWorld && bMayWait && (bTranslucent || bOwed) && !HasPostProcess(Views, group)) {
+            bWaits = 1;
+            NoteSceneColorWaits(1);
+            continue;
+        }
         if (bTranslucent) {
+            NOTE_SCENE_COPY(group, SceneCopy_AfterTranslucent);
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
             if (bOwed)
                 NoteSceneColorResolved();
             bOwed = 0;
         }
         if (bOwed) {
+            NOTE_SCENE_COPY(group, SceneCopy_Owed);
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
             NoteSceneColorResolved();
         }
         STAGE_SCOPE("render: post process");
         RenderPostProcess(group);
     }
+#if defined(__vita__)
+    EndTranslucentFrame();
+    LogSceneCopies();
+#endif
 
     RenderPostProcess(SDPG_UnrealEdForeground + 1);
     for (INT i = 0; i < Views.Num(); i++)

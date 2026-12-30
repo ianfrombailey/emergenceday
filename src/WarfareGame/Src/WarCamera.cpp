@@ -255,6 +255,8 @@ void GetFocusTurn(FLOAT forward, FLOAT side, FLOAT distance, FLOAT& angle, FLOAT
         return;
     const FLOAT inner = Pi - std::acos(cosine);
     const FLOAT ratio = std::sin(inner) / distance * offset;
+    if (!(ratio < 1.f)) // no such triangle: the point is nearer than the offset
+        return;
     const FLOAT turn = std::asin(ratio);
     angle = turn * 180.f * (UnitsPerDegree / Pi);
     if (side > 0.f)
@@ -360,7 +362,7 @@ void HidePawnsAtCamera(AWarPlayerCamera* camera, const APawn* visiblePawn, const
             bInside = y * y + x * x < radius * radius && location.Z < middle.Z + height && middle.Z - height < location.Z;
         }
         if (bInside)
-            camera->HiddenActors.AddItem(other);
+            camera->HiddenActors.AddUniqueItem(other);
         else
             ShowActor(camera, other);
     }
@@ -945,7 +947,7 @@ void AWarPlayerCamera::PlayerUpdateCameraNative(APawn* p, FLOAT deltaTime, FTVie
         outVT.POV.Rotation = hijackedRotation;
         const APawn* hiddenPawn = nullptr;
         if (warPawn && !PCOwner->Pawn && Role == ROLE_Authority) {
-            HiddenActors.AddItem(warPawn);
+            HiddenActors.AddUniqueItem(warPawn);
             hiddenPawn = warPawn;
         }
         if (PCOwner->LocalPlayerController())

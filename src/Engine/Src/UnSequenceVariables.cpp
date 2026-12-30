@@ -420,7 +420,7 @@ FString USeqVar_Player::GetValueStr() { return bAllPlayers ? FString(TEXT("Playe
 UObject** USeqVar_ObjectVolume::GetObjectRef(INT index)
 {
     if (!GWorld->PersistentLevel->Actors.Num() || !GWorld->GetWorldInfo()->bBegunPlay)
-        return &ObjValue;
+        return index ? nullptr : &ObjValue;
     if (LastUpdateTime != GWorld->GetTimeSeconds()) {
         LastUpdateTime = GWorld->GetTimeSeconds();
         ContainedObjects.Empty();

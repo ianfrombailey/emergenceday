@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include "CoreEnums.h"
 #include "EngineNames.h"
+#include "EngineXdk.h"
 #include "UnClass.h"
 #include "UnClient.h"
 #include "UnLinker.h"
@@ -55,6 +56,7 @@ void LoadLevelPackage(FName packageName, UObject::FAsyncCompletionCallback callb
     FString file;
     if (GPackageFileCache->FindPackageFile(*localized, nullptr, file, nullptr))
         UObject::LoadPackageAsync(localized, nullptr, nullptr);
+    Xdk::BeginPackageLoad(*packageName.ToString());
     UObject::LoadPackageAsync(packageName.ToString(), callback, argument);
 }
 
@@ -90,6 +92,10 @@ void LevelPackageLoaded(UObject* package, void*)
 void MapChangePackageLoaded(UObject* package, void* argument)
 {
     UGameEngine* const engine = static_cast<UGameEngine*>(argument);
+    // port: a level that arrives after its map change was given up is wanted by nobody, and the list would hold all of it
+    const TArray<FName>& wanted = engine->LevelsToLoadForPendingMapChange;
+    if (!wanted.Num() || (package && wanted.FindItem(package->GetFName()) == -1))
+        return;
     ULevel* level = nullptr;
     if (package) {
         UObject* const world = UObject::StaticFindObject(UWorld::StaticClass(), package, TEXT("TheWorld"));
@@ -216,12 +222,8 @@ void ULevel::IncrementalInitActorsRBPhys(INT count)
     }
 }
 
-// port: where a level's actors were left when a frame's time was up. only one level comes in at a time.
-// EDAY_LEVELS_AT_ONCE=1: a level's actors all in one frame, as the console
-struct FActorsLeft {
-    const ULevel* Level;
-    INT Step, Next;
-};
+// port: a level keeps where its actors were left when a frame's time was up: another level may come to lie at the address of one
+// that went half way in. EDAY_LEVELS_AT_ONCE=1: a level's actors all in one frame, as the console
 static UBOOL StopsHere(DOUBLE start, INT done)
 {
     static const UBOOL bAtOnce = std::getenv("EDAY_LEVELS_AT_ONCE") != nullptr;
@@ -232,9 +234,9 @@ static UBOOL StopsHere(DOUBLE start, INT done)
 UBOOL ULevel::InitializeActors(DOUBLE start)
 {
     STAGE_SCOPE("game: a level's actors made ready");
-    static FActorsLeft left;
-    if (start <= 0. || left.Level != this)
-        left = {this, 0, 0};
+    FActorsLeft& left = ActorsLeft;
+    if (start <= 0.)
+        left = {};
     const UBOOL isServer = !GWorld->NetDriver || !GWorld->NetDriver->ServerConnection;
     APhysicsVolume* const volume = GWorld->GetWorldInfo()->GetDefaultPhysicsVolume();
     for (INT i = left.Next; i < Actors.Num(); i++) {
@@ -269,9 +271,9 @@ UBOOL ULevel::InitializeActors(DOUBLE start)
 UBOOL ULevel::RouteBeginPlay(DOUBLE start)
 {
     STAGE_SCOPE("game: a level's actors begin to play");
-    static FActorsLeft left;
-    if (start <= 0. || left.Level != this) {
-        left = {this, 0, 0};
+    FActorsLeft& left = ActorsLeft;
+    if (start <= 0. || !left.Step) {
+        left = {1, 0};
         AddListsToWorld();
     }
     const auto takesPart = [](const AActor* actor) { return !actor->bStatic || actor->bRouteBeginPlayEvenIfStatic; };
@@ -280,7 +282,7 @@ UBOOL ULevel::RouteBeginPlay(DOUBLE start)
         AActor* const actor = Actors(i);
         if (!actor)
             continue;
-        if (left.Step == 0 && i >= left.Next) {
+        if (left.Step == 1 && i >= left.Next) {
             if (i > left.Next && StopsHere(start, i)) {
                 left.Next = i;
                 return 0;
@@ -291,8 +293,8 @@ UBOOL ULevel::RouteBeginPlay(DOUBLE start)
         if (AVolume* const volume = actor->GetAVolume())
             volumes.AddItem(volume);
     }
-    if (left.Step == 0)
-        left = {this, 1, 0};
+    if (left.Step == 1)
+        left = {2, 0};
     for (INT i = left.Next; i < Actors.Num(); i++) {
         if (i > left.Next && StopsHere(start, i)) {
             left.Next = i;

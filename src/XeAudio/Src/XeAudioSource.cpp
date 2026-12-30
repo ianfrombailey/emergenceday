@@ -206,7 +206,13 @@ void FXeSoundSource::Update()
 {
     if (!WaveInstance || bIsPaused)
         return;
-    const FWaveInstance& wave = *WaveInstance;
+    FWaveInstance& wave = *WaveInstance;
+    // a cross fade over a range of no length, heard from exactly its distance, is 0 / 0. not a number would stay in the reverb for good
+    if (!(wave.Volume >= 0.f) && !(wave.Volume < 0.f))
+        wave.Volume = 0.f;
+    // (the radio's volume is made from the same fades: 0 times infinity, or one infinity less another in the difference below)
+    if (!(std::fabs(wave.VoiceRadioVolume) <= 1e6f) || !(std::fabs(wave.Volume) <= 1e6f))
+        wave.VoiceRadioVolume = wave.Volume = 0.f;
     FLOAT volume = std::clamp(wave.Volume, 0.f, 1.f);
 
     // half the speed is an octave down and twice the speed one up, straight lines between them

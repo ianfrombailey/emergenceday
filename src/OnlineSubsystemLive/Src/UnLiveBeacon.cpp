@@ -91,13 +91,13 @@ static void ReadGameSettings(FLivePacketReader& packet, UOnlineGameSettings* set
     packet.ReadId(settings->OwningPlayerId);
     packet.ReadString(settings->OwningPlayerName);
     settings->LocalizedSettings.Empty();
-    settings->LocalizedSettings.AddZeroed(packet.ReadInt());
+    settings->LocalizedSettings.AddZeroed(packet.ReadCount());
     for (INT i = 0; i < settings->LocalizedSettings.Num(); i++) {
         settings->LocalizedSettings(i).Id = packet.ReadInt();
         settings->LocalizedSettings(i).ValueIndex = packet.ReadInt();
     }
     settings->Properties.Empty();
-    settings->Properties.AddZeroed(packet.ReadInt());
+    settings->Properties.AddZeroed(packet.ReadCount());
     for (INT i = 0; i < settings->Properties.Num(); i++)
         packet.ReadProperty(settings->Properties(i));
 }

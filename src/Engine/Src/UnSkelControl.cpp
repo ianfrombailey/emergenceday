@@ -156,8 +156,43 @@ void USkeletalMeshComponent::ApplySkelControl(USkelControlBase* control, INT bon
             PlaceBone(this, atoms, bone);
 }
 
-// 823ed7e0
-void USkeletalMeshComponent::ComposeSkeleton(TArray<FBoneAtom>& atoms, const TArray<BYTE>& requiredBones)
+static bool IsActive(const USkelControlBase* control, UBOOL bRecentlyRendered)
+{
+    return (bRecentlyRendered || !control->bIgnoreWhenNotRendered) && control->ControlStrength > ZERO_ANIMWEIGHT_THRESH;
+}
+static bool IsAnyActive(const USkelControlBase* control, UBOOL bRecentlyRendered)
+{
+    for (; control; control = control->NextControl)
+        if (IsActive(control, bRecentlyRendered))
+            return true;
+    return false;
+}
+
+// port: the bones before the first one that a controller may move. they need nothing but the mesh, so a pool thread may place them.
+// gives how many of the required bones are placed
+INT ComposeFreeBones(USkeletalMeshComponent* mesh)
+{
+    const UAnimTree* const tree = Cast<UAnimTree>(mesh->Animations);
+    if (!mesh->SkeletalMesh || (tree && tree->PrioritizedSkelBranches.Num() > 0))
+        return 0;
+    const UBOOL bRecentlyRendered = GWorld->GetTimeSeconds() - mesh->LastRenderTime < 1.f;
+    const UBOOL bNoControllers = !tree || mesh->SkelControlIndex.Num() <= 0 || mesh->bIgnoreControllers
+        || (GIsGame && mesh->bIgnoreControllersWhenNotRendered && !bRecentlyRendered);
+    INT done = 0;
+    for (; done < mesh->RequiredBones.Num(); done++) {
+        const INT boneIndex = mesh->RequiredBones(done);
+        // (with a list of priorities a bone that waits for no pass is left out: the plain way does it)
+        if (tree && boneIndex < tree->PriorityList.Num() && tree->PriorityList(boneIndex) != 0)
+            break;
+        if (!bNoControllers && mesh->SkelControlIndex(boneIndex) != 255 && IsAnyActive(tree->SkelControlLists(mesh->SkelControlIndex(boneIndex)).ControlHead, bRecentlyRendered))
+            break;
+        PlaceBone(mesh, mesh->LocalAtoms, boneIndex);
+    }
+    return done;
+}
+
+// 823ed7e0. from firstBone of the required bones on: those before it are placed
+void USkeletalMeshComponent::ComposeSkeleton(TArray<FBoneAtom>& atoms, const TArray<BYTE>& requiredBones, INT firstBone)
 {
     if (!SkeletalMesh)
         return;
@@ -167,7 +202,7 @@ void USkeletalMeshComponent::ComposeSkeleton(TArray<FBoneAtom>& atoms, const TAr
 
     // the branches the tree wants first go in a pass of their own
     for (INT pass = tree && tree->PrioritizedSkelBranches.Num() > 0 ? 1 : 0; pass >= 0; pass--) {
-        for (INT i = 0; i < requiredBones.Num(); i++) {
+        for (INT i = firstBone; i < requiredBones.Num(); i++) {
             const INT boneIndex = requiredBones(i);
             if (tree && boneIndex < tree->PriorityList.Num() && tree->PriorityList(boneIndex) != pass)
                 continue;
@@ -175,7 +210,7 @@ void USkeletalMeshComponent::ComposeSkeleton(TArray<FBoneAtom>& atoms, const TAr
             if (!tree || bNoControllers || SkelControlIndex.Num() <= 0 || SkelControlIndex(boneIndex) == 255)
                 continue;
             for (USkelControlBase* control = tree->SkelControlLists(SkelControlIndex(boneIndex)).ControlHead; control; control = control->NextControl) {
-                if ((bRecentlyRendered || !control->bIgnoreWhenNotRendered) && control->ControlStrength > ZERO_ANIMWEIGHT_THRESH)
+                if (IsActive(control, bRecentlyRendered))
                     ApplySkelControl(control, boneIndex, atoms);
             }
         }

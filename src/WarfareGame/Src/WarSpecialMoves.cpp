@@ -173,7 +173,7 @@ void UWarSpecialMove_RoadieRun::TickSpecialMove(FLOAT deltaTime)
     if (RoadieRunAbortTime < RunAbortTimer) {
         struct {
             BYTE NewMove;
-            BITFIELD bForceMove : 1;
+            UBOOL bForceMove; // (a bit field would share the byte's word, the script has it at 4)
         } parms = {};
         parms.NewMove = SM_None;
         parms.bForceMove = 1;
@@ -288,8 +288,9 @@ namespace {
 // hits what a hand went through since the last frame
 void SweepHand(UWarSpecialMove_Berzerker_Smash* move, FName socket, FVector& oldLocation, FColor color)
 {
-    FVector location;
-    FRotator rotation;
+    // (left as they are by a mesh without the socket)
+    FVector location{};
+    FRotator rotation{};
     move->PawnOwner->Mesh->GetSocketWorldLocationAndRotation(socket, location, rotation);
     if (oldLocation != MakeVector(0.f, 0.f, 0.f)) {
         if (move->bDebugLines)

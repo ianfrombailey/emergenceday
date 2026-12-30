@@ -330,7 +330,8 @@ void USeqAct_Interp::StepInterp(FLOAT deltaTime, UBOOL bPreview)
                 if (bNoResetOnRewind)
                     ResetMovementInitialTransforms();
                 UpdateInterp(0.f, bPreview, 1);
-                while (newPosition > InterpData->InterpLength)
+                // a sequence without a length would never get there
+                while (InterpData->InterpLength > 0.f && newPosition > InterpData->InterpLength)
                     newPosition -= InterpData->InterpLength;
                 bLooped = 1;
             } else {
@@ -344,7 +345,7 @@ void USeqAct_Interp::StepInterp(FLOAT deltaTime, UBOOL bPreview)
             if (bLooping) {
                 UpdateInterp(0.f, bPreview, 0);
                 UpdateInterp(InterpData->InterpLength, bPreview, 1);
-                while (newPosition < 0.f)
+                while (InterpData->InterpLength > 0.f && newPosition < 0.f)
                     newPosition += InterpData->InterpLength;
                 bLooped = 1;
             } else {

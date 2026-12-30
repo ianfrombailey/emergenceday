@@ -8,6 +8,7 @@ class CCDSkeleton;
 class ConvexMesh;
 class NpShape;
 class NxShape;
+class ShapeSim;
 class CoreTriangleMesh;
 struct NxRay;
 struct NxTriangle;
@@ -54,6 +55,8 @@ public:
     virtual bool CheckOverlapCapsule(const NxCapsule& capsule) const = 0;               // 80
     virtual void SetCCDSkeleton(CCDSkeleton* skeleton) = 0;                             // 84
     virtual CCDSkeleton* GetCCDSkeleton() const = 0;                                    // 88
+    // port: the other half of the same object, without a search through its bases
+    virtual ShapeSim* GetSim() = 0;
 
 protected:
     ~Shape() = default;

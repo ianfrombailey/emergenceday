@@ -1,4 +1,5 @@
 // the states of script objects.
+#include <cstdlib>
 #include "UnClass.h"
 
 FScriptDebugger* GDebugger;
@@ -20,17 +21,56 @@ UBOOL UObject::IsProbing(FName probe) const
         || (StateFrame->ProbeMask & ProbeBit(probe.Index)) != 0;
 }
 
-// 822aa9b0
-UFunction* UObject::FindFunctionChecked(FName name, UBOOL global) const
+DWORD GFunctionEpoch = 1;
+
+static UFunction* LookUpFunction(const UStruct* state, const UStruct* type, FName name)
 {
-    if (StateFrame && StateFrame->StateNode && !global)
-        for (const UField* s = StateFrame->StateNode; s; s = s->SuperField)
-            if (UFunction* function = static_cast<const UState*>(s)->FuncMap.FindRef(name))
-                return function;
-    for (const UField* s = Class; s; s = s->SuperField)
+    for (const UField* s = state; s; s = s->SuperField)
+        if (UFunction* function = static_cast<const UState*>(s)->FuncMap.FindRef(name))
+            return function;
+    for (const UField* s = type; s; s = s->SuperField)
         if (UFunction* function = static_cast<const UState*>(s)->FuncMap.FindRef(name))
             return function;
     return nullptr;
+}
+
+// port: what a class and state gave for a name last time. the console looks through the map of each parent for every call of a script.
+// two threads may write one place at once: the check no longer fits what is there then, and the look up is done
+struct FRememberedFunction {
+    const UStruct* State;
+    const UStruct* Type;
+    FName Name{NoInit};
+    DWORD Epoch;
+    UFunction* Function;
+    DWORD Check;
+};
+static FRememberedFunction GRememberedFunctions[2048];
+
+static DWORD WordOf(const void* at) { return static_cast<DWORD>(reinterpret_cast<uintptr_t>(at) >> 3); }
+
+// 822aa9b0
+UFunction* UObject::FindFunctionChecked(FName name, UBOOL global) const
+{
+    const UStruct* const state = StateFrame && !global ? StateFrame->StateNode : nullptr;
+    static const bool plain = std::getenv("EDAY_NO_FUNCTION_MEMORY") != nullptr;
+    if (plain)
+        return LookUpFunction(state, Class, name);
+    const DWORD epoch = GFunctionEpoch;
+    DWORD key = (WordOf(state) * 0x9e3779b1u ^ WordOf(Class)) * 0x85ebca77u ^ static_cast<DWORD>(name.Index) * 0xc2b2ae3du ^ static_cast<DWORD>(name.Number);
+    key ^= key >> 15;
+    FRememberedFunction& kept = GRememberedFunctions[key % 2048];
+    const FRememberedFunction found = kept;
+    if (found.State == state && found.Type == Class && found.Name == name && found.Epoch == epoch
+        && found.Check == (key ^ epoch * 0x27d4eb2fu ^ WordOf(found.Function) * 0x165667b1u))
+        return found.Function;
+    UFunction* const function = LookUpFunction(state, Class, name);
+    kept.State = state;
+    kept.Type = Class;
+    kept.Name = name;
+    kept.Epoch = epoch;
+    kept.Function = function;
+    kept.Check = key ^ epoch * 0x27d4eb2fu ^ WordOf(function) * 0x165667b1u;
+    return function;
 }
 
 // 82318b08

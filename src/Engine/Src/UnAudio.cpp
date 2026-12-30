@@ -415,7 +415,8 @@ void UAudioComponent::Stop()
     bFinished = 1;
     if (GWorld && IsDelegateSet(__OnAudioFinished__Delegate)) {
         UAudioComponent* parm = this;
-        ProcessDelegate(FName(TEXT("OnAudioFinished")), &__OnAudioFinished__Delegate, &parm);
+        static const FName finished(TEXT("OnAudioFinished"));
+        ProcessDelegate(finished, &__OnAudioFinished__Delegate, &parm);
     }
     if (bAutoDestroy) {
         if (Owner)

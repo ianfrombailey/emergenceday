@@ -64,7 +64,7 @@ void CompoundShapeSim::AddChild(ShapeSim* shape)
 // 829c7bc0
 void CompoundShapeSim::AddShape(Shape* added)
 {
-    auto* shape = dynamic_cast<ShapeSim*>(added);
+    ShapeSim* const shape = added->GetSim();
     CoreArray<ShapeCouple> couples;
     TakePairs(*shape->GetActor(), *OwnerScene, couples);
     // the compound stands for the shape in its old pairs.

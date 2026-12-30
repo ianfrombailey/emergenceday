@@ -4,13 +4,25 @@
 #if defined(__vita__)
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 
+#include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 
 #include "PortCensus.h"
 
 namespace port {
+
+// the time since the game started. the library's steady clock is the time of day here, which jumps when the user sets it
+struct Clock {
+    using duration = std::chrono::microseconds;
+    using rep = duration::rep;
+    using period = duration::period;
+    using time_point = std::chrono::time_point<Clock>;
+    static constexpr bool is_steady = true;
+    static time_point now() { return time_point(duration(sceKernelGetProcessTimeWide())); }
+};
 
 // the thread register: one value for each thread, read without a call
 inline uintptr_t ThreadRegister()
@@ -285,10 +297,12 @@ private:
 
 #else
 
+#include <chrono>
 #include <mutex>
 
 namespace port {
 
+using Clock = std::chrono::steady_clock;
 using Lock = std::mutex;
 using RecursiveLock = std::recursive_mutex;
 

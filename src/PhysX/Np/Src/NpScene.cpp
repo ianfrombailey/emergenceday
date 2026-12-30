@@ -72,8 +72,16 @@ private:
     NpSceneImpl& Scene;
 };
 
-ShapeSim* GetRootShape(const NxActor& actor) { return dynamic_cast<ShapeSim*>(static_cast<const NpActorImpl&>(actor).Core.RootShape); }
-ShapeSim* GetShapeSim(const NxShape& shape) { return dynamic_cast<ShapeSim*>(shape.GetSimulationShape()); }
+ShapeSim* GetRootShape(const NxActor& actor)
+{
+    Shape* const root = static_cast<const NpActorImpl&>(actor).Core.RootShape;
+    return root ? root->GetSim() : nullptr;
+}
+ShapeSim* GetShapeSim(const NxShape& shape)
+{
+    Shape* const simulated = shape.GetSimulationShape();
+    return simulated ? simulated->GetSim() : nullptr;
+}
 
 Body* GetSimulatedBody(const NxActor& actor)
 {

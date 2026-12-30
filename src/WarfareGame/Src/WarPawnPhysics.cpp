@@ -111,12 +111,51 @@ void TickGibs(AWarPawn* pawn)
     }
 }
 
+// a float that only the script class of the object knows, null for an object of another class
+FLOAT* FindScriptFloat(UObject* object, const TCHAR* className, const TCHAR* name, INT& offset)
+{
+    if (!object || object->Class->GetFName() != FName(className))
+        return nullptr;
+    if (offset < 0) {
+        const UProperty* const property = object->Class->FindField<UProperty, CLASS_IsAUProperty>(FName(name));
+        if (!property)
+            return nullptr;
+        offset = property->Offset;
+    }
+    return reinterpret_cast<FLOAT*>(reinterpret_cast<BYTE*>(object) + offset);
+}
+
+// two scripts step by the tick where they mean the time: the turn of the view that spoils the aim, and the growth of a pool of
+// blood. their factors follow the length of the tick here. EDAY_STEP_BY_FRAME=1: as on the disc
+void PaceScriptSteps(AWarPawn* pawn, FLOAT deltaSeconds)
+{
+    static const bool byFrame = std::getenv("EDAY_STEP_BY_FRAME") != nullptr;
+    if (byFrame || !(deltaSeconds > 0.f))
+        return;
+    constexpr FLOAT TicksPerSecond = 30.f;
+    static INT growthAt = -1, spoilAt = -1, haltAt = -1;
+    if (pawn->ABloodPool)
+        if (FLOAT* const growth = FindScriptFloat(pawn->ABloodPool, TEXT("BloodPool"), TEXT("Blood_ScaleIncrementAmount"), growthAt))
+            *growth = 0.003f * TicksPerSecond * deltaSeconds;
+    if (!pawn->InvManager || !pawn->IsHumanControlled())
+        return;
+    FLOAT* const spoil = FindScriptFloat(pawn->InvManager, TEXT("WarInventoryManager"), TEXT("mod_Acc_ViewTurn"), spoilAt);
+    FLOAT* const halt = FindScriptFloat(pawn->InvManager, TEXT("WarInventoryManager"), TEXT("mul_Interp_ViewTurn"), haltAt);
+    if (!spoil || !halt)
+        return;
+    const BYTE* const defaults = reinterpret_cast<const BYTE*>(pawn->InvManager->Class->GetDefaultObject());
+    const FLOAT share = 1.f / (TicksPerSecond * deltaSeconds);
+    *spoil = *reinterpret_cast<const FLOAT*>(defaults + spoilAt) * share;
+    *halt = *reinterpret_cast<const FLOAT*>(defaults + haltAt) * share * share; // the script squares the turn
+}
+
 }
 
 // 821ee520
 void AWarPawn::TickSpecial(FLOAT deltaSeconds)
 {
     APawn::TickSpecial(deltaSeconds);
+    PaceScriptSteps(this, deltaSeconds);
 
 #if defined(__vita__)
     // the script keeps so many dead bodies in rigid body physics before the oldest goes. a pile of them is what the physics
@@ -124,6 +163,7 @@ void AWarPawn::TickSpecial(FLOAT deltaSeconds)
     static const INT bodies = std::getenv("EDAY_DEAD_BODIES") ? std::atoi(std::getenv("EDAY_DEAD_BODIES")) : 3;
     if (bodies > 0 && MaxAllowedDeadRagDollPawns > bodies)
         MaxAllowedDeadRagDollPawns = bodies;
+#endif
     // dev aid: EDAY_WARP=x,y,z@seconds puts the player there at that time of the level and holds him in the air for eight
     // seconds while the pieces around that place come in. then the view looks up a little and turns an eighth of a circle
     // every three seconds, with a line for each, so pictures of two runs can be taken at the same views
@@ -157,6 +197,7 @@ void AWarPawn::TickSpecial(FLOAT deltaSeconds)
             }
         }
     }
+#if defined(__vita__)
     // a dead body whose parts flew apart has bounds as wide as the level: it lights, shadows and collides with everything in
     // them. it goes with the next tick. EDAY_KEEP_BURST_BODIES=1: it stays
     static const bool keeps = std::getenv("EDAY_KEEP_BURST_BODIES") != nullptr;
@@ -371,7 +412,7 @@ FVector AWarPawn::CheckForLedges(FVector accelDir, FVector delta, FVector gravDi
         if (player->IsLocalPlayerController()) {
             struct {
                 BYTE NewMove;
-                BITFIELD bForceMove : 1;
+                UBOOL bForceMove; // (a bit field would share the byte's word, the script has it at 4)
             } parms = {};
             parms.NewMove = SM_MantleDown;
             SendEvent(player, WARFAREGAME_DoSpecialMove, &parms);
@@ -566,10 +607,8 @@ void AWarWeapon::GetActiveReloadValues(FLOAT& activeReloadStartTime, FLOAT& preR
 // 821f4a88: the time between the two presses of the reload button says how well it went
 void AWarWeapon::DetermineActiveReloadSuccessOrFailure()
 {
-    FLOAT start;
-    FLOAT preReaction;
-    FLOAT superSweetSpot;
-    FLOAT sweetSpot;
+    // (nothing is given for a weapon without a pawn)
+    FLOAT start = 0.f, preReaction = 0.f, superSweetSpot = 0.f, sweetSpot = 0.f;
     GetActiveReloadValues(start, preReaction, superSweetSpot, sweetSpot);
     const AWarPawn* const pawn = Cast<AWarPawn>(Owner);
     if (pawn && pawn->CoverType != CT_None) {

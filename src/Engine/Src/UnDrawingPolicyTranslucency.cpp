@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <string>
 #include <unordered_map>
 
 #include "EngineXdk.h"
@@ -24,6 +25,7 @@ struct FCovers {
     DWORD Frame = 0;
     DWORD Breaks = 0;     // in this frame: its draws that multiply the scene and came in the middle of the small picture
     UBOOL bModulates = 0; // it has too many of those: all of it goes into the scene
+    UBOOL bTold = 0;
 };
 struct FSmallTargets {
     FTexture2DRHIRef Texture, DepthTexture;
@@ -40,6 +42,7 @@ struct FSmallPicture {
     UBOOL bBroken = 0; // laid over the scene for a draw that multiplies it, goes on with the next one that does not
     std::unordered_map<const FPrimitiveSceneInfo*, FCovers> Covers;
     const FPrimitiveSceneInfo* Drawing = nullptr;
+    DWORD Group = SDPG_World;
     // for the log
     DWORD Frames = 0, Used = 0, Broken = 0;
     FLOAT Sum = 0.f, Most = 0.f;
@@ -58,7 +61,7 @@ FCovers& GetCovers(const FPrimitiveSceneInfo* primitive)
 }
 FLOAT GetLeastScreens()
 {
-    static const FLOAT least = std::getenv("EDAY_SMALL_SMOKE") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_SMALL_SMOKE"))) : 2.5f;
+    static const FLOAT least = std::getenv("EDAY_SMALL_SMOKE") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_SMALL_SMOKE"))) : 1.5f;
     return least;
 }
 // the shader and the targets, 0 where one cannot be had
@@ -94,13 +97,17 @@ UBOOL HasSmallPicture()
     }
     return to.Surface.Surface && to.Depth.Surface;
 }
-void BeginSmallPicture(FCommandContextRHI* context)
+// (the depth picture is the world's. what is drawn in front of the world had the depth cleared for it: with nothing solid of its own
+// there, nothing hides its sprites)
+void BeginSmallPicture(FCommandContextRHI* context, DWORD depthPriorityGroup)
 {
-    Xdk::WriteDepth(GSmall.To->Depth.Surface, GSceneDepthTexture, -0.000001f);
+    if (depthPriorityGroup == SDPG_World)
+        Xdk::WriteDepth(GSmall.To->Depth.Surface, GSceneDepthTexture, -0.000001f);
     RHISetRenderTargets(context, GSmall.To->Surface, GSmall.To->Depth);
     RHISetViewport(0, 0, GSmall.To->SizeX, GSmall.To->SizeY);
-    RHIClear(context, 1, {0.f, 0.f, 0.f, 1.f}, 0, 0.f, 0, 0);
+    RHIClear(context, 1, {0.f, 0.f, 0.f, 1.f}, depthPriorityGroup != SDPG_World, 1.f, depthPriorityGroup != SDPG_World, 0);
     RHISetDepthState(context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
+    GSmall.Group = depthPriorityGroup;
     GDrawsSmall = 1;
     GSmall.bBroken = 0;
 }
@@ -150,6 +157,7 @@ void NoteSpriteCoverage(const FPrimitiveSceneInfo* primitive, FLOAT screens)
     if (GSmall.Drawing == primitive)
         GetCovers(primitive).Now += screens;
 }
+void ForgetSpriteCoverage(const FPrimitiveSceneInfo* primitive) { GSmall.Covers.erase(primitive); }
 #endif
 
 const FSceneViewFog GNoFog = {{}, {}, {}, {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX}, {{0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f, 1.f}}, {}};
@@ -222,7 +230,7 @@ UBOOL DrawDynamicTranslucent(FCommandContextRHI* context, const FSceneView& view
         return 0;
 #if defined(__vita__)
     if (GSmall.bBroken && blendMode != BLEND_Modulate)
-        BeginSmallPicture(context);
+        BeginSmallPicture(context, GSmall.Group);
 #endif
     switch (blendMode) {
     case BLEND_Translucent: DrawTranslucent<FBlendTranslucentPolicy>(context, view, mesh); return 1;
@@ -295,6 +303,24 @@ static UBOOL DrawSorted(FCommandContextRHI* context, const FViewInfo& view, DWOR
         GSmall.Used += bUses != 0;
         if (!bUses)
             last = -1;
+        // (a thing that covers much and is drawn at full size all the same: what it is and why)
+        static DWORD told;
+        for (INT i = 0; i < primitives.Num() && told < 60; i++) {
+            const FPrimitiveSceneInfo* const primitive = primitives(i).Primitive;
+            if (!view.PrimitiveVisibilityMap.IsSet(primitive->Id))
+                continue;
+            FCovers& covers = GetCovers(primitive);
+            if (covers.bTold || covers.Last < 1.f || (bUses && !covers.bModulates))
+                continue;
+            covers.bTold = 1;
+            told++;
+            std::string name;
+            const FString wide = primitive->Owner ? primitive->Owner->GetName() : primitive->Component->GetName();
+            for (const TCHAR* c = *wide; *c; c++)
+                name += static_cast<char>(*c);
+            std::fprintf(stderr, "smoke at full size: %s covers %.1f screens, depth group %u%s\n", name.c_str(), static_cast<double>(covers.Last),
+                         static_cast<unsigned>(depthPriorityGroup), covers.bModulates ? ", it multiplies the scene in too many places" : "");
+        }
     }
 #endif
     for (INT i = 0; i < primitives.Num(); i++) {
@@ -305,7 +331,7 @@ static UBOOL DrawSorted(FCommandContextRHI* context, const FViewInfo& view, DWOR
         GSmall.bBroken = 0;
         const UBOOL bSmall = i >= first && i <= last && !GetCovers(primitive).bModulates;
         if (bSmall && !GDrawsSmall)
-            BeginSmallPicture(context);
+            BeginSmallPicture(context, depthPriorityGroup);
         else if (!bSmall && GDrawsSmall)
             EndSmallPicture(context, view);
         GSmall.Drawing = primitive;
@@ -341,6 +367,11 @@ UBOOL FTranslucentPrimitiveSet::Draw(FCommandContextRHI* context, const FViewInf
     return drawn;
 }
 
+#if defined(__vita__)
+// (once a frame, whether or not a group had anything to draw: what a thing covered in the last frame is told by the frame's number)
+void EndTranslucentFrame() { EndSmallFrame(); }
+#endif
+
 // 825d4868
 UBOOL FSceneRenderer::RenderTranslucency(DWORD depthPriorityGroup)
 {
@@ -360,9 +391,5 @@ UBOOL FSceneRenderer::RenderTranslucency(DWORD depthPriorityGroup)
         SetViewport(view);
         drawn |= view.TranslucentPrimitives[depthPriorityGroup].Draw(Context, view, depthPriorityGroup);
     }
-#if defined(__vita__)
-    if (depthPriorityGroup == SDPG_World)
-        EndSmallFrame();
-#endif
     return drawn;
 }

@@ -98,6 +98,9 @@ UBOOL DrawsIntoSceneColor();
 // (by this shader, from this sampler)
 void NoteSceneColorRead(class FShader* shader, INT sampler);
 void NoteSceneColorResolved();
+// the texture is behind the picture until the last group is drawn, and whether something read it then in the last frames
+void NoteSceneColorWaits(UBOOL bWaits);
+UBOOL IsSceneColorReadBetween();
 void NoteLightsDone(); // whoever reads the picture from here on wants it as it is now
 
 struct FViewportRHI {

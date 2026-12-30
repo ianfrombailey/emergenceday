@@ -378,8 +378,9 @@ void FNxScheduler::addBackgroundTask(NxUserTask* task)
 // 82482168
 void FNxScheduler::waitTasksComplete()
 {
+    // (the vita's c++ library has an empty yield)
     while (NumTasks > 0)
-        std::this_thread::yield();
+        appSleep(0);
 }
 
 // 824821b0
@@ -391,9 +392,30 @@ void FNxScheduler::FlushBackgroundTasks()
     BackgroundTasks.Empty();
 }
 
+#if defined(__vita__)
+// before objects are collected: a step that runs across the frames reads the bodies' owners and its results may run scripts, so it
+// ends here. a contact is told to scripts in the next tick that is not paused: one that names a thing that may go now is dropped
+static void SettleBeforeCollection()
+{
+    SettleRBPhys(3);
+    if (!GWorld || !GWorld->RBPhysScene)
+        return;
+    const auto mayGo = [](const FRigidBodyCollisionInfo& info) {
+        return info.Component && (!info.Component->bAttached || info.Component->IsPendingKill() || (info.Actor && info.Actor->bDeleteMe));
+    };
+    TArray<FCollisionNotifyInfo>& pending = GWorld->RBPhysScene->PendingCollisions;
+    for (INT i = pending.Num() - 1; i >= 0; i--)
+        if (mayGo(pending(i).Info0) || mayGo(pending(i).Info1))
+            pending.Remove(i);
+}
+#endif
+
 // 82482458
 void InitGameRBPhys()
 {
+#if defined(__vita__)
+    GPreGarbageCollectionCallbacks[3] = SettleBeforeCollection;
+#endif
     GConfig->GetFloat(TEXT("Engine.Physics"), TEXT("NxTimeStep"), GPhysTimeStep, GEngineIni);
     GConfig->GetFloat(TEXT("Engine.Physics"), TEXT("NxMaxDeltaTime"), GPhysMaxDeltaTime, GEngineIni);
     GConfig->GetInt(TEXT("Engine.Physics"), TEXT("NxMaxSubSteps"), GPhysMaxSubSteps, GEngineIni);
@@ -418,6 +440,7 @@ void InitGameRBPhys()
 // part of FEngineLoop::Exit
 void DestroyGameRBPhys()
 {
+    SettleRBPhys(3);
     NxCloseCooking();
     if (GNovodexSDK) {
         GNovodexSDK->release();
@@ -495,6 +518,13 @@ void StartRBPhysScene(FRBPhysScene* scene, FLOAT deltaSeconds, FLOAT maxTimeStep
 {
     // the round function of the library goes up
     const INT steps = std::max(1, std::min(appTrunc(static_cast<FLOAT>(std::ceil(static_cast<DOUBLE>(deltaSeconds / maxTimeStep)))), GPhysMaxSubSteps));
+#if defined(__vita__)
+    // the most steps cover 60 ms: in a longer frame each step grows, up to 33 ms, or bodies would fall slower than the game runs.
+    // EDAY_SHORT_STEPS=1: the step keeps its limit
+    static const bool isShort = std::getenv("EDAY_SHORT_STEPS") != nullptr;
+    if (!isShort && maxTimeStep > 0.f)
+        maxTimeStep = std::max(maxTimeStep, std::min(deltaSeconds / static_cast<FLOAT>(steps), 1.f / 30.f));
+#endif
     const FLOAT timeStep = std::min(std::max(deltaSeconds / static_cast<FLOAT>(steps), MIN_PHYS_TIME_STEP), maxTimeStep);
     scene->NumSubSteps = steps;
     scene->PendingCollisions.Empty();
@@ -647,6 +677,12 @@ void FRBPhysScene::ForgetPhysMaterial(const UPhysicalMaterial* material)
         if (NxScene* const scene = GetNxScene(i))
             if (NxMaterial* const nxMaterial = scene->getMaterialFromIndex(static_cast<u16>(*index)); nxMaterial && nxMaterial->userData == material)
                 nxMaterial->userData = nullptr;
+    // (contacts of a step taken while objects are let go of wait for the next tick and name it too)
+    for (INT i = 0; i < PendingCollisions.Num(); i++)
+        for (INT j = 0; j < PendingCollisions(i).Contacts.Num(); j++)
+            for (UPhysicalMaterial*& of : PendingCollisions(i).Contacts(j).PhysMaterial)
+                if (of == material)
+                    of = nullptr;
 }
 
 extern UBOOL GExitPurge; // UnObjGC.cpp

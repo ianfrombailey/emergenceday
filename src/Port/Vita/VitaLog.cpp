@@ -535,9 +535,14 @@ void Log(const char* format, ...)
     Text(line.data(), line.size());
 }
 
+bool HoldsLog() { return State().Holder.load(std::memory_order_relaxed) == port::ThreadRegister(); }
+
 void FlushLog()
 {
     LogState& state = State();
+    // (an abort out of a line's own string: this thread has the lock, and waiting for it would hide the crash)
+    if (state.Holder.load(std::memory_order_relaxed) == port::ThreadRegister())
+        return;
     std::unique_lock<std::mutex> lock(state.Lock);
     state.Flush = true;
     state.Changed.notify_all();

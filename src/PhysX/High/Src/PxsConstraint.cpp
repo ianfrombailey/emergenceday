@@ -1,6 +1,20 @@
 #include "PxsContext.h"
 
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+
 constexpr float Unlimited = 3.40282347e+38f;
+
+float PxsHoldError(float error, float most, const char* of, u32 bodyA, u32 bodyB)
+{
+    if (std::fabs(error) <= most)
+        return error;
+    static std::atomic<unsigned> times;
+    if (const unsigned time = ++times; (time & (time - 1)) == 0)
+        std::fprintf(stderr, "physics: %s of %g m between bodies %d and %d held to %g, time %u\n", of, double(error), int(bodyA), int(bodyB), double(most), time);
+    return error > 0.0f ? most : error < 0.0f ? -most : 0.0f;
+}
 
 static PxcVec3 InertiaResponse(const PxsSolverBody& body, const PxcVec3& v)
 {

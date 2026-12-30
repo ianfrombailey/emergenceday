@@ -101,6 +101,15 @@ u32 AddEdgeContacts(const CapsuleTest& q, const PxcTriangle& t, const PxcVec3& n
 {
     const PxcVec3 v[3] = {t.A, t.B, t.C};
     const PxcVec3 direction = inside ? PxcScale(normal, -1.0f) : normal;
+    // port: a segment that lies almost in the plane of the sweep gives a distance that is only rounding. the two cannot overlap by
+    // more than this along the normal
+    float most = 0.0f;
+    if (inside)
+    {
+        const float top = std::fmax(std::fmax(PxcDot(t.A, normal), PxcDot(t.B, normal)), PxcDot(t.C, normal));
+        const float bottom = std::fmin(std::fmin(PxcDot(t.A, normal), PxcDot(t.B, normal)), PxcDot(t.C, normal));
+        most = top + (top - bottom) * 0.01f - std::fmin(PxcDot(q.Start, normal), PxcDot(q.End, normal)) + 0.01f;
+    }
     u32 count = 0;
     for (u32 i = 0; i < 3; ++i)
     {
@@ -111,7 +120,7 @@ u32 AddEdgeContacts(const CapsuleTest& q, const PxcTriangle& t, const PxcVec3& n
         const PxcVec3 more = PxcScale(edge, 0.01f / std::sqrt(PxcDot(edge, edge)));
         float distance;
         PxcVec3 point;
-        if (!PxcSweepEdgeSegment(PxcSub(a, more), PxcAdd(b, more), direction, q.Start, q.End, distance, point) || (!inside && distance >= q.Radius))
+        if (!PxcSweepEdgeSegment(PxcSub(a, more), PxcAdd(b, more), direction, q.Start, q.End, distance, point) || (inside ? distance > most : distance >= q.Radius))
             continue;
         q.Add(point, normal, inside ? -(distance + q.Radius) : distance - q.Radius, index);
         ++count;

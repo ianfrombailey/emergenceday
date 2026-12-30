@@ -129,6 +129,7 @@ public:
     void FinishCleanup() override;            // 82536670
 
     // these give the shader to the device when it is used for the first time
+    void InitOnce();
     FRHIVertexShader* GetVertexShader(); // 82536238
     FRHIPixelShader* GetPixelShader();   // 82536288
     const TCHAR* GetTypeName() const { return Type ? Type->Name : nullptr; } // port

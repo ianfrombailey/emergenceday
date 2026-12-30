@@ -888,6 +888,9 @@ private:
             case 8: {
                 const uint32_t target = cf.W0 & 0x1fff;
                 const uint32_t loop = LoopConstant();
+                // (bit 21: the loop is left early when the predicate has the condition's value)
+                if (cf.W0 >> 21 & 1)
+                    out.Line("    if (p0 == %s) aLoop[loopDepth] = %u;", cf.W1 >> 10 & 1 ? "true" : "false", loop & 0xff);
                 out.Line("    if (++aLoop[loopDepth] < %u) { aL = %u + aLoop[loopDepth] * %u; pc = %u; continue; }", loop & 0xff, loop >> 8 & 0xff,
                          loop >> 16 & 0xff, target);
                 out.Line("    loopDepth--;");

@@ -152,8 +152,9 @@ static void FadeShadowOwner(TArray<FProjectedShadowInfo*>& sorted, const TArray<
 {
     static const bool snap = std::getenv("EDAY_SHADOW_SNAP") != nullptr;
     constexpr FLOAT FadeTime = 0.3f, CutDistance = 300.f;
-    // (light and thing: a thing can have a shadow from each light. compared only, never read through)
-    static const FLightSceneInfo* light;
+    // (light and thing: a thing can have a shadow from each light. compared only, never read through. by component: a light that
+    // moves or flickers is a new light of the scene every frame)
+    static const ULightComponent* light;
     static const UPrimitiveComponent* owner;
     static FLOAT strength;
     static DOUBLE lastTime;
@@ -169,7 +170,7 @@ static void FadeShadowOwner(TArray<FProjectedShadowInfo*>& sorted, const TArray<
     lastEye = eye;
     INT held = -1;
     for (INT i = 0; i < sorted.Num() && held < 0; i++)
-        if (sorted(i)->LightSceneInfo == light && sorted(i)->SubjectSceneInfo->Component == owner)
+        if (sorted(i)->LightSceneInfo->LightComponent == light && sorted(i)->SubjectSceneInfo->Component == owner)
             held = i;
     if (cut) {
         strength = 1.f;
@@ -187,7 +188,7 @@ static void FadeShadowOwner(TArray<FProjectedShadowInfo*>& sorted, const TArray<
         held = 0;
     }
     std::swap(sorted(0), sorted(held));
-    light = sorted(0)->LightSceneInfo;
+    light = sorted(0)->LightSceneInfo->LightComponent;
     owner = sorted(0)->SubjectSceneInfo->Component;
     // (a strength of nothing at all is no shadow to the projection's shader)
     sorted(0)->FadeAlpha *= std::max(strength, 0.01f);
@@ -241,8 +242,14 @@ static void CutShadows(const TArray<FProjectedShadowInfo*>& all, const TArray<FV
     const auto weight = [&](const FProjectedShadowInfo* shadow) {
         return static_cast<FLOAT>(shadow->Resolution) * (shadow->SubjectSceneInfo && shadow->SubjectSceneInfo->Component == last ? 1.33f : 1.f);
     };
+    // (asked once each: the answer makes a string)
+    std::vector<const FProjectedShadowInfo*> squad;
+    for (INT i = 0; i < sorted.Num(); i++)
+        if (isSquad(sorted(i)))
+            squad.push_back(sorted(i));
+    const auto inSquad = [&](const FProjectedShadowInfo* shadow) { return std::find(squad.begin(), squad.end(), shadow) != squad.end(); };
     std::sort(&sorted(0), &sorted(0) + sorted.Num(), [&](const FProjectedShadowInfo* a, const FProjectedShadowInfo* b) {
-        const bool squadA = isSquad(a), squadB = isSquad(b);
+        const bool squadA = inSquad(a), squadB = inSquad(b);
         return squadA != squadB ? squadA : weight(a) > weight(b);
     });
     last = sorted(0)->SubjectSceneInfo ? sorted(0)->SubjectSceneInfo->Component : nullptr;
@@ -388,7 +395,7 @@ UBOOL FSceneRenderer::RenderBlobShadows(DWORD depthPriorityGroup)
             if (!bSet) {
                 bSet = 1;
                 BeginRenderingSceneColor(0);
-                RHISetViewport(static_cast<DWORD>(view.X), static_cast<DWORD>(view.Y), static_cast<DWORD>(view.X + view.SizeX), static_cast<DWORD>(view.Y + view.SizeY));
+                SetViewport(view);
                 RHISetBlendState(Context, TStaticBlendState<BO_Add, BF_DestColor, BF_Zero, BO_Add, BF_Zero, BF_One>::GetRHI());
                 if (plain)
                     RHISetDepthState(Context, TStaticDepthState<0, CF_Always>::GetRHI());

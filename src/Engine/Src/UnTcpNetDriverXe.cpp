@@ -172,10 +172,15 @@ void UIpConnectionXe::ReceivedRawPacket(void* data, INT count)
         return;
     if (left > 0) {
         const BYTE* from = payload + length;
-        while (left > 0) {
+        while (left >= FVoicePacket::HEADER_SIZE) {
+            // the length comes from another machine
+            WORD spoken = 0;
+            std::memcpy(&spoken, from + sizeof(FVoicePacket::Sender), sizeof(spoken));
+            if (spoken > sizeof(FVoicePacket::Data) || spoken > left - FVoicePacket::HEADER_SIZE)
+                break;
             FVoicePacket* const packet = new FVoicePacket;
             std::memcpy(&packet->Sender, from, sizeof(packet->Sender));
-            std::memcpy(&packet->Length, from + sizeof(packet->Sender), sizeof(packet->Length));
+            packet->Length = spoken;
             std::memcpy(packet->Data, from + FVoicePacket::HEADER_SIZE, packet->Length);
             const INT size = FVoicePacket::HEADER_SIZE + packet->Length;
             from += size;

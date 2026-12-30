@@ -2,6 +2,7 @@
 #include "UnClass.h"
 #include "UnObjectCollector.h"
 #include "UnMisc.h"
+#include "UnLinker.h"
 #include "UnScript.h"
 
 #include "Crt.h"
@@ -270,11 +271,25 @@ void FPropertyTag::SerializeValue(FArchive& ar, UProperty* property, BYTE* value
 // 822e8b90
 static FArchive& operator<<(FArchive& ar, FPropertyTag& tag)
 {
-    ar << tag.Name;
+    // port: a level has hundreds of thousands of these, and each number would go through three archives. from a package they are
+    // taken where they lie, as long as the whole tag is in one piece
+    constexpr INT VER_NamesWithNumbers = 0x15b;
+    ULinkerLoad* const linker = ar.ArIsLoading && ar.ArVer >= VER_NamesWithNumbers ? ar.GetLinker() : nullptr;
+    const bool direct = linker && static_cast<FArchive*>(linker) == &ar;
+    if (const BYTE* const name = direct ? ar.TakeInPlace(8) : nullptr)
+        tag.Name = linker->NameAt(name);
+    else
+        ar << tag.Name;
     if (tag.Name == NAME_None)
         return ar;
-    ar << tag.Type;
-    ar << tag.Size << tag.ArrayIndex;
+    if (const BYTE* const rest = direct ? ar.TakeInPlace(16) : nullptr) {
+        tag.Type = linker->NameAt(rest);
+        tag.Size = NumberAt(ar, rest + 8);
+        tag.ArrayIndex = NumberAt(ar, rest + 12);
+    } else {
+        ar << tag.Type;
+        ar << tag.Size << tag.ArrayIndex;
+    }
     if (tag.Type == NAME_StructProperty)
         ar << tag.StructName;
     if (tag.Type == NAME_BoolProperty)
@@ -866,6 +881,8 @@ void UState::Serialize(FArchive& ar)
     ar.Field34 = 1;
     ar << ProbeMask << IgnoreMask << LabelTableOffset << StateFlags;
     ar << FuncMap;
+    if (ar.ArIsLoading)
+        GFunctionEpoch++;
 }
 
 static void SkipOldClassId(FArchive& ar)

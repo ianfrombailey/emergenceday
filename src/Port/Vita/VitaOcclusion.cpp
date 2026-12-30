@@ -342,7 +342,9 @@ int HelperThread(SceSize, void* argument)
     const int own = *static_cast<const int*>(argument);
     port::SetThread("occlusion", RenderPriority + 1);
     for (;;) {
-        sceKernelWaitSema(GShare.Wake, 1, nullptr);
+        // (a wait the kernel refuses is a look every half millisecond)
+        if (sceKernelWaitSema(GShare.Wake, 1, nullptr) < 0)
+            sceKernelDelayThread(500);
         GShare.Inside[own] = 1;
         if (GShare.Open)
             TakePieces();
@@ -385,8 +387,10 @@ void Share(void (*work)(uint32_t piece), uint32_t count, bool both)
         GShare.Open = false;
         for (int i = 0; i < helpers; i++) {
             uint32_t inside = 1;
-            if (GShare.Inside[i].compare_exchange_strong(inside, 2))
-                sceKernelWaitSema(GShare.Left[i], 1, nullptr);
+            // (it clears its mark, then wakes: a wait the kernel refuses looks at the mark)
+            if (GShare.Inside[i].compare_exchange_strong(inside, 2) && sceKernelWaitSema(GShare.Left[i], 1, nullptr) < 0)
+                while (GShare.Inside[i] == 2)
+                    sceKernelDelayThread(100);
         }
         return;
     }

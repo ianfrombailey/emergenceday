@@ -24,6 +24,11 @@
 #include "UnViewport.h"
 #include "UnWorld.h"
 
+#if defined(__vita__)
+namespace port::gfx {
+void ViewScaleSize(int32_t width, int32_t height, int32_t* drawnWidth, int32_t* drawnHeight); // PortGfx.h
+}
+#endif
 
 void BeginRenderingViewFamily(FCanvas* canvas, FSceneViewFamily* family); // 82554f90
 UBOOL ReadPixels(FViewport* viewport, TArray<FColor>& pixels);            // 824a3610
@@ -67,6 +72,28 @@ void AddStreamingView(const FVector& origin, FLOAT screenSize, FLOAT fovScreenSi
                      static_cast<unsigned>(GPortTurns[1].Asked));
         GPortTurns[0] = GPortTurns[1] = {};
     }
+#if defined(__vita__)
+    // the detail textures are asked for with goes by the pixels the view is drawn with: at half size a finer level is never read. the
+    // largest size of the last ten seconds or so counts, or textures would come and go with the load. EDAY_TEXTURES_FOR_WHOLE_VIEW=1: 960x544
+    static const UBOOL bWhole = std::getenv("EDAY_TEXTURES_FOR_WHOLE_VIEW") != nullptr;
+    if (!bWhole) {
+        static FLOAT most[4] = {1.f, 1.f, 1.f, 1.f};
+        static DOUBLE turnAt;
+        static INT now;
+        int32_t drawnX = 960, drawnY = 544;
+        port::gfx::ViewScaleSize(960, 544, &drawnX, &drawnY);
+        const DOUBLE time = appSeconds();
+        if (time >= turnAt) {
+            turnAt = time + 3.0;
+            now = (now + 1) & 3;
+            most[now] = 0.f;
+        }
+        most[now] = std::max(most[now], static_cast<FLOAT>(drawnX) / 960.f);
+        const FLOAT share = std::max(std::max(most[0], most[1]), std::max(most[2], most[3]));
+        screenSize *= share;
+        fovScreenSize *= share;
+    }
+#endif
     GStreamingViewInfos.AddItem({origin, screenSize, fovScreenSize});
 }
 
@@ -303,6 +330,8 @@ void DrawPausePicture(FCanvas* canvas, const FRenderTarget* target);   // UnScen
 void FreePausePicture();                                               // UnSceneRendering.cpp
 DWORD FinalPassOwedCount();                                            // UnSceneUberPostProcess.cpp
 
+extern DOUBLE GCurrentTime; // LaunchEngineLoop.cpp
+
 // port: a paused world stands still, so its last finished picture is kept and drawn under the huds and menus in place of a
 // frame of the world. EDAY_PAUSE_PICTURE=0: the world is drawn in every frame
 namespace {
@@ -387,6 +416,16 @@ struct FPausePicture {
     DWORD Over = 0, World = 0, Keeps = 0; // frames drawn over a picture, frames that drew the world, pictures kept
 };
 FPausePicture GPausePicture;
+// when the world was last drawn. after a time without it (a kept picture, a movie, a load) the one before still counts until GAgesUntil
+DOUBLE GWorldDrawnAt, GAgesFrom, GAgesUntil;
+void NoteWorldDrawn()
+{
+    if (GWorldDrawnAt != 0. && GCurrentTime - GWorldDrawnAt > 1.) {
+        GAgesFrom = GWorldDrawnAt;
+        GAgesUntil = GCurrentTime + 2.;
+    }
+    GWorldDrawnAt = GCurrentTime;
+}
 
 // the pause is over, or the world's picture is not wanted: the picture goes, and the pause's second log line is written
 void EndPausePicture(const char* why)
@@ -461,6 +500,15 @@ EPausePicture NextPausePicture(const FSceneViewFamily& family, UBOOL bWorldHidde
 
 }
 
+// the clock the textures' ages are taken by. it stands still while the world is not drawn (under a menu, in a movie or a load) and for
+// two seconds after: else every texture loses its detail in a minute and a half of that, and the game goes on blurred
+DOUBLE GetTextureAgeClock()
+{
+    if (GCurrentTime < GAgesUntil)
+        return GAgesFrom;
+    return GWorldDrawnAt != 0. && GCurrentTime - GWorldDrawnAt > 1. ? GWorldDrawnAt : GCurrentTime;
+}
+
 // the screen is not drawn for a while (a load, a movie): no picture is held through it
 void LetGoPausePicture(const char* why)
 {
@@ -526,6 +574,7 @@ void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
     if (pausePicture == PAUSE_Picture) {
         DrawPausePicture(canvas, viewport);
     } else if (!bDisableWorldRendering) {
+        NoteWorldDrawn();
         BeginRenderingViewFamily(canvas, &family);
         if (pausePicture == PAUSE_WorldKept)
             KeepPausePicture(viewport);

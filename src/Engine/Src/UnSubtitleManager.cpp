@@ -126,7 +126,8 @@ const FWaveInstance* FSubtitleManager::FindHighestPriority(FLOAT time)
     for (INT i = 0; i < ActiveSubtitles.Pairs.Num();) {
         FActiveSubtitle& subtitle = ActiveSubtitles.Pairs(i).Value;
         if (subtitle.Index == subtitle.Subtitles.Num() - 1) {
-            ActiveSubtitles.Remove(ActiveSubtitles.Pairs(i).Key);
+            const FWaveInstance* const ended = ActiveSubtitles.Pairs(i).Key; // (the map moves its pairs while it removes)
+            ActiveSubtitles.Remove(ended);
         } else if (subtitle.Subtitles(subtitle.Index + 1).Time <= time) {
             subtitle.Index++;
         } else {

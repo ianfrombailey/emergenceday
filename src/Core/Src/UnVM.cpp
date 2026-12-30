@@ -1,12 +1,17 @@
 // the script interpreter: one function for each token, script function calls and events.
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <new>
 
 #include "Crt.h"
 #include "UnClass.h"
 #include "UnMath.h"
 #include "UnMisc.h"
+#include "UnTickTimes.h"
+#if defined(__vita__)
+#include <psp2/kernel/processmgr.h>
+#endif
 
 INT GScriptEntry;                       // 82c0e8dc
 FScriptCallTracker* GScriptCallTracker;
@@ -53,7 +58,15 @@ BYTE GRegisterCast(INT code, Native function)
 // zeroed memory for a value, freed when the function that asks for it returns
 #define STACK_VALUE(size) memset(__builtin_alloca_with_align((size) + 1, 128), 0, (size) + 1)
 
-QWORD appCycles() { return static_cast<QWORD>(std::chrono::steady_clock::now().time_since_epoch().count()); }
+QWORD appCycles()
+{
+#if defined(__vita__)
+    // counts from the start of the game as the console's does, see appSeconds
+    return static_cast<QWORD>(sceKernelGetProcessTimeWide()) * 1000;
+#else
+    return static_cast<QWORD>(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+}
 
 // notes which function was called and how long it ran: a pointer, and at the end the time with bit 0 set
 struct FScriptCallRecorder {
@@ -932,6 +945,7 @@ static void AddOutParm(FFrame& frame, FOutParmRec**& last, FOutParmRec* record, 
 void UObject::CallFunction(FFrame& Stack, RESULT_DECL, UFunction* function)
 {
     FScriptCallRecorder recorder(function);
+    FTickTime time(function);
     if (function->iNative) {
         (this->*function->Func)(Stack, Result);
         return;
@@ -1039,9 +1053,18 @@ void UObject::ProcessEvent(UFunction* function, void* parms, void*)
         return;
     if (function->FunctionFlags & UFunction::FUNC_Native && ProcessRemoteFunction(function, parms, nullptr))
         return;
+    // port: an event whose body only returns, without a value, changes nothing (EDAY_EMPTY_EVENTS=1: called all the same)
+    if (function->Script.Num() >= 2 && function->Script(0) == EX_Return && function->Script(1) == EX_Nothing && !(function->FunctionFlags & (UFunction::FUNC_Native | UFunction::FUNC_Net))) {
+        static const bool all = std::getenv("EDAY_EMPTY_EVENTS") != nullptr;
+        if (!all) {
+            GRuntimeUCFlags &= ~RUC_SkippedOptionalParm;
+            return;
+        }
+    }
     GScriptEntry++;
     {
         FScriptCallRecorder recorder(function);
+        FTickTime time(function);
         BYTE* values = static_cast<BYTE*>(parms);
         BYTE* locals = static_cast<BYTE*>(STACK_VALUE(function->PropertiesSize));
         if (function->ParmsSize)

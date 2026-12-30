@@ -116,7 +116,12 @@ void ReadResidue(s8* block, BINKBITS* from, s32 count)
 }
 
 // dev aid: EDAY_BINK_SCALAR=1 transforms without neon
-bool gScalarTransform = std::getenv("EDAY_BINK_SCALAR") != nullptr;
+// (asked at the first block: the values of a file are made before dev.txt is read)
+bool ScalarTransform()
+{
+    static const bool scalar = std::getenv("EDAY_BINK_SCALAR") != nullptr;
+    return scalar;
+}
 
 constexpr s32 Scale(s32 value, s32 factor)
 {
@@ -235,7 +240,7 @@ template <class Store>
 void InverseTransform(const s16* block, const s32* quant, Store store)
 {
 #if defined(__ARM_NEON)
-    if (!gScalarTransform)
+    if (!ScalarTransform())
     {
         u8 out[64];
         InverseTransformV(block, quant, out);

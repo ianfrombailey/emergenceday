@@ -249,7 +249,7 @@ UBOOL FSceneRenderer::RenderLightsInFewScenes(DWORD depthPriorityGroup, UBOOL& b
 
 // port: what the lights that reach the view are, for the world lit ahead: which stand still and keep their colour (they can be
 // worked into the light maps), which change, which move. a line a light every 1,800 frames, the most seen first.
-// EDAY_LIGHT_CENSUS=0: none
+// EDAY_LIGHT_CENSUS=1: on
 namespace {
 struct FLightSeen {
     FVector Origin;
@@ -263,7 +263,7 @@ std::unordered_map<QWORD, FLightSeen> GLightsSeen;
 }
 static void NoteLightsOfFrame(const FScene& scene, const FViewInfo& view, DWORD depthPriorityGroup)
 {
-    static const bool on = !std::getenv("EDAY_LIGHT_CENSUS") || std::atoi(std::getenv("EDAY_LIGHT_CENSUS")) != 0;
+    static const bool on = std::getenv("EDAY_LIGHT_CENSUS") && std::atoi(std::getenv("EDAY_LIGHT_CENSUS")) != 0;
     if (!on)
         return;
     for (FSetBitIterator it = scene.Lights.Iterate(); it; ++it) {

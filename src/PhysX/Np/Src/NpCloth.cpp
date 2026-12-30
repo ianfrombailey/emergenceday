@@ -11,7 +11,11 @@
 
 namespace
 {
-const ShapeSim* GetShapeSim(const NxShape* shape) { return dynamic_cast<const ShapeSim*>(shape->GetSimulationShape()); }
+const ShapeSim* GetShapeSim(const NxShape* shape)
+{
+    Shape* const simulated = shape->GetSimulationShape();
+    return simulated ? simulated->GetSim() : nullptr;
+}
 }
 
 template<class Body>

@@ -187,7 +187,7 @@ UBOOL ANavigationPoint::IsConnectedTo(ANavigationPoint* dest)
         nav->visitedWeight = 0;
         nav->bCanReach = 0;
     }
-    return CanReach(dest, std::fma(sqrtf(SizeSquared(Location - dest->Location)), 1.2f, 200.f), 0, 1);
+    return CanReach(dest, std::fma(sqrtf(SizeSquared(Location - dest->Location)), 1.2f, 200.f), 0, bFlyingPreferred || dest->bFlyingPreferred);
 }
 
 // 823a4958

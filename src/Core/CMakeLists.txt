@@ -54,6 +54,7 @@ add_library(Core STATIC
     Src/UnQuatNatives.cpp
     Src/UnScript.cpp
     Src/UnState.cpp
+    Src/UnTickTimes.cpp
     Src/UnSystem.cpp
     Src/UnParse.cpp
     Src/UnStringNatives.cpp

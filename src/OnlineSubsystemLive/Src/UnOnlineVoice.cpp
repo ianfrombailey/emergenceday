@@ -25,7 +25,7 @@ static UBOOL ChangePriority(UOnlineSubsystemLive* live, FRemoteTalker* talker, B
 // 824af398
 UBOOL UOnlineSubsystemLive::RegisterLocalTalker(BYTE localUserNum)
 {
-    if (!GameSettings)
+    if (!GameSettings || !VoiceEngine)
         return 0;
     FLocalTalker& talker = LocalTalkers[localUserNum];
     if (XUserGetSigninState(localUserNum) == 0) {
@@ -56,7 +56,7 @@ UBOOL UOnlineSubsystemLive::UnregisterLocalTalker(BYTE localUserNum)
 // 824af518
 UBOOL UOnlineSubsystemLive::RegisterRemoteTalker(FUniqueNetId playerId)
 {
-    if (!GameSettings)
+    if (!GameSettings || !VoiceEngine)
         return 0;
     if (!FindRemoteTalker(this, playerId)) {
         FRemoteTalker talker = {};
@@ -81,9 +81,9 @@ UBOOL UOnlineSubsystemLive::UnregisterRemoteTalker(FUniqueNetId playerId)
     return GetVoice(this)->UnregisterRemoteTalker(ToVoicePlayer(playerId)) == 0;
 }
 
-UBOOL UOnlineSubsystemLive::IsLocalPlayerTalking(BYTE localUserNum) { return GetVoice(this)->IsLocalTalking(localUserNum); } // 824af6b8
-UBOOL UOnlineSubsystemLive::IsRemotePlayerTalking(FUniqueNetId playerId) { return GameSettings ? GetVoice(this)->IsRemoteTalking(ToVoicePlayer(playerId)) : 0; } // 824af6d0
-UBOOL UOnlineSubsystemLive::IsHeadsetPresent(BYTE localUserNum) { return GetVoice(this)->IsHeadsetPresent(localUserNum); } // 824af6f8
+UBOOL UOnlineSubsystemLive::IsLocalPlayerTalking(BYTE localUserNum) { return VoiceEngine ? GetVoice(this)->IsLocalTalking(localUserNum) : 0; } // 824af6b8
+UBOOL UOnlineSubsystemLive::IsRemotePlayerTalking(FUniqueNetId playerId) { return GameSettings && VoiceEngine ? GetVoice(this)->IsRemoteTalking(ToVoicePlayer(playerId)) : 0; } // 824af6d0
+UBOOL UOnlineSubsystemLive::IsHeadsetPresent(BYTE localUserNum) { return VoiceEngine ? GetVoice(this)->IsHeadsetPresent(localUserNum) : 0; } // 824af6f8
 
 // 824af710
 UBOOL UOnlineSubsystemLive::SetRemoteTalkerPriority(BYTE localUserNum, FUniqueNetId playerId, INT priority)

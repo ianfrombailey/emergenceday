@@ -367,6 +367,10 @@ void FSceneRenderer::HideOccludedShadows()
             const FProjectedShadowInfo& shadow = *ProjectedShadows(i);
             if (IntersectSphere(shadow.ReceiverFrustum, view.ViewOrigin, std::sqrt(3.f) * NearClippingPlane))
                 continue;
+            // (the shadow of a thing in view stays: the picture is left out for a second at a time, and the thing's shadow would come and
+            // go with it, a disc on the ground in its place)
+            if (!shadow.bPreShadow && shadow.SubjectSceneInfo && view.PrimitiveVisibilityMap.IsSet(shadow.SubjectSceneInfo->Id))
+                continue;
             FVector corners[8];
             GetShadowBox(shadow.InvReceiverMatrix, corners);
             CENSUS_ADD("render/occlusion", "shadows tested", 1);

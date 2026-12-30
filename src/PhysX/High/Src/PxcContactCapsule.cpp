@@ -118,13 +118,19 @@ static u32 AddDeepEdgeContacts(PxcContactBuffer& contacts, const PxcSegment& seg
     PxcVec3 corners[8];
     BoxCorners(box, corners);
     const PxcVec3 against = {-normal.x, -normal.y, -normal.z};
+    // port: a segment that lies almost in the plane of the sweep gives a distance that is only rounding. the two cannot overlap by
+    // more than this along the normal
+    const float reach = box.Extents.x * std::fabs(PxcDot(normal, box.Pose.X)) + box.Extents.y * std::fabs(PxcDot(normal, box.Pose.Y)) +
+                        box.Extents.z * std::fabs(PxcDot(normal, box.Pose.Z));
+    const float most = PxcDot(PxcSub(box.Pose.p, segment.Start), normal) + reach * 1.02f + 0.01f +
+                       std::fmax(0.0f, PxcDot(PxcSub(segment.Start, segment.End), normal));
     u32 count = 0;
     for (const auto& edge : BoxEdges)
     {
         const PxcSegment line = LongEdge(corners, edge);
         float t;
         PxcVec3 point;
-        if (!PxcSweepEdgeSegment(line.Start, line.End, against, segment.Start, segment.End, t, point))
+        if (!PxcSweepEdgeSegment(line.Start, line.End, against, segment.Start, segment.End, t, point) || t > most)
             continue;
         contacts.Add(point, normal, -(t + radius), 0, 0);
         ++count;

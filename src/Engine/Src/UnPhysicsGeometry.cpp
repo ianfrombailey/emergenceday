@@ -50,10 +50,11 @@ static FBox CalcBoxAABB(const FKBoxElem& elem, const FMatrix& bone, FLOAT scale)
 // 82575d48
 static FBox CalcSphylAABB(const FKSphylElem& sphyl, const FMatrix& bone, FLOAT scale)
 {
-    const FMatrix toWorld = ScaledTransform(sphyl.TM, scale) * bone;
-    const FVector halfLength = MatrixRow(toWorld, 2) * (sphyl.Length * scale * 0.5f);
-    FBox box = BoxAround(MatrixRow(toWorld, 3) + halfLength, sphyl.Radius * scale);
-    AddBox(box, BoxAround(MatrixRow(toWorld, 3) - halfLength, sphyl.Radius * scale));
+    // (the axis and the middle are all it needs of the element's place in the world)
+    const FVector middle = TransformPoint(bone, MatrixRow(sphyl.TM, 3) * scale);
+    const FVector halfLength = TransformNormal(bone, MatrixRow(sphyl.TM, 2)) * (sphyl.Length * scale * 0.5f);
+    FBox box = BoxAround(middle + halfLength, sphyl.Radius * scale);
+    AddBox(box, BoxAround(middle - halfLength, sphyl.Radius * scale));
     return box;
 }
 

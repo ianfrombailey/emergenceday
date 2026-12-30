@@ -441,14 +441,16 @@ bool TakeTurn(const UObject* who, FLOAT& deltaTime, INT every)
     struct FPending {
         FLOAT Time = 0.f;
         INT Ticks = 0;
-        FName Name; // whose it is: an address is used again
+        INT Index = -1; // whose it is, with the name: an address is used again
+        FName Name;
+        bool IsOf(const UObject* object) const { return Index == object->Index && Name == object->GetFName(); }
     };
     static std::unordered_map<const UObject*, FPending> pending;
     if (every <= 1) {
         if (pending.empty())
             return true;
         if (const auto found = pending.find(who); found != pending.end()) {
-            if (found->second.Name == who->GetFName())
+            if (found->second.IsOf(who))
                 deltaTime += found->second.Time;
             pending.erase(found);
         }
@@ -458,8 +460,9 @@ bool TakeTurn(const UObject* who, FLOAT& deltaTime, INT every)
     if (pending.size() >= 1024)
         pending.clear();
     FPending& kept = pending[who];
-    if (kept.Name != who->GetFName()) {
+    if (!kept.IsOf(who)) {
         kept = {};
+        kept.Index = who->Index;
         kept.Name = who->GetFName();
         kept.Ticks = static_cast<INT>((reinterpret_cast<std::uintptr_t>(who) >> 6) % static_cast<DWORD>(every));
     }
@@ -479,10 +482,11 @@ extern UBOOL GPortHasView;
 
 void UParticleSystemComponent::Tick(FLOAT deltaTime)
 {
-    CENSUS_SCOPE("game/particles", "particle systems ticked");
-    STAGE_SCOPE("tick: particle systems");
+    // (before the clocks are read: most of the pooled effects are idle)
     if ((!bIsActive && !bAutoActivate) || !Template || EmitterInstances.Num() == 0)
         return;
+    CENSUS_SCOPE("game/particles", "particle systems ticked");
+    STAGE_SCOPE("tick: particle systems");
 #if defined(__vita__)
     // an effect that is not on screen is ticked every fourth tick, a far one every second or third, for the time of all of
     // them (not the ones with a fixed step). EDAY_FAR_PARTICLES=0: every tick

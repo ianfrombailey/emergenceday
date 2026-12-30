@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +20,7 @@
 #include <psp2/kernel/processmgr.h>
 #include <thread>
 
+#include "PortCondition.h"
 #include "PortThread.h"
 #include "PortCensus.h"
 #include "PortStages.h"
@@ -45,6 +45,7 @@ namespace {
 constexpr FLOAT ThingReach = 500.f;   // the nodes this near to the camera speak for things
 constexpr FLOAT CameraReach = 400.f;  // and these for triangles: all of them have to be in the file
 constexpr FLOAT OutsideReach = 900.f; // a camera farther than this from every node is outside the baked space
+constexpr FLOAT TrustReach = 300.f;   // and one farther than this gets whole meshes: what it sees no node can answer for
 constexpr FLOAT CutsceneReach = 200.f; // a cutscene camera's place speaks for one this near only
 constexpr FLOAT KeepNear = 600.f;     // a thing this near is never hidden
 constexpr FLOAT ListReach = 400.f, ListLeave = 1500.f; // a copy gets its list this far before its range, and loses it this far behind
@@ -130,12 +131,13 @@ struct {
     INT Cell[2] = {-1, -1};
     INT Now = 0;
     INT Asked = -1, Bad = -1; // the cell the reader has, and the last one that could not be read
+    DWORD BadAt = 0;          // the frame of that: it is asked for again later, a suspend can cost one read
     const FLevelBakePart* Parts = nullptr; // of the page lists are made from
 } GPages;
 // the reader. the asking thread writes the request while it is not Busy, the reader while it is
 struct {
     std::mutex Lock;
-    std::condition_variable Wake;
+    port::Condition Wake; // (the library's can lose a wake, and no page would come again)
     std::atomic<bool> Busy{false};
     bool Started = false, Good = false;
     const char* Path;
@@ -215,12 +217,13 @@ bool HasPage(INT cell)
             GPagesRead++;
         } else {
             GPages.Bad = asked;
+            GPages.BadAt = GFrame;
             std::fprintf(stderr, "level bake: THE PAGE OF CELL %d COULD NOT BE READ, all is drawn whole there\n", asked);
         }
     }
     if (GPages.Cell[other] == cell)
         return true;
-    if (GPages.Bad != cell)
+    if (GPages.Bad != cell || GFrame - GPages.BadAt > 300)
         AskPage(cell);
     return false;
 }
@@ -239,7 +242,7 @@ void LetPagesGo()
 bool GThingsValid, GOutside = true, GCopiesChanged;
 
 struct {
-    DWORD Frames, With, Hidden, Unknown, Floors, Outside, Waited, Met, MetKnown;
+    DWORD Frames, With, Hidden, Unknown, Floors, Far, Outside, Waited, Met, MetKnown;
 } GCounts;
 DWORD GListBytes, GRefused, GNoRecord;
 
@@ -524,6 +527,8 @@ void LoadMap(FScene& scene, DWORD map)
         std::fprintf(stderr, "level bake: none for this map (%08x), all is drawn whole\n", static_cast<unsigned>(map));
         return;
     }
+    // (the c library's buffer is 1 KB on the vita, and a large read goes through it a piece at a time)
+    std::setvbuf(file, nullptr, _IONBF, 0);
     std::fseek(file, 0, SEEK_END);
     const long size = std::ftell(file);
     std::rewind(file);
@@ -780,7 +785,13 @@ void NoteEye(const FVector& eye)
     if (slot == hash)
         return;
     slot = hash;
-    length += std::snprintf(line + length, sizeof(line) - static_cast<size_t>(length), " %.0f %.0f %.0f;", eye.X, eye.Y, eye.Z);
+    char place[128];
+    const INT size = std::snprintf(place, sizeof(place), " %.0f %.0f %.0f;", eye.X, eye.Y, eye.Z);
+    // a camera thrown far out of the world has too many digits for the line, and nothing is baked there
+    if (size < 0 || size > 32)
+        return;
+    std::memcpy(line + length, place, static_cast<size_t>(size) + 1);
+    length += size;
     if (++count == 12)
         tell();
 }
@@ -827,12 +838,12 @@ void Report()
         kept += copy.Mesh->NumPrimitives;
     }
     std::fprintf(stderr, "level bake in %u frames: %u things hidden a frame in %u frames, %u unknown, %u floors left alone; %u of %u meshes met have a record, %u with a list from here, "
-                         "%u drawn by their lists (%u of %u triangles, %u KB), %u REFUSED for other triangles, %u whose neighbour alone has a record; outside the baked space in %u; %u pages read, whole while waiting for one in %u; %u floors met keep all their triangles\n",
+                         "%u drawn by their lists (%u of %u triangles, %u KB), %u REFUSED for other triangles, %u whose neighbour alone has a record; outside the baked space in %u (%u too far from its places); %u pages read, whole while waiting for one in %u; %u floors met keep all their triangles\n",
                  static_cast<unsigned>(GCounts.Frames), static_cast<unsigned>(GCounts.With ? GCounts.Hidden / GCounts.With : 0), static_cast<unsigned>(GCounts.With),
                  static_cast<unsigned>(GCounts.With ? GCounts.Unknown / GCounts.With : 0), static_cast<unsigned>(GCounts.With ? GCounts.Floors / GCounts.With : 0),
                  static_cast<unsigned>(GCounts.MetKnown), static_cast<unsigned>(GCounts.Met), static_cast<unsigned>(wanted), static_cast<unsigned>(lists),
                  static_cast<unsigned>(kept), static_cast<unsigned>(own), static_cast<unsigned>(GListBytes / 1024), static_cast<unsigned>(GRefused), static_cast<unsigned>(GNoRecord),
-                 static_cast<unsigned>(GCounts.Outside), static_cast<unsigned>(GPagesRead), static_cast<unsigned>(GCounts.Waited), static_cast<unsigned>(GFloorsWhole));
+                 static_cast<unsigned>(GCounts.Outside), static_cast<unsigned>(GCounts.Far), static_cast<unsigned>(GPagesRead), static_cast<unsigned>(GCounts.Waited), static_cast<unsigned>(GFloorsWhole));
     // the gaps of a bake by name: a piece the tour never wrote, and one it wrote but not for the nodes around the camera
     char bare[256], elsewhere[256];
     const DWORD bareCount = NamePieces(bare, sizeof(bare), [](INT i) { return GPieces(i).Live > 0 && !GPieces(i).LiveKnown; });
@@ -952,6 +963,21 @@ void LevelBakeStep(FScene& scene, const FViewInfo& view)
     // (a camera whose nearest node is farther off than the reach: that one alone speaks for it, up to OutsideReach)
     if (!around.Num() && all && node >= 0 && nearest <= OutsideReach * OutsideReach)
         around.AddItem(static_cast<DWORD>(node));
+    // (a hole is worse than a slow spot. the log names the place, which the next bake takes in. EDAY_BAKE_TRUST=n: the distance)
+    static const FLOAT trust = static_cast<FLOAT>(Setting("EDAY_BAKE_TRUST", static_cast<INT>(TrustReach)));
+    const bool far = node >= 0 && nearest > trust * trust;
+    if (far) {
+        around.Empty();
+        static DWORD told;
+        static FVector last{1.e9f, 0.f, 0.f};
+        GCounts.Far++;
+        if (told < 60 && DistanceSquaredTo(last, view.ViewOrigin) > 200.f * 200.f) {
+            told++;
+            last = view.ViewOrigin;
+            std::fprintf(stderr, "bake: no place near the camera at %.0f %.0f %.0f, the nearest is %.0f units off: drawn whole\n", static_cast<double>(last.X), static_cast<double>(last.Y),
+                         static_cast<double>(last.Z), static_cast<double>(std::sqrt(nearest)));
+        }
+    }
     const bool outside = !all || !around.Num() || node < 0;
     bool changed = outside != GOutside || !IsSame(around, GCopyNodes);
     GOutside = outside;

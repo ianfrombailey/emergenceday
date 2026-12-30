@@ -226,6 +226,7 @@ class UObject {
     // loads all of a package at once. null when there is no such file.
     static UObject* LoadPackage(UObject* outer, const TCHAR* filename, DWORD loadFlags = 0); // 822b46c0
     static void FlushAsyncLoading(); // 8242aff8
+    static void FinishBegunAsyncPackage(); // reads in the rest of the package that is half read
     // loads a package a little in each frame. the callback gets it when everything in it is ready.
     using FAsyncCompletionCallback = void (*)(UObject* package, void* argument);
     static void LoadPackageAsync(const FString& packageName, FAsyncCompletionCallback callback, void* argument); // 8242ac78

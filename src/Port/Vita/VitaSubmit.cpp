@@ -29,6 +29,7 @@ namespace port::gfx {
 int GpuThreadId;
 
 namespace gpu {
+uint32_t ScenesEnded();                   // VitaGxmFilter.cpp
 uint32_t ScenesDone();                    // VitaGxmFilter.cpp
 extern std::atomic<uint32_t> GPresentFence; // VitaGfx.cpp
 bool InPlaceOn();                         // VitaGfx.cpp
@@ -733,8 +734,8 @@ std::mutex GRecordsLock;
 
 BufferUse& UseOf(uint64_t id, uint32_t generation)
 {
-    // (records stay for good and do not move; ids are handed out in order, so the low bits spread them. EDAY_NO_HELD_RECORDS:
-    // the map every time)
+    // (records do not move and stay until their buffer is gone, whose id nobody asks for again; ids are handed out in order, so
+    // the low bits spread them. EDAY_NO_HELD_RECORDS: the map every time)
     static const bool off = std::getenv("EDAY_NO_HELD_RECORDS") != nullptr;
     static struct {
         uint64_t Id;
@@ -747,7 +748,7 @@ BufferUse& UseOf(uint64_t id, uint32_t generation)
         const auto made = GBuffers.try_emplace(id);
         if (made.second) {
             made.first->second.Generation = generation;
-            CENSUS_HOLD("gpu/writer", "buffer records (never let go of)", 1);
+            CENSUS_HOLD("gpu/writer", "buffer records", 1);
         }
         held = {id, &made.first->second};
     }
@@ -853,15 +854,40 @@ void DropParts(List& list)
 std::atomic<bool> GListsOpen{false};
 std::atomic<SceUID> GListsThread{0};
 void (*GSettle)();
+// the thread that records beside it
+std::atomic<SceUID> GListsHelper{0};
 // before a command that the draws of an open list must not come after
 void SettleDraws()
 {
     if (!GListsOpen.load(std::memory_order_acquire))
         return;
-    if (sceKernelGetThreadId() == GListsThread.load())
+    const SceUID self = sceKernelGetThreadId();
+    if (self == GListsThread.load())
         return GSettle();
+    // (the lists close only once the helper's own chunk is done: waiting here, for memory in the middle of it, would never end)
+    if (self == GListsHelper.load())
+        return;
     while (GListsOpen.load(std::memory_order_acquire))
         sceKernelDelayThread(200);
+}
+
+// the records of buffers that are gone. one is kept while a list is open, which may have it among its uses. (under Lock)
+std::vector<uint64_t> GGoneRecords;
+void DropRecords()
+{
+    if (GGoneRecords.empty())
+        return;
+    const std::lock_guard<std::mutex> records(GRecordsLock);
+    for (const uint64_t id : GGoneRecords)
+        GBuffers.erase(id);
+    CENSUS_HOLD("gpu/writer", "buffer records", -static_cast<int64_t>(GGoneRecords.size()));
+    GGoneRecords.clear();
+}
+void DropRecord(uint64_t id)
+{
+    GGoneRecords.push_back(id);
+    if (!GListsOpen.load(std::memory_order_acquire))
+        DropRecords();
 }
 
 // the record of a buffer for the thread that changes none: null when it is new or has other contents
@@ -884,6 +910,7 @@ BufferUse* ReadyUse(int thread, uint64_t id, uint32_t generation)
 
 }
 
+void SetListsHelper() { GListsHelper = sceKernelGetThreadId(); }
 DrawList* MakeDrawList(int thread)
 {
     List* const list = new List;
@@ -933,6 +960,7 @@ void SubmitDrawList(DrawList* given)
 void OpenDrawLists(void (*settle)())
 {
     const std::lock_guard<port::RecursiveLock> guard(Lock());
+    DropRecords();
     const uint64_t done = Done();
     {
         const std::lock_guard<std::mutex> blocks(GBlocksLock);
@@ -1410,6 +1438,9 @@ void ReportPlaceWaits()
     static uint32_t presents;
     if (++presents % 600)
         return;
+    // (0 ended: the fence that says what the gpu is done with does not move, and memory is given back while it is read)
+    const uint32_t ended = gpu::ScenesEnded();
+    vita::Log("gpu fence: %u scenes ended, %u of them not done yet", unsigned(ended), unsigned(ended - gpu::ScenesDone()));
     if (const uint32_t drawn = GSkinnedDraws.exchange(0))
         vita::Log("skinned draws in 600 frames: %u, of them %u whose vertices were already another pose's (WRONG when not 0)", unsigned(drawn),
                   unsigned(GOverwrittenDraws.exchange(0)));
@@ -1481,8 +1512,10 @@ bool FreeLater(uint64_t id, void* memory, uint32_t bytes, void (*release)(void*)
     GLateFrees.push_back({found->second.End, memory, bytes, release});
     GLateBytes += bytes;
     GLateCount++;
-    if (forget)
+    if (forget) {
         Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
+        DropRecord(id);
+    }
     return true;
 }
 
@@ -1514,10 +1547,28 @@ void WaitForAll()
     WaitUntil(GWritten);
 }
 
+// the thread of the lists may hold the lock while it waits for the helper's chunk: the helper tries for 20 ms and then does
+// without the memory
+bool LockToTakeBack(std::unique_lock<port::RecursiveLock>& guard)
+{
+    if (sceKernelGetThreadId() != GListsHelper.load()) {
+        guard.lock();
+        return true;
+    }
+    for (int tries = 0; tries < 100; tries++) {
+        if (guard.try_lock())
+            return true;
+        sceKernelDelayThread(200);
+    }
+    return false;
+}
+
 // host::GTakeBackVideo: the game is about to take the memory lent to textures
 void TakeBackVideo()
 {
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    std::unique_lock<port::RecursiveLock> guard(Lock(), std::defer_lock);
+    if (!LockToTakeBack(guard))
+        return;
     Writer(Op::TakeBack, sizeof(uint32_t)).Put(uint32_t(0));
     WaitUntil(GWritten);
 }
@@ -1527,7 +1578,9 @@ void ReleaseVideo()
 {
     SettleDraws();
     {
-        const std::lock_guard<port::RecursiveLock> guard(Lock());
+        std::unique_lock<port::RecursiveLock> guard(Lock(), std::defer_lock);
+        if (!LockToTakeBack(guard))
+            return;
         Writer(Op::TakeBack, sizeof(uint32_t)).Put(uint32_t(1));
         WaitUntil(GWritten);
     }
@@ -1581,6 +1634,7 @@ void ForgetBuffer(uint64_t id)
         WaitForGpu(found->second);
         // (one changed too often to be kept is still read by the gpu thread, from memory that goes after this)
         WaitUntil(found->second.End);
+        DropRecord(id);
     }
     Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
 }
@@ -1641,12 +1695,15 @@ bool UploadIsTaken(uint64_t place)
 
 void UploadTaken(uint64_t place)
 {
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    WaitUntil(place);
-    if (!gpu::InPlaceOn())
-        return;
-    // the gpu reads the planes where they lie (VitaGfx.cpp ReadInPlace): the frames shown so far done on the gpu itself
-    WaitUntil(GPresentEnd);
+    {
+        const std::lock_guard<port::RecursiveLock> guard(Lock());
+        WaitUntil(place);
+        if (!gpu::InPlaceOn())
+            return;
+        // the gpu reads the planes where they lie (VitaGfx.cpp ReadInPlace): the frames shown so far done on the gpu itself
+        WaitUntil(GPresentEnd);
+    }
+    // (without the lock: a load beside the movie hands its textures on meanwhile)
     const uint32_t fence = gpu::GPresentFence.load(std::memory_order_acquire);
     const unsigned long long start = sceKernelGetProcessTimeWide();
     while (static_cast<int32_t>(gpu::ScenesDone() - fence) < 0) {
