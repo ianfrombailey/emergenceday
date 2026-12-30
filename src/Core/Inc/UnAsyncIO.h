@@ -13,6 +13,10 @@ enum EAsyncIOPriority { AIOP_MIN, AIOP_Low, AIOP_BelowNormal, AIOP_Normal, AIOP_
 
 enum { IOSYSTEM_GenericAsync };
 
+// port: a compressed part of a file is unpacked into pieces of this size. after a long session the free memory lies in hundreds of
+// small pieces, and a part of some megabytes in one piece ended the game with 50 MB free
+constexpr INT PartPieceBytes = 8 * 0x20000;
+
 // takes the requests of the highest priority first, and of those the next one on the disc. (8210dd08)
 class FAsyncIOSystem {
 public:
@@ -24,6 +28,9 @@ public:
     QWORD LoadData(const FString& file, INT offset, INT size, void* data, std::atomic<INT>* counter, INT priority);        // 8242b640
     QWORD LoadCompressedData(const FString& file, INT offset, INT size, INT uncompressedSize, void* data, DWORD flags,
         std::atomic<INT>* counter, INT priority);                                                                          // 8242b6b8
+    // port: as LoadCompressedData, the data goes to pieces of PartPieceBytes each. the list stays where it is until the counter goes down
+    QWORD LoadCompressedPieces(const FString& file, INT offset, INT size, INT uncompressedSize, BYTE* const* pieces, DWORD flags,
+        std::atomic<INT>* counter, INT priority);
     // 1 when none of them had started. their counters stay as they are.
     UBOOL CancelRequests(const QWORD* requests, INT count);   // 8242b738
     void BlockTillAllRequestsFinished();                      // 8242bf58, also closes the files
@@ -44,6 +51,7 @@ private:
         DWORD CompressionFlags;
         std::atomic<INT>* Counter;
         INT Priority;
+        BYTE* const* Pieces; // port: where the data goes when Dest is null
     };
     struct FOpenFile {
         FString Name;
@@ -99,18 +107,24 @@ public:
 
 private:
     void FlushCache();                              // 8242c1d0
+    struct FPart;
+    static void FreePart(FPart& part);
     void PrecacheCompressedChunk(INT chunk, INT i); // 8242c340
 
     struct FPart {
         INT Start = 0;
         INT End = 0;
         BYTE* Data = nullptr;
+        TArray<BYTE*> Pieces; // port: a compressed part's data, PartPieceBytes each
         std::atomic<INT> Pending{0};
     };
     FString FileName;  // 0x6c
     INT FileSize;      // 0x78
     INT CurrentPos;    // 0x7c
     FPart Parts[2];    // 0x80
+    // port: the piece of the first part that the last read ended in. most reads are of a few bytes and lie in it
+    const BYTE* Window = nullptr;
+    INT WindowStart = 0, WindowEnd = 0;
     TArray<FCompressedChunk>* CompressedChunks; // 0xa0
     INT CurrentChunkIndex;                      // 0xa4
     DWORD CompressionFlags;                     // 0xa8

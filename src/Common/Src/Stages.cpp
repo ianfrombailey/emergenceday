@@ -23,6 +23,12 @@ Stage::Stage(const char* name) : Name(name)
     }
 }
 
+Scope*& Open()
+{
+    static thread_local Scope* open = nullptr;
+    return open;
+}
+
 uint64_t Now()
 {
 #if defined(__vita__)
@@ -74,14 +80,19 @@ void Frame()
     if (now - last < 10000000)
         return;
     std::string line = "stages, ms a frame (calls):";
-    char part[96];
+    char part[128];
     for (Stage* stage = GFirst.load(); stage; stage = stage->Next) {
         const uint64_t micros = stage->Micros.exchange(0, std::memory_order_relaxed);
         stage->Before = 0;
+        const uint64_t inner = stage->Inner.exchange(0, std::memory_order_relaxed);
         const uint32_t calls = stage->Calls.exchange(0, std::memory_order_relaxed);
         if (!calls)
             continue;
-        std::snprintf(part, sizeof(part), " | %s %.2f (%.1f)", stage->Name, double(micros) / 1000.0 / frames, double(calls) / frames);
+        if (inner && inner <= micros)
+            std::snprintf(part, sizeof(part), " | %s %.2f own %.2f (%.1f)", stage->Name, double(micros) / 1000.0 / frames, double(micros - inner) / 1000.0 / frames,
+                          double(calls) / frames);
+        else
+            std::snprintf(part, sizeof(part), " | %s %.2f (%.1f)", stage->Name, double(micros) / 1000.0 / frames, double(calls) / frames);
         line += part;
     }
     std::fprintf(stderr, "%s; %u frames in %.1f s\n", line.c_str(), unsigned(frames), double(now - last) / 1e6);

@@ -556,6 +556,7 @@ static void SortHits(FCheckResult* hits, INT num)
 FCheckResult* UWorld::MultiLineCheck(FMemStack& mem, const FVector& end, const FVector& start, const FVector& extent, DWORD traceFlags,
     AActor* source, ULightComponent* light)
 {
+    STAGE_SCOPE("tick: line checks");
     const UBOOL bThin = IsZeroVector(extent);
     if (bShowLineChecks && bThin) {
         DrawDebugLine(LineBatcher, start, end, MakeColor(0, 255, 128));

@@ -4,6 +4,13 @@
 #include "UnClass.h"
 #include "UnMisc.h"
 #include "UnLinker.h"
+#include "UnSecureHash.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
 
 UBOOL GIsGarbageCollecting;
 UBOOL GIsPurgingObject;
@@ -28,8 +35,11 @@ void UObject::AddReferencedObject(TArray<UObject*>& objects, UObject* object)
 {
     if (!object || IsPermanent(object) || !(object->ObjectFlags & RF_Unreachable))
         return;
-    object->ObjectFlags &= ~RF_Unreachable;
-    objects.AddItem(object);
+    // (several threads mark: the one that takes the flag off has found the object. the flag is in the upper half)
+    static_assert(RF_Unreachable == 1ull << 33 && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
+    DWORD* const upper = reinterpret_cast<DWORD*>(&object->ObjectFlags) + 1;
+    if (__atomic_fetch_and(upper, ~2u, __ATOMIC_ACQ_REL) & 2u)
+        objects.AddItem(object);
 }
 
 // follows a reference, or clears it when the object it leads to is about to go
@@ -46,38 +56,20 @@ static void MarkOrClear(TArray<UObject*>& objects, UObject*& reference)
 template <class T>
 static T& At(BYTE* data, DWORD token) { return *reinterpret_cast<T*>(data + (token & 0xffff)); }
 
-// 824435c0: goes through the objects found so far, which adds more, until all are done
-static void MarkReachableObjects(QWORD keepFlags)
-{
-    TArray<UObject*> objects;
-    for (INT i = UObject::GObjFirstGCIndex; i < UObject::GObjObjects.Num(); i++) {
-        UObject* object = UObject::GObjObjects(i);
-        if (!object)
-            continue;
-        if (object->ObjectFlags & RF_RootSet) {
-            objects.AddItem(object);
-        } else {
-            if (object->IsPendingKill())
-                object->ObjectFlags |= RF_PendingKill;
-            if (object->ObjectFlags & keepFlags && !(object->ObjectFlags & RF_PendingKill))
-                objects.AddItem(object);
-            else
-                object->ObjectFlags |= RF_Unreachable;
-        }
-        if (object->Class == UClass::StaticClass())
-            static_cast<UClass*>(object)->AssembleReferenceTokens();
-    }
+// an array the tokens are in the middle of
+struct FMarkFrame {
+    BYTE* Data;
+    INT Stride;
+    INT Count; // elements left
+    INT Loop;  // the first token of an element
+};
 
-    // an array the tokens are in the middle of
-    struct FFrame {
-        BYTE* Data;
-        INT Stride;
-        INT Count; // elements left
-        INT Loop;  // the first token of an element
-    };
+// what one object leads to goes to the list
+static void MarkReferencesOf(UObject* object, TArray<UObject*>& objects)
+{
+    using FFrame = FMarkFrame;
     FFrame frames[128];
-    for (INT i = 0; i < objects.Num(); i++) {
-        UObject* object = objects(i);
+    {
         object->AddReferencedObjects(objects);
         const DWORD* tokens = object->Class->AllReferenceTokens.GetData();
         INT at = 0;
@@ -145,6 +137,143 @@ static void MarkReachableObjects(QWORD keepFlags)
             }
         }
     }
+}
+
+#if defined(__vita__)
+// ---- port: the pool's threads mark with the game thread ----
+// each has a stack of found objects of its own and gives half of it to the others when one of them has none left.
+// EDAY_GC_ONE_THREAD=1: the game thread alone
+namespace {
+struct FMarkShare {
+    std::mutex Lock;
+    TArray<UObject*> Spare;
+    INT Workers = 0, Idle = 0;
+    bool bDone = true;
+    std::atomic<INT> Wanting{0};
+    std::atomic<DWORD> ByPool{0};
+};
+FMarkShare GMarkShare;
+
+void MarkWithOthers(bool pool)
+{
+    FMarkShare& share = GMarkShare;
+    TArray<UObject*> own;
+    {
+        const std::lock_guard<std::mutex> lock(share.Lock);
+        if (share.bDone)
+            return;
+        share.Workers++;
+    }
+    DWORD marked = 0;
+    for (;;) {
+        while (own.Num()) {
+            UObject* const object = own(own.Num() - 1);
+            own.Remove(own.Num() - 1);
+            MarkReferencesOf(object, own);
+            marked++;
+            if (share.Wanting.load(std::memory_order_relaxed) && own.Num() > 32) {
+                const std::lock_guard<std::mutex> lock(share.Lock);
+                const INT given = own.Num() / 2;
+                for (INT i = 0; i < given; i++)
+                    share.Spare.AddItem(own(i));
+                own.Remove(0, given);
+            }
+        }
+        std::unique_lock<std::mutex> lock(share.Lock);
+        share.Idle++;
+        share.Wanting.fetch_add(1);
+        while (!share.Spare.Num() && share.Idle < share.Workers && !share.bDone) {
+            lock.unlock();
+            appSleep(DWORD(0));
+            lock.lock();
+        }
+        share.Wanting.fetch_sub(1);
+        if (!share.Spare.Num()) {
+            // (all have none: the mark is over. the count stays so that the others see it too)
+            share.bDone = true;
+            break;
+        }
+        share.Idle--;
+        const INT taken = std::min(share.Spare.Num(), 256);
+        for (INT i = 0; i < taken; i++)
+            own.AddItem(share.Spare(share.Spare.Num() - 1 - i));
+        share.Spare.Remove(share.Spare.Num() - taken, taken);
+    }
+    if (pool)
+        share.ByPool.fetch_add(marked);
+}
+class FMarkWork final : public FQueuedWork {
+public:
+    void DoWork() override { MarkWithOthers(true); }
+    void Abandon() override { bQueued.store(false); }
+    void Dispose() override { bQueued.store(false); }
+    std::atomic<bool> bQueued{false};
+};
+FMarkWork GMarkWork[2];
+}
+#endif
+
+static void MarkFrom(TArray<UObject*>& objects)
+{
+#if defined(__vita__)
+    static const bool alone = std::getenv("EDAY_GC_ONE_THREAD") != nullptr;
+    if (!alone && GThreadPool && objects.Num() > 64) {
+        FMarkShare& share = GMarkShare;
+        {
+            const std::lock_guard<std::mutex> lock(share.Lock);
+            share.Spare = objects;
+            share.Workers = share.Idle = 0;
+            share.bDone = false;
+        }
+        share.ByPool.store(0);
+        // (one that has not begun since the collection before joins this one when it does)
+        for (FMarkWork& work : GMarkWork)
+            if (!work.bQueued.exchange(true))
+                GThreadPool->AddQueuedWork(&work);
+        MarkWithOthers(false);
+        // (the others have seen the end when all of them are idle)
+        for (;;) {
+            {
+                const std::lock_guard<std::mutex> lock(share.Lock);
+                if (share.Idle >= share.Workers)
+                    break;
+            }
+            appSleep(DWORD(0));
+        }
+        static DWORD told;
+        if (told++ < 8)
+            std::fprintf(stderr, "garbage: %d roots marked from on three threads, the pool's two took %u objects\n", static_cast<int>(objects.Num()),
+                         static_cast<unsigned>(share.ByPool.load()));
+        return;
+    }
+#endif
+    for (INT i = 0; i < objects.Num(); i++)
+        MarkReferencesOf(objects(i), objects);
+}
+
+// 824435c0: goes through the objects found so far, which adds more, until all are done
+static void MarkReachableObjects(QWORD keepFlags)
+{
+    TArray<UObject*> objects;
+    for (INT i = UObject::GObjFirstGCIndex; i < UObject::GObjObjects.Num(); i++) {
+        UObject* object = UObject::GObjObjects(i);
+        if (!object)
+            continue;
+        if (object->ObjectFlags & RF_RootSet) {
+            objects.AddItem(object);
+        } else {
+            if (object->IsPendingKill())
+                object->ObjectFlags |= RF_PendingKill;
+            if (object->ObjectFlags & keepFlags && !(object->ObjectFlags & RF_PendingKill))
+                objects.AddItem(object);
+            else
+                object->ObjectFlags |= RF_Unreachable;
+        }
+        if (object->Class == UClass::StaticClass())
+            static_cast<UClass*>(object)->AssembleReferenceTokens();
+    }
+
+    MarkFrom(objects);
 }
 
 static void RunCallbacks(void (*const (&callbacks)[10])())

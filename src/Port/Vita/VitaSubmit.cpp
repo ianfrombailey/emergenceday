@@ -22,6 +22,7 @@
 
 extern std::atomic<bool> GWorldShown;  // VitaGfx.cpp: a world is on screen
 extern std::atomic<uint64_t> GMovieFrameAt; // VitaGfx.cpp: when the last movie frame was drawn
+extern std::atomic<uint64_t> GKeptPictureAt; // VitaGfx.cpp: when a frame was last drawn over a pause's kept picture
 
 namespace port::gfx {
 
@@ -49,7 +50,7 @@ constexpr uint32_t MostState = sizeof(DrawState) + ConstantRegisters * 2 * (16 +
 // a buffer that changed this often is copied with each draw (as the backend's own copies end)
 constexpr uint32_t MostChanges = 8;
 
-enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Forget, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture, List, Count };
+enum class Op : uint16_t { Skip, Draw, DrawIndexed, DrawBuffer, Clear, Resolve, WriteDepth, Present, MakeTexture, DestroyTexture, Forget, Upload, ForgetBuffer, TakeBack, Finish, FreeCopy, PlaceTexture, List, KeepPicture, Count };
 
 struct Header {
     Op What;
@@ -87,6 +88,9 @@ struct ResolveCommand {
     uint32_t Slice;
     int32_t X, Y;
     float Scale;
+};
+struct KeepCommand {
+    Texture From, Kept;
 };
 struct WriteDepthCommand {
     Texture Depth, From;
@@ -330,7 +334,8 @@ void Run(const Header& header, ReadState& state)
         {"gpu/thread", "command: write depth"}, {"gpu/thread", "command: present"},
         {"gpu/thread", "command: make texture"}, {"gpu/thread", "command: destroy texture"}, {"gpu/thread", "command: forget a target's picture"}, {"gpu/thread", "command: upload"},
         {"gpu/thread", "command: forget buffer"}, {"gpu/thread", "command: take back memory"},
-        {"gpu/thread", "command: finish"}, {"gpu/thread", "command: free a large draw's copy"}, {"gpu/thread", "command: place texture"}, {"gpu/thread", "command: a list of draws"}};
+        {"gpu/thread", "command: finish"}, {"gpu/thread", "command: free a large draw's copy"}, {"gpu/thread", "command: place texture"}, {"gpu/thread", "command: a list of draws"},
+        {"gpu/thread", "command: keep a pause's picture"}};
     static_assert(sizeof(commands) / sizeof(commands[0]) == size_t(Op::Count), "a name for each command");
     // (of the draws only one in 32 is timed, and counts for 32)
     struct Timed {
@@ -447,6 +452,11 @@ void Run(const Header& header, ReadState& state)
     case Op::Forget:
         gpu::Forget(from.Take<Texture>());
         break;
+    case Op::KeepPicture: {
+        const KeepCommand& c = from.Take<KeepCommand>();
+        gpu::KeepPicture(c.From, c.Kept);
+        break;
+    }
     case Op::TakeBack:
         if (from.Take<uint32_t>())
             gpu::ReleaseFreedNow();
@@ -1366,7 +1376,7 @@ bool GpuIsPast(uint64_t place)
 struct {
     uint32_t Waits, Micros, Longest, Finishes;
 } GPlaceWaits;
-void WaitForPlace(uint64_t place)
+void WaitForPlace(uint64_t place, const void* caller = nullptr)
 {
     if (GpuIsPast(place))
         return;
@@ -1387,6 +1397,10 @@ void WaitForPlace(uint64_t place)
     GPlaceWaits.Waits++;
     GPlaceWaits.Micros += took;
     GPlaceWaits.Longest = std::max(GPlaceWaits.Longest, took);
+    // (a wait this long is a stop the player sees: who asked, for the program's symbols to name)
+    static uint32_t told;
+    if (took > 50000 && told++ < 40)
+        vita::Log("a buffer the gpu still read was waited for %u ms, asked for from %p %p", unsigned(took / 1000), __builtin_return_address(0), caller);
 }
 // of the memory that is given back late (FreeLater): what waits now, and how many since the last line
 uint32_t GLateBytes = 0, GLateCount = 0;
@@ -1408,10 +1422,10 @@ void ReportPlaceWaits()
     GPlaceWaits = {};
 }
 // a buffer the gpu reads in place: its draws so far done on the gpu itself. one wait serves every buffer drawn before it
-void WaitForGpu(const BufferUse& use)
+void WaitForGpu(const BufferUse& use, const void* caller = nullptr)
 {
     if (Keeps(use))
-        WaitForPlace(use.End);
+        WaitForPlace(use.End, caller);
 }
 
 // a buffer that a draw of an open list reads: that list is handed in first
@@ -1440,7 +1454,7 @@ void WaitForBuffer(uint64_t id)
             WRITER_TALLY("gpu/writer", "locks of buffers read in place that waited for the gpu thread", 1);
             WRITER_TALLY("gpu/writer", "buffers read in place copied again from now (their locks waited 3 times)", use.LockWaits == MostLockWaits);
         }
-        WaitForGpu(use);
+        WaitForGpu(use, __builtin_return_address(0));
         WaitUntil(use.End);
     }
 }
@@ -2029,6 +2043,16 @@ void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int3
     Writer(Op::Resolve, sizeof(command)).Put(command);
 }
 
+void KeepPicture(Texture from, Texture kept)
+{
+    if (!from || !kept)
+        return;
+    SettleDraws();
+    const std::lock_guard<port::RecursiveLock> guard(Lock());
+    const KeepCommand command = {from, kept};
+    Writer(Op::KeepPicture, sizeof(command)).Put(command);
+}
+
 void WriteDepth(Texture depthTarget, Texture from, float offset)
 {
     SettleDraws();
@@ -2290,8 +2314,9 @@ void NoteWriterFrame()
         return value ? uint64_t(std::atoi(value)) * 1000000 : 0;
     }();
     if (window.Wall >= WindowUs) {
-        // (a movie's frames say nothing about the world's load: the level stays where the world left it)
-        if (!swing && now - ::GMovieFrameAt.load(std::memory_order_relaxed) >= 250000)
+        // (a movie's frames say nothing about the world's load, and neither do frames over a pause's kept picture: the level
+        // stays where the world left it)
+        if (!swing && now - ::GMovieFrameAt.load(std::memory_order_relaxed) >= 250000 && now - ::GKeptPictureAt.load(std::memory_order_relaxed) >= 250000)
             GChoice.Decide(window, now);
         window = {};
     }

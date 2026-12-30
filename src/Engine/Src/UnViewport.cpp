@@ -303,6 +303,10 @@ static void DrawTiledScreenshot(FViewport* viewport)
     GIsTiledScreenshot = 0;
 }
 
+#if defined(__vita__)
+void LetGoPausePicture(const char* why); // UnGameViewportDraw.cpp
+#endif
+
 // the game goes on while nothing is drawn: levels and textures still follow the players
 static void UpdateStreamingWithoutDrawing(FViewport* viewport)
 {
@@ -329,6 +333,9 @@ static void UpdateStreamingWithoutDrawing(FViewport* viewport)
 void FViewport::Draw()
 {
     if (GIsGame && !GAreScreenUpdatesEnabled) {
+#if defined(__vita__)
+        LetGoPausePicture("the screen is not drawn");
+#endif
         UpdateStreamingWithoutDrawing(this);
         return;
     }

@@ -22,11 +22,14 @@ private:
     std::atomic<std::thread::id> Owner{};
 };
 
+// port: asked when a call meets a running simulation. it ends the step if this thread may, then the lock is tried once more
+extern bool (*GNpSettleStep)();
+
 // tries the lock and releases it at the end of the scope.
 class NpWriteScope
 {
 public:
-    explicit NpWriteScope(NpSceneLock* lock) : Held(lock->TryLock() ? lock : nullptr) {}
+    explicit NpWriteScope(NpSceneLock* lock) : Held(lock->TryLock() || (GNpSettleStep && GNpSettleStep() && lock->TryLock()) ? lock : nullptr) {}
     ~NpWriteScope()
     {
         if (Held)

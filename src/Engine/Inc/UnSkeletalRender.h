@@ -95,6 +95,12 @@ struct FDynamicSkelMeshObjectData {
     TArray<FMatrix> MeshSpaceBases;   // 0x10
     INT LODIndex;                     // 0x1c
     TArray<FActiveMorph> ActiveMorphs; // 0x20, only the cpu uses them
+
+    // port: ReferenceToLocal is a product for each bone, which the thread that skins makes from these: the game thread only copies
+    USkeletalMesh* OwedMesh = nullptr; // null when ReferenceToLocal is made
+    TArray<FMatrix> OwedParentBases;   // the bones of the mesh it follows, when it follows one
+    TArray<INT> OwedParentMap;
+    void MakeReferenceToLocal();
 };
 
 // what both kinds have in common, vtable 8212f770

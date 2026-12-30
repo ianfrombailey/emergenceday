@@ -403,9 +403,10 @@ void UStruct::SerializeTaggedProperties(FArchive& ar, BYTE* data, UStruct* defau
             take = ar.ArVer < VER_StyleReference && GetFName() == NAME_StyleDataReference
                 && property->GetFName() == NAME_SourceStyle;
         if (!take || IsInstanceComponentList(property, defaultsClass, data)) {
-            BYTE skipped;
-            for (INT i = 0; i < tag.Size; i++)
-                ar << skipped;
+            // (in blocks: byte by byte each one is a read of its own through all archives)
+            BYTE skipped[512];
+            for (INT left = tag.Size; left > 0; left -= static_cast<INT>(sizeof(skipped)))
+                ar.Serialize(skipped, std::min(left, static_cast<INT>(sizeof(skipped))));
             continue;
         }
 

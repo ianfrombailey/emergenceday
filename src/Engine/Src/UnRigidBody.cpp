@@ -217,7 +217,12 @@ void URB_BodyInstance::SetBlockRigidBody(UBOOL bNewBlockRigidBody)
 }
 
 // 8245b068
-NxActor* URB_BodyInstance::GetNxActor() const { return BodyData[PHYS_SCENE_Software] ? BodyData[PHYS_SCENE_Software] : BodyData[PHYS_SCENE_Hardware]; }
+NxActor* URB_BodyInstance::GetNxActor() const
+{
+    // (a body is read or written: a step that runs across the frames ends here)
+    SettleRBPhys();
+    return BodyData[PHYS_SCENE_Software] ? BodyData[PHYS_SCENE_Software] : BodyData[PHYS_SCENE_Hardware];
+}
 
 // 82415ec0
 NxActor* UPrimitiveComponent::GetNxActor(FName) { return BodyInstance ? BodyInstance->GetNxActor() : nullptr; }

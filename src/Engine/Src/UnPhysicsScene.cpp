@@ -23,10 +23,15 @@
 #include "UnWorld.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <thread>
+
+extern bool (*GNpSettleStep)(); // NpSceneLock.h
 
 NxPhysicsSDK* GNovodexSDK;
 INT GNumPhysXConvexMeshes;
@@ -68,8 +73,18 @@ FMatrix N2UTransform(const NxMat34& pose)
 // 82579560
 FPhysScenes* FindPhysScenes(INT sceneIndex) { return GPhysScenes.Find(sceneIndex); }
 
+#if defined(__vita__)
+// the scene whose step runs across the frames, and the thread that began it: only that one takes the results
+static std::atomic<FRBPhysScene*> GStepAcross{nullptr};
+static std::thread::id GStepThread;
+#endif
+
 NxScene* FindNxScene(INT sceneIndex, INT scene)
 {
+#if defined(__vita__)
+    if (GStepAcross.load(std::memory_order_relaxed))
+        SettleRBPhys();
+#endif
     const FPhysScenes* const scenes = FindPhysScenes(sceneIndex);
     return scenes ? scenes->Scenes[scene] : nullptr;
 }
@@ -135,10 +150,16 @@ public:
 };
 
 // 82481d80: a mesh that is inside out is known by the editor, anything else would be written to the log
-void FNxOutputStream::reportError(NxErrorCode, const char* message, const char*, int)
+void FNxOutputStream::reportError([[maybe_unused]] NxErrorCode code, const char* message, const char*, int)
 {
     if (strstr(message, "Mesh has a negative volume!"))
         return;
+#if defined(__vita__)
+    // a call that is refused because a step runs does nothing at all: a mesh is not made, a body does not move
+    static std::atomic<unsigned> told;
+    if (code == NXE_INVALID_OPERATION && told++ < 20)
+        std::fprintf(stderr, "PHYSICS CALL REFUSED: %s\n", message);
+#endif
 }
 
 // contacts of pairs that asked for them, 8210e0fc
@@ -498,6 +519,69 @@ void WaitRBPhysScene(FRBPhysScene* scene)
     if (!GNxScheduler)
         GNxScheduler = std::make_unique<FNxScheduler>();
     GNxScheduler->FlushBackgroundTasks();
+}
+
+UBOOL StepsRBPhysAcrossFrames()
+{
+#if defined(__vita__)
+    static const bool inTick = std::getenv("EDAY_PHYSICS_IN_TICK") != nullptr;
+    return !inTick;
+#else
+    return 0;
+#endif
+}
+
+#if defined(__vita__)
+namespace {
+struct FAcrossCounts {
+    DWORD Steps, AtStart, Early, Ticks;
+    QWORD WaitedMicros;
+};
+FAcrossCounts GAcross;
+bool SettleForNovodex()
+{
+    if (!GStepAcross.load(std::memory_order_relaxed) || std::this_thread::get_id() != GStepThread)
+        return false;
+    SettleRBPhys(2);
+    return true;
+}
+}
+#endif
+
+void StartWorldRBPhysFrameAcross([[maybe_unused]] UWorld* world, [[maybe_unused]] FLOAT deltaSeconds)
+{
+#if defined(__vita__)
+    if (!world->RBPhysScene)
+        return;
+    SettleRBPhys();
+    GNpSettleStep = SettleForNovodex;
+    StartWorldRBPhysFrame(world, deltaSeconds);
+    GStepThread = std::this_thread::get_id();
+    GStepAcross.store(world->RBPhysScene, std::memory_order_release);
+    GAcross.Steps++;
+#endif
+}
+
+void SettleRBPhys([[maybe_unused]] INT where)
+{
+#if defined(__vita__)
+    if (!GStepAcross.load(std::memory_order_relaxed) || std::this_thread::get_id() != GStepThread)
+        return;
+    // (taken off first: the results' reports call back into the scene)
+    FRBPhysScene* const scene = GStepAcross.exchange(nullptr);
+    if (!scene)
+        return;
+    const QWORD before = port::stages::Now();
+    WaitRBPhysScene(scene);
+    GAcross.WaitedMicros += port::stages::Now() - before;
+    (where ? GAcross.Early : GAcross.AtStart)++;
+    if (where == 0 && ++GAcross.Ticks >= 600) {
+        std::fprintf(stderr, "physics across frames in 600 ticks: %u steps, %u taken at the tick's start, %u earlier by a call that needed the bodies; waited %.2f ms a step\n",
+                     static_cast<unsigned>(GAcross.Steps), static_cast<unsigned>(GAcross.AtStart), static_cast<unsigned>(GAcross.Early),
+                     GAcross.Steps ? static_cast<double>(GAcross.WaitedMicros) / 1000.0 / GAcross.Steps : 0.0);
+        GAcross = {};
+    }
+#endif
 }
 
 // 82483040: tells the actors about the contacts of the frame

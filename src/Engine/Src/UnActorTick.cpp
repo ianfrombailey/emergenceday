@@ -1,4 +1,5 @@
 // what an actor does every frame: timers, states and physics by its network role.
+#include "PortStages.h"
 #include "UnNavigation.h"
 
 constexpr INT TICK_PlayersOnly = 1; // the game stands still but for the players
@@ -54,9 +55,12 @@ UBOOL AActor::Tick(FLOAT deltaSeconds, INT tickType)
 // 823ca878
 void AActor::TickAuthoritative(FLOAT deltaSeconds)
 {
-    eventTick(deltaSeconds);
-    ProcessState(deltaSeconds);
-    UpdateTimers(deltaSeconds);
+    {
+        STAGE_SCOPE("tick: scripts (Tick event, state code, timers)");
+        eventTick(deltaSeconds);
+        ProcessState(deltaSeconds);
+        UpdateTimers(deltaSeconds);
+    }
     if (LifeSpan != 0.f) {
         LifeSpan -= deltaSeconds;
         if (!(LifeSpan > 0.0001f)) {

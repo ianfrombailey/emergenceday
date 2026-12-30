@@ -172,20 +172,17 @@ void FSkinShadowVertexBuffer::Update(const void* positions, INT count, INT strid
 
 // 825de928: from the pose of the reference to the current one, in the space of the mesh. a mesh that follows another one takes the
 // bones from there.
-static void UpdateReferenceToLocal(TArray<FMatrix>& referenceToLocal, const USkeletalMeshComponent* component, INT lodIndex)
+static void UpdateReferenceToLocal(TArray<FMatrix>& referenceToLocal, USkeletalMesh* mesh, const TArray<FMatrix>& bases, const TArray<INT>* parentBoneMap, INT lodIndex)
 {
-    USkeletalMesh* mesh = component->SkeletalMesh;
     const TArray<FMatrix>& inverse = mesh->RefBasesInvMatrix;
-    const USkeletalMeshComponent* parent = component->ParentAnimComponent;
-    const UBOOL bUseParent = parent && component->ParentBoneMap.Num() == RefSkeleton(mesh).Num();
-    const TArray<FMatrix>& bases = bUseParent ? parent->SpaceBases : component->SpaceBases;
+    const UBOOL bUseParent = parentBoneMap != nullptr;
 
     referenceToLocal.Empty();
     referenceToLocal.AddZeroed(inverse.Num());
     const TArray<WORD>& bones = LODModels(mesh)(lodIndex).ActiveBoneIndices;
     for (INT i = 0; i < bones.Num(); i++) {
         const INT bone = bones(i);
-        const INT source = bUseParent ? component->ParentBoneMap(bone) : bone;
+        const INT source = bUseParent ? (*parentBoneMap)(bone) : bone;
         referenceToLocal(bone) = bone < inverse.Num() && source >= 0 && source < bases.Num() ? inverse(bone) * bases(source) : MatrixIdentity;
 #ifdef EDAY_CENSUS
         static INT told;
@@ -206,7 +203,34 @@ static void UpdateReferenceToLocal(TArray<FMatrix>& referenceToLocal, const USke
 FDynamicSkelMeshObjectData::FDynamicSkelMeshObjectData(const USkeletalMeshComponent* component, INT lodIndex)
     : MeshSpaceBases(component->SpaceBases), LODIndex(lodIndex)
 {
-    UpdateReferenceToLocal(ReferenceToLocal, component, lodIndex);
+    USkeletalMesh* const mesh = component->SkeletalMesh;
+    const USkeletalMeshComponent* const parent = component->ParentAnimComponent;
+    const UBOOL bUseParent = parent && component->ParentBoneMap.Num() == RefSkeleton(mesh).Num();
+#if defined(__vita__)
+    // EDAY_BONES_ON_GAME_THREAD=1: the products are made here
+    static const bool here = std::getenv("EDAY_BONES_ON_GAME_THREAD") != nullptr;
+    if (!here && GIsThreadedRendering) {
+        OwedMesh = mesh;
+        if (bUseParent) {
+            OwedParentBases = parent->SpaceBases;
+            OwedParentMap = component->ParentBoneMap;
+        }
+        return;
+    }
+#endif
+    UpdateReferenceToLocal(ReferenceToLocal, mesh, bUseParent ? parent->SpaceBases : component->SpaceBases, bUseParent ? &component->ParentBoneMap : nullptr, lodIndex);
+}
+
+void FDynamicSkelMeshObjectData::MakeReferenceToLocal()
+{
+    if (!OwedMesh)
+        return;
+    STAGE_SCOPE("render: bones' products for the skinning");
+    const bool bUseParent = OwedParentMap.Num() > 0;
+    UpdateReferenceToLocal(ReferenceToLocal, OwedMesh, bUseParent ? OwedParentBases : MeshSpaceBases, bUseParent ? &OwedParentMap : nullptr, LODIndex);
+    OwedMesh = nullptr;
+    OwedParentBases.Empty();
+    OwedParentMap.Empty();
 }
 
 class FUpdateSkelMeshDataCommand final : public FRenderCommand {
@@ -215,6 +239,7 @@ public:
     // 8257fa90
     DWORD Execute() override
     {
+        Data->MakeReferenceToLocal();
         Object->UpdateDynamicData(Data);
         return sizeof(*this);
     }

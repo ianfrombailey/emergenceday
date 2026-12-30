@@ -100,6 +100,12 @@ void UWorld::DeferNewlySpawned(TArray<AActor*>& list)
     SpawnedThisTick.Empty();
 }
 
+#if defined(__vita__)
+// the poses of a group of ticks are made together at its end (UnSkeletalComponentUpdate.cpp)
+void MakeOwedPoses();
+void ReportPoseBatches();
+#endif
+
 // ticks an actor or leaves it to the group it belongs to
 static void TickOrDefer(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred)
 {
@@ -361,7 +367,11 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
     world->TickGroup = TG_PreAsyncWork;
     GDeferredTicks.Reset();
     world->TickActors(deltaSeconds, tickType, GDeferredTicks);
-    {
+    const UBOOL bAcross = StepsRBPhysAcrossFrames();
+#if defined(__vita__)
+    MakeOwedPoses();
+#endif
+    if (!bAcross) {
         STAGE_SCOPE("tick: physics step begun");
         StartWorldRBPhysFrame(world, worldInfo->bPlayersOnly ? 0.f : deltaSeconds);
     }
@@ -369,8 +379,12 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
     world->TickGroup = TG_DuringAsyncWork;
     world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.DuringActors);
     TickDeferredComponents(GDeferredTicks.DuringComponents, deltaSeconds);
+#if defined(__vita__)
+    MakeOwedPoses();
+#endif
     if (world->RBPhysScene) {
-        WaitRBPhysScene(world->RBPhysScene);
+        if (!bAcross)
+            WaitRBPhysScene(world->RBPhysScene);
         DrawRBPhysDebugLines(world->RBPhysScene, GWorld->LineBatcher);
     }
 
@@ -381,6 +395,9 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
     }
     world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.PostActors);
     TickDeferredComponents(GDeferredTicks.PostComponents, deltaSeconds);
+#if defined(__vita__)
+    MakeOwedPoses();
+#endif
 
     // the field is declared for something else, it holds the decal manager
     const auto* const decals = world->DecalManager;
@@ -529,6 +546,57 @@ static void ReportWorldCounts(const UWorld* world)
 }
 #endif
 
+// port: a collection stops the game for a tenth of a second and more. one that is due waits for a moment when no fight goes on: a
+// pause, a scene, the player down, or four seconds in which no pawn came, went or lost health. after three times its interval it
+// comes all the same. EDAY_GC_BY_THE_CLOCK=1: when it is due
+static UBOOL IsMomentForGarbage([[maybe_unused]] UWorld* world, [[maybe_unused]] FLOAT deltaSeconds, [[maybe_unused]] FLOAT interval)
+{
+#if defined(__vita__)
+    static const bool byClock = std::getenv("EDAY_GC_BY_THE_CLOCK") != nullptr;
+    if (byClock)
+        return 1;
+    // (asked for by a script, mostly as a part of the level was let go of: its memory is wanted at once. such a request sets the clock
+    // just past the interval, which is a step no tick makes: far ahead, or back)
+    static FLOAT lastSeen;
+    static bool isAsked;
+    const FLOAT since = world->TimeSinceGarbageCollection;
+    const UBOOL bDue = since > interval;
+    isAsked = bDue && (isAsked || since > lastSeen + deltaSeconds + 0.5f || since < lastSeen);
+    lastSeen = since;
+    static INT lastSum, lastCount;
+    static FLOAT still;
+    INT sum = 0, count = 0;
+    for (const APawn* pawn = world->GetWorldInfo()->PawnList; pawn; pawn = pawn->NextPawn) {
+        sum += pawn->Health;
+        count++;
+    }
+    still = sum == lastSum && count == lastCount ? still + deltaSeconds : 0.f;
+    lastSum = sum;
+    lastCount = count;
+    if (!bDue)
+        return 0;
+    const APlayerController* const player = GEngine->GamePlayers.Num() && GEngine->GamePlayers(0) ? GEngine->GamePlayers(0)->Actor : nullptr;
+    const char* why = nullptr;
+    if (isAsked)
+        why = "a script asked for it";
+    else if (world->IsPaused())
+        why = "a pause";
+    else if (!player || !player->Pawn || player->Pawn->Health <= 0)
+        why = "the player is down or away";
+    else if (player->bCinematicMode)
+        why = "a scene";
+    else if (still > 4.f)
+        why = "no fight";
+    else if (world->TimeSinceGarbageCollection > 3.f * interval)
+        why = "it waited three intervals";
+    if (!why)
+        return 0;
+    std::fprintf(stderr, "garbage: collected %.0f s after the last one (due after %.0f): %s\n", static_cast<double>(world->TimeSinceGarbageCollection),
+                 static_cast<double>(interval), why);
+#endif
+    return 1;
+}
+
 // 823ceab8. the kind of tick that is asked for does not count, the world info decides
 void UWorld::Tick(INT, FLOAT deltaTime)
 {
@@ -543,6 +611,8 @@ void UWorld::Tick(INT, FLOAT deltaTime)
     if (GIsGame == 1)
         GParticleDataManager.Pending.Empty();
     world->InTick = 1;
+    // (the step that ran while the last frame went to the renderer)
+    SettleRBPhys(0);
 
     if (world->NetDriver) {
         world->NetDriver->TickDispatch(deltaTime);
@@ -552,8 +622,10 @@ void UWorld::Tick(INT, FLOAT deltaTime)
                 GEngine->SetClientTravel(TEXT("?failed"), TRAVEL_Absolute);
         }
     }
-    if (world->Hash)
+    if (world->Hash) {
+        STAGE_SCOPE("tick: collision hash");
         world->Hash->Tick();
+    }
     world->PersistentLineBatcher->Tick(deltaTime);
 
     worldInfo->RealTimeSeconds += deltaTime;
@@ -575,6 +647,10 @@ void UWorld::Tick(INT, FLOAT deltaTime)
     else if (world->IsPaused())
         TickPaused(world, deltaSeconds, tickType);
     TickTickables(deltaSeconds, world->IsPaused());
+#if defined(__vita__)
+    MakeOwedPoses();
+    ReportPoseBatches();
+#endif
 
     {
         CENSUS_SCOPE("game/actors", "all actors looked at for components to update");
@@ -588,8 +664,11 @@ void UWorld::Tick(INT, FLOAT deltaTime)
     }
 
     if (!world->IsPaused()) {
-        if (GIsGame && GWorld->GetWorldInfo()->NetMode != NM_Client)
+        if (GIsGame && GWorld->GetWorldInfo()->NetMode != NM_Client) {
+            STAGE_SCOPE("tick: streaming volumes");
             world->UpdateStreamingVolumes();
+        }
+        STAGE_SCOPE("tick: cameras");
         for (AController* controller = world->GetWorldInfo()->ControllerList; controller; controller = controller->NextController) {
             APlayerController* const player = controller->GetAPlayerController();
             if (player && player->PlayerCamera)
@@ -624,6 +703,10 @@ void UWorld::Tick(INT, FLOAT deltaTime)
 #if defined(__vita__)
     ReportWorldCounts(world);
 #endif
+    if (StepsRBPhysAcrossFrames() && !world->IsPaused() && !IsServerConnectionPending(world)) {
+        STAGE_SCOPE("tick: physics step begun");
+        StartWorldRBPhysFrameAcross(world, worldInfo->bPlayersOnly ? 0.f : deltaSeconds);
+    }
     world->InTick = 0;
     world->Ticked = !world->Ticked;
     mark.Pop();
@@ -633,9 +716,12 @@ void UWorld::Tick(INT, FLOAT deltaTime)
     if (world->PersistentLevel->Actors.Num() && world->GetWorldInfo()->bBegunPlay) {
         world->TimeSinceGarbageCollection += deltaSeconds;
         const FLOAT interval = GEngine->TimeBetweenPurgingPendingKillObjects;
-        if (!UObject::GObjIncrementalPurgeIsInProgress && !UObject::GObjPurgeIsRequired && world->TimeSinceGarbageCollection > interval && interval > 0.f)
+        const UBOOL bMoment = IsMomentForGarbage(world, deltaSeconds, interval);
+        if (!UObject::GObjIncrementalPurgeIsInProgress && !UObject::GObjPurgeIsRequired && world->TimeSinceGarbageCollection > interval && interval > 0.f && bMoment)
             world->CollectGarbageAndPurgeActors();
-        else
+        else {
+            STAGE_SCOPE("game: garbage purged in slices");
             UObject::IncrementalPurgeGarbage(1);
+        }
     }
 }

@@ -45,8 +45,11 @@ bool InBlock(const void* memory)
 // how much the block may be: what the system has free, less what vitaGL, the threads' stacks and the system's own objects take
 // after it. a vita has some 35 MB less than the emulator shows, so the size is worked out and not fixed. (the skinned vertices'
 // block is among the others: the two grow together)
-constexpr size_t LeftForOthers = 55 * Megabyte;
-constexpr size_t LargestBlock = 260 * Megabyte;
+// (vitaGL takes all of the others' part but 20 MB for its main heap, and 8 MB of that heap stood free through whole sessions: 6
+// of them are the block's. EDAY_OLD_MEMORY_MAP=1: they stay with vitaGL)
+constexpr size_t IdleInVitaGL = 6 * Megabyte;
+constexpr size_t LeftForOthers = 55 * Megabyte - IdleInVitaGL;
+constexpr size_t LargestBlock = 260 * Megabyte + IdleInVitaGL;
 
 // a block of memory of its own, given out by pages. nothing in it is made or freed by the allocators it stands beside
 template <DWORD MaxPages>
@@ -139,7 +142,7 @@ public:
     FPageRange()
     {
         // dev aid: EDAY_AS_VITA=n takes n megabytes away first (the console's logs show the same free memory at the start as the
-        // emulator's, so 1 takes nothing: the block is the console's 259 MB)
+        // emulator's, so 1 takes nothing: the block has the console's size)
         if (const char* const asVita = std::getenv("EDAY_AS_VITA"); asVita && std::atoi(asVita) > 1)
             sceKernelAllocMemBlock("as on a vita", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, static_cast<SceSize>(std::atoi(asVita)) * Megabyte, nullptr);
         // (before the graphics start, which take all that is left of it. EDAY_SOUND_BLOCK=0: they keep it)
@@ -151,8 +154,11 @@ public:
         sceKernelGetFreeMemorySize(&free);
         FreeAtStart = static_cast<size_t>(free.size_user);
         const char* const megabytes = std::getenv("EDAY_ARENA_MB");
+        const char* const oldMap = std::getenv("EDAY_OLD_MEMORY_MAP");
+        const size_t kept = oldMap && std::atoi(oldMap) ? IdleInVitaGL : 0;
+        LeftAtStart = LeftForOthers + kept;
         Bytes = megabytes ? static_cast<size_t>(std::atoi(megabytes)) * Megabyte
-                          : std::min(LargestBlock, FreeAtStart > LeftForOthers ? (FreeAtStart - LeftForOthers) & ~(Megabyte - 1) : 0);
+                          : std::min(LargestBlock - kept, FreeAtStart > LeftAtStart ? (FreeAtStart - LeftAtStart) & ~(Megabyte - 1) : 0);
         SceUID block = Bytes ? Take(Bytes) : -1;
         // (one that is refused all the same: the next smaller)
         for (constexpr size_t step = 4 * Megabyte, smallest = 96 * Megabyte; block < 0 && Bytes > smallest;) {
@@ -320,10 +326,11 @@ public:
                 }
         }
         constexpr DWORD kilobytes = PageSize / 1024;
-        char line[400];
-        int at = std::snprintf(line, sizeof(line), "memory (%s): page range %u of %u KB used, peak %u KB, largest free piece %u KB of %u; %u KB were free at the start;",
+        char line[480];
+        int at = std::snprintf(line, sizeof(line),
+                               "memory (%s): page range %u of %u KB used, peak %u KB, largest free piece %u KB of %u; %u KB were free at the start, %u KB of them left for the others;",
                                when, unsigned(used * kilobytes), unsigned((EndPage - 1) * kilobytes), unsigned(peak * kilobytes), unsigned(largest * kilobytes),
-                               unsigned(pieces), unsigned(FreeAtStart / 1024));
+                               unsigned(pieces), unsigned(FreeAtStart / 1024), unsigned(LeftAtStart / 1024));
         for (int i = 0; i < OWNER_Max && at < static_cast<int>(sizeof(line)); i++)
             at += std::snprintf(line + at, sizeof(line) - at, " %s %u KB%s", OwnerNames[i], unsigned(owned[i] * kilobytes), i + 1 < OWNER_Max ? "," : "");
         std::fprintf(stderr, "%s\n", line);
@@ -457,6 +464,7 @@ private:
     }
 
     size_t FreeAtStart = 0;
+    size_t LeftAtStart = 0; // what of it was not asked for: the graphics, the stacks and newlib take it later
     DWORD Guard = 0, GuardUsed = 0, GuardFreed = 0; // the first page, how many were ever used, a list of pools given back
     DWORD EndPage = 1;
     DWORD Used = 0, Peak = 0; // pages

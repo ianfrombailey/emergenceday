@@ -8,11 +8,15 @@
 #include "FxActorInstance.h"
 #include "UnAnim.h"
 #include "UnAnimUnwritten.h"
+UBOOL StepsRBPhysAcrossFrames(); // UnPhysicsScene.h
 #include "UnClass.h"
+#include "UnMisc.h"
+#include "UnSecureHash.h"
 #include "UnScene.h"
 #include "UnWorld.h"
 
 #if defined(__vita__)
+#include <atomic>
 #include <bitset>
 #include <cmath>
 #include <cstdio>
@@ -69,8 +73,12 @@ void NotePose(USkeletalMeshComponent* mesh)
     if (std::find(GLatePoses.Meshes.begin(), GLatePoses.Meshes.end(), mesh) == GLatePoses.Meshes.end())
         GLatePoses.Meshes.push_back(mesh);
 }
+}
+void ForgetPoseJob(const USkeletalMeshComponent* mesh);
+namespace {
 void ForgetPose(USkeletalMeshComponent* mesh)
 {
+    ForgetPoseJob(mesh);
     GLatePoses.Meshes.erase(std::remove(GLatePoses.Meshes.begin(), GLatePoses.Meshes.end(), mesh), GLatePoses.Meshes.end());
 }
 
@@ -333,7 +341,8 @@ void USkeletalMeshComponent::UpdateTransform()
         SetTransformedToWorld();
     }
 
-    const UBOOL bAfterPhysics = GetWorldTickGroup() == TG_PostAsyncWork;
+    // (a step that runs across the frames is over when a tick begins: the bodies are where they stay in every group)
+    const UBOOL bAfterPhysics = GetWorldTickGroup() == TG_PostAsyncWork || StepsRBPhysAcrossFrames();
     if (!bHasHadPhysicsBlendedIn && IsWorldInTick() && bAfterPhysics) {
         BlendInPhysics();
         bHasHadPhysicsBlendedIn = 1;
@@ -527,6 +536,12 @@ INT TurnsOf(const AActor* bearer, const USkeletalMeshComponent* mesh)
 }
 #endif
 
+static void PlaceAfterPose(USkeletalMeshComponent* mesh);
+#if defined(__vita__)
+bool BatchesPoses();
+void AddPoseJob(USkeletalMeshComponent* mesh, FLOAT deltaTime);
+#endif
+
 // 823ec880
 void USkeletalMeshComponent::Tick(FLOAT deltaTime)
 {
@@ -561,13 +576,14 @@ void USkeletalMeshComponent::Tick(FLOAT deltaTime)
 
     if (!bUpdateSkelWhenNotRendered && !(LastRenderTime > GWorld->GetTimeSeconds() - 1.f))
         return;
+#if defined(__vita__)
+    if (BatchesPoses()) {
+        AddPoseJob(this, deltaTime);
+        return;
+    }
+#endif
     UpdateSkelPose(deltaTime, 1);
-    if (bDirty && Owner)
-        ConditionalUpdateTransform(Owner->LocalToWorld());
-    else if (bAttached)
-        UpdateTransform();
-    if (!bUseSingleBodyPhysics && PhysicsAssetInstance && bUpdateKinematicBonesFromAnimation && !bNotUpdatingKinematicDueToDistance)
-        UpdateRBBonesFromSpaceBases(0, 0);
+    PlaceAfterPose(this);
 }
 
 // 823ed5f0
@@ -751,101 +767,263 @@ void USkeletalMeshComponent::ApplyRootMotion(FBoneAtom& motion, UBOOL bHasRootMo
     }
 }
 
-// 823f0520
+// 823f0520, in three parts: what the game thread sets up, the blend of the animations (which touches this mesh alone), and what
+// the pose is used for
+struct FSkelPoseJob {
+    USkeletalMeshComponent* Mesh;
+    FLOAT DeltaTime;
+    UBOOL bTickFaceFX;
+    INT bOldIgnoreControllers = 0;
+    UBOOL bTeleportBodies = 0;
+    FBoneAtom Motion = BoneAtomIdentity;
+    INT bHasRootMotion = 0;
+    UBOOL bPosed = 0; // there is something to pose
+};
+
+// false when there is nothing to pose
+static UBOOL PrepareSkelPose(FSkelPoseJob& job)
+{
+    USkeletalMeshComponent* const mesh = job.Mesh;
+    if (!mesh->SkeletalMesh)
+        return 0;
+    job.bOldIgnoreControllers = mesh->bIgnoreControllers;
+    const INT numBones = RefSkeleton(mesh->SkeletalMesh).Num();
+    if (mesh->SpaceBases.Num() != numBones) {
+        // nothing is there yet that a controller could start from
+        mesh->SpaceBases.Empty();
+        mesh->SpaceBases.AddZeroed(numBones);
+        mesh->bIgnoreControllers = 1;
+    }
+    if (mesh->LocalAtoms.Num() != numBones) {
+        mesh->LocalAtoms.Empty();
+        mesh->LocalAtoms.AddZeroed(numBones);
+    }
+    if (!mesh->SpaceBases.Num()) {
+        mesh->bIgnoreControllers = job.bOldIgnoreControllers;
+        return 0;
+    }
+
+    const FSkeletalMeshObject* object = GetMeshObject(mesh);
+    const INT lastLOD = mesh->SkeletalMesh->LODModels.ArrayNum - 1;
+    if (mesh->ForcedLodModel > 0)
+        mesh->PredictedLODLevel = mesh->ForcedLodModel - 1;
+    else if (!object)
+        mesh->PredictedLODLevel = lastLOD;
+    else if (object->MinDesiredLODLevel < 0)
+        mesh->PredictedLODLevel = 0;
+    else
+        mesh->PredictedLODLevel = object->MinDesiredLODLevel < lastLOD ? object->MinDesiredLODLevel : lastLOD;
+    if (mesh->PredictedLODLevel != mesh->OldPredictedLODLevel)
+        mesh->bRequiredBonesUpToDate = 0;
+    mesh->OldPredictedLODLevel = mesh->PredictedLODLevel;
+    if (object)
+        mesh->MaxDistanceFactor = object->MaxDistanceFactor;
+
+    const UBOOL bRecentlyRendered = GWorld->GetTimeSeconds() - mesh->LastRenderTime < 1.f;
+    const UBOOL bTooFar = mesh->MinDistFactorForKinematicUpdate > 0.f
+        && (mesh->MaxDistanceFactor < mesh->MinDistFactorForKinematicUpdate || !bRecentlyRendered);
+    if (mesh->bNotUpdatingKinematicDueToDistance && !bTooFar) {
+        mesh->SetBlockRigidBody(1);
+        job.bTeleportBodies = 1;
+    } else if (!mesh->bNotUpdatingKinematicDueToDistance && bTooFar) {
+        mesh->SetBlockRigidBody(0);
+    }
+    mesh->bNotUpdatingKinematicDueToDistance = bTooFar;
+
+#if defined(__vita__)
+    if (mesh->bRequiredBonesUpToDate && mesh->PredictedLODLevel > 0 && LacksBorneBone(mesh))
+        mesh->bRequiredBonesUpToDate = 0;
+#endif
+    if (!mesh->bRequiredBonesUpToDate) {
+        mesh->RecalcRequiredBones(mesh->PredictedLODLevel);
+        mesh->bRequiredBonesUpToDate = 1;
+    }
+    return 1;
+}
+
+static void BlendSkelPose(FSkelPoseJob& job)
+{
+    USkeletalMeshComponent* const mesh = job.Mesh;
+    if (mesh->Animations && !mesh->bForceRefpose) {
+        mesh->CachedAtomsTag++;
+        mesh->Animations->GetBoneAtoms(mesh->LocalAtoms, mesh->RequiredBones, job.Motion, job.bHasRootMotion);
+    } else {
+        FillWithRefPose(mesh->LocalAtoms, mesh->RequiredBones, RefSkeleton(mesh->SkeletalMesh));
+    }
+}
+
+static void FinishSkelPose(FSkelPoseJob& job)
+{
+    USkeletalMeshComponent* const mesh = job.Mesh;
+    if (job.DeltaTime > 0.f)
+        mesh->ApplyRootMotion(job.Motion, job.bHasRootMotion, job.DeltaTime);
+
+    FBoneAtom& root = mesh->LocalAtoms(0);
+    if (mesh->bForceDiscardRootMotion) {
+        root.Translation = FVector{};
+        root.Rotation = QuatIdentity;
+    }
+    mesh->RootBoneTranslation = root.Translation - RefSkeleton(mesh->SkeletalMesh)(0).BonePos.Position;
+
+    mesh->ActiveMorphs.Empty();
+    if (UAnimTree* tree = Cast<UAnimTree>(mesh->Animations))
+        for (INT i = 0; i < tree->RootMorphNodes.Num(); i++)
+            if (tree->RootMorphNodes(i))
+                tree->RootMorphNodes(i)->GetActiveMorphs(mesh->ActiveMorphs);
+
+    if (mesh->SkeletalMesh->FaceFXAsset)
+        mesh->UpdateFaceFX(mesh->LocalAtoms, job.bTickFaceFX);
+    mesh->ComposeSkeleton(mesh->LocalAtoms, mesh->RequiredBones);
+    if (job.bTeleportBodies)
+        mesh->UpdateRBBonesFromSpaceBases(1, 1);
+    if (mesh->PhysicsAssetInstance && mesh->bUpdateJointsFromAnimation)
+        mesh->UpdateRBJointMotors();
+    mesh->bHasHadPhysicsBlendedIn = 0;
+    mesh->bIgnoreControllers = job.bOldIgnoreControllers;
+}
+
 void USkeletalMeshComponent::UpdateSkelPose(FLOAT deltaTime, UBOOL bTickFaceFX)
 {
     CENSUS_SCOPE("game/animation", "poses made");
     STAGE_SCOPE("tick: poses made");
-    if (!SkeletalMesh)
+    FSkelPoseJob job{this, deltaTime, bTickFaceFX};
+    if (!PrepareSkelPose(job))
         return;
-    const INT bOldIgnoreControllers = bIgnoreControllers;
-    const INT numBones = RefSkeleton(SkeletalMesh).Num();
-    if (SpaceBases.Num() != numBones) {
-        // nothing is there yet that a controller could start from
-        SpaceBases.Empty();
-        SpaceBases.AddZeroed(numBones);
-        bIgnoreControllers = 1;
-    }
-    if (LocalAtoms.Num() != numBones) {
-        LocalAtoms.Empty();
-        LocalAtoms.AddZeroed(numBones);
-    }
-    if (!SpaceBases.Num()) {
-        bIgnoreControllers = bOldIgnoreControllers;
-        return;
-    }
+    BlendSkelPose(job);
+    FinishSkelPose(job);
+}
 
-    const FSkeletalMeshObject* object = GetMeshObject(this);
-    const INT lastLOD = SkeletalMesh->LODModels.ArrayNum - 1;
-    if (ForcedLodModel > 0)
-        PredictedLODLevel = ForcedLodModel - 1;
-    else if (!object)
-        PredictedLODLevel = lastLOD;
-    else if (object->MinDesiredLODLevel < 0)
-        PredictedLODLevel = 0;
-    else
-        PredictedLODLevel = object->MinDesiredLODLevel < lastLOD ? object->MinDesiredLODLevel : lastLOD;
-    if (PredictedLODLevel != OldPredictedLODLevel)
-        bRequiredBonesUpToDate = 0;
-    OldPredictedLODLevel = PredictedLODLevel;
-    if (object)
-        MaxDistanceFactor = object->MaxDistanceFactor;
-
-    const UBOOL bRecentlyRendered = GWorld->GetTimeSeconds() - LastRenderTime < 1.f;
-    const UBOOL bTooFar = MinDistFactorForKinematicUpdate > 0.f
-        && (MaxDistanceFactor < MinDistFactorForKinematicUpdate || !bRecentlyRendered);
-    UBOOL bTeleportBodies = 0;
-    if (bNotUpdatingKinematicDueToDistance && !bTooFar) {
-        SetBlockRigidBody(1);
-        bTeleportBodies = 1;
-    } else if (!bNotUpdatingKinematicDueToDistance && bTooFar) {
-        SetBlockRigidBody(0);
-    }
-    bNotUpdatingKinematicDueToDistance = bTooFar;
+// what a mesh's tick does with its new pose: the mesh, what hangs on it and its bodies go where the bones are
+static void PlaceAfterPose(USkeletalMeshComponent* mesh)
+{
+    if (mesh->bDirty && mesh->Owner)
+        mesh->ConditionalUpdateTransform(mesh->Owner->LocalToWorld());
+    else if (mesh->bAttached)
+        mesh->UpdateTransform();
+    if (!mesh->bUseSingleBodyPhysics && mesh->PhysicsAssetInstance && mesh->bUpdateKinematicBonesFromAnimation && !mesh->bNotUpdatingKinematicDueToDistance)
+        mesh->UpdateRBBonesFromSpaceBases(0, 0);
+}
 
 #if defined(__vita__)
-    if (bRequiredBonesUpToDate && PredictedLODLevel > 0 && LacksBorneBone(this))
-        bRequiredBonesUpToDate = 0;
-#endif
-    if (!bRequiredBonesUpToDate) {
-        RecalcRequiredBones(PredictedLODLevel);
-        bRequiredBonesUpToDate = 1;
+// ---- port: the poses of a group of ticks are made together ----
+// a mesh's tick moves its animation on and leaves the pose to the end of its group. there the blends of all meshes run side by side
+// on this thread and the pool's two, each on its own mesh, and then each pose is finished and used in the meshes' order. who reads a
+// mesh's bones later in the same group finds the pose of the tick before. EDAY_POSES_IN_TURN=1: each in its mesh's tick
+namespace {
+struct FPoseBatch {
+    std::vector<FSkelPoseJob> Jobs;
+    std::atomic<INT> Next{0}, Count{0}, InFlight{0};
+    bool bMaking = false;
+    DWORD Ticks = 0, Made = 0, ByPool = 0, Batches = 0;
+};
+FPoseBatch GPoseBatch;
+
+// true when it blended one
+bool BlendNextPose(bool pool)
+{
+    FPoseBatch& batch = GPoseBatch;
+    batch.InFlight.fetch_add(1);
+    INT index = batch.Next.load();
+    while (index < batch.Count.load() && !batch.Next.compare_exchange_weak(index, index + 1)) {
     }
-
-    FBoneAtom motion = BoneAtomIdentity;
-    INT bHasRootMotion = 0;
-    if (Animations && !bForceRefpose) {
-        CachedAtomsTag++;
-        Animations->GetBoneAtoms(LocalAtoms, RequiredBones, motion, bHasRootMotion);
-    } else {
-        FillWithRefPose(LocalAtoms, RequiredBones, RefSkeleton(SkeletalMesh));
+    const bool took = index < batch.Count.load();
+    if (took && batch.Jobs[static_cast<size_t>(index)].bPosed) {
+        STAGE_SCOPE("tick: poses blended (all threads)");
+        BlendSkelPose(batch.Jobs[static_cast<size_t>(index)]);
+        if (pool)
+            __atomic_fetch_add(&batch.ByPool, 1, __ATOMIC_RELAXED);
     }
-    if (deltaTime > 0.f)
-        ApplyRootMotion(motion, bHasRootMotion, deltaTime);
-
-    FBoneAtom& root = LocalAtoms(0);
-    if (bForceDiscardRootMotion) {
-        root.Translation = FVector{};
-        root.Rotation = QuatIdentity;
-    }
-    RootBoneTranslation = root.Translation - RefSkeleton(SkeletalMesh)(0).BonePos.Position;
-
-    ActiveMorphs.Empty();
-    if (UAnimTree* tree = Cast<UAnimTree>(Animations))
-        for (INT i = 0; i < tree->RootMorphNodes.Num(); i++)
-            if (tree->RootMorphNodes(i))
-                tree->RootMorphNodes(i)->GetActiveMorphs(ActiveMorphs);
-
-    if (SkeletalMesh->FaceFXAsset)
-        UpdateFaceFX(LocalAtoms, bTickFaceFX);
-    ComposeSkeleton(LocalAtoms, RequiredBones);
-    if (bTeleportBodies)
-        UpdateRBBonesFromSpaceBases(1, 1);
-    if (PhysicsAssetInstance && bUpdateJointsFromAnimation)
-        UpdateRBJointMotors();
-    bHasHadPhysicsBlendedIn = 0;
-    bIgnoreControllers = bOldIgnoreControllers;
+    batch.InFlight.fetch_sub(1);
+    return took;
 }
+class FPoseBlendWork final : public FQueuedWork {
+public:
+    void DoWork() override
+    {
+        while (BlendNextPose(true)) {
+        }
+    }
+    void Abandon() override { bQueued.store(false); }
+    void Dispose() override { bQueued.store(false); }
+    std::atomic<bool> bQueued{false};
+};
+FPoseBlendWork GPoseBlendWork[2];
+}
+
+bool BatchesPoses()
+{
+    static const bool off = std::getenv("EDAY_POSES_IN_TURN") != nullptr;
+    return !off && GThreadPool && GWorld && GWorld->InTick && !GPoseBatch.bMaking;
+}
+void ForgetPoseJob(const USkeletalMeshComponent* mesh)
+{
+    for (FSkelPoseJob& job : GPoseBatch.Jobs)
+        if (job.Mesh == mesh)
+            job.Mesh = nullptr;
+}
+void AddPoseJob(USkeletalMeshComponent* mesh, FLOAT deltaTime)
+{
+    // (a mesh ticked twice in a group keeps its first job's place and the time of both)
+    for (FSkelPoseJob& job : GPoseBatch.Jobs)
+        if (job.Mesh == mesh) {
+            job.DeltaTime += deltaTime;
+            return;
+        }
+    GPoseBatch.Jobs.push_back({mesh, deltaTime, 1});
+}
+// the end of a group of ticks
+void MakeOwedPoses()
+{
+    FPoseBatch& batch = GPoseBatch;
+    if (batch.Jobs.empty() || batch.bMaking)
+        return;
+    STAGE_SCOPE("tick: poses made together");
+    batch.bMaking = true;
+    // (what the game thread alone may do comes first. a mesh with nothing to pose is still placed in its turn)
+    size_t kept = 0;
+    for (FSkelPoseJob& job : batch.Jobs)
+        kept += job.bPosed = job.Mesh && PrepareSkelPose(job);
+    if (kept) {
+        kept = batch.Jobs.size();
+        batch.Next.store(0);
+        batch.Count.store(static_cast<INT>(kept));
+        for (FPoseBlendWork& work : GPoseBlendWork)
+            if (kept > 1 && !work.bQueued.exchange(true))
+                GThreadPool->AddQueuedWork(&work);
+        while (BlendNextPose(false)) {
+        }
+        // (a pool thread that is in the middle of one; one that comes later finds none)
+        while (batch.InFlight.load())
+            appSleep(DWORD(0));
+        batch.Count.store(0);
+        while (batch.InFlight.load())
+            appSleep(DWORD(0));
+    }
+    // (a pose's use may move actors, whose meshes may go: such a job has lost its mesh by its turn)
+    for (size_t i = 0; i < batch.Jobs.size(); i++) {
+        FSkelPoseJob job = batch.Jobs[i];
+        if (!job.Mesh)
+            continue;
+        if (job.bPosed)
+            FinishSkelPose(job);
+        if (batch.Jobs[i].Mesh)
+            PlaceAfterPose(job.Mesh);
+        batch.Made += job.bPosed != 0;
+    }
+    batch.Jobs.clear();
+    batch.Batches++;
+    batch.bMaking = false;
+}
+void ReportPoseBatches()
+{
+    FPoseBatch& batch = GPoseBatch;
+    if (++batch.Ticks < 600)
+        return;
+    std::fprintf(stderr, "poses made together in 600 ticks: %u poses in %u batches, %u of them blended by the pool's threads\n", static_cast<unsigned>(batch.Made),
+                 static_cast<unsigned>(batch.Batches), static_cast<unsigned>(__atomic_exchange_n(&batch.ByPool, 0, __ATOMIC_RELAXED)));
+    batch.Ticks = batch.Made = batch.Batches = 0;
+}
+#endif
 
 // 823f10b0
 UBOOL USkeletalMeshComponent::LegLineCheck(const FVector& start, const FVector& end, FVector& hitLocation, FVector& hitNormal)

@@ -282,6 +282,11 @@ void WarmLevel(const char* map);
 void LevelShown();
 // a movie frame was decoded: presents in the next 100 ms wait for the next refresh only
 void MovieFrame();
+// a pause's picture: all of the target goes into kept, a texture of its size that holds a whole picture at any view scale from
+// then on. with no room for it a screen sized picture that stood idle gives its memory up first
+void KeepPicture(Texture from, Texture kept);
+// a frame was drawn over a kept picture: such frames say nothing about the world's load, the view scale stays
+void KeptPictureFrame();
 // a pixel shader written for this port, given as cg text that stays (the pointer names it): it reads c[0] to c[constants - 1]
 // from the registers of those numbers, the samplers of the textures mask, and the interpolator slots of that mask. null when its
 // compiled form is not there (not in the pack on the console, or the compiler did not take it): the caller draws the old way

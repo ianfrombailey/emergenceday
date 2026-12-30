@@ -1019,6 +1019,8 @@ FRHIPixelShader* GetOwnPixelShader([[maybe_unused]] const char* cgText, [[maybe_
         TArray<BYTE> code;
         CompileShader("own", nullptr, code);
         kept = new FRHIPixelShader(code);
+        // the map keeps it: a bound shader state that is purged gives its reference back
+        kept->AddRef();
         FSharedShader* const shared = new FSharedShader;
         shared->Shader = shader;
         shared->Users = 1;
@@ -1060,6 +1062,8 @@ FRHIPixelShader* GetBentPixelShader([[maybe_unused]] const FRHIPixelShader* orig
         TArray<BYTE> code;
         CompileShader("own", nullptr, code);
         kept = new FRHIPixelShader(code);
+        // the map keeps it: a bound shader state that is purged gives its reference back
+        kept->AddRef();
         FSharedShader* const shared = new FSharedShader;
         shared->Shader = shader;
         shared->Users = 1;

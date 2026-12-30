@@ -22,7 +22,8 @@ namespace {
 struct FCovers {
     FLOAT Now = 0.f, Last = 0.f; // screens in this frame and the one before
     DWORD Frame = 0;
-    UBOOL bModulates = 0;
+    DWORD Breaks = 0;     // in this frame: its draws that multiply the scene and came in the middle of the small picture
+    UBOOL bModulates = 0; // it has too many of those: all of it goes into the scene
 };
 struct FSmallTargets {
     FTexture2DRHIRef Texture, DepthTexture;
@@ -36,10 +37,11 @@ struct FSmallPicture {
     FRHIPixelShader* Shader = nullptr;
     DWORD Frame = 1;
     UBOOL bWasUsed = 0;
+    UBOOL bBroken = 0; // laid over the scene for a draw that multiplies it, goes on with the next one that does not
     std::unordered_map<const FPrimitiveSceneInfo*, FCovers> Covers;
     const FPrimitiveSceneInfo* Drawing = nullptr;
     // for the log
-    DWORD Frames = 0, Used = 0;
+    DWORD Frames = 0, Used = 0, Broken = 0;
     FLOAT Sum = 0.f, Most = 0.f;
 } GSmall;
 
@@ -49,6 +51,7 @@ FCovers& GetCovers(const FPrimitiveSceneInfo* primitive)
     if (covers.Frame != GSmall.Frame) {
         covers.Last = covers.Frame + 1 == GSmall.Frame ? covers.Now : 0.f;
         covers.Now = 0.f;
+        covers.Breaks = 0;
         covers.Frame = GSmall.Frame;
     }
     return covers;
@@ -99,6 +102,7 @@ void BeginSmallPicture(FCommandContextRHI* context)
     RHIClear(context, 1, {0.f, 0.f, 0.f, 1.f}, 0, 0.f, 0, 0);
     RHISetDepthState(context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
     GDrawsSmall = 1;
+    GSmall.bBroken = 0;
 }
 void EndSmallPicture(FCommandContextRHI* context, const FViewInfo& view)
 {
@@ -132,9 +136,9 @@ void EndSmallFrame()
     GSmall.Frame++;
     if (++GSmall.Frames < 600)
         return;
-    std::fprintf(stderr, "smoke in the small picture in %u of 600 frames; sprites cover %.1f screens a frame, %.1f at most\n", static_cast<unsigned>(GSmall.Used),
-                 static_cast<double>(GSmall.Sum / 600.f), static_cast<double>(GSmall.Most));
-    GSmall.Frames = GSmall.Used = 0;
+    std::fprintf(stderr, "smoke in the small picture in %u of 600 frames; sprites cover %.1f screens a frame, %.1f at most; %u times laid down early for a sprite that multiplies the scene\n", static_cast<unsigned>(GSmall.Used),
+                 static_cast<double>(GSmall.Sum / 600.f), static_cast<double>(GSmall.Most), static_cast<unsigned>(GSmall.Broken));
+    GSmall.Frames = GSmall.Used = GSmall.Broken = 0;
     GSmall.Sum = GSmall.Most = 0.f;
     for (auto it = GSmall.Covers.begin(); it != GSmall.Covers.end();)
         it = it->second.Frame + 2 < GSmall.Frame ? GSmall.Covers.erase(it) : std::next(it);
@@ -216,6 +220,10 @@ UBOOL DrawDynamicTranslucent(FCommandContextRHI* context, const FSceneView& view
     const UBOOL decal = material->IsDecalMaterial();
     if (bPreFog && !decal)
         return 0;
+#if defined(__vita__)
+    if (GSmall.bBroken && blendMode != BLEND_Modulate)
+        BeginSmallPicture(context);
+#endif
     switch (blendMode) {
     case BLEND_Translucent: DrawTranslucent<FBlendTranslucentPolicy>(context, view, mesh); return 1;
     case BLEND_Additive: DrawTranslucent<FBlendAdditivePolicy>(context, view, mesh); return 1;
@@ -223,8 +231,21 @@ UBOOL DrawDynamicTranslucent(FCommandContextRHI* context, const FSceneView& view
         if (decal && !bPreFog)
             return 0;
 #if defined(__vita__)
-        if (GSmall.Drawing)
-            GetCovers(GSmall.Drawing).bModulates = 1;
+        // (what multiplies the scene has to have the scene: the smoke so far is laid over it first. EDAY_SMALL_WHOLE=1: a thing with
+        // one such draw goes into the scene whole)
+        if (GSmall.Drawing) {
+            static const bool whole = std::getenv("EDAY_SMALL_WHOLE") != nullptr;
+            constexpr DWORD MostBreaks = 2; // each costs a change of targets
+            FCovers& covers = GetCovers(GSmall.Drawing);
+            if (GDrawsSmall) {
+                EndSmallPicture(context, static_cast<const FViewInfo&>(view));
+                GSmall.bBroken = 1;
+                GSmall.Broken++;
+                covers.Breaks++;
+            }
+            if (whole || covers.Breaks > MostBreaks)
+                covers.bModulates = 1;
+        }
 #endif
         DrawTranslucent<FBlendModulatePolicy>(context, view, mesh);
         return 1;
@@ -281,7 +302,7 @@ static UBOOL DrawSorted(FCommandContextRHI* context, const FViewInfo& view, DWOR
         if (!view.PrimitiveVisibilityMap.IsSet(primitive->Id))
             continue;
 #if defined(__vita__)
-        // (what multiplies the scene has to have the scene)
+        GSmall.bBroken = 0;
         const UBOOL bSmall = i >= first && i <= last && !GetCovers(primitive).bModulates;
         if (bSmall && !GDrawsSmall)
             BeginSmallPicture(context);
@@ -300,6 +321,7 @@ static UBOOL DrawSorted(FCommandContextRHI* context, const FViewInfo& view, DWOR
     }
 #if defined(__vita__)
     GSmall.Drawing = nullptr;
+    GSmall.bBroken = 0;
     if (GDrawsSmall)
         EndSmallPicture(context, view);
 #endif

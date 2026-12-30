@@ -1,4 +1,5 @@
 // what controllers see and hear, and the goals they walk to on the way to a goal.
+#include "PortStages.h"
 #include "UnNames.h"
 #include "UnNavigation.h"
 
@@ -140,6 +141,7 @@ void AController::ShowSelf()
 {
     if (!Pawn)
         return;
+    STAGE_SCOPE("ai: who sees whom");
     for (AController* c = GWorld->GetWorldInfo()->ControllerList; c; c = c->NextController) {
         if (c == this || !c->ShouldCheckVisibilityOf(this) || !c->CanSee(Pawn, 1))
             continue;

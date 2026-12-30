@@ -102,6 +102,12 @@ void DestroyRBPhysScene(FRBPhysScene* scene);                                // 
 void StartWorldRBPhysFrame(UWorld* world, FLOAT deltaSeconds);               // 82481800
 void StartRBPhysScene(FRBPhysScene* scene, FLOAT deltaSeconds, FLOAT maxTimeStep); // 82482dc0
 void WaitRBPhysScene(FRBPhysScene* scene);                                   // 82482f10
+// port: the step is begun at a tick's end and runs while the frame is handed to the renderer; its results are taken at the next
+// tick's start, or earlier by the first call that reads or writes a body. EDAY_PHYSICS_IN_TICK=1: begun and waited for inside the tick
+UBOOL StepsRBPhysAcrossFrames();
+void StartWorldRBPhysFrameAcross(UWorld* world, FLOAT deltaSeconds);
+// takes the results of a step that runs across the frames, if there is one. where: counted for the log (0 the tick's start)
+void SettleRBPhys(INT where = 1);
 void DrawRBPhysDebugLines(FRBPhysScene* scene, ULineBatchComponent* lineBatcher); // 8247ff80
 void DispatchRBCollisions(FRBPhysScene* scene);                              // 82483040
 UBOOL ExecRBCommands(const TCHAR* cmd, FOutputDevice& ar);                   // 82483438

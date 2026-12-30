@@ -84,6 +84,25 @@ void DeviceCopyToTarget(FRHISurface* from)
         gfx::Resolve(GetDeviceTexture(from), nullptr, GetDeviceTexture(to), 0, 0, 0, 1.f);
 }
 
+#if defined(__vita__)
+void DeviceKeepPicture(FRHITexture* kept)
+{
+    if (FRHISurface* const from = GRenderTargets.RenderTarget; from && kept)
+        gfx::KeepPicture(GetDeviceTexture(from), GetDeviceTexture(kept));
+}
+
+void DeviceDrawKeptPicture(FRHITexture* kept)
+{
+    FRHISurface* const to = GRenderTargets.RenderTarget;
+    if (!to || !kept)
+        return;
+    // (the picture covers the target: what a swapped copy owes it is not brought back first)
+    gfx::Forget(GetDeviceTexture(to));
+    gfx::Resolve(GetDeviceTexture(kept), nullptr, GetDeviceTexture(to), 0, 0, 0, 1.f);
+    gfx::KeptPictureFrame();
+}
+#endif
+
 // 824a5170
 void RHIPresent(UBOOL)
 {

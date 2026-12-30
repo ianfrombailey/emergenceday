@@ -45,7 +45,20 @@ QWORD FAsyncIOSystem::QueueRequest(const FString& file, INT offset, INT size, IN
     {
         std::lock_guard<std::mutex> lock(Mutex);
         number = NextNumber++;
-        Requests.AddItem({ number, GFileManager->GetFileStartSector(*file), file, offset, size, uncompressedSize, data, flags, counter, priority });
+        Requests.AddItem({ number, GFileManager->GetFileStartSector(*file), file, offset, size, uncompressedSize, data, flags, counter, priority, nullptr });
+    }
+    Wake.notify_all();
+    return number;
+}
+
+QWORD FAsyncIOSystem::LoadCompressedPieces(const FString& file, INT offset, INT size, INT uncompressedSize, BYTE* const* pieces, DWORD flags,
+    std::atomic<INT>* counter, INT priority)
+{
+    QWORD number;
+    {
+        std::lock_guard<std::mutex> lock(Mutex);
+        number = NextNumber++;
+        Requests.AddItem({ number, GFileManager->GetFileStartSector(*file), file, offset, size, uncompressedSize, nullptr, flags, counter, priority, pieces });
     }
     Wake.notify_all();
     return number;
@@ -227,7 +240,8 @@ void FAsyncIOSystem::ReadCompressed(void* file, const FRequest& request)
         largest = std::max(largest, static_cast<INT>(header(4 + 2 * i)));
     void* const packed[2] = {appMalloc(largest), appMalloc(largest)};
     INT offset = request.Offset + headerSize;
-    BYTE* to = static_cast<BYTE*>(request.Dest);
+    BYTE* const whole = static_cast<BYTE*>(request.Dest);
+    INT done = 0;
     const auto readBlock = [&](INT block) {
         const INT packedSize = header(4 + 2 * block);
         Read(file, offset, packedSize, packed[block % 2]);
@@ -237,6 +251,11 @@ void FAsyncIOSystem::ReadCompressed(void* file, const FRequest& request)
         readBlock(0);
     for (INT i = 0; i < count; i++) {
         const INT size = header(5 + 2 * i);
+        // (a block that would lie across two pieces is unpacked beside them and copied)
+        const INT inPiece = done % PartPieceBytes;
+        const bool crosses = !whole && inPiece + size > PartPieceBytes;
+        BYTE* const beside = crosses ? static_cast<BYTE*>(appMalloc(size)) : nullptr;
+        BYTE* const to = whole ? whole + done : crosses ? beside : request.Pieces[done / PartPieceBytes] + inPiece;
         FAsyncUncompress work(request.CompressionFlags, to, size, packed[i % 2], header(4 + 2 * i));
         // the tools have no pool
         if (GThreadPool)
@@ -249,7 +268,13 @@ void FAsyncIOSystem::ReadCompressed(void* file, const FRequest& request)
             readBlock(i + 1);
         while (!work.IsDone())
             appSleep(DWORD(0));
-        to += size;
+        if (crosses) {
+            const INT first = PartPieceBytes - inPiece;
+            std::memcpy(request.Pieces[done / PartPieceBytes] + inPiece, beside, first);
+            std::memcpy(request.Pieces[done / PartPieceBytes + 1], beside + first, size - first);
+            appFree(beside);
+        }
+        done += size;
     }
     appFree(packed[0]);
     appFree(packed[1]);
@@ -288,11 +313,20 @@ void FArchiveAsync::FlushCache()
 {
     while (Parts[0].Pending || Parts[1].Pending)
         appSleep(DWORD(0));
+    WindowStart = WindowEnd = 0;
     for (FPart& part : Parts) {
-        appFree(part.Data);
-        part.Data = nullptr;
+        FreePart(part);
         part.Start = part.End = 0;
     }
+}
+
+void FArchiveAsync::FreePart(FPart& part)
+{
+    appFree(part.Data);
+    part.Data = nullptr;
+    for (INT i = 0; i < part.Pieces.Num(); i++)
+        appFree(part.Pieces(i));
+    part.Pieces.Empty();
 }
 
 UBOOL FArchiveAsync::SetCompressionMap(TArray<FCompressedChunk>* chunks, DWORD flags)
@@ -310,10 +344,11 @@ void FArchiveAsync::PrecacheCompressedChunk(INT chunk, INT i)
     FPart& part = Parts[i];
     part.Start = from.UncompressedOffset;
     part.End = from.UncompressedOffset + from.UncompressedSize;
-    appFree(part.Data);
-    part.Data = static_cast<BYTE*>(appMalloc(from.UncompressedSize));
+    FreePart(part);
+    for (INT left = from.UncompressedSize; left > 0; left -= PartPieceBytes)
+        part.Pieces.AddItem(static_cast<BYTE*>(appMalloc(std::min(left, PartPieceBytes))));
     part.Pending++;
-    GetAsyncIOSystem()->LoadCompressedData(FileName, from.CompressedOffset, from.CompressedSize, from.UncompressedSize, part.Data,
+    GetAsyncIOSystem()->LoadCompressedPieces(FileName, from.CompressedOffset, from.CompressedSize, from.UncompressedSize, part.Pieces.GetData(),
         CompressionFlags, &part.Pending, AIOP_Low + 1);
 }
 
@@ -326,12 +361,14 @@ UBOOL FArchiveAsync::Precache(INT offset, INT size)
     if (Parts[0].Pending || Parts[1].Pending)
         return 0;
 
+    // (the first part goes)
+    WindowStart = WindowEnd = 0;
     if (!CompressedChunks) {
         constexpr INT Least = 0x20000;
         FPart& part = Parts[0];
         part.Start = offset;
         part.End = std::min(offset + std::max(size, Least), FileSize);
-        appFree(part.Data);
+        FreePart(part);
         part.Data = static_cast<BYTE*>(appMalloc(part.End - part.Start));
         part.Pending++;
         GetAsyncIOSystem()->LoadData(FileName, part.Start, part.End - part.Start, part.Data, &part.Pending, AIOP_Low + 1);
@@ -339,11 +376,13 @@ UBOOL FArchiveAsync::Precache(INT offset, INT size)
     }
 
     // the part that was read ahead is the next one to use
-    appFree(Parts[0].Data);
+    FreePart(Parts[0]);
     Parts[0].Data = Parts[1].Data;
+    Parts[0].Pieces = std::move(Parts[1].Pieces);
     Parts[0].Start = Parts[1].Start;
     Parts[0].End = Parts[1].End;
     Parts[1].Data = nullptr;
+    Parts[1].Pieces.Empty();
     Parts[1].Start = Parts[1].End = 0;
     const TArray<FCompressedChunk>& chunks = *CompressedChunks;
     INT chunk = 0;
@@ -360,8 +399,32 @@ UBOOL FArchiveAsync::Precache(INT offset, INT size)
 
 void FArchiveAsync::Serialize(void* data, INT length)
 {
+    if (CurrentPos >= WindowStart && length <= WindowEnd - CurrentPos) {
+        memcpy(data, Window + (CurrentPos - WindowStart), length);
+        CurrentPos += length;
+        return;
+    }
     while (!Precache(CurrentPos, length))
         appSleep(DWORD(0));
-    memcpy(data, Parts[0].Data + (CurrentPos - Parts[0].Start), length);
+    const FPart& part = Parts[0];
+    INT at = CurrentPos - part.Start;
+    if (part.Data)
+        memcpy(data, part.Data + at, length);
+    else
+        for (INT left = length; left > 0;) {
+            const INT inPiece = at % PartPieceBytes, count = std::min(left, PartPieceBytes - inPiece);
+            memcpy(static_cast<BYTE*>(data) + (length - left), part.Pieces(at / PartPieceBytes) + inPiece, count);
+            at += count;
+            left -= count;
+        }
     CurrentPos += length;
+    if (part.Data) {
+        Window = part.Data;
+        WindowStart = part.Start;
+        WindowEnd = part.End;
+    } else if (const INT piece = (CurrentPos - part.Start) / PartPieceBytes; piece < part.Pieces.Num()) {
+        Window = part.Pieces(piece);
+        WindowStart = part.Start + piece * PartPieceBytes;
+        WindowEnd = std::min(WindowStart + PartPieceBytes, part.End);
+    }
 }

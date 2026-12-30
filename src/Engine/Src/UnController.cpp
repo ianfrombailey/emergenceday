@@ -1,4 +1,5 @@
 // AI controllers: targets, sight, latent moves and the route cache.
+#include "PortStages.h"
 #include "UnNavigation.h"
 
 // 82396058
@@ -239,6 +240,7 @@ AActor* AController::FindPath(const FVector& point, AActor* goal, UBOOL bWeightD
 {
     if (!Pawn)
         return nullptr;
+    STAGE_SCOPE("ai: paths looked for");
     LastRouteFind = GWorld->GetTimeSeconds();
     bPreparingMove = 0;
     const FLOAT weight = Pawn->findPathToward(goal, point, nullptr, 0.f, bWeightDetours, maxPathLength, bReturnPartial);

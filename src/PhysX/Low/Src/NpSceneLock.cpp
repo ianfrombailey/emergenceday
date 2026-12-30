@@ -4,6 +4,8 @@
 
 #include <new>
 
+bool (*GNpSettleStep)() = nullptr;
+
 // 82955a38
 void NpSceneLock::Lock()
 {

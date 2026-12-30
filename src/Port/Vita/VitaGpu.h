@@ -57,6 +57,7 @@ bool DrawIndexedBuffer(const DrawState& state, uint32_t primitive, const IndexSo
                        int32_t baseVertex);
 void Clear(const DrawState& state, uint32_t flags, const int32_t* rect, const float* color, float depth, uint32_t stencil);
 void Resolve(Texture from, const int32_t* rect, Texture to, uint32_t slice, int32_t toX, int32_t toY, float scale);
+void KeepPicture(Texture from, Texture kept);
 void WriteDepth(Texture depthTarget, Texture from, float offset);
 void Present(Texture frontBuffer, uint32_t width, uint32_t height);
 // the layouts the writer hands over: they stay, and know the streams they read

@@ -9,7 +9,8 @@ Result NpWithAllScenes(const char* file, int line, const char* function, Result 
 {
     const NxArray<NpScene*>& scenes = GNpPhysicsSDK->Scenes;
     u32 locked = 0;
-    while (locked < scenes.Size() && scenes[locked]->Lock->TryLock())
+    // (port: as NpWriteScope, a step that this thread may end is ended first)
+    while (locked < scenes.Size() && (scenes[locked]->Lock->TryLock() || (GNpSettleStep && GNpSettleStep() && scenes[locked]->Lock->TryLock())))
         ++locked;
 
     Result result = failed;

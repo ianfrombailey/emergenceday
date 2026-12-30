@@ -155,3 +155,69 @@ void BeginRenderingViewFamily(FCanvas* canvas, FSceneViewFamily* family)
     if (family->DynamicShadowStats)
         FlushRenderingCommands();
 }
+
+#if defined(__vita__)
+// port: a pause's picture (UnGameViewportDraw.cpp): the world's finished picture as the target holds it before the huds and
+// menus are drawn, kept in a texture of the target's size. made and let go by the rendering thread
+static TRefCountPtr<FRHITexture2D> GPausePicture;
+
+struct FKeepPausePictureCommand final : FRenderCommand {
+    const FRenderTarget* Target;
+
+    explicit FKeepPausePictureCommand(const FRenderTarget* target) : Target(target) {}
+    DWORD Execute() override
+    {
+        if (!GPausePicture) {
+            GPausePicture = RHICreateTexture2D(Target->GetSizeX(), Target->GetSizeY(), PF_A8R8G8B8, 1, TexCreate_ResolveTargetable);
+            GPausePicture->DeviceFormat = GFrontBufferTexture->DeviceFormat;
+        }
+        RHISetRenderTargets(GDirect3DDevice, Target->RenderTargetSurfaceRHI, FSurfaceRHIRef());
+        DeviceKeepPicture(GPausePicture);
+        return sizeof(*this);
+    }
+    const TCHAR* DescribeCommand() const override { return TEXT("FKeepPausePictureCommand"); }
+};
+
+struct FDrawPausePictureCommand final : FRenderCommand {
+    const FRenderTarget* Target;
+
+    explicit FDrawPausePictureCommand(const FRenderTarget* target) : Target(target) {}
+    DWORD Execute() override
+    {
+        RHISetRenderTargets(GDirect3DDevice, Target->RenderTargetSurfaceRHI, FSurfaceRHIRef());
+        DeviceDrawKeptPicture(GPausePicture);
+        return sizeof(*this);
+    }
+    const TCHAR* DescribeCommand() const override { return TEXT("FDrawPausePictureCommand"); }
+};
+
+struct FLetGoPausePictureCommand final : FRenderCommand {
+    DWORD Execute() override
+    {
+        GPausePicture = nullptr;
+        return sizeof(*this);
+    }
+    const TCHAR* DescribeCommand() const override { return TEXT("FLetGoPausePictureCommand"); }
+};
+
+template <class T, class... A>
+static void RunPausePictureCommand(A... arguments)
+{
+    if (GIsThreadedRendering) {
+        EnqueueRenderCommand<T>(arguments...);
+    } else {
+        T command(arguments...);
+        command.Execute();
+    }
+}
+
+// the target's picture as the world's frame left it: called right after that frame was handed over
+void KeepPausePicture(const FRenderTarget* target) { RunPausePictureCommand<FKeepPausePictureCommand>(target); }
+// the kept picture in place of a frame of the world. what the canvas holds is drawn first, as before a frame of the world
+void DrawPausePicture(FCanvas* canvas, const FRenderTarget* target)
+{
+    canvas->Flush();
+    RunPausePictureCommand<FDrawPausePictureCommand>(target);
+}
+void FreePausePicture() { RunPausePictureCommand<FLetGoPausePictureCommand>(); }
+#endif

@@ -251,6 +251,7 @@ void URB_ConstraintInstance::execTermConstraint(FFrame& Stack, RESULT_DECL)
 // 82460278
 FVector URB_ConstraintInstance::GetConstraintLocation()
 {
+    SettleRBPhys();
     return ConstraintData ? N2UPosition(ConstraintData->getGlobalAnchor()) : MakeVector(0.f, 0.f, 0.f);
 }
 

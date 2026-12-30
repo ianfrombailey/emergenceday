@@ -1,4 +1,5 @@
 // layouts of vertices and bound shaders for the device, each made once and then found again.
+#include <cstdlib>
 #include "UnVertexFactory.h"
 #include "UnMap.h"
 
@@ -109,6 +110,11 @@ void FRHIBoundShaderState::Release()
 // 825a4b78
 void PurgeBoundShaderStates(UBOOL force)
 {
+    // dev aid, EDAY_PURGE_STATES=n: every nth call purges as a load does, to show that nothing drawn with lives by a state alone
+    static const INT every = std::getenv("EDAY_PURGE_STATES") ? std::atoi(std::getenv("EDAY_PURGE_STATES")) : 0;
+    static INT calls;
+    if (every > 0 && ++calls % every == 0)
+        force = 1;
     if (GNumUnusedBoundShaderStates <= MaxUnusedBoundShaderStates && !force)
         return;
     for (FRecentBoundState& recent : GRecentBoundStates)

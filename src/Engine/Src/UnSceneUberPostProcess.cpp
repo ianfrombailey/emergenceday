@@ -8,6 +8,12 @@
 #include <cstring>
 #include "UnScenePostProcess.h"
 #include "UnWorld.h"
+#if defined(__vita__)
+#include <atomic>
+
+// port: final passes whose blur's text was not ready, and the draws of the blur's texts the gpu has left out (FinalPassOwedCount)
+static std::atomic<DWORD> GFinalPassNotReady, GFinalPassLeftOut;
+#endif
 
 // 82520480: the settings of the world win over those of the effect
 FDOFAndBloomSceneProxy::FDOFAndBloomSceneProxy(const UDOFAndBloomEffect& effect, const FPostProcessSettings* settings)
@@ -371,6 +377,9 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
                 GatherSoft(context, view, smallSizeX, smallSizeY, small);
             else {
                 DWORD unused;
+#if defined(__vita__)
+                GFinalPassNotReady.fetch_add(1, std::memory_order_relaxed);
+#endif
                 notSoftWhat = small ? "the final pass's soft text: " : "the small picture's text: ";
                 notSoftWhy = Xdk::GetOwnPixelShaderFault(softTexts[small ? softForm : 0], &unused);
                 if (!notSoftWhy)
@@ -382,6 +391,9 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
             Xdk::GetOwnPixelShaderFault(softTexts[i], &count);
             softLeftOut[i != 0] += count;
         }
+#if defined(__vita__)
+        GFinalPassLeftOut.store(softLeftOut[0] + softLeftOut[1], std::memory_order_relaxed);
+#endif
     }
     NoteMoment(soft != nullptr, notSoftWhat, notSoftWhy, softLeftOut);
     if (bNothingBlurred && !soft)
@@ -548,6 +560,10 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
     return 1;
 }
 } // namespace
+
+#if defined(__vita__)
+DWORD FinalPassOwedCount() { return GFinalPassNotReady.load(std::memory_order_relaxed) + GFinalPassLeftOut.load(std::memory_order_relaxed); }
+#endif
 
 // 82521040
 FPostProcessSceneProxy* UDOFAndBloomEffect::CreateSceneProxy(const FPostProcessSettings* settings)

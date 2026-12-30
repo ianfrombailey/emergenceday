@@ -254,6 +254,29 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
                          DropMipLevelsLimit / 1024, HysteresisLimit / 1024);
         }
     INT available = GetAvailableTextureMemory();
+#if defined(__vita__)
+    // the room is a fixed share of the memory. while the game's memory has far more free than a level's arrival takes, detail may
+    // have some of that too: the textures lay levels below what they could be with 50 MB unused. it goes back as the free memory
+    // falls. EDAY_STREAM_EXTRA_MB (24; 0: the room alone), EDAY_STREAM_LEAVE_MB (48)
+    {
+        static const size_t most = static_cast<size_t>(std::getenv("EDAY_STREAM_EXTRA_MB") ? std::atoi(std::getenv("EDAY_STREAM_EXTRA_MB")) : 24) << 20;
+        static const size_t leave = static_cast<size_t>(std::getenv("EDAY_STREAM_LEAVE_MB") ? std::atoi(std::getenv("EDAY_STREAM_LEAVE_MB")) : 48) << 20;
+        const size_t unused = host::FreeGameMemory();
+        const INT extra = static_cast<INT>(unused > leave ? std::min(unused - leave, most) : 0);
+        available += extra;
+        static INT ticks, low = 0x7fffffff, high;
+        low = std::min(low, extra);
+        high = std::max(high, extra);
+        if (++ticks >= 600) {
+            if (most)
+                std::fprintf(stderr, "texture streaming: %d to %d KB more than the room from the game's unused memory in 600 ticks (%u KB unused now, %d KB of textures lie there)\n",
+                             low / 1024, high / 1024, static_cast<unsigned>(unused / 1024), GTextureBytesBesidePool / 1024);
+            ticks = 0;
+            low = 0x7fffffff;
+            high = 0;
+        }
+    }
+#endif
     // port: every level that is read from the disc lies in the game's own memory until the texture has it (170 KB for one of
     // 512), and a level that loads needs that memory at the same time: 12 MB of them once took the last of it. detail only
     // comes while this much is left (EDAY_STREAM_KEEP_MB, 24; 0 as the disc has it)

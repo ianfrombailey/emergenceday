@@ -1,5 +1,7 @@
 // one frame of the game: the view of each player, their huds, the menus and the lists for developers.
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include <vector>
 
@@ -9,6 +11,9 @@
 #include "UnCanvas.h"
 #include "UnClient.h"
 #include "UnFile.h"
+#if defined(__vita__)
+#include "UnFullScreenMovie.h"
+#endif
 #include "UnMap.h"
 #include "UnMatrix.h"
 #include "UnMisc.h"
@@ -292,6 +297,178 @@ static void SaveScreenshot(FViewport* viewport)
     GIsScreenshotRequested = 0;
 }
 
+#if defined(__vita__)
+void KeepPausePicture(const FRenderTarget* target);                    // UnSceneRendering.cpp
+void DrawPausePicture(FCanvas* canvas, const FRenderTarget* target);   // UnSceneRendering.cpp
+void FreePausePicture();                                               // UnSceneRendering.cpp
+DWORD FinalPassOwedCount();                                            // UnSceneUberPostProcess.cpp
+
+// port: a paused world stands still, so its last finished picture is kept and drawn under the huds and menus in place of a
+// frame of the world. EDAY_PAUSE_PICTURE=0: the world is drawn in every frame
+namespace {
+
+// all that a paused world's picture is made from: while two frames have the same, they have the same picture
+struct FPauseLook {
+    static constexpr INT MaxViews = 4;
+    const UWorld* World;
+    const void* Scene;
+    QWORD ShowFlags;
+    FLOAT Time, Gamma;
+    INT NumViews;
+    struct FView {
+        FMatrix View, Projection;
+        const void* Chain;
+        FLOAT Numbers[52];
+    } Views[MaxViews];
+};
+
+void FillPauseLook(FPauseLook& look, const FSceneViewFamily& family)
+{
+    std::memset(&look, 0, sizeof(look));
+    look.World = GWorld;
+    look.Scene = family.Scene;
+    look.ShowFlags = family.ShowFlags;
+    look.Time = family.CurrentTime;
+    look.Gamma = GEngine->Client->DisplayGamma;
+    look.NumViews = family.Views.Num();
+    for (INT i = 0; i < family.Views.Num() && i < FPauseLook::MaxViews; i++) {
+        const FSceneView& view = *family.Views(i);
+        FPauseLook::FView& to = look.Views[i];
+        to.View = view.ViewMatrix;
+        to.Projection = view.ProjectionMatrix;
+        to.Chain = view.PostProcessChain;
+        INT count = 0;
+        const auto put = [&](FLOAT number) { to.Numbers[count++] = number; };
+        const auto putVector = [&](const FVector& vector) {
+            put(vector.X);
+            put(vector.Y);
+            put(vector.Z);
+        };
+        for (const FLOAT number : {view.X, view.Y, view.SizeX, view.SizeY, view.OverlayColor.R, view.OverlayColor.G, view.OverlayColor.B, view.OverlayColor.A,
+                                   view.ColorScale.R, view.ColorScale.G, view.ColorScale.B, view.ColorScale.A})
+            put(number);
+        if (const FPostProcessSettings* const settings = view.PostProcessSettings) {
+            put(1.f);
+            for (const FLOAT number : {static_cast<FLOAT>(settings->bEnableBloom), static_cast<FLOAT>(settings->bEnableDOF), static_cast<FLOAT>(settings->bEnableMotionBlur),
+                                       static_cast<FLOAT>(settings->bEnableSceneEffect), settings->Bloom_Scale, settings->DOF_FalloffExponent, settings->DOF_BlurKernelSize,
+                                       settings->DOF_MaxNearBlurAmount, settings->DOF_MaxFarBlurAmount, static_cast<FLOAT>(settings->DOF_ModulateBlurColor.R),
+                                       static_cast<FLOAT>(settings->DOF_ModulateBlurColor.G), static_cast<FLOAT>(settings->DOF_ModulateBlurColor.B),
+                                       static_cast<FLOAT>(settings->DOF_ModulateBlurColor.A), static_cast<FLOAT>(settings->DOF_FocusType), settings->DOF_FocusInnerRadius,
+                                       settings->DOF_FocusDistance, settings->MotionBlur_MaxVelocity, settings->MotionBlur_Amount, settings->Scene_Desaturation})
+                put(number);
+            putVector(settings->DOF_FocusPosition);
+            putVector(settings->Scene_HighLights);
+            putVector(settings->Scene_MidTones);
+            putVector(settings->Scene_Shadows);
+        }
+    }
+}
+
+// a pause by a player or a paused menu. a load that blocks, a map change that waits and a movie over the screen are none
+UBOOL IsPauseForPicture()
+{
+    const AWorldInfo* const info = GWorld->GetWorldInfo();
+    if (!info->Pauser || info->PauseDelay > info->TimeSeconds || info->bRequestedBlockOnAsyncLoading)
+        return 0;
+    if (const UGameEngine* const engine = Cast<UGameEngine>(GEngine); engine && engine->bShouldCommitPendingMapChange)
+        return 0;
+    return !(GFullScreenMovie && GFullScreenMovie->GameThreadIsMoviePlaying(TEXT("")));
+}
+
+struct FPausePicture {
+    FPauseLook Last;         // the look of the frame before
+    UBOOL bHasLast = 0;
+    UBOOL bKept = 0;         // frames are drawn over a kept picture
+    UBOOL bHasTexture = 0;   // the rendering thread holds a picture
+    UBOOL bTold = 0;         // this pause has its first log line
+    DWORD Frames = 0;        // of this pause so far
+    DWORD Same = 0;          // frames in a row with the look of the one before and nothing owed by the final pass
+    DWORD Owed = 0;
+    DWORD Over = 0, World = 0, Keeps = 0; // frames drawn over a picture, frames that drew the world, pictures kept
+};
+FPausePicture GPausePicture;
+
+// the pause is over, or the world's picture is not wanted: the picture goes, and the pause's second log line is written
+void EndPausePicture(const char* why)
+{
+    FPausePicture& pause = GPausePicture;
+    if (pause.bHasTexture)
+        FreePausePicture();
+    if (pause.bTold)
+        std::fprintf(stderr, "pause picture: let go (%s): %u frames drawn over it, %u frames of the pause drew the world, kept %u times\n", why,
+                     static_cast<unsigned>(pause.Over), static_cast<unsigned>(pause.World), static_cast<unsigned>(pause.Keeps));
+    pause = FPausePicture();
+}
+
+enum EPausePicture { PAUSE_World, PAUSE_WorldKept, PAUSE_Picture };
+
+// what this frame draws under the huds: the world, the world with its picture kept after it, or the kept picture
+EPausePicture NextPausePicture(const FSceneViewFamily& family, UBOOL bWorldHidden)
+{
+    static const UBOOL bOn = [] {
+        const char* const text = std::getenv("EDAY_PAUSE_PICTURE");
+        return !text || text[0] != '0';
+    }();
+    FPausePicture& pause = GPausePicture;
+    const char* why = nullptr;
+    if (!bOn)
+        return PAUSE_World;
+    if (!IsPauseForPicture())
+        why = "the pause ended";
+    else if (bWorldHidden)
+        why = "the world is not shown";
+    else if (family.Views.Num() < 1 || family.Views.Num() > FPauseLook::MaxViews)
+        why = "no view, or too many";
+    else if (GIsTiledScreenshot || GIsScreenshotRequested || GIsDumpingMovie || family.DynamicShadowStats)
+        why = "a screenshot or a table is made";
+    if (why) {
+        if (pause.Frames)
+            EndPausePicture(why);
+        return PAUSE_World;
+    }
+
+    FPauseLook look;
+    FillPauseLook(look, family);
+    const UBOOL bSame = pause.bHasLast && std::memcmp(&look, &pause.Last, sizeof(look)) == 0;
+    std::memcpy(&pause.Last, &look, sizeof(look));
+    pause.bHasLast = 1;
+    pause.Frames++;
+    if (pause.bKept && bSame) {
+        pause.Over++;
+        return PAUSE_Picture;
+    }
+    // (the look moved under a kept picture: the world is drawn again until it stands still once more)
+    pause.bKept = 0;
+    pause.World++;
+    // the final pass still owes the picture something that is on its way: waited for, though not for longer than MostWaited frames
+    constexpr DWORD StillFrames = 5, MostWaited = 120;
+    const DWORD owed = FinalPassOwedCount();
+    const UBOOL bSettled = owed == pause.Owed || pause.Frames >= MostWaited;
+    pause.Owed = owed;
+    pause.Same = bSame && bSettled ? pause.Same + 1 : 0;
+    if (pause.Same < StillFrames)
+        return PAUSE_World;
+    pause.bKept = pause.bHasTexture = 1;
+    pause.Keeps++;
+    pause.Same = 0;
+    if (!pause.bTold) {
+        pause.bTold = 1;
+        std::fprintf(stderr, "pause picture: kept after %u frames of the pause: the world is not drawn under the menus until its look changes or the pause ends\n",
+                     static_cast<unsigned>(pause.Frames));
+    }
+    return PAUSE_WorldKept;
+}
+
+}
+
+// the screen is not drawn for a while (a load, a movie): no picture is held through it
+void LetGoPausePicture(const char* why)
+{
+    if (GPausePicture.Frames)
+        EndPausePicture(why);
+}
+#endif
+
 // 8237ace8
 void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
 {
@@ -344,8 +521,19 @@ void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
     }
 
     GWorld->UpdateLevelStreaming(&family.Views);
+#if defined(__vita__)
+    const EPausePicture pausePicture = NextPausePicture(family, bDisableWorldRendering);
+    if (pausePicture == PAUSE_Picture) {
+        DrawPausePicture(canvas, viewport);
+    } else if (!bDisableWorldRendering) {
+        BeginRenderingViewFamily(canvas, &family);
+        if (pausePicture == PAUSE_WorldKept)
+            KeepPausePicture(viewport);
+    }
+#else
     if (!bDisableWorldRendering)
         BeginRenderingViewFamily(canvas, &family);
+#endif
     if (GWorld->bGatherDynamicShadowStatsSnapshot) {
         // the editor's window shows the table, a log of it is not in this build
         constexpr DWORD CALLBACK_DynamicShadowStats = 0x13;

@@ -3117,7 +3117,7 @@ bool NoDepthModes()
 }
 
 // (the draw gauge is in every build: the hardware log names the costly draws; EDAY_CENSUS adds the callers and the pixels)
-// every second gauged frame goes a few draws at a time (those of one pixel shader, eight at most), GroupsAFrame such groups a frame: what
+// every fourth gauged frame goes a few draws at a time (those of one pixel shader, eight at most), GroupsAFrame such groups a frame: what
 // each costs the gpu, and the pixels that pass their depth test (a gxm visibility test). each group's gpu time holds ~0.8-1.3 ms of
 // the wait itself (scene ended, stored and loaded again)
 struct GaugedGroup {
@@ -3329,12 +3329,13 @@ void WatchRing(const char* when)
 }
 #endif
 
-// at a present: the gauged frame's passes logged, or the next one begun when it is time (EDAY_GAUGE_MS: the time between two, 0 for none)
+// at a present: the gauged frame's passes logged, or the next one begun when it is time (EDAY_GAUGE_MS: the time between two, 30000,
+// 0 for none: each is a frame that waits for every pass)
 void GaugeFrame()
 {
     static const unsigned long long pause = [] {
         const char* const text = std::getenv("EDAY_GAUGE_MS");
-        return text ? std::strtoull(text, nullptr, 10) * 1000 : 10000000ull;
+        return text ? std::strtoull(text, nullptr, 10) * 1000 : 30000000ull;
     }();
     if (!pause)
         return;
@@ -3347,7 +3348,8 @@ void GaugeFrame()
         next = sceKernelGetProcessTimeWide() + pause;
         return;
     }
-    GGaugingDraws = !GGauging && sceKernelGetProcessTimeWide() > next && ++gauged % 2 == 0;
+    // (a frame gauged draw by draw is a stop of a fifth of a second: one in four)
+    GGaugingDraws = !GGauging && sceKernelGetProcessTimeWide() > next && ++gauged % 4 == 0;
     }
     if (GGauging) {
         GaugePass(nullptr, nullptr);
@@ -11052,6 +11054,30 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
         DrawTexture(from, place, scale);
 }
 
+// a pause's picture: the shown target's whole picture into a texture of its size, which is read whole at any view scale like
+// the shown one. the world is not drawn while it is kept: when the target budget has no run for it, a large target that stood
+// idle gives its memory up first (the next draw into that one makes it anew)
+void KeepPicture(Texture fromHandle, Texture keptHandle)
+{
+    HostTexture* const from = static_cast<HostTexture*>(fromHandle);
+    HostTexture* const kept = static_cast<HostTexture*>(keptHandle);
+    if (!from || !kept || from == kept)
+        return;
+    MakeScreen(kept);
+    if (!kept->Filled && GBudget.Base) {
+        const size_t bytes = size_t((kept->Desc.Width + 7) & ~7u) * kept->Desc.Height * TargetTexel(kept->Desc.Format) + BudgetPage;
+        size_t largest = 0;
+        for (const auto& run : GBudget.Free)
+            largest = std::max(largest, run.second);
+        if (largest < bytes) {
+            DropIdleTarget(bytes);
+            FinishAll();
+            Collect();
+        }
+    }
+    Resolve(fromHandle, nullptr, keptHandle, 0, 0, 0, 1.f);
+}
+
 // a depth texture written into a depth target, through the blit's vertex shader
 const char* const DepthPixel = R"(uniform sampler2D t0 : TEXUNIT0;
 uniform float4 u_scale;
@@ -11729,3 +11755,5 @@ void port::gfx::LevelShown()
 std::atomic<uint32_t> GPresentInterval{1};
 std::atomic<uint64_t> GMovieFrameAt{0};
 void port::gfx::MovieFrame() { GMovieFrameAt.store(sceKernelGetProcessTimeWide(), std::memory_order_relaxed); }
+std::atomic<uint64_t> GKeptPictureAt{0};
+void port::gfx::KeptPictureFrame() { GKeptPictureAt.store(sceKernelGetProcessTimeWide(), std::memory_order_relaxed); }

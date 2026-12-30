@@ -147,6 +147,15 @@ void DeviceResolve(DWORD flags, const FDeviceRect* source, FRHITexture* texture,
 void DeviceCopyToTarget(struct FRHISurface* from);
 // port: the surface is drawn from edge to edge next, what it held is not needed
 void DeviceForget(struct FRHISurface* surface);
+#if defined(__vita__)
+// port: a pause's picture. the first takes all of the target that is drawn to into a texture of the screen's size, the second
+// draws that texture over all of the target that is drawn to
+void DeviceKeepPicture(struct FRHITexture* kept);
+void DeviceDrawKeptPicture(struct FRHITexture* kept);
+// port: a number that goes up with every final pass whose picture lacks something that may still come (a blur whose text or
+// program is not ready): a pause's picture is kept only once it stands still
+DWORD FinalPassOwedCount();
+#endif
 
 extern FCommandContextRHI* GDirect3DDevice; // 82becba0
 // what the scene is drawn into
