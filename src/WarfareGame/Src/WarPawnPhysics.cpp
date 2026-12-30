@@ -1,6 +1,8 @@
 // how the game's pawns move: along cover, over ledges, up and down steps, and the ragdolls of the dead.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 #include "UnClass.h"
 #include "UnMatrix.h"
@@ -115,6 +117,61 @@ void TickGibs(AWarPawn* pawn)
 void AWarPawn::TickSpecial(FLOAT deltaSeconds)
 {
     APawn::TickSpecial(deltaSeconds);
+
+#if defined(__vita__)
+    // the script keeps so many dead bodies in rigid body physics before the oldest goes. a pile of them is what the physics
+    // thread is waited for in a fight. EDAY_DEAD_BODIES=n (3; 0: the disc's own number)
+    static const INT bodies = std::getenv("EDAY_DEAD_BODIES") ? std::atoi(std::getenv("EDAY_DEAD_BODIES")) : 3;
+    if (bodies > 0 && MaxAllowedDeadRagDollPawns > bodies)
+        MaxAllowedDeadRagDollPawns = bodies;
+    // dev aid: EDAY_WARP=x,y,z@seconds puts the player there at that time of the level and holds him in the air for eight
+    // seconds while the pieces around that place come in. then the view looks up a little and turns an eighth of a circle
+    // every three seconds, with a line for each, so pictures of two runs can be taken at the same views
+    static const char* const warp = std::getenv("EDAY_WARP");
+    static FVector warpTo;
+    static FLOAT warpAt = -1.f;
+    static INT warpState = warp && std::sscanf(warp, "%f,%f,%f@%f", &warpTo.X, &warpTo.Y, &warpTo.Z, &warpAt) == 4 ? 1 : 0;
+    static INT warpView = -1;
+    if (warpState && IsHumanControlled() && Health > 0) {
+        const FLOAT now = GWorld->GetWorldInfo()->TimeSeconds;
+        if (warpState == 1 && now >= warpAt) {
+            SetPhysics(PHYS_None);
+            const UBOOL moved = GWorld->FarMoveActor(this, warpTo, 0, 1);
+            std::fprintf(stderr, "player warped to %.0f %.0f %.0f at %.1f s of the level (%s)\n", warpTo.X, warpTo.Y, warpTo.Z, now, moved ? "moved" : "NOT MOVED");
+            warpState = 2;
+        } else if (warpState == 2 && now >= warpAt + 8.f) {
+            SetPhysics(PHYS_Falling);
+            std::fprintf(stderr, "player warped: let go at %.0f %.0f %.0f\n", Location.X, Location.Y, Location.Z);
+            warpState = 3;
+        } else if (warpState == 3 && now >= warpAt + 14.f && Controller) {
+            // (a second round two and a half minutes on: what the texture streaming did meanwhile shows there)
+            const FLOAT since = now - warpAt - 14.f;
+            const INT view = since < 48.f ? static_cast<INT>(since / 3.f) : since < 150.f ? -1 : std::min(16 + static_cast<INT>((since - 150.f) / 3.f), 32);
+            if (view >= 32) {
+                warpState = 0;
+            } else if (view >= 0) {
+                Controller->Rotation = FRotator{view >= 8 ? 6000 : 2500, (view % 8) * 8192, 0};
+                if (view != warpView)
+                    std::fprintf(stderr, "player warped: view %d at %.0f %.0f %.0f\n", view, Location.X, Location.Y, Location.Z);
+                warpView = view;
+            }
+        }
+    }
+    // a dead body whose parts flew apart has bounds as wide as the level: it lights, shadows and collides with everything in
+    // them. it goes with the next tick. EDAY_KEEP_BURST_BODIES=1: it stays
+    static const bool keeps = std::getenv("EDAY_KEEP_BURST_BODIES") != nullptr;
+    constexpr FLOAT MostRadius = 4096.f;
+    if (!keeps && Physics == PHYS_RigidBody && bPlayedDeath && Mesh && Mesh->Bounds.SphereRadius > MostRadius && (LifeSpan == 0.f || LifeSpan > 0.05f)) {
+        char name[48];
+        int n = 0;
+        const FString whole = GetName();
+        for (const TCHAR* c = *whole; *c && n < 47; c++)
+            name[n++] = static_cast<char>(*c);
+        name[n] = 0;
+        std::fprintf(stderr, "dead body burst: %s has bounds of %.0f units, it goes\n", name, Mesh->Bounds.SphereRadius);
+        LifeSpan = 0.05f;
+    }
+#endif
 
     if (ScaleLimitTimeToGo > 0.f) {
         ScaleLimitTimeToGo -= deltaSeconds;

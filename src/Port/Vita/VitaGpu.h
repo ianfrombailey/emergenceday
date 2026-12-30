@@ -27,6 +27,8 @@ void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* 
 uint32_t ShaderTextures(Shader shader);
 uint64_t ShaderContent(Shader shader);
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators);
+const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut);
+Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler);
 uint32_t ShaderId(Shader shader);
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures, bool* waits);
 const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count, bool* waits);
@@ -42,6 +44,8 @@ inline uint32_t GUploadTime, GSwapTime;
 inline uint64_t GSwapTotal;
 // what the graphics borrowed of the game's memory given back
 void TakeBackPages();
+// textures destroyed so far leave the memory now, with the gpu waited for
+void ReleaseFreedNow();
 void Draw(const DrawState& state, uint32_t primitive, uint32_t start, uint32_t count);
 // the range of the indices when the writer knew it: Least to Most; Most below Least for not known
 struct IndexRange {

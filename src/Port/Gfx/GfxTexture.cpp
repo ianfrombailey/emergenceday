@@ -189,6 +189,23 @@ void WriteGpuMip(FRHITexture& texture, DWORD mip, const BYTE* tiles)
         to += static_cast<size_t>(number) * blockBytes;
     }
 }
+// the other way: a mip in the gpu's layout back into the console's tiles, for whoever reads a texture that is kept that way
+void ReadGpuMip(const FRHITexture& texture, DWORD mip, BYTE* tiles)
+{
+    constexpr DWORD MaxBlockBytes = 16;
+    const DWORD blockBytes = GPixelFormats[texture.Format].BlockBytes, blockShift = static_cast<DWORD>(__builtin_ctz(blockBytes));
+    const FDeviceFormat format(texture.DeviceFormat);
+    const FRHITexture::FMip place = texture.GetMipTiles(0, mip);
+    const FMipBlocks size = GetMipBlocks(texture, mip);
+    const BYTE* from = texture.Memory + GetGpuMipOffset(texture, mip);
+    for (DWORD i = 0, count = size.X * size.Y; i < count; i++, from += blockBytes) {
+        BYTE block[MaxBlockBytes];
+        std::memcpy(block, from, blockBytes);
+        SwapBytes(block, blockBytes, format.Endian);
+        const FMipBlocks at = GetGpuBlock(i, size);
+        std::memcpy(tiles + GetTiledOffset(place.BlockX + at.X, place.BlockY + at.Y, place.Pitch, blockShift), block, blockBytes);
+    }
+}
 #endif
 
 // what a processor wrote to a resolve target: rows, with blue first in 8 bit pixels
@@ -368,6 +385,11 @@ void WriteDeviceMip(FRHITexture& texture, DWORD mip, const BYTE* tiles, bool bWh
     for (DWORD i = mip; i < (bWholeTail ? texture.NumMips : mip + 1); i++)
         WriteGpuMip(texture, i, tiles);
 }
+void ReadDeviceMip(const FRHITexture& texture, DWORD mip, BYTE* tiles, bool bWholeTail)
+{
+    for (DWORD i = mip; i < (bWholeTail ? texture.NumMips : mip + 1); i++)
+        ReadGpuMip(texture, i, tiles);
+}
 bool CopyDeviceMips(const FRHITexture& from, FRHITexture& to, DWORD fromMip, DWORD toMip, DWORD count)
 {
     if (!from.bHasDeviceLayout || !to.bHasDeviceLayout)
@@ -411,6 +433,7 @@ void FinishDevice() { gfx::FinishGpu(); }
 // the backend copies what it is given, so nothing here is the device's to keep
 DWORD GetDeviceTextureSize(const FRHITexture&, DWORD) { return 0; }
 void WriteDeviceMip(FRHITexture&, DWORD, const BYTE*, bool) {}
+void ReadDeviceMip(const FRHITexture&, DWORD, BYTE*, bool) {}
 bool CopyDeviceMips(const FRHITexture&, FRHITexture&, DWORD, DWORD, DWORD) { return false; }
 BYTE* GetTexturePool(INT&) { return nullptr; }
 BYTE* GetSoundMemory(INT& size)

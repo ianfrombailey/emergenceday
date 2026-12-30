@@ -286,6 +286,12 @@ void MovieFrame();
 // from the registers of those numbers, the samplers of the textures mask, and the interpolator slots of that mask. null when its
 // compiled form is not there (not in the pack on the console, or the compiler did not take it): the caller draws the old way
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators);
+// why OwnPixelShader gives null for that text now (a line of words that stays), null when it gives the shader; and how many
+// draws with the shader the gpu thread has left out so far because its program was not there
+const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut);
+// a distortion pixel shader of the game in a form that draws what it bends: its offsets move the read of the texture in the
+// sampler it names, by the pixel register's numbers (1 / drawn target size, offset scale). null: nothing can be drawn
+Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler);
 // two pairs of shaders as one, for a mesh drawn once where the console draws it twice (its own colour, then a light added). the
 // second pair's pixel samplers take other slots of the draw, and its constants the registers from SecondRegister on
 struct MergedShaders {

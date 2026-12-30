@@ -1,5 +1,7 @@
 // port (vita): the tour's file for tools/level_bake (UnBakeTour.h): geo-<map>-<n>.bin, a tour's run each. a mesh and a thing are
-// written once, when they are first met, and get the next number; a batch then names its nodes, meshes and things
+// written once, when they are first met, and get the next number; a batch then names its nodes, meshes and things.
+// a level is named once as well, when a batch is first written with its things in the scene: tools/bake_cover.py holds those
+// names against the level's packages
 #include "UnScenePrivate.h"
 
 #if defined(__vita__)
@@ -19,10 +21,12 @@
 namespace {
 
 constexpr DWORD FileMagic = 0x314f4547; // "GEO1"
-enum : DWORD { RECORD_Mesh = 1, RECORD_Thing, RECORD_Batch };
+enum : DWORD { RECORD_Mesh = 1, RECORD_Thing, RECORD_Batch, RECORD_Level };
 
 std::mutex GLock;
 std::vector<FTourNode> GBatch; // from the game thread
+std::vector<FName> GWanted;    // with it: the levels the scene must hold
+std::vector<FName> GMissing;   // of the last batch
 DWORD GSerial, GMap;
 std::atomic<DWORD> GDone{0};
 std::atomic<bool> GSave{false};
@@ -31,6 +35,7 @@ std::FILE* GFile;
 DWORD GFileMap;
 std::unordered_map<QWORD, DWORD> GMeshes;
 std::unordered_map<DWORD, DWORD> GThings;
+std::vector<FName> GLevels; // those the file names
 std::vector<BYTE> GRecord;
 
 template <class T>
@@ -55,6 +60,7 @@ void Open(DWORD map)
         std::fclose(GFile);
     GMeshes.clear();
     GThings.clear();
+    GLevels.clear();
     GFileMap = map;
     char path[96];
     for (INT n = 0;; n++) {
@@ -138,6 +144,41 @@ void WriteMesh(const FStaticMesh& mesh, QWORD key)
     Write(RECORD_Mesh);
 }
 
+// the wanted levels that have nothing in the scene. the game thread counts a level by its components, which know of a scene
+// from the moment they ask to join it: only the scene itself says what a batch written now would hold
+std::vector<FName> FindMissing(const FScene& scene, const std::vector<FName>& wanted, std::vector<DWORD>& counts)
+{
+    counts.assign(wanted.size(), 0);
+    for (FSetBitIterator it = scene.Primitives.Iterate(); it; ++it) {
+        const FPrimitiveSceneInfo* const primitive = scene.Primitives(*it);
+        for (size_t i = 0; primitive && i < wanted.size(); i++)
+            if (primitive->LevelName == wanted[i]) {
+                counts[i]++;
+                break;
+            }
+    }
+    std::vector<FName> missing;
+    for (size_t i = 0; i < wanted.size(); i++)
+        if (!counts[i])
+            missing.push_back(wanted[i]);
+    return missing;
+}
+// a level's name and how many things of it the scene held, once a file
+void WriteLevels(const std::vector<FName>& wanted, const std::vector<DWORD>& counts)
+{
+    for (size_t i = 0; i < wanted.size(); i++) {
+        if (std::find(GLevels.begin(), GLevels.end(), wanted[i]) != GLevels.end())
+            continue;
+        GLevels.push_back(wanted[i]);
+        const FString name = wanted[i].ToString();
+        Put(static_cast<DWORD>(name.Len()));
+        for (INT c = 0; c < name.Len(); c++)
+            Put(static_cast<BYTE>((*name)[c] | ((*name)[c] >= 'A' && (*name)[c] <= 'Z' ? 0x20 : 0)));
+        Put(counts[i]);
+        Write(RECORD_Level);
+    }
+}
+
 void WriteBatch(const FScene& scene, const FViewInfo& view, const std::vector<FTourNode>& batch)
 {
     std::vector<DWORD> meshes, things;
@@ -190,12 +231,19 @@ bool IsTourUndrawn()
     static const bool undrawn = BakeTourOn() && !std::getenv("EDAY_TOUR_DRAWS");
     return undrawn;
 }
-void SetTourBatch(const std::vector<FTourNode>& batch, DWORD mapId)
+void SetTourBatch(const std::vector<FTourNode>& batch, DWORD mapId, const std::vector<FName>& levels)
 {
     const std::lock_guard<std::mutex> lock(GLock);
     GBatch = batch;
+    GWanted = levels;
     GMap = mapId;
     GSerial++;
+}
+bool WasTourBatchWhole(std::vector<FName>& missing)
+{
+    const std::lock_guard<std::mutex> lock(GLock);
+    missing = GMissing;
+    return missing.empty();
 }
 bool IsTourBatchDone()
 {
@@ -208,17 +256,27 @@ bool AreTourFilesSaved() { return !GSave.load(); }
 void BakeTourStep(const FScene& scene, const FViewInfo& view)
 {
     std::vector<FTourNode> batch;
+    std::vector<FName> wanted;
     DWORD serial;
     {
         const std::lock_guard<std::mutex> lock(GLock);
         serial = GSerial;
         if (serial != GDone.load()) {
             batch = GBatch;
+            wanted = GWanted;
             Open(GMap);
         }
     }
-    if (!batch.empty())
-        WriteBatch(scene, view, batch);
+    if (!batch.empty()) {
+        std::vector<DWORD> counts;
+        std::vector<FName> missing = FindMissing(scene, wanted, counts);
+        if (missing.empty()) {
+            WriteLevels(wanted, counts);
+            WriteBatch(scene, view, batch);
+        }
+        const std::lock_guard<std::mutex> lock(GLock);
+        GMissing = std::move(missing);
+    }
     GDone.store(serial);
     if (GSave.load()) {
         if (GFile) {

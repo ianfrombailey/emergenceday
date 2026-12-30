@@ -275,6 +275,18 @@ UBOOL KeepsEffect([[maybe_unused]] const char* name)
     return 1;
 #endif
 }
+UBOOL IsMomentFxOn()
+{
+#if defined(__vita__)
+    static const UBOOL bOn = !std::getenv("EDAY_MOMENT_FX") || std::atoi(std::getenv("EDAY_MOMENT_FX")) != 0;
+    return bOn;
+#else
+    return 0;
+#endif
+}
+static UBOOL GIsMomentOverride;
+void NoteMomentOverride(UBOOL bActive) { GIsMomentOverride = bActive; }
+UBOOL IsMomentOverride() { return GIsMomentOverride; }
 FLOAT GetDetailBias()
 {
 #if defined(__vita__)

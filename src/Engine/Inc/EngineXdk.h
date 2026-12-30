@@ -17,6 +17,10 @@ FRHITexture2D* CreatePicture(const void* file, DWORD size); // 827abee0, null wh
 void CompileShader(const char* source, const char* profile, TArray<BYTE>& code);
 // port (vita): a pixel shader of the port's own, from cg text that stays; null where it cannot be had (PortGfx.h OwnPixelShader)
 ::FRHIPixelShader* GetOwnPixelShader(const char* cgText, DWORD constants, DWORD textures, DWORD interpolators);
+// port (vita): why that text has no shader now, null when it has; and the draws with it the gpu left out so far (PortGfx.h OwnPixelShaderFault)
+const char* GetOwnPixelShaderFault(const char* cgText, DWORD* leftOut);
+// port (vita): a distortion pixel shader's form that reads the picture it bends from the sampler it names (PortGfx.h BentPixelShader)
+::FRHIPixelShader* GetBentPixelShader(const ::FRHIPixelShader* original, DWORD pixelRegister, DWORD* sampler);
 // port: whether the shader's code reads the sampler (its parameters may name one that it does not)
 bool ReadsTexture(const ::FRHIPixelShader* shader, DWORD sampler);
 
@@ -35,6 +39,8 @@ void ReleaseTexture(FRHITexture& texture);
 DWORD GetDeviceTextureSize(const FRHITexture& texture, DWORD numFaces);
 // a mip from the console's tiles into that layout, with all smaller ones when the tiles hold the whole tail
 void WriteDeviceMip(FRHITexture& texture, DWORD mip, const BYTE* tiles, bool bWholeTail);
+// the same mip, or the whole tail, read back from the device's layout into the console's tiles
+void ReadDeviceMip(const FRHITexture& texture, DWORD mip, BYTE* tiles, bool bWholeTail);
 // mips of the same size from one texture in that layout to another. false when they are not in it.
 bool CopyDeviceMips(const FRHITexture& from, FRHITexture& to, DWORD fromMip, DWORD toMip, DWORD count);
 // memory of the device for the pool of textures, and its size. null when it has none and the size asked for stays.

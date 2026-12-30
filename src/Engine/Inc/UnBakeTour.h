@@ -77,9 +77,12 @@ struct FTourNode {
 bool BakeTourOn();
 // a tour that draws nothing (EDAY_TOUR_DRAWS=1: it does): what only a draw reads need not be in memory
 bool IsTourUndrawn();
-// the game thread hands a batch over, asks whether it is written, and has the file brought to the card
-void SetTourBatch(const std::vector<FTourNode>& batch, DWORD mapId);
+// the game thread hands a batch over, asks whether it is written, and has the file brought to the card.
+// levels: those whose things must be in the scene when it is written. a batch whose scene lacks one is not written
+void SetTourBatch(const std::vector<FTourNode>& batch, DWORD mapId, const std::vector<FName>& levels);
 bool IsTourBatchDone();
+// whether the last batch was written, and the levels its scene lacked when it was not
+bool WasTourBatchWhole(std::vector<FName>& missing);
 void SaveTourFiles();
 bool AreTourFilesSaved();
 // the rendering thread's side of it, once a frame

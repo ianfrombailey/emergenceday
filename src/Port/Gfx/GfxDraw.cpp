@@ -1030,6 +1030,47 @@ FRHIPixelShader* GetOwnPixelShader([[maybe_unused]] const char* cgText, [[maybe_
 #endif
 }
 
+const char* GetOwnPixelShaderFault([[maybe_unused]] const char* cgText, DWORD* leftOut)
+{
+    *leftOut = 0;
+#if defined(__vita__)
+    uint32_t count = 0;
+    const char* const why = gfx::OwnPixelShaderFault(cgText, &count);
+    *leftOut = count;
+    return why;
+#else
+    return nullptr;
+#endif
+}
+
+FRHIPixelShader* GetBentPixelShader([[maybe_unused]] const FRHIPixelShader* original, [[maybe_unused]] DWORD pixelRegister, [[maybe_unused]] DWORD* sampler)
+{
+#if defined(__vita__)
+    uint32_t slot = 0;
+    const gfx::Shader shader = gfx::BentPixelShader(GetDeviceShader(original, true), pixelRegister, &slot);
+    if (!shader)
+        return nullptr;
+    *sampler = slot;
+    static std::mutex lock;
+    static std::unordered_map<gfx::Shader, FRHIPixelShader*> made;
+    const std::lock_guard<std::mutex> guard(lock);
+    FRHIPixelShader*& kept = made[shader];
+    if (!kept) {
+        // (as for the port's own texts: the device shader is there already)
+        TArray<BYTE> code;
+        CompileShader("own", nullptr, code);
+        kept = new FRHIPixelShader(code);
+        FSharedShader* const shared = new FSharedShader;
+        shared->Shader = shader;
+        shared->Users = 1;
+        kept->DeviceShader = shared;
+    }
+    return kept;
+#else
+    return nullptr;
+#endif
+}
+
 void ReleaseShader(FRHIShader& shader)
 {
     if (!shader.DeviceShader)

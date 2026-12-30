@@ -212,9 +212,12 @@ void FSceneRenderer::Render()
             STAGE_SCOPE("render: translucent things");
             bTranslucent = RenderTranslucency(group);
         }
+        if (bTranslucent && (showFlags & SHOW_Decals))
+            RenderDecals(group, 1, 0);
+        // port: what bends the picture, as the scene's last draws (it reads the texture, so it comes before the copy)
+        if (showFlags & SHOW_Translucency)
+            bTranslucent |= RenderMomentDistortion(group, bReadsScene && !bOwed && DrawsInFewScenes());
         if (bTranslucent) {
-            if (showFlags & SHOW_Decals)
-                RenderDecals(group, 1, 0);
             RHICopyToResolveTarget(GSceneColorSurface, 1, FResolveParams());
             if (bOwed)
                 NoteSceneColorResolved();

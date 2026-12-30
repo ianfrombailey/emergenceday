@@ -623,6 +623,8 @@ private:
     UBOOL RenderDecals(DWORD depthPriorityGroup, UBOOL bTranslucentReceiverPass, UBOOL bPreFog); // 825d9b50
     UBOOL RenderFog();                               // 825d94a0
     UBOOL RenderDistortion(DWORD depthPriorityGroup); // 825d7438
+    // port (vita): the bending meshes drawn in the scene itself, each reading the scene's texture at its own offsets
+    UBOOL RenderMomentDistortion(DWORD depthPriorityGroup, UBOOL bCopiedThisFrame);
     void FinishView(FViewInfo& view);                // 825d9f78, brings the picture to the target when no effect has
     void HidePrimitive(FViewInfo& view, INT primitiveId, UBOOL bSkipFirstLightType);
 #if defined(__vita__)

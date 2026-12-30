@@ -49,6 +49,8 @@ void FreeLentBlock(void* block);
 void* OverflowBlock(size_t size, size_t alignment);
 // set by the graphics: gives back what they borrowed
 extern void (*GTakeBackVideo)();
+// set by the graphics: textures destroyed so far leave the memory now. not for the gpu's thread
+extern void (*GReleaseVideo)();
 // set by the engine: a request found no piece of its size, textures give up detail for it. it does nothing on other threads than the game's
 extern void (*GMakeRoom)(size_t bytes);
 

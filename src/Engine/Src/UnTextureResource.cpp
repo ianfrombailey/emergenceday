@@ -1,4 +1,5 @@
 // what the render thread does with textures.
+#include <cstdio>
 #include "UnTextureResource.h"
 #include "EngineEnums.h"
 #include "EngineXdk.h"
@@ -187,6 +188,13 @@ void FTexture2DResource::UpdateMipCount()
     const INT dest = std::max(0, requested - resident);
     const INT lastSource = Owner->MipTailBaseIdx - Owner->Mips.Num() + resident; // the tail is copied as one
     const bool copied = Xdk::CopyDeviceMips(*Texture2DRHI, *IntermediateTextureRHI, source, dest, shared);
+    if (!copied && shared > 0) {
+        // (one of the two is not in the gpu's layout: the mips go through the console's tiles. a line at 1, 2, 4, 8 ... of them)
+        static DWORD times;
+        if ((++times & (times - 1)) == 0)
+            std::fprintf(stderr, "texture detail: a change of %dx%d to %d mips copied its %d kept ones through tiles (time %u)\n", Owner->Mips(0).SizeX, Owner->Mips(0).SizeY,
+                         requested, shared, static_cast<unsigned>(times));
+    }
     for (INT i = 0; !copied && i < shared && source + i <= lastSource; i++) {
         DWORD stride;
         const void* from = RHILockTexture2D(Texture2DRHI, source + i, 0, stride);

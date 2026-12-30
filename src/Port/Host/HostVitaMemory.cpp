@@ -769,9 +769,11 @@ private:
         if (tells && !step)
             Range.Report("no piece for a request");
         const bool gpuThread = sceKernelGetThreadId() == port::gfx::GpuThreadId;
-        if (step == 0 && host::GTakeBackVideo && !gpuThread)
+        if (step == 0 && host::GTakeBackVideo && !gpuThread) {
             host::GTakeBackVideo();
-        else if (step == 1 && host::GMakeRoom)
+            if (host::GReleaseVideo)
+                host::GReleaseVideo();
+        } else if (step == 1 && host::GMakeRoom)
             host::GMakeRoom(count);
         else if (!GiveReserve(count))
             sceKernelDelayThread(100000);
@@ -966,6 +968,7 @@ void SystemPages::FreePhysical(void* memory) { Free(memory); }
 namespace host {
 
 void (*GTakeBackVideo)() = nullptr;
+void (*GReleaseVideo)() = nullptr;
 void (*GMakeRoom)(size_t) = nullptr;
 
 void GameBlock(void** base, size_t* size)

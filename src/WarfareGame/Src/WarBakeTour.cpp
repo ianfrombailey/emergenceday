@@ -5,6 +5,9 @@
 // a node is done once for every set of levels near it. what it has done is kept on the card, so a tour can be carried on.
 // the nodes come from a list and not from the levels in the world: a script level goes when the streaming point leaves its
 // volumes, and those of its nodes that were still to come would go with it.
+// the game stays held and its own look at the streaming volumes stays off: it goes by where the player stands and would take
+// the tour's levels out again before the frame that writes them. the renderer checks each batch against the levels the world
+// holds, and one whose scene lacks a level is asked for again.
 // EDAY_TOUR=1 with a chapter's address. it needs ux0:data/emergenceday/tour-<level>.txt: a line for each checkpoint of the
 // level, its package, its path and its place (tools/tour_list.py), and nodes-<level>.txt: the places of all its path nodes
 // (tools/bake_cover.py)
@@ -36,7 +39,9 @@ namespace {
 constexpr FLOAT BatchReach = 4000.f; // the nodes this near the streaming point go with it
 constexpr FLOAT LevelReach = 6000.f; // a level whose things are farther than this from a node makes no other state for it
 constexpr INT StatesANode = 3;       // the checkpoints nearest a node are the ones whose states it is done in
-constexpr DWORD ProgressMagic = 0x32525554, SaveEvery = 90000000;
+constexpr INT TriesABatch = 3;       // how often a batch whose scene was not whole is asked for again
+constexpr INT StreamingOff = -1;     // the world's count of frames until it looks at the volumes: never
+constexpr DWORD ProgressMagic = 0x33525554, SaveEvery = 90000000;
 
 FLOAT DistanceSquared(const FVector& a, const FVector& b)
 {
@@ -60,8 +65,13 @@ public:
             Begin();
             return;
         }
+        KeepHeld();
         if (bEnded || !IsTourBatchDone())
             return;
+        if (!Asked.empty() && !IsBatchWritten())
+            return;
+        Asked.clear();
+        Tries = 0;
         for (const QWORD state : InHand)
             Done.insert(state);
         InHand.clear();
@@ -80,8 +90,9 @@ public:
             SavedAt = now;
             if (bLast && Done.size() == SavedDone) {
                 bEnded = true;
-                std::fprintf(stderr, "tour: %s is done, %u checkpoints, %u places, %u states in all\n", Name.c_str(), static_cast<unsigned>(Checkpoints.size()),
-                             static_cast<unsigned>(Places.size()), static_cast<unsigned>(Done.size()));
+                std::fprintf(stderr, "tour: %s is done, %u checkpoints, %u places, %u states in all, %u batches asked for again, %u LEFT OUT as their scene was not whole\n",
+                             Name.c_str(), static_cast<unsigned>(Checkpoints.size()), static_cast<unsigned>(Places.size()), static_cast<unsigned>(Done.size()),
+                             static_cast<unsigned>(AskedAgain), static_cast<unsigned>(LeftOut));
                 return;
             }
             SavedDone = Done.size();
@@ -107,9 +118,57 @@ private:
         bool bAny = false;
     };
 
+    // the game is held again when something let it go, and the world does not look at the volumes by itself
+    void KeepHeld()
+    {
+        if (!GWorld->GetWorldInfo()->Pauser)
+            HoldGame(1);
+        GWorld->StreamingVolumeUpdateDelay = StreamingOff;
+    }
+
+    // the levels in the world that have things in the scene, as the game thread knows it
+    static std::vector<FName> LevelsWithThings()
+    {
+        std::vector<FName> levels;
+        for (INT i = 0; i < GWorld->Levels.Num(); i++) {
+            const FSceneCount count = CountInScene(GWorld->Levels(i));
+            if (count.MeshesIn + count.SurfacesIn > 0)
+                levels.push_back(GWorld->Levels(i)->GetOutermost()->GetFName());
+        }
+        return levels;
+    }
+
+    // (a batch that makes no state only names nodes: what the scene holds does not matter to it)
+    void AskBatch() { SetTourBatch(Asked, MapId, InHand.empty() ? std::vector<FName>() : LevelsWithThings()); }
+
+    // whether the renderer wrote the batch. when its scene lacked a level the levels are brought in anew and it is asked for
+    // again; after some tries its states are left open for the next run and the tour goes on
+    bool IsBatchWritten()
+    {
+        std::vector<FName> missing;
+        if (WasTourBatchWhole(missing))
+            return true;
+        std::string names;
+        for (size_t i = 0; i < missing.size() && i < 6; i++)
+            names += (i ? ", " : "") + Lower(missing[i].ToString());
+        if (++Tries > TriesABatch) {
+            LeftOut++;
+            std::fprintf(stderr, "tour: A BATCH IS LEFT OUT at %.0f %.0f %.0f, %u states: the scene still lacks %u levels (%s)\n", At.X, At.Y, At.Z,
+                         static_cast<unsigned>(InHand.size()), static_cast<unsigned>(missing.size()), names.c_str());
+            InHand.clear();
+            return true;
+        }
+        AskedAgain++;
+        std::fprintf(stderr, "tour: the scene lacked %u levels at %.0f %.0f %.0f (%s), try %d\n", static_cast<unsigned>(missing.size()), At.X, At.Y, At.Z, names.c_str(), Tries);
+        KeepHeld();
+        BringLevels();
+        AskBatch();
+        return false;
+    }
+
     void Begin()
     {
-        HoldGame(1);
+        KeepHeld();
         MapId = GetBakedMapId();
         const TArray<ULevelStreaming*>& streaming = GWorld->GetWorldInfo()->StreamingLevels;
         for (INT i = 0; i < streaming.Num(); i++)
@@ -168,6 +227,7 @@ private:
         const FCheckpoint& checkpoint = Checkpoints[Current];
         FlushRenderingCommands();
         SetCheckpointLevels(Manager, Wide(checkpoint.Package), Persistent, Wide(checkpoint.Path));
+        GWorld->StreamingVolumeUpdateDelay = StreamingOff;
         At = checkpoint.Place;
         FindLevelBoxes();
         std::fprintf(stderr, "tour: checkpoint %u of %u, %s, %d levels in the world, %u states so far, %.0f s\n", static_cast<unsigned>(Current + 1),
@@ -368,7 +428,8 @@ private:
             }
             if (batch.empty())
                 continue;
-            SetTourBatch(batch, MapId);
+            Asked = batch;
+            AskBatch();
             if (!InHand.empty())
                 std::fprintf(stderr, "tour: %u places at %.0f %.0f %.0f with %d levels, %.0f s\n", static_cast<unsigned>(InHand.size()), At.X, At.Y, At.Z, GWorld->Levels.Num(),
                              static_cast<DOUBLE>(sceKernelGetProcessTimeWide()) / 1000000.);
@@ -383,6 +444,10 @@ private:
         if (volumes == Volumes)
             return;
         Volumes = volumes;
+        BringLevels();
+    }
+    void BringLevels()
+    {
         FlushRenderingCommands();
         // (time stands still: a level that was let go once would never be let go again)
         const TArray<ULevelStreaming*>& streaming = GWorld->GetWorldInfo()->StreamingLevels;
@@ -391,6 +456,7 @@ private:
                 level->LastVolumeUnloadRequestTime = 0.f;
         GWorld->StreamingVolumeUpdateDelay = 0;
         GWorld->UpdateStreamingVolumes(&At);
+        GWorld->StreamingVolumeUpdateDelay = StreamingOff;
         // the old levels are gone before the new ones come: after a jump both do not fit
         // and those with nothing of the world in them, scripts with their characters, stay out
         std::vector<ULevelStreamingKismet*> coming;
@@ -484,6 +550,9 @@ private:
     std::unordered_set<std::string> Bare; // levels without static meshes or a model
     std::unordered_set<QWORD> Visited, Done;
     std::vector<QWORD> InHand; // the states the batch in hand makes
+    std::vector<FTourNode> Asked; // the batch in hand, until the renderer has written it
+    INT Tries = 0;
+    DWORD AskedAgain = 0, LeftOut = 0;
     std::unordered_map<QWORD, FVector> Places;
     std::unordered_map<QWORD, std::vector<FVector>> Grid;
 };

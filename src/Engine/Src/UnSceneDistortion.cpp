@@ -1,5 +1,10 @@
 // what bends the picture behind it: the offsets of the meshes are added up in one target, then the scene is drawn through them.
 #include "PortCensus.h"
+#if defined(__vita__)
+#include <cstdio>
+#include <cstdlib>
+#include "EngineXdk.h"
+#endif
 #include "UnBatchedElements.h"
 #include "UnScenePrivate.h"
 #include "UnSceneRenderTargets.h"
@@ -170,4 +175,136 @@ UBOOL FSceneRenderer::RenderDistortion(DWORD depthPriorityGroup)
         DrawBentScene(Context, Views(i));
     }
     return drawn;
+}
+
+#if defined(__vita__)
+namespace port::gfx {
+void ViewScaleSize(int32_t width, int32_t height, int32_t* drawnWidth, int32_t* drawnHeight); // PortGfx.h
+}
+// a mesh that bends the picture is drawn once more at the scene's end, its own offsets moving a read of the scene's texture,
+// which still holds the frame before: no target for the offsets and no pass over the screen. EDAY_MOMENT_FX=0: not drawn
+namespace {
+constexpr DWORD BendRegister = 249; // below the one scene curve's registers
+struct FMomentCounts {
+    DWORD Frames, Drawn, Primitives, Copied;
+    UBOOL bDrewNow;
+};
+FMomentCounts GMoment;
+
+UBOOL DrawBentMesh(FCommandContextRHI* context, const FSceneView& view, const FMeshElement& mesh, UBOOL bBackFace)
+{
+    if (bBackFace)
+        return 0;
+    const FDistortionDrawingPolicy policy(mesh.VertexFactory, mesh.MaterialInstance);
+    if (!policy.VertexShader || !policy.PixelShader)
+        return 0;
+    DWORD sampler = 0;
+    FRHIPixelShader* const bent = Xdk::GetBentPixelShader(policy.PixelShader->GetPixelShader(), BendRegister, &sampler);
+    if (!bent)
+        return 0;
+    DWORD strides[MaxVertexElementCount];
+    mesh.VertexFactory->GetStreamStrides(strides);
+    if (const DWORD dynamicStride = GetDynamicStride(mesh))
+        strides[0] = dynamicStride;
+    policy.DrawShared(context, view, RHICreateBoundShaderState(mesh.VertexFactory->Declaration, strides, policy.VertexShader->GetVertexShader(), bent));
+    RHISetSamplerState(context, bent, static_cast<INT>(sampler), TStaticSamplerState<SF_Bilinear>::GetRHI(), GSceneColorTexture);
+    policy.SetMeshRenderState(context, mesh, 0);
+    policy.DrawMesh(context, mesh);
+    GMoment.Primitives++;
+    GMoment.bDrewNow = 1;
+    return 1;
+}
+struct FBentDrawingPolicyFactory {
+    struct ContextType {};
+    static UBOOL DrawDynamicMesh(FCommandContextRHI* context, const FSceneView& view, const ContextType&, const FMeshElement& mesh, UBOOL bBackFace, UBOOL,
+                                 const FPrimitiveSceneInfo*, INT)
+    {
+        return mesh.MaterialInstance->GetMaterial()->IsDistorted() && DrawBentMesh(context, view, mesh, bBackFace);
+    }
+};
+UBOOL DrawBentPrimitives(FCommandContextRHI* context, const FViewInfo& view, DWORD depthPriorityGroup)
+{
+    UBOOL drawn = 0;
+    const TArray<FViewMeshElement*>& elements = view.MeshElements[depthPriorityGroup];
+    for (INT i = 0; i < elements.Num(); i++)
+        if (elements(i)->MaterialInstance->GetMaterial()->IsDistorted())
+            drawn |= DrawBentMesh(context, view, *elements(i), 0);
+    const TArray<const FPrimitiveSceneInfo*>& primitives = view.DistortionPrimitives[depthPriorityGroup];
+    if (!primitives.Num())
+        return drawn;
+    TDynamicPrimitiveDrawer<FBentDrawingPolicyFactory> drawer(context, view, depthPriorityGroup, {}, 0);
+    for (INT i = 0; i < primitives.Num(); i++) {
+        const FPrimitiveSceneInfo* primitive = primitives(i);
+        const FPrimitiveViewRelevance& relevance = view.PrimitiveViewRelevanceMap(primitive->Id);
+        if (relevance.bDynamicRelevance) {
+            drawer.SetPrimitive(primitive);
+            primitive->Proxy->DrawDynamicElements(&drawer, &view, depthPriorityGroup);
+        }
+        if (!relevance.bStaticRelevance)
+            continue;
+        for (INT j = 0; j < primitive->StaticMeshes.Num(); j++) {
+            const FStaticMesh& mesh = *primitive->StaticMeshes(j);
+            const FMaterial* material = mesh.MaterialInstance ? mesh.MaterialInstance->GetMaterial() : nullptr;
+            if (material && material->GetBlendMode() != BLEND_Opaque && material->GetBlendMode() != BLEND_Masked && material->IsDistorted())
+                drawn |= DrawBentMesh(context, view, mesh, 0);
+        }
+    }
+    return drawn | drawer.HasDrawn();
+}
+} // namespace
+#endif
+
+// port: returns 1 when it drew into the scene's colour
+UBOOL FSceneRenderer::RenderMomentDistortion([[maybe_unused]] DWORD depthPriorityGroup, [[maybe_unused]] UBOOL bCopiedThisFrame)
+{
+#if defined(__vita__)
+    if (!IsMomentFxOn() || KeepsEffect("distortion") || IsOneSceneFrame() || !DrawsInFewScenes())
+        return 0;
+    if (depthPriorityGroup == SDPG_World) {
+        // (every 600 frames, and only when something was bent in them)
+        if (GMoment.Frames >= 600) {
+            if (GMoment.Drawn)
+                std::fprintf(stderr, "moment fx: distortion drawn in %u of 600 frames, %u primitives, source %s\n", static_cast<unsigned>(GMoment.Drawn),
+                             static_cast<unsigned>(GMoment.Primitives),
+                             GMoment.Copied == GMoment.Drawn ? "this frame's scene, copied before the translucent things"
+                             : GMoment.Copied ? "the scene texture of the frame before, in some frames this frame's copy" : "the scene texture of the frame before");
+            GMoment = {};
+        }
+        GMoment.Frames++;
+    }
+    UBOOL needed = 0;
+    for (INT i = 0; i < Views.Num() && !needed; i++)
+        needed = Views(i).DistortionPrimitives[depthPriorityGroup].Num() > 0 || (Views(i).DistortionMeshGroups >> depthPriorityGroup & 1);
+    // (the texture holds a scene from this renderer's second frame on)
+    static DWORD frames;
+    if (depthPriorityGroup == SDPG_World && frames < 2)
+        frames++;
+    if (!needed || frames < 2)
+        return 0;
+
+    CENSUS_SCOPE("render/pass", "moment distortion (drawn in the scene)");
+    static const FLOAT strength = std::getenv("EDAY_MOMENT_BEND") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_MOMENT_BEND"))) : 1.f;
+    int32_t drawnX = static_cast<int32_t>(GSceneRenderTargets.BufferSizeX), drawnY = static_cast<int32_t>(GSceneRenderTargets.BufferSizeY);
+    port::gfx::ViewScaleSize(drawnX, drawnY, &drawnX, &drawnY);
+    // the console's apply pass takes a quarter of the offsets and turns the second one over
+    const FLOAT values[4] = {1.f / static_cast<FLOAT>(drawnX), 1.f / static_cast<FLOAT>(drawnY), 0.25f * strength, -0.25f * strength};
+    FCommandContextRHI::WriteRegisters(Context->PixelShaderConstants, Context->ChangedPixelConstants, BendRegister, values, 1);
+    RHISetRenderTargets(GDirect3DDevice, GSceneColorSurface, GSceneDepthSurface);
+    GMoment.bDrewNow = 0;
+    for (INT i = 0; i < Views.Num(); i++) {
+        const FViewInfo& view = Views(i);
+        SetViewport(view);
+        RHISetDepthState(Context, TStaticDepthState<0, CF_LessEqual>::GetRHI());
+        // (the alpha says how much of the bent picture a pixel takes; the scene's own alpha stays)
+        RHISetBlendState(Context, TStaticBlendState<BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI());
+        DrawBentPrimitives(Context, view, depthPriorityGroup);
+    }
+    if (GMoment.bDrewNow) {
+        GMoment.Drawn++;
+        GMoment.Copied += bCopiedThisFrame != 0;
+    }
+    return GMoment.bDrewNow;
+#else
+    return 0;
+#endif
 }

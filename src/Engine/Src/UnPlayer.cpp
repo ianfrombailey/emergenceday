@@ -14,6 +14,7 @@
 #include "UnParticleRender.h"
 #include "UnSceneCapture.h"
 #include "UnScenePrivate.h"
+#include "UnSceneRenderTargets.h"
 #include "UnSystem.h"
 #include "UnViewport.h"
 #include "UnWorld.h"
@@ -99,6 +100,7 @@ void ULocalPlayer::UpdatePostProcessSettings(const FVector& viewLocation)
 {
     FPostProcessSettings wanted;
     APostProcessVolume* volume = nullptr;
+    NoteMomentOverride(bOverridePostProcessSettings);
     if (bOverridePostProcessSettings) {
         wanted = PostProcessSettingsOverride;
         CurrentPPInfo.BlendStartTime = PPSettingsOverrideStartBlend;

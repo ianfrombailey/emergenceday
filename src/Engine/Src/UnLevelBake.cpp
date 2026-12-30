@@ -97,8 +97,15 @@ struct FSeenCopy {
     bool bTwins;   // several records have its key: the right one is still to be found
     bool bSettled; // its triangles are those of its record
     bool bRefused; // they are those of none
+    INT Piece;     // its level's place in GPieces
 };
 TArray<FSeenCopy> GCopies;
+// a streamed level with meshes of the baked kind in the scene now, and how many of them have a record
+struct FPiece {
+    FName Name;
+    INT Live, LiveKnown;
+};
+TArray<FPiece> GPieces;
 // lists out of use that the gpu may still read
 struct FRetired {
     FSeenIndexBuffer* List;
@@ -318,26 +325,54 @@ void FreeRetired(bool all)
 }
 bool IsFloor(const FBoxSphereBounds& bounds);
 DWORD GFloorsWhole;
+bool KeepsAllAsFloor(const FStaticMesh* mesh)
+{
+    // a floor keeps all its triangles: the ground a low wall hides from every node is seen by a camera that stands higher or
+    // elsewhere. EDAY_FLOOR_LISTS=1: floors take lists as other meshes do
+    static const bool floorLists = Setting("EDAY_FLOOR_LISTS", 0) != 0;
+    return !floorLists && IsFloor(mesh->PrimitiveSceneInfo->Bounds);
+}
+INT PieceOf(const FStaticMesh* mesh)
+{
+    static INT last;
+    const FName name = mesh->PrimitiveSceneInfo->LevelName;
+    if (last < GPieces.Num() && GPieces(last).Name == name)
+        return last;
+    for (last = 0; last < GPieces.Num(); last++)
+        if (GPieces(last).Name == name)
+            return last;
+    return last = GPieces.AddItem({name, 0, 0});
+}
+// a counted mesh leaves the scene: the same questions as when it came
+void NotePieceLeft(const FStaticMesh* mesh)
+{
+    if (!GBake.Head || !IsBakedKind(mesh) || KeepsAllAsFloor(mesh))
+        return;
+    FPiece& piece = GPieces(PieceOf(mesh));
+    piece.Live = std::max(piece.Live - 1, 0);
+    if (mesh->SeenCopy >= 0)
+        piece.LiveKnown = std::max(piece.LiveKnown - 1, 0);
+}
 void AddCopy(FStaticMesh* mesh)
 {
     if (!GBake.Head || mesh->SeenCopy >= 0 || !IsBakedKind(mesh))
         return;
-    // a floor keeps all its triangles: the ground a low wall hides from every node is seen by a camera that stands higher or
-    // elsewhere. EDAY_FLOOR_LISTS=1: floors take lists as other meshes do
-    static const bool floorLists = Setting("EDAY_FLOOR_LISTS", 0) != 0;
-    if (!floorLists && IsFloor(mesh->PrimitiveSceneInfo->Bounds)) {
+    if (KeepsAllAsFloor(mesh)) {
         GFloorsWhole++;
         return;
     }
     GCounts.Met++;
+    const INT piece = PieceOf(mesh);
+    GPieces(piece).Live++;
     const FLevelBakeCopy* const record = FindRecord(GBake.Copies, GBake.Head->Copies, CopyKey(mesh->PrimitiveSceneInfo->Bounds, mesh->FirstIndex, mesh->NumPrimitives));
     if (!record || record->Triangles != mesh->NumPrimitives)
         return;
     GCounts.MetKnown++;
+    GPieces(piece).LiveKnown++;
     const bool twins = record + 1 != GBake.Copies + GBake.Head->Copies && record[1].Key == record->Key;
     mesh->SeenCopy = GCopies.AddItem({mesh, static_cast<INT>(record - GBake.Copies), record->Set, mesh->PrimitiveSceneInfo->Bounds.Origin,
                                       std::sqrt(std::max(mesh->MinDrawDistanceSquared, 0.f)), std::sqrt(std::min(mesh->MaxDrawDistanceSquared, 1.e12f)), nullptr, nullptr, 0, 0, -1, 0,
-                                      twins, false, false});
+                                      twins, false, false, piece});
     GCopiesChanged = true;
 }
 void RemoveCopy(FStaticMesh* mesh)
@@ -458,6 +493,7 @@ void LetGo()
         GCopies(i).Mesh->SeenCopy = -1;
     }
     GCopies.Empty();
+    GPieces.Empty();
     FreeRetired(true);
     GCell = -1;
     GPartOf.Empty();
@@ -749,11 +785,40 @@ void NoteEye(const FVector& eye)
         tell();
 }
 
+// up to six of the pieces a question picks, by name, and how many there are
+template <class T>
+DWORD NamePieces(char* text, size_t room, T picks)
+{
+    DWORD count = 0;
+    size_t at = 0;
+    text[0] = 0;
+    for (INT i = 0; i < GPieces.Num(); i++) {
+        if (!picks(i) || count++ >= 6)
+            continue;
+        const FString name = GPieces(i).Name.ToString();
+        if (at && at + 2 < room) {
+            text[at++] = ',';
+            text[at++] = ' ';
+        }
+        for (INT c = 0; c < name.Len() && at + 1 < room; c++)
+            text[at++] = static_cast<char>((*name)[c]);
+        text[at] = 0;
+    }
+    return count;
+}
+
 void Report()
 {
     DWORD lists = 0, own = 0, kept = 0, wanted = 0;
+    // by piece: whether one of its copies was in the world of a node around the camera
+    static TArray<BYTE> here;
+    here.Empty(GPieces.Num());
+    here.AddZeroed(GPieces.Num());
+    const bool asks = !GOutside && GCopyNodes.Num();
     for (INT i = 0; i < GCopies.Num(); i++) {
         const FSeenCopy& copy = GCopies(i);
+        if (asks && GSetKnown(static_cast<INT>(copy.Set)))
+            here(copy.Piece) = 1;
         wanted += !GOutside && GCopyNodes.Num() && GSetKnown(static_cast<INT>(copy.Set)) && GCell >= 0 && GPartOf(copy.Record) != -1;
         if (!copy.List || copy.Mesh->IndexBuffer != copy.List)
             continue;
@@ -768,6 +833,13 @@ void Report()
                  static_cast<unsigned>(GCounts.MetKnown), static_cast<unsigned>(GCounts.Met), static_cast<unsigned>(wanted), static_cast<unsigned>(lists),
                  static_cast<unsigned>(kept), static_cast<unsigned>(own), static_cast<unsigned>(GListBytes / 1024), static_cast<unsigned>(GRefused), static_cast<unsigned>(GNoRecord),
                  static_cast<unsigned>(GCounts.Outside), static_cast<unsigned>(GPagesRead), static_cast<unsigned>(GCounts.Waited), static_cast<unsigned>(GFloorsWhole));
+    // the gaps of a bake by name: a piece the tour never wrote, and one it wrote but not for the nodes around the camera
+    char bare[256], elsewhere[256];
+    const DWORD bareCount = NamePieces(bare, sizeof(bare), [](INT i) { return GPieces(i).Live > 0 && !GPieces(i).LiveKnown; });
+    const DWORD elsewhereCount = asks ? NamePieces(elsewhere, sizeof(elsewhere), [](INT i) { return GPieces(i).LiveKnown > 0 && !here(i); }) : 0;
+    if (bareCount || elsewhereCount)
+        std::fprintf(stderr, "level bake gaps: %u pieces loaded without a record for any mesh (%s); %u with records that no node here was done with (%s)\n",
+                     static_cast<unsigned>(bareCount), bare, static_cast<unsigned>(elsewhereCount), elsewhereCount ? elsewhere : "");
     const DWORD met = GCounts.Met, known = GCounts.MetKnown;
     GCounts = {};
     GCounts.Met = met;
@@ -796,8 +868,10 @@ void NoteVisibilityNodes(const FVector* places, INT count, DWORD mapId)
 // a mesh joins the scene or is about to leave it (the rendering thread)
 void BakedMeshChanged(FStaticMesh* mesh, bool leaves)
 {
-    if (leaves)
+    if (leaves) {
+        NotePieceLeft(mesh);
         RemoveCopy(mesh);
+    }
     else if (HidesTriangles())
         AddCopy(mesh);
 }

@@ -212,8 +212,14 @@ static BYTE* BeginWrittenMip(FRHITexture& texture, DWORD mip, DWORD& stride)
 static void* LockMip(FRHITexture& texture, DWORD face, DWORD mip, UBOOL write, DWORD& stride)
 {
     texture.bIsLockedToRead = !write;
-    if (texture.bHasDeviceLayout)
-        return BeginWrittenMip(texture, mip, stride);
+    if (texture.bHasDeviceLayout) {
+        // (a reader gets what the texture holds: its mip turned back into tiles. the unlock lets go of that copy)
+        const bool fresh = !texture.WrittenMips[mip];
+        BYTE* const tiles = BeginWrittenMip(texture, mip, stride);
+        if (!write && fresh && texture.Memory)
+            Xdk::ReadDeviceMip(texture, mip, texture.WrittenMips[mip], mip == GetTailMip(texture));
+        return tiles;
+    }
     if (texture.Flags & TexCreate_ResolveTargetable) {
         if (!texture.Memory)
             texture.Memory = static_cast<BYTE*>(GMalloc->PhysicalAlloc(GetFaceSize(texture) * texture.NumFaces, 1));
@@ -239,7 +245,8 @@ void* RHILockTextureCubeFace(FRHITextureCube* texture, DWORD face, DWORD mip, UB
 static void UnlockMip(FRHITexture& texture, DWORD mip)
 {
     if (BYTE*& written = texture.WrittenMips[mip]) {
-        Xdk::WriteDeviceMip(texture, mip, written, mip == GetTailMip(texture));
+        if (!texture.bIsLockedToRead)
+            Xdk::WriteDeviceMip(texture, mip, written, mip == GetTailMip(texture));
         GMalloc->Free(written);
         written = nullptr;
     }

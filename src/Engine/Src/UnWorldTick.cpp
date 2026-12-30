@@ -337,6 +337,7 @@ static void TickPaused(UWorld* world, FLOAT deltaSeconds, INT tickType)
     }
 
     // what is drawn has to stay up to date
+    STAGE_SCOPE("tick: particle places brought up to date");
     for (FDynamicActorIterator it; it; ++it) {
         for (INT i = 0; i < it->AllComponents.Num(); i++) {
             auto* const particles = Cast<UParticleSystemComponent>(it->AllComponents(i));
@@ -360,7 +361,10 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
     world->TickGroup = TG_PreAsyncWork;
     GDeferredTicks.Reset();
     world->TickActors(deltaSeconds, tickType, GDeferredTicks);
-    StartWorldRBPhysFrame(world, worldInfo->bPlayersOnly ? 0.f : deltaSeconds);
+    {
+        STAGE_SCOPE("tick: physics step begun");
+        StartWorldRBPhysFrame(world, worldInfo->bPlayersOnly ? 0.f : deltaSeconds);
+    }
 
     world->TickGroup = TG_DuringAsyncWork;
     world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.DuringActors);
@@ -371,13 +375,16 @@ static void TickGroups(UWorld* world, FLOAT deltaSeconds, INT tickType)
     }
 
     world->TickGroup = TG_PostAsyncWork;
-    if (world->RBPhysScene)
+    if (world->RBPhysScene) {
+        STAGE_SCOPE("tick: collisions told to scripts");
         DispatchRBCollisions(world->RBPhysScene);
+    }
     world->TickDeferredActors(deltaSeconds, tickType, GDeferredTicks, GDeferredTicks.PostActors);
     TickDeferredComponents(GDeferredTicks.PostComponents, deltaSeconds);
 
     // the field is declared for something else, it holds the decal manager
     const auto* const decals = world->DecalManager;
+    STAGE_SCOPE("tick: decals' lifetimes");
     for (INT i = 0; i < decals->LifetimePolicies.Num(); i++)
         decals->LifetimePolicies(i)->Tick(deltaSeconds);
 }
@@ -501,6 +508,19 @@ static void ReportWorldCounts(const UWorld* world)
         name[n] = 0;
         at += std::snprintf(line + at, sizeof(line) - at, "%s %s %d", k ? "," : "", name, kinds[k].Count);
     }
+    // the rigid bodies the physics thread moves: a body that sleeps costs it next to nothing
+    INT deadBodies = 0, dynamic = 0, awake = 0;
+    for (FDynamicActorIterator it; it; ++it)
+        deadBodies += it->Physics == PHYS_RigidBody && it->GetAPawn() != nullptr;
+    if (NxScene* const bodies = world->RBPhysScene ? world->RBPhysScene->GetNxScene(PHYS_SCENE_Software) : nullptr) {
+        NxActor** const all = bodies->getActors();
+        for (u32 i = 0, count = bodies->getNbActors(); i < count; i++)
+            if (all[i]->isDynamic()) {
+                dynamic++;
+                awake += !all[i]->isSleeping();
+            }
+    }
+    std::fprintf(stderr, "physics counts: %d pawns in rigid body physics, %d bodies that can move, %d of them awake\n", deadBodies, dynamic, awake);
     const FScene* const scene = static_cast<const FScene*>(world->Scene);
     std::fprintf(stderr, "world counts: %d actors that can move in %d levels (%d going away), %d components, %d skeletal meshes (%d drawn ones); objects %d; "
                          "scene slots: %d primitives, %d lights, %d static meshes; most:%s\n",

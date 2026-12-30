@@ -43,6 +43,11 @@ const FLOAT (*GetSceneCurve())[4];
 // effects that cost a scene or more and are left out on a gpu where a scene is dear: "motionblur" (with the velocity pass),
 // "distortion", "lightfunction". 1 when the effect stays. EDAY_KEEP_EFFECTS=name,name or all
 UBOOL KeepsEffect(const char* name);
+// port (vita): the cut effects' cheap forms for the moments that had them (bent picture, blurred pause). EDAY_MOMENT_FX=0: off
+UBOOL IsMomentFxOn();
+// port: the player's post process settings are overridden by the game (pause, bleed out, game over, tac-com)
+void NoteMomentOverride(UBOOL bActive);
+UBOOL IsMomentOverride();
 // port (vita): a light drawn in the first draw of what it lights, where the console draws the mesh once more for the light.
 // the scene renderer says which draws belong together, the device layer joins them (GfxDraw.cpp). EDAY_LIGHT_PASSES=1: off
 namespace LightInFirstDraw {

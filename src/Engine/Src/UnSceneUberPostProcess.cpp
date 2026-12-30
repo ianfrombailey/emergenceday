@@ -25,6 +25,14 @@ FDOFAndBloomSceneProxy::FDOFAndBloomSceneProxy(const UDOFAndBloomEffect& effect,
     if (settings && !settings->bEnableBloom)
         BloomScale = 0.f;
     // (cut effects: with these at nothing the blend takes the scene alone, and the small blurred picture is not drawn)
+    // (a moment that puts the whole picture out of focus, as the pause, the bleed out and the game over do: how much of the
+    // blurred picture a pixel some way off takes by the console's focus sum)
+    bMomentOverride = IsMomentOverride();
+    MomentBlur = 0.f;
+    if (settings && settings->bEnableDOF && bMomentOverride && IsMomentFxOn() && !KeepsEffect("dof") && FocusType == 0) {
+        const FLOAT off = std::min(std::fabs(1024.f - FocusDistance) / std::max(FocusInnerRadius, 1.f), 1.f);
+        MomentBlur = std::max(MaxNearBlurAmount, MaxFarBlurAmount) * std::pow(off, FalloffExponent);
+    }
     if (!KeepsEffect("dof"))
         MaxNearBlurAmount = MaxFarBlurAmount = 0.f;
     if (!KeepsEffect("bloom"))
@@ -69,6 +77,29 @@ void FDOFAndBloomSceneProxy::Gather(FCommandContextRHI* context, const FViewInfo
     RHICopyToResolveTarget(GFilterColorSurface, 0, FResolveParams());
     if (!bEmpty)
         GaussianBlurSmallPicture(context, smallSizeX, smallSizeY, BlurKernelSize);
+}
+// port: the scene in the small picture by one draw, each of its pixels the mean of the sixteen it stands for
+void FDOFAndBloomSceneProxy::GatherSoft(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY, FRHIPixelShader* shader) const
+{
+    const DWORD bufferSizeX = GSceneRenderTargets.BufferSizeX, bufferSizeY = GSceneRenderTargets.BufferSizeY;
+    SetPostProcessStates(context);
+    RHISetRenderTargets(context, GFilterColorSurface, FSurfaceRHIRef());
+    RHIClear(context, 1, {0.f, 0.f, 0.f, 0.f}, 0, 0.f, 0, 0);
+    static FBoundShaderStateRHIRef state;
+    if (!state) {
+        const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};
+        state = RHICreateBoundShaderState(GetFilterVertexDeclaration(), strides, GetPostProcessShader<FDOFAndBloomBlendVertexShader>()->GetVertexShader(), shader);
+    }
+    RHISetBoundShaderState(context, state);
+    // (a texel each way on both diagonals: with the filter every read is the mean of four)
+    const FLOAT texelX = 1.f / static_cast<FLOAT>(bufferSizeX), texelY = 1.f / static_cast<FLOAT>(bufferSizeY);
+    const FLOAT offsets[4] = {texelX, texelY, -texelX, texelY};
+    FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, 0, offsets, 1);
+    RHISetSamplerState(context, shader, 0, TStaticSamplerState<SF_Bilinear>::GetRHI(), GSceneColorTexture);
+    DrawDenormalizedQuad(context, 1.f, 1.f, static_cast<FLOAT>(smallSizeX), static_cast<FLOAT>(smallSizeY), static_cast<FLOAT>(view.RenderTargetX),
+                         static_cast<FLOAT>(view.RenderTargetY), static_cast<FLOAT>(static_cast<INT>(view.SizeX)), static_cast<FLOAT>(static_cast<INT>(view.SizeY)),
+                         GSceneRenderTargets.FilterBufferSizeX, GSceneRenderTargets.FilterBufferSizeY, bufferSizeX, bufferSizeY);
+    RHICopyToResolveTarget(GFilterColorSurface, 0, FResolveParams());
 }
 // from the corners of the rectangle to the texels of the scene, for a rectangle at the same place in both
 static void SetSceneCoordinates(FCommandContextRHI* context, FDOFAndBloomBlendVertexShader* shader)
@@ -123,6 +154,9 @@ public:
 
 private:
     void SetColorCurves(FCommandContextRHI* context, FUberPostProcessBlendPixelShader* shader) const; // 82543a38
+    // port: a line when a moment's settings begin and end, with what of them reaches the screen. a frame that is not blurred
+    // gives its reason (what: the thing it is said of); leftOut: the draws the gpu left out so far, small picture and final pass
+    void NoteMoment(UBOOL bBlurred, const char* what, const char* why, const DWORD* leftOut) const;
 
     FVector SceneShadows;    // 0x38
     FVector SceneHighLights; // 0x44
@@ -139,6 +173,47 @@ void FUberPostProcessSceneProxy::SetColorCurves(FCommandContextRHI* context, FUb
     SetPixelShaderValue(context, shader, shader->SceneMidTones, midTones);
     const FLOAT luminance[4] = {SceneDesaturation * 0.3f, SceneDesaturation * 0.59f, SceneDesaturation * 0.11f, 0.f};
     SetPixelShaderValue(context, shader, shader->SceneScaledLuminanceWeights, luminance);
+}
+void FUberPostProcessSceneProxy::NoteMoment([[maybe_unused]] UBOOL bBlurred, [[maybe_unused]] const char* what, [[maybe_unused]] const char* why,
+                                            [[maybe_unused]] const DWORD* leftOut) const
+{
+#if defined(__vita__)
+    static UBOOL bWas;
+    static DWORD frames, blurred, told, firstLeftOut[2], lastLeftOut[2];
+    static const char* toldWhat;
+    static const char* toldWhy;
+    if (!bMomentOverride && !bWas)
+        return;
+    if (bMomentOverride && !bWas) {
+        frames = blurred = told = 0;
+        toldWhat = toldWhy = nullptr;
+        std::memcpy(firstLeftOut, leftOut, sizeof(firstLeftOut));
+        std::fprintf(stderr, "moment fx: override post process starts: colours in the final pass (desaturation %.2f, high lights %.2f %.2f %.2f, middle tones %.2f %.2f %.2f), blur %s (%.2f now), bloom not shown\n",
+                     static_cast<double>(SceneDesaturation), static_cast<double>(SceneHighLights.X), static_cast<double>(SceneHighLights.Y), static_cast<double>(SceneHighLights.Z),
+                     static_cast<double>(SceneMidTones.X), static_cast<double>(SceneMidTones.Y), static_cast<double>(SceneMidTones.Z),
+                     bBlurred ? "by the small picture" : "not drawn (the next line says why)", static_cast<double>(MomentBlur));
+    }
+    if (bMomentOverride) {
+        frames++;
+        blurred += bBlurred != 0;
+        std::memcpy(lastLeftOut, leftOut, sizeof(lastLeftOut));
+        // (each reason once in a moment, and no more than a few lines of them)
+        if (!bBlurred && (what != toldWhat || why != toldWhy) && told < 6) {
+            told++;
+            toldWhat = what;
+            toldWhy = why;
+            std::fprintf(stderr, "moment fx: frame %u of the override is not blurred: %s%s\n", static_cast<unsigned>(frames), what, why);
+        }
+    } else {
+        // (a frame given to the gpu whose small draw or final draw it left out was not blurred)
+        const DWORD lost = std::min(blurred, std::max(lastLeftOut[0] - firstLeftOut[0], lastLeftOut[1] - firstLeftOut[1]));
+        std::fprintf(stderr, "moment fx: override post process ends: %u frames, %u of them blurred", static_cast<unsigned>(frames), static_cast<unsigned>(blurred - lost));
+        if (lost)
+            std::fprintf(stderr, " (%u more were given to the gpu, which left their draws out: no program yet)", static_cast<unsigned>(lost));
+        std::fprintf(stderr, "\n");
+    }
+    bWas = bMomentOverride;
+#endif
 }
 // 82543bf8: the overlay is laid over the picture before the gamma
 void SetGammaParameters(FCommandContextRHI* context, FUberPostProcessBlendPixelShader* shader, const FLinearColor& colorScale, const FLinearColor& overlay, FLOAT gamma)
@@ -179,9 +254,139 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
     // (the one scene frame blurs nothing: its picture is through the curve already and has nothing past white)
     const UBOOL bOneScene = IsOneSceneFrame();
     const UBOOL bNothingBlurred = bOneScene || (MaxNearBlurAmount <= 0.f && MaxFarBlurAmount <= 0.f && BloomScale <= 0.f && DrawsInFewScenes());
-    if (bNothingBlurred)
+    static const UBOOL bAsDisc = std::getenv("EDAY_FINAL_AS_DISC") != nullptr;
+    static const char* const text =
+        "#define c pixelConstants\n"
+        "uniform float4 c[7];\n"
+        "uniform float4 tv0;\n"
+        "uniform sampler2D t0 : TEXUNIT0;\n"
+        "void main(\n"
+        "    float4 v1 : TEXCOORD1,\n"
+        "    float4 out outColor : COLOR)\n"
+        "{\n"
+        "    float3 scene = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"
+        "    float3 curved = pow(max(saturate(scene - c[0].xyz) * c[1].xyz, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n"
+        "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"
+        "    outColor = float4(pow(max(saturate(mixed * c[4].xyz), float3(1.0e-30, 1.0e-30, 1.0e-30)), c[4].www), 0.0);\n"
+        "}\n";
+    // the powers cost most of this pass. two of its settings leave one of them out: no desaturation and no overlay make them
+    // one, middle tones of 1 are no power at all. the gamma's own is two square roots and a sum fitted to it, less than one
+    // step of 255 off. EDAY_FINAL_POWERS=1: both powers for every pixel
+    static const UBOOL bPowers = std::getenv("EDAY_FINAL_POWERS") != nullptr;
+#define FINAL_HEAD                                                                    \
+    "#define c pixelConstants\n"                                                      \
+    "uniform float4 c[7];\n"                                                          \
+    "uniform float4 tv0;\n"                                                           \
+    "uniform sampler2D t0 : TEXUNIT0;\n"                                              \
+    "void main(\n"                                                                    \
+    "    float4 v1 : TEXCOORD1,\n"                                                    \
+    "    float4 out outColor : COLOR)\n"                                              \
+    "{\n"                                                                             \
+    "    float3 scene = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"                \
+    "    float3 lit = saturate(scene - c[0].xyz) * c[1].xyz;\n"
+#define FINAL_TAIL                                                                    \
+    "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"        \
+    "    float3 root = sqrt(saturate(mixed * c[4].xyz));\n"                           \
+    "    outColor = float4(sqrt(root) * c[6].x + root * (c[6].y + root * c[6].z), 0.0);\n" \
+    "}\n"
+    static const char* const onePower = FINAL_HEAD
+        "    outColor = float4(pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz) * c[4].xyz, 0.0);\n"
+        "}\n";
+    static const char* const noMiddle = FINAL_HEAD "    float3 curved = lit;\n" FINAL_TAIL;
+    static const char* const allOfIt = FINAL_HEAD "    float3 curved = pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n" FINAL_TAIL;
+    // the moment's blur: the scene taken down into the small picture by one draw of four reads, and the final pass's three
+    // forms with that picture mixed in from four reads around the pixel (registers 7 to 9: the reads' offsets, how much, and
+    // the box they stay in)
+    static const char* const softSmall =
+        "#define c pixelConstants\n"
+        "uniform float4 c[1];\n"
+        "uniform float4 tv0;\n"
+        "uniform float4 u_scale;\n"
+        "uniform sampler2D t0 : TEXUNIT0;\n"
+        "void main(\n"
+        "    float4 v0 : TEXCOORD0,\n"
+        "    float4 out outColor : COLOR)\n"
+        "{\n"
+        "    float3 sum = tex2D(t0, min((v0.xy + c[0].xy) * tv0.xy, tv0.zw)).xyz + tex2D(t0, min((v0.xy - c[0].xy) * tv0.xy, tv0.zw)).xyz;\n"
+        "    sum += tex2D(t0, min((v0.xy + c[0].zw) * tv0.xy, tv0.zw)).xyz + tex2D(t0, min((v0.xy - c[0].zw) * tv0.xy, tv0.zw)).xyz;\n"
+        "    outColor = float4(sum * 0.25, 1.0) * u_scale;\n"
+        "}\n";
+#define SOFT_HEAD                                                                                                  \
+    "#define c pixelConstants\n"                                                                                   \
+    "uniform float4 c[10];\n"                                                                                      \
+    "uniform float4 tv0;\n"                                                                                        \
+    "uniform float4 tv1;\n"                                                                                        \
+    "uniform sampler2D t0 : TEXUNIT0;\n"                                                                           \
+    "uniform sampler2D t1 : TEXUNIT1;\n"                                                                           \
+    "void main(\n"                                                                                                 \
+    "    float4 v0 : TEXCOORD0,\n"                                                                                 \
+    "    float4 v1 : TEXCOORD1,\n"                                                                                 \
+    "    float4 out outColor : COLOR)\n"                                                                           \
+    "{\n"                                                                                                          \
+    "    float3 soft = tex2D(t1, min(clamp(v0.xy + c[7].xy, c[9].xy, c[9].zw) * tv1.xy, tv1.zw)).xyz;\n"           \
+    "    soft += tex2D(t1, min(clamp(v0.xy - c[7].xy, c[9].xy, c[9].zw) * tv1.xy, tv1.zw)).xyz;\n"                 \
+    "    soft += tex2D(t1, min(clamp(v0.xy + c[7].zw, c[9].xy, c[9].zw) * tv1.xy, tv1.zw)).xyz;\n"                 \
+    "    soft += tex2D(t1, min(clamp(v0.xy - c[7].zw, c[9].xy, c[9].zw) * tv1.xy, tv1.zw)).xyz;\n"                 \
+    "    float3 sharp = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"                                                   \
+    "    float3 scene = sharp + (soft * 0.25 - sharp) * c[8].x;\n"                  \
+    "    float3 lit = saturate(scene - c[0].xyz) * c[1].xyz;\n"
+    static const char* const softOnePower = SOFT_HEAD
+        "    outColor = float4(pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz) * c[4].xyz, 0.0);\n"
+        "}\n";
+    static const char* const softNoMiddle = SOFT_HEAD "    float3 curved = lit;\n" FINAL_TAIL;
+    static const char* const softAllOfIt = SOFT_HEAD "    float3 curved = pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n" FINAL_TAIL;
+#undef FINAL_HEAD
+#undef FINAL_TAIL
+#undef SOFT_HEAD
+    // which of the three forms the settings leave
+    const auto pickForm = [&]() {
+        const FLinearColor& overlay = view.OverlayColor;
+        const bool noOverlay = !(overlay.A * (overlay.R + overlay.G + overlay.B) > 0.f);
+        return SceneDesaturation == 0.f && noOverlay ? 1 : SceneMidTones.X == 1.f && SceneMidTones.Y == 1.f && SceneMidTones.Z == 1.f ? 2 : 3;
+    };
+    FRHIPixelShader* soft = nullptr;
+    // (for the log: why a frame of an override is not blurred, and the draws of the soft texts the gpu left out so far)
+    const char* notSoftWhat = "";
+    const char* notSoftWhy = "";
+    DWORD softLeftOut[2] = {};
+    if (bMomentOverride) {
+        static const char* const softTexts[4] = {softSmall, softOnePower, softNoMiddle, softAllOfIt};
+        if (!IsMomentFxOn())
+            notSoftWhy = "EDAY_MOMENT_FX=0";
+        else if (KeepsEffect("dof"))
+            notSoftWhy = "the console's depth of field is kept (EDAY_KEEP_EFFECTS)";
+        else if (!(MomentBlur > 0.f))
+            notSoftWhy = "its settings ask for no blur in this frame";
+        else if (bOneScene)
+            notSoftWhy = "the one scene frame has no final pass";
+        else if (!bNothingBlurred)
+            notSoftWhy = "the console's blur is drawn (EDAY_CONSOLE_SCENES or a kept effect)";
+        else if (bAsDisc || bPowers)
+            notSoftWhy = "another final pass is forced (EDAY_FINAL_AS_DISC or EDAY_FINAL_POWERS)";
+        else {
+            const INT softForm = pickForm();
+            FRHIPixelShader* const small = Xdk::GetOwnPixelShader(softTexts[0], 1, 1, 1);
+            soft = small ? Xdk::GetOwnPixelShader(softTexts[softForm], 10, 3, 3) : nullptr;
+            if (soft)
+                GatherSoft(context, view, smallSizeX, smallSizeY, small);
+            else {
+                DWORD unused;
+                notSoftWhat = small ? "the final pass's soft text: " : "the small picture's text: ";
+                notSoftWhy = Xdk::GetOwnPixelShaderFault(softTexts[small ? softForm : 0], &unused);
+                if (!notSoftWhy)
+                    notSoftWhy = "it is there again from the next frame on";
+            }
+        }
+        for (INT i = 0; i < 4; i++) {
+            DWORD count;
+            Xdk::GetOwnPixelShaderFault(softTexts[i], &count);
+            softLeftOut[i != 0] += count;
+        }
+    }
+    NoteMoment(soft != nullptr, notSoftWhat, notSoftWhy, softLeftOut);
+    if (bNothingBlurred && !soft)
         Gather(context, view, smallSizeX, smallSizeY, 1);
-    else if (GathersThisFrame())
+    else if (!bNothingBlurred && GathersThisFrame())
         Gather(context, view, smallSizeX, smallSizeY);
 
     const FRenderTarget& target = *view.Family->RenderTarget;
@@ -240,53 +445,9 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
     FRHIPixelShader* own = nullptr;
     INT form = 0;
     if (bNothingBlurred) {
-        static const UBOOL bAsDisc = std::getenv("EDAY_FINAL_AS_DISC") != nullptr;
-        static const char* const text =
-            "#define c pixelConstants\n"
-            "uniform float4 c[7];\n"
-            "uniform float4 tv0;\n"
-            "uniform sampler2D t0 : TEXUNIT0;\n"
-            "void main(\n"
-            "    float4 v1 : TEXCOORD1,\n"
-            "    float4 out outColor : COLOR)\n"
-            "{\n"
-            "    float3 scene = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"
-            "    float3 curved = pow(max(saturate(scene - c[0].xyz) * c[1].xyz, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n"
-            "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"
-            "    outColor = float4(pow(max(saturate(mixed * c[4].xyz), float3(1.0e-30, 1.0e-30, 1.0e-30)), c[4].www), 0.0);\n"
-            "}\n";
-        // the powers cost most of this pass. two of its settings leave one of them out: no desaturation and no overlay make them
-        // one, middle tones of 1 are no power at all. the gamma's own is two square roots and a sum fitted to it, less than one
-        // step of 255 off. EDAY_FINAL_POWERS=1: both powers for every pixel
-        static const UBOOL bPowers = std::getenv("EDAY_FINAL_POWERS") != nullptr;
-#define FINAL_HEAD                                                                    \
-    "#define c pixelConstants\n"                                                      \
-    "uniform float4 c[7];\n"                                                          \
-    "uniform float4 tv0;\n"                                                           \
-    "uniform sampler2D t0 : TEXUNIT0;\n"                                              \
-    "void main(\n"                                                                    \
-    "    float4 v1 : TEXCOORD1,\n"                                                    \
-    "    float4 out outColor : COLOR)\n"                                              \
-    "{\n"                                                                             \
-    "    float3 scene = tex2D(t0, min(v1.xy * tv0.xy, tv0.zw)).xyz;\n"                \
-    "    float3 lit = saturate(scene - c[0].xyz) * c[1].xyz;\n"
-#define FINAL_TAIL                                                                    \
-    "    float3 mixed = curved * c[0].w + c[5].xyz + dot(curved, c[3].xyz);\n"        \
-    "    float3 root = sqrt(saturate(mixed * c[4].xyz));\n"                           \
-    "    outColor = float4(sqrt(root) * c[6].x + root * (c[6].y + root * c[6].z), 0.0);\n" \
-    "}\n"
-        static const char* const onePower = FINAL_HEAD
-            "    outColor = float4(pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz) * c[4].xyz, 0.0);\n"
-            "}\n";
-        static const char* const noMiddle = FINAL_HEAD "    float3 curved = lit;\n" FINAL_TAIL;
-        static const char* const allOfIt = FINAL_HEAD "    float3 curved = pow(max(lit, float3(1.0e-30, 1.0e-30, 1.0e-30)), c[2].xyz);\n" FINAL_TAIL;
-#undef FINAL_HEAD
-#undef FINAL_TAIL
         if (!bAsDisc && !bPowers) {
-            const FLinearColor& overlay = view.OverlayColor;
-            const bool noOverlay = !(overlay.A * (overlay.R + overlay.G + overlay.B) > 0.f);
-            form = SceneDesaturation == 0.f && noOverlay ? 1 : SceneMidTones.X == 1.f && SceneMidTones.Y == 1.f && SceneMidTones.Z == 1.f ? 2 : 3;
-            own = Xdk::GetOwnPixelShader(form == 1 ? onePower : form == 2 ? noMiddle : allOfIt, 7, 1, 2);
+            form = pickForm();
+            own = soft ? soft : Xdk::GetOwnPixelShader(form == 1 ? onePower : form == 2 ? noMiddle : allOfIt, 7, 1, 2);
             static INT told = 0;
             if (own && told != form) {
                 told = form;
@@ -300,8 +461,16 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
         }
     }
     if (own) {
-        FLOAT values[7][4] = {};
+        FLOAT values[10][4] = {};
         fillValues(values);
+        if (soft) {
+            // (two small texels each way; the box is the drawn part less half a texel)
+            const FLOAT texelX = 1.f / static_cast<FLOAT>(GSceneRenderTargets.FilterBufferSizeX), texelY = 1.f / static_cast<FLOAT>(GSceneRenderTargets.FilterBufferSizeY);
+            const FLOAT taps[3][4] = {{2.f * texelX, 2.f * texelY, -2.f * texelX, 2.f * texelY},
+                                      {MomentBlur, 0.f, 0.f, 0.f},
+                                      {1.5f * texelX, 1.5f * texelY, (static_cast<FLOAT>(smallSizeX) + 0.5f) * texelX, (static_cast<FLOAT>(smallSizeY) + 0.5f) * texelY}};
+            std::memcpy(values[7], taps, sizeof(taps));
+        }
 #if defined(__vita__)
         // (a picture that goes dark or bright: what this pass was told, when it changes by a tenth)
         static FLOAT last[5];
@@ -331,15 +500,20 @@ UBOOL FUberPostProcessSceneProxy::Render(FCommandContextRHI* context, DWORD, FVi
             }
             std::memcpy(values[6], fitted, sizeof(fitted));
         }
-        static FBoundShaderStateRHIRef ownStates[4];
-        FBoundShaderStateRHIRef& ownState = ownStates[form];
+        static FBoundShaderStateRHIRef ownStates[8];
+        FBoundShaderStateRHIRef& ownState = ownStates[form + (soft ? 4 : 0)];
         if (!ownState) {
             const DWORD strides[MaxVertexElementCount] = {FilterVertexStride};
             ownState = RHICreateBoundShaderState(GetFilterVertexDeclaration(), strides, vertexShader->GetVertexShader(), own);
         }
         RHISetBoundShaderState(context, ownState);
-        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, 0, values[0], 7);
-        RHISetSamplerState(context, own, 0, TStaticSamplerState<>::GetRHI(), GSceneColorTexture);
+        FCommandContextRHI::WriteRegisters(context->PixelShaderConstants, context->ChangedPixelConstants, 0, values[0], soft ? 10 : 7);
+        // (the 3d view is smaller than the screen while the dynamic resolution is down: stretched with a filter, each of its
+        // pixels is not a block of screen pixels. at full size both give the same picture. EDAY_FINAL_POINT=1: unfiltered)
+        static const bool point = std::getenv("EDAY_FINAL_POINT") != nullptr;
+        RHISetSamplerState(context, own, 0, point ? TStaticSamplerState<>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI(), GSceneColorTexture);
+        if (soft)
+            RHISetSamplerState(context, own, 1, TStaticSamplerState<SF_Bilinear>::GetRHI(), GFilterColorTexture);
     } else {
         SetFocusParameters(context, pixelShader, pixelShader->DOFParameters);
         SetColorCurves(context, pixelShader);

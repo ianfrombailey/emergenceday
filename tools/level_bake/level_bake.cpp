@@ -6,7 +6,8 @@
 // build: clang++ -O3 -std=c++20 -ffp-contract=off level_bake.cpp PortIdPictures.cpp -o level_bake
 // settings: THREADS (8), SIZE of a picture's side (256), LEAST percent of a copy's triangles to leave out (20), CHECKS random
 // camera places a node (2), CLOSE how near a node every triangle stays (700, 0 off), MOST nodes to do (all, for a trial), EYES a folder with a <map>.txt of places the camera really was at on
-// hardware ("x y z" a line, hwseen.py makes them from logs), VERBOSE
+// hardware ("x y z" a line, hwseen.py makes them from logs), VERBOSE, HOLES percent of the nodes that may lack the world around
+// them before a level is refused (5), CHECK_ONLY: that check and no bake
 #include "PortIdPictures.h"
 
 #include <algorithm>
@@ -109,6 +110,7 @@ struct Level {
     std::unordered_map<uint64_t, uint32_t> Done;  // a node with pictures of its own, and its number
     std::map<uint64_t, uint64_t> Nodes;           // a node and the one that stands for it
     std::vector<std::vector<uint8_t>> Sees;       // by finished node: a byte a thing
+    std::map<std::string, uint32_t> Pieces;       // the streamed levels the tour named, and the things each had in the scene
 };
 
 void SetBit(std::vector<uint8_t>& bits, uint32_t n)
@@ -233,6 +235,14 @@ bool Read(Level& level, const std::vector<uint8_t>& data, const std::string& nam
                 for (const uint32_t t : batch.Things)
                     SetBit(level.Things[t].Nodes, n);
             }
+        } else if (head[0] == 4) {
+            uint32_t length, count;
+            get(length);
+            const std::string piece(reinterpret_cast<const char*>(from), length);
+            from += length;
+            get(count);
+            uint32_t& most = level.Pieces[piece];
+            most = std::max(most, count);
         } else {
             std::printf("  %s: a record of kind %u, stopped there\n", name.c_str(), head[0]);
             return false;
@@ -240,6 +250,57 @@ bool Read(Level& level, const std::vector<uint8_t>& data, const std::string& nam
         at += head[1];
     }
     return true;
+}
+
+bool HasBit(const std::vector<uint8_t>& bits, uint32_t n) { return n / 8 < bits.size() && (bits[n / 8] >> (n % 8) & 1); }
+
+// whether the tour wrote its nodes from a whole world. a node with pictures has meshes around it, and they were in the scene
+// when it was done: one with next to nothing around it, or with less than half of what the export knows there, was written
+// while its levels were not in the scene, and every mesh would be drawn whole from it.
+// HOLES=<percent>: how many such nodes a level may have, 5 unless given
+bool IsWhole(const Level& level, uint32_t map)
+{
+    constexpr float Around = 1000.f, Huge = 20000.f;
+    constexpr uint32_t Few = 10;
+    std::vector<uint32_t> bare, part;
+    for (uint32_t n = 0; n < level.Places.size(); n++) {
+        const Vec& at = level.Places[n];
+        uint32_t near = 0, have = 0;
+        for (const auto& mesh : level.Meshes) {
+            if (std::max(mesh->Extent.X, std::max(mesh->Extent.Y, mesh->Extent.Z)) > Huge)
+                continue;
+            const float x = std::max(std::fabs(mesh->Origin.X - at.X) - mesh->Extent.X, 0.f), y = std::max(std::fabs(mesh->Origin.Y - at.Y) - mesh->Extent.Y, 0.f),
+                        z = std::max(std::fabs(mesh->Origin.Z - at.Z) - mesh->Extent.Z, 0.f);
+            if (x * x + y * y + z * z > Around * Around)
+                continue;
+            near++;
+            have += HasBit(mesh->Nodes, n);
+        }
+        if (near < Few)
+            bare.push_back(n);
+        else if (have * 2 < near)
+            part.push_back(n);
+    }
+    const size_t bad = bare.size() + part.size(), allowed = level.Places.size() * size_t(Setting("HOLES", 5)) / 100;
+    std::printf("  the tour's world: %zu of %zu nodes with pictures have under %u exported meshes within %.0f units, %zu more were done with under half of theirs in the scene\n",
+                bare.size(), level.Places.size(), Few, Around, part.size());
+    for (const std::vector<uint32_t>* const list : {&bare, &part})
+        for (size_t i = 0; i < list->size() && i < 4; i++)
+            std::printf("    %s at %.0f %.0f %.0f\n", list == &bare ? "nothing around the node" : "half the world missing", level.Places[(*list)[i]].X, level.Places[(*list)[i]].Y,
+                        level.Places[(*list)[i]].Z);
+    if (level.Pieces.empty()) {
+        std::printf("  the export names no levels: it is from a tour that did not hold its batches against the scene\n");
+    } else {
+        std::printf("  %zu levels named by the tour:", level.Pieces.size());
+        for (const auto& piece : level.Pieces)
+            std::printf(" %s (%u)", piece.first.c_str(), piece.second);
+        std::printf("\n");
+    }
+    if (bad <= allowed)
+        return true;
+    std::printf("%08x: THE TOUR'S WORLD WAS NOT WHOLE at %zu of %zu nodes (%zu allowed): not baked. the level must be toured again; HOLES=100 bakes it all the same\n", map, bad,
+                level.Places.size(), allowed);
+    return false;
 }
 
 // one thread's pictures from an eye point
@@ -620,7 +681,10 @@ bool Bake(uint32_t map, const std::vector<std::string>& files, const std::string
         triangles += mesh->Triangles;
     std::printf("%08x: %zu nodes, %zu with pictures, in %zu states over %zu batches; %zu meshes with %llu triangles, %zu things\n", map, level.Nodes.size(), level.Done.size(),
                 level.Units.size(), level.Batches.size(), level.Meshes.size(), static_cast<unsigned long long>(triangles), level.Things.size());
+    const bool worldWhole = IsWhole(level, map);
     std::fflush(stdout);
+    if (!worldWhole || std::getenv("CHECK_ONLY"))
+        return worldWhole;
     std::vector<Vec> cameras;
     if (const char* const folderOfEyes = std::getenv("EYES")) {
         char path[1024];

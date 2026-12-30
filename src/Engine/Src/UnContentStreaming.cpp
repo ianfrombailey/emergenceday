@@ -11,6 +11,7 @@
 #endif
 #include "UnClass.h"
 #include "UnConfig.h"
+#include "UnLightMap.h"
 #include "UnMisc.h"
 #include "UnModelCheck.h"
 #include "UnNavigation.h"
@@ -25,6 +26,7 @@ namespace host {
 size_t FreeGameMemory(); // HostVita.h
 size_t LargestFreeGamePiece();
 extern void (*GMakeRoom)(size_t bytes);
+extern void (*GReleaseVideo)();
 }
 #endif
 // UnSceneOcclusion.cpp
@@ -72,14 +74,24 @@ void WaitForRenderThread()
 #if defined(__vita__)
 thread_local bool GIsStreamingThread; // the game's
 
-// a level of detail less for every texture that has one to give, waited for
+// textures give up a level of detail until a piece of that size is free. a smaller texture is made before the larger one goes, so
+// they go a few at a time and what they held leaves the memory before the next few are made
 void GiveTextureRoom(size_t bytes)
 {
     if (!GIsStreamingThread || !GStreamingManager)
         return;
     GStreamingManager->BlockTillAllRequestsFinished();
-    INT count = 0, given = 0;
-    for (auto* link = GStreamableTextures; link; link = static_cast<FTextureLinkedListMirror*>(link->Next)) {
+    if (host::GReleaseVideo)
+        host::GReleaseVideo();
+    constexpr INT AtATime = 24;
+    INT count = 0, given = 0, waiting = 0;
+    const auto settle = [&waiting] {
+        GStreamingManager->BlockTillAllRequestsFinished();
+        if (host::GReleaseVideo)
+            host::GReleaseVideo();
+        waiting = 0;
+    };
+    for (auto* link = GStreamableTextures; link && host::LargestFreeGamePiece() < bytes + 64 * 1024; link = static_cast<FTextureLinkedListMirror*>(link->Next)) {
         UTexture2D* const texture = static_cast<UTexture2D*>(link->Element);
         const INT least = std::max(MinResidentMips, texture->Mips.Num() - texture->MipTailBaseIdx);
         if (!texture->bIsStreamable || texture->NeverStream || !texture->Resource || texture->PendingMipChangeRequestStatus.Value != 0 || texture->ResidentMips <= least)
@@ -88,9 +100,13 @@ void GiveTextureRoom(size_t bytes)
         given += texture->GetSize(texture->ResidentMips) - texture->GetSize(texture->RequestedMips);
         static_cast<FTexture2DResource*>(texture->Resource)->BeginUpdateMipCount();
         count++;
+        if (++waiting == AtATime)
+            settle();
     }
-    GStreamingManager->BlockTillAllRequestsFinished();
-    std::fprintf(stderr, "texture streaming: %d textures gave up a level of detail (%d KB) for a request of %u KB\n", count, given / 1024, static_cast<unsigned>(bytes / 1024));
+    if (waiting)
+        settle();
+    std::fprintf(stderr, "texture streaming: %d textures gave up a level of detail (%d KB) for a request of %u KB, largest free piece now %u KB\n", count, given / 1024,
+                 static_cast<unsigned>(bytes / 1024), LargestPieceKB());
 }
 #endif
 
@@ -152,6 +168,32 @@ void FStreamingManagerTexture::NotifyLevelChange()
     bUseMinRequestedLimit = 1;
 }
 
+// port: light and shadow maps are atlases of small pieces. a level of detail less than the view asks for mixes neighbours into
+// thin pieces and shows as blocks of light on walls, so the memory rule's distance factor passes them by.
+// EDAY_LIGHTMAP_FACTOR=1: they follow it as every other texture does
+static UBOOL IsBakedLight(const UTexture2D* texture)
+{
+    static const bool follows = std::getenv("EDAY_LIGHTMAP_FACTOR") != nullptr;
+    return !follows && (texture->IsA(ULightMapTexture2D::StaticClass()) || texture->IsA(UShadowMapTexture2D::StaticClass()));
+}
+// what the baked light holds now, for the memory rule's line
+static void CountBakedLight(INT& count, INT& residentKB, INT& wholeKB, INT& short1, INT& short2)
+{
+    count = residentKB = wholeKB = short1 = short2 = 0;
+    for (auto* link = GStreamableTextures; link; link = static_cast<FTextureLinkedListMirror*>(link->Next)) {
+        UTexture2D* const texture = static_cast<UTexture2D*>(link->Element);
+        if (!texture->IsA(ULightMapTexture2D::StaticClass()) && !texture->IsA(UShadowMapTexture2D::StaticClass()))
+            continue;
+        // (whole is what the texture group lets it have)
+        const INT most = std::max(1, texture->Mips.Num() - texture->CachedCombinedLODBias);
+        count++;
+        residentKB += texture->GetSize(texture->ResidentMips) / 1024;
+        wholeKB += texture->GetSize(most) / 1024;
+        short1 += most - texture->ResidentMips == 1;
+        short2 += most - texture->ResidentMips >= 2;
+    }
+}
+
 // the most that a handler asks for
 INT FStreamingManagerTexture::GetWantedMips(UTexture2D* texture) const
 {
@@ -159,11 +201,12 @@ INT FStreamingManagerTexture::GetWantedMips(UTexture2D* texture) const
     INT wanted = maxMips;
     if (!texture->bGlobalForceMipLevelsToBeResident && !texture->bForceMiplevelsToBeResident && GEngine->bUseTextureStreaming) {
         wanted = INDEX_NONE;
+        const FLOAT factor = IsBakedLight(texture) ? 1.f : FudgeFactor;
         for (INT i = 0; i < TextureStreamingHandlers.Num(); i++)
-            wanted = std::max(wanted, TextureStreamingHandlers(i)->GetWantedMips(texture, GStreamingViewInfos, FudgeFactor, maxMips));
+            wanted = std::max(wanted, TextureStreamingHandlers(i)->GetWantedMips(texture, GStreamingViewInfos, factor, maxMips));
         if (wanted == INDEX_NONE) {
             FStreamingHandlerTextureLastRender lastRender;
-            wanted = lastRender.GetWantedMips(texture, GStreamingViewInfos, FudgeFactor, maxMips);
+            wanted = lastRender.GetWantedMips(texture, GStreamingViewInfos, factor, maxMips);
         }
     }
 #if defined(__vita__)
@@ -267,6 +310,12 @@ void FStreamingManagerTexture::Tick(FLOAT deltaTime)
                 std::fprintf(stderr, "texture streaming in %d ticks: distance factor %.2f to %.2f, memory free for it %d to %d KB (drops below %d, gives back above %d), %d textures, %d looked at a tick; %u of %u far instances passed over as hidden by the baked visibility; %d held back for want of memory, %d refused by the render thread so far; largest free piece of the game's memory %u KB\n",
                              ticks, lowFudge, highFudge, lowAvailable / 1024, highAvailable / 1024, DropMipLevelsLimit / 1024, HysteresisLimit / 1024, GNumStreamableTextures, share,
                              static_cast<unsigned>(passed), static_cast<unsigned>(asked), held, GTextureDetailRefusals.load(), LargestPieceKB());
+            if (nextAt != 0.) {
+                INT count, residentKB, wholeKB, short1, short2;
+                CountBakedLight(count, residentKB, wholeKB, short1, short2);
+                std::fprintf(stderr, "texture streaming: %d light and shadow maps hold %d KB of %d KB whole; %d are one level short of whole, %d two or more (%s)\n", count,
+                             residentKB, wholeKB, short1, short2, std::getenv("EDAY_LIGHTMAP_FACTOR") ? "they follow the distance factor" : "the distance factor passes them by");
+            }
             held = 0;
             nextAt = appSeconds() + 20.;
             lowFudge = 1.e9f;

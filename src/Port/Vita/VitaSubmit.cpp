@@ -448,7 +448,10 @@ void Run(const Header& header, ReadState& state)
         gpu::Forget(from.Take<Texture>());
         break;
     case Op::TakeBack:
-        gpu::TakeBackPages();
+        if (from.Take<uint32_t>())
+            gpu::ReleaseFreedNow();
+        else
+            gpu::TakeBackPages();
         break;
     case Op::PlaceTexture: {
         const PlaceCommand& c = from.Take<PlaceCommand>();
@@ -1505,6 +1508,18 @@ void TakeBackVideo()
     WaitUntil(GWritten);
 }
 
+// host::GReleaseVideo: destroyed textures leave the memory before the caller asks for it again
+void ReleaseVideo()
+{
+    SettleDraws();
+    {
+        const std::lock_guard<port::RecursiveLock> guard(Lock());
+        Writer(Op::TakeBack, sizeof(uint32_t)).Put(uint32_t(1));
+        WaitUntil(GWritten);
+    }
+    FreeLateOnes();
+}
+
 }
 
 Texture CreateTexture(const TextureDesc& desc)
@@ -1519,6 +1534,7 @@ Texture CreateTexture(const TextureDesc& desc)
         WaitUntil(GWritten);
         GWaits = {WaitForBuffer, WaitForAll, std::getenv("EDAY_WAIT_FREES") ? nullptr : FreeLater};
         host::GTakeBackVideo = TakeBackVideo;
+        host::GReleaseVideo = ReleaseVideo;
     }
     return texture;
 }
@@ -1645,6 +1661,8 @@ void CompileAhead(Shader, bool) {}
 uint32_t ShaderTextures(Shader shader) { return gpu::ShaderTextures(shader); }
 uint64_t ShaderContent(Shader shader) { return gpu::ShaderContent(shader); }
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators) { return gpu::OwnPixelShader(text, constants, textures, interpolators); }
+const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut) { return gpu::OwnPixelShaderFault(text, leftOut); }
+Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler) { return gpu::BentPixelShader(original, pixelRegister, sampler); }
 // (made on the thread that records the draws: it reads only what a shader is from its making on)
 uint32_t ShaderId(Shader shader) { return gpu::ShaderId(shader); }
 Shader PreSkinnedForm(Shader vertex) { return gpu::PreSkinnedForm(vertex); }

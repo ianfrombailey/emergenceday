@@ -36,6 +36,7 @@ public:
 
 protected:
     void Gather(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY, UBOOL bEmpty = 0) const;
+    void GatherSoft(FCommandContextRHI* context, const FViewInfo& view, DWORD smallSizeX, DWORD smallSizeY, FRHIPixelShader* shader) const;
     // what both pixel shaders and the one of the uber effect take
     void SetFocusParameters(FCommandContextRHI* context, FShader* shader, const FDOFAndBloomShaderParameters& parameters) const;
 
@@ -49,4 +50,7 @@ protected:
     FLOAT FocusDistance;      // 0x24
     FVector FocusPosition;    // 0x28
     FLOAT BloomScale;         // 0x34
+    // port (vita): a moment's settings are in force, and how much of a blurred picture the whole screen takes for them
+    UBOOL bMomentOverride = 0;
+    FLOAT MomentBlur = 0.f;
 };

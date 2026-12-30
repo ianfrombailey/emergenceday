@@ -501,6 +501,11 @@ struct HostShader {
     // two pairs joined (MergeShaders): Text is the whole cg, and these are what a program needs to know of it
     bool Merged = false;
     std::atomic<bool> Broken{false}; // it did not compile: the pairs are drawn apart again
+    // one of the port's own texts (OwnPixelShader, BentPixelShader). Waits: its compile was refused for memory, it is handed
+    // out again when there is room. LeftOut: draws left out for want of its program
+    bool Own = false;
+    std::atomic<bool> Waits{false};
+    mutable std::atomic<uint32_t> LeftOut{0};
     uint32_t MergedConstants = 0, MergedAttributes = 0, MergedSizes = 0;
     uint32_t MergedInterpolators = 0; // a pixel shader's: the slots its vertex shader must fill (0: as ProgramForFull finds)
     std::vector<uint16_t> MergedMap;
@@ -5304,14 +5309,30 @@ void Forget(Texture texture)
 uint32_t ShaderId(Shader shader) { return shader ? static_cast<const HostShader*>(shader)->Id : 0; }
 uint32_t TexturesOf(Shader pixel) { return pixel ? static_cast<const HostShader*>(pixel)->Textures : 0xffffu; }
 
+// whether an own shader made earlier can be drawn with now. one that waits for the compiler's memory is given out again
+// when the room is there and no other refusal holds new programs back
+static bool OwnUsable(HostShader* shader)
+{
+    if (!shader || shader->Broken)
+        return false;
+    if (shader->Waits) {
+        if (int32_t(GFrame - GCompileAgainAt) < 0 || host::NewlibWanted(14 * 1024 * 1024))
+            return false;
+        shader->Waits = false;
+    }
+    return true;
+}
+
+static std::mutex GOwnLock;
+static std::unordered_map<const char*, HostShader*> GOwnMade; // by the text's pointer; null: not in the package
+
 // a pixel shader written for this port, as cg (PortGfx.h OwnPixelShader)
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators)
 {
-    static std::mutex lock;
-    static std::unordered_map<const char*, HostShader*> made;
-    const std::lock_guard<std::mutex> guard(lock);
+    std::unordered_map<const char*, HostShader*>& made = GOwnMade;
+    const std::lock_guard<std::mutex> guard(GOwnLock);
     if (const auto found = made.find(text); found != made.end())
-        return found->second && !found->second->Broken ? found->second : nullptr;
+        return OwnUsable(found->second) ? found->second : nullptr;
     HostShader*& shader = made[text];
     const size_t size = std::strlen(text);
     if (!vita::IsCompilerOpen() && !IsPacked(false, VITAGL_XXH3_64bits(text, size))) {
@@ -5321,7 +5342,7 @@ Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, u
     }
     static uint32_t ids = 0x20000;
     shader = new HostShader;
-    shader->Pixel = shader->Hlsl = shader->Merged = shader->Valid = true;
+    shader->Pixel = shader->Hlsl = shader->Merged = shader->Valid = shader->Own = true;
     shader->Id = ++ids;
     shader->Text = text;
     shader->Textures = textures;
@@ -5330,6 +5351,69 @@ Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, u
         shader->MergedMap.push_back(uint16_t(i));
     shader->MergedInterpolators = interpolators;
     shader->Content = ContentOf(*shader);
+    const std::lock_guard<std::mutex> shaders(GShadersLock);
+    GShaders.push_back(shader);
+    return shader;
+}
+
+// why an own text cannot be drawn with now, null when it can (PortGfx.h OwnPixelShaderFault)
+const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut)
+{
+    const std::lock_guard<std::mutex> guard(GOwnLock);
+    const auto found = GOwnMade.find(text);
+    const HostShader* const shader = found != GOwnMade.end() ? found->second : nullptr;
+    *leftOut = shader ? shader->LeftOut.load() : 0;
+    if (found == GOwnMade.end())
+        return "it was not asked for yet";
+    if (!shader)
+        return "it is not in the package";
+    if (shader->Broken)
+        return vita::IsCompilerOpen() ? "it or its vertex shader does not compile" : "it or its vertex shader is not in the package";
+    return shader->Waits ? "it waits for the compiler's memory" : nullptr;
+}
+
+// a distortion shader's other form (PortGfx.h BentPixelShader), made once for each of the game's and kept
+Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler)
+{
+    static std::mutex lock;
+    static std::unordered_map<const HostShader*, std::pair<HostShader*, uint32_t>> made;
+    const HostShader* const from = static_cast<const HostShader*>(original);
+    if (!from || !from->Pixel || !from->Valid || from->Hlsl || from->Merged)
+        return nullptr;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (const auto found = made.find(from); found != made.end()) {
+        *sampler = found->second.second;
+        return OwnUsable(found->second.first) ? found->second.first : nullptr;
+    }
+    std::pair<HostShader*, uint32_t>& kept = made[from];
+    kept = {nullptr, 0};
+    const xenos::CgResult result = xenos::TranslateToCg(from->Parsed, xenos::CgVariant());
+    uint32_t slot = 0;
+    std::string text;
+    if (!vita::BentPixelText(result, &slot, &text)) {
+        vita::Log("moment fx: a distortion shader has no bent form (bools %u, unsupported %d): it is not drawn", unsigned(result.Bools.size()), int(result.Unsupported));
+        return nullptr;
+    }
+    if (!vita::IsCompilerOpen() && !IsPacked(false, VITAGL_XXH3_64bits(text.data(), text.size()))) {
+        vita::KeepMissingShader(text.data(), text.size(), false);
+        vita::Log("moment fx: a distortion shader's bent form is not in the package: it is not drawn");
+        return nullptr;
+    }
+    static uint32_t ids = 0x30000;
+    HostShader* const shader = new HostShader;
+    shader->Pixel = shader->Hlsl = shader->Merged = shader->Valid = true;
+    shader->Id = ++ids;
+    shader->Text = text;
+    shader->Textures = result.Textures | 1u << slot;
+    shader->MergedConstants = result.Constants + 1;
+    for (uint32_t i = 0; i < result.Constants; i++)
+        shader->MergedMap.push_back(result.ConstantMap.empty() ? uint16_t(i) : result.ConstantMap[i]);
+    shader->MergedMap.push_back(uint16_t(pixelRegister));
+    shader->MergedSizes = result.Sizes;
+    shader->MergedInterpolators = result.Interpolators;
+    shader->Content = ContentOf(*shader);
+    kept = {shader, slot};
+    *sampler = slot;
     const std::lock_guard<std::mutex> shaders(GShadersLock);
     GShaders.push_back(shader);
     return shader;
@@ -5634,9 +5718,16 @@ Program* ProgramForReads(const DrawState& state)
             // (a joined pair the compiler does not take is drawn as two again from the next frame on)
             // (also when the compiler has no memory to run in, or the compiled shader is not there: never a thing left undrawn)
             if (pixel->Merged) {
-                const_cast<HostShader*>(pixel)->Broken = true;
-                vita::Log("light in the first draw: joined shaders v%u f%u cannot be made (%s): drawn as two again", unsigned(vertex->Id), unsigned(pixel->Id),
-                          GCompileRefused ? "no memory for the compiler" : vita::IsCompilerOpen() ? "they do not compile" : "not in the package");
+                // (an own text has no pair to fall back to: one refused for memory is not broken, only not there yet)
+                const bool waits = pixel->Own && GCompileRefused;
+                HostShader* const mine = const_cast<HostShader*>(pixel);
+                (waits ? mine->Waits : mine->Broken) = true;
+                const char* const why = GCompileRefused ? "no memory for the compiler" : vita::IsCompilerOpen() ? "they do not compile" : "not in the package";
+                if (pixel->Own)
+                    vita::Log("own text: v%u f%u cannot be made (%s): %s", unsigned(vertex->Id), unsigned(pixel->Id), why,
+                              waits ? "the old way is drawn until there is room" : "the old way is drawn");
+                else
+                    vita::Log("light in the first draw: joined shaders v%u f%u cannot be made (%s): drawn as two again", unsigned(vertex->Id), unsigned(pixel->Id), why);
             }
             if (std::exchange(GCompileRefused, false)) {
                 GPrograms.erase(key);
@@ -6629,6 +6720,8 @@ Program* Prepare(const DrawState& state)
         GChain.Form = nullptr;
     if (!program || (!targetsSame && !BindTargets(colour, static_cast<HostTexture*>(state.DepthTarget)))) {
         GSkipped++;
+        if (const HostShader* const pixel = static_cast<const HostShader*>(state.PixelShader); !program && pixel && pixel->Own)
+            pixel->LeftOut++;
         vita::LeaveOut(program ? vita::LeftOut::TargetNotBound : vita::LeftOut::NoProgram, ShaderId(state.PixelShader));
         GPU_TALLY("gpu/draw", "draws left out: no program yet, or the target is not there", 1);
         return nullptr;
@@ -8643,6 +8736,20 @@ void ReleaseFreedWhenDue()
     if (gained || after < 8 * 1024 * 1024)
         vita::Log("released freed memory: cdram %u -> %u KB free, main %u -> %u KB free", unsigned(before / 1024), unsigned(after / 1024),
                   unsigned(beforeMain / 1024), unsigned(afterMain / 1024));
+}
+
+// freed textures stand in vitaGL's lists until a few presents later, and a game thread that waits for memory shows none
+void ReleaseFreedNow()
+{
+    GReleaseBytes = 0;
+    if (!CountsMemory())
+        return;
+    const size_t before = vglMemFree(VGL_MEM_VRAM), beforeMain = vglMemFree(VGL_MEM_RAM);
+    FinishAll();
+    for (int i = 0; i < 4; i++)
+        garbage_collector(0, nullptr);
+    vita::Log("released freed memory for a request: cdram %u -> %u KB free, main %u -> %u KB free", unsigned(before / 1024),
+              unsigned(vglMemFree(VGL_MEM_VRAM) / 1024), unsigned(beforeMain / 1024), unsigned(vglMemFree(VGL_MEM_RAM) / 1024));
 }
 
 void DestroyTexture(Texture handle)

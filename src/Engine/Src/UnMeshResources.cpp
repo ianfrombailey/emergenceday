@@ -138,6 +138,9 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
     // (a packed array no longer has the layout read below)
     if (bOff || !vertices.Num() || !(radius > 0.f) || model.VertexBuffer.NumTexCoords < 1 || vertices.IsPacked())
         return;
+    static const UBOOL bLightOff = std::getenv("EDAY_THIN_LIGHTMAP") && std::atoi(std::getenv("EDAY_THIN_LIGHTMAP")) == 0;
+    const INT lightPair = !bLightOff && owner->LightMapCoordinateIndex > 0 && owner->LightMapCoordinateIndex < static_cast<INT>(model.VertexBuffer.NumTexCoords)
+                              ? owner->LightMapCoordinateIndex : 0;
     LoadThinKept();
     const auto start = std::chrono::steady_clock::now();
     UBOOL bAny = 0;
@@ -147,15 +150,22 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
         if (element.NumTriangles < LeastTriangles || count < 3 || count > MostVertices || first < 0 || element.MaxVertexIndex >= vertices.Num()
             || element.FirstIndex < 0 || element.FirstIndex + element.NumTriangles * 3 > model.IndexBuffer.Indices.Num() || FindThinLevel(&element) || FindThinLevel(&element, 1) || FindThinLevel(&element, 2))
             continue;
-        // the element's own vertices, counted from its first. the texture coordinates weigh as much as a move across the mesh
-        std::vector<FLOAT> places(static_cast<size_t>(count) * 3), others(static_cast<size_t>(count) * 2);
+        // the element's own vertices, counted from its first. the texture coordinates weigh as much as a move across the mesh.
+        // the light map's coordinates are a second pair: its pieces lie apart in an atlas, and a face across two of them reads
+        // what lies between. EDAY_THIN_LIGHTMAP=0: the first pair alone
+        const INT othersEach = lightPair > 0 ? 4 : 2;
+        std::vector<FLOAT> places(static_cast<size_t>(count) * 3), others(static_cast<size_t>(count) * othersEach);
         for (INT i = 0; i < count; i++) {
             const FStaticMeshVertex& vertex = vertices(first + i);
             places[i * 3] = vertex.Position.X;
             places[i * 3 + 1] = vertex.Position.Y;
             places[i * 3 + 2] = vertex.Position.Z;
-            others[i * 2] = vertex.UVs[0].X * radius;
-            others[i * 2 + 1] = vertex.UVs[0].Y * radius;
+            others[i * othersEach] = vertex.UVs[0].X * radius;
+            others[i * othersEach + 1] = vertex.UVs[0].Y * radius;
+            if (lightPair > 0) {
+                others[i * othersEach + 2] = vertex.UVs[lightPair].X * radius;
+                others[i * othersEach + 3] = vertex.UVs[lightPair].Y * radius;
+            }
         }
         std::vector<uint32_t> indices(static_cast<size_t>(element.NumTriangles) * 3);
         UBOOL bInside = 1;
@@ -189,7 +199,7 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
             const FLOAT bound = percent * coarser[level];
             mix(&bound, sizeof(bound));
             // (the last byte counts up when the thinning itself changes, and the number in the file's name with it)
-            const BYTE marks[2] = {static_cast<BYTE>(level), 2};
+            const BYTE marks[2] = {static_cast<BYTE>(level), static_cast<BYTE>(lightPair > 0 ? 3 : 2)};
             mix(marks, sizeof(marks));
             std::vector<WORD> list;
             if (FindThinKept(key, list)) {
@@ -202,12 +212,13 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
                 port::SimplifyMesh mesh;
                 mesh.Positions = places.data();
                 mesh.Attributes = others.data();
-                mesh.AttributeCount = 2;
-                mesh.AttributeStride = 8;
+                mesh.AttributeCount = static_cast<uint32_t>(othersEach);
+                mesh.AttributeStride = static_cast<uint32_t>(othersEach) * 4;
                 mesh.VertexCount = static_cast<uint32_t>(count);
                 mesh.Indices = source.data();
                 mesh.IndexCount = static_cast<uint32_t>(source.size());
-                mesh.CrossSeams = level == ThinLevelCount - 1;
+                // (a mesh with baked light keeps its seams in every level: across one, a face reads the atlas between two pieces)
+                mesh.CrossSeams = level == ThinLevelCount - 1 && lightPair <= 0;
                 const FLOAT distance = radius * bound * 0.01f;
                 const std::vector<uint32_t> thin = port::SimplifyWithin(mesh, distance);
                 // (worth another draw list entry only when a quarter of it went)
