@@ -3,6 +3,7 @@
 #include "UnAnimUnwritten.h"
 #include "UnClass.h"
 #include "UnMatrix.h"
+#include "UnOutputDevices.h"
 #include "UnPhysicsScene.h"
 #include "UnStaticMeshRender.h"
 #include "UnWorld.h"
@@ -24,16 +25,37 @@ static URB_BodyInstance* FindLeadingBody(UPrimitiveComponent* component, UBOOL& 
     return asset && asset->RootBodyIndex != -1 ? asset->Bodies(asset->RootBodyIndex) : nullptr;
 }
 
-// whether a component stands where its body does, to less than a rotation's own steps (1 of 65536). one with a scale is not told of here
-static bool StandsAt(const FMatrix& component, const FMatrix& body)
+// whether a component stands where its body does, to less than a rotation's own steps (1 of 65536). the component's scale does not count
+static bool StandsAt(const FMatrix& component, const FMatrix& body, FLOAT MostApart = 0.01f, FLOAT MostTurned = 2e-4f)
 {
-    constexpr FLOAT MostApart = 0.01f, MostTurned = 2e-4f;
     const auto isNear = [](const FPlane& a, const FPlane& b, FLOAT most) {
         return std::fabs(a.X - b.X) <= most && std::fabs(a.Y - b.Y) <= most && std::fabs(a.Z - b.Z) <= most;
     };
-    return isNear(component.WPlane, body.WPlane, MostApart) && isNear(component.XPlane, body.XPlane, MostTurned)
-        && isNear(component.YPlane, body.YPlane, MostTurned) && isNear(component.ZPlane, body.ZPlane, MostTurned);
+    const auto isTurnedAlike = [](const FPlane& a, const FPlane& b, FLOAT most) {
+        const FLOAT size = std::sqrt(a.X * a.X + a.Y * a.Y + a.Z * a.Z);
+        return std::fabs(a.X - b.X * size) <= most * size && std::fabs(a.Y - b.Y * size) <= most * size && std::fabs(a.Z - b.Z * size) <= most * size;
+    };
+    return isNear(component.WPlane, body.WPlane, MostApart) && isTurnedAlike(component.XPlane, body.XPlane, MostTurned)
+        && isTurnedAlike(component.YPlane, body.YPlane, MostTurned) && isTurnedAlike(component.ZPlane, body.ZPlane, MostTurned);
 }
+
+#if defined(__vita__) && defined(EDAY_CENSUS)
+// how many steps of loose things waited and how many were made, with the way they went, every 1000 steps
+static void TellSteps(bool waited, FLOAT way)
+{
+    static INT held = 0, made = 0, tiny = 0;
+    static FLOAT whole = 0.f;
+    held += waited;
+    made += !waited;
+    tiny += !waited && way <= 0.15f;
+    whole += way;
+    if (held + made < 1000)
+        return;
+    std::fprintf(stderr, "loose things: of 1000 steps %d waited, %d made (%d of them turned but went under 0.15 units), %.2f units a step made\n", held, made, tiny, static_cast<double>(made ? whole / made : 0.f));
+    held = made = tiny = 0;
+    whole = 0.f;
+}
+#endif
 
 // 823ba240
 void AActor::SyncActorToRBPhysics()
@@ -64,6 +86,21 @@ void AActor::SyncActorToRBPhysics()
         return;
     }
 
+#if defined(__vita__)
+    // a loose thing that has hardly moved since its actor was last moved waits: the way adds up from there, and the last of it is
+    // made when the body sleeps. EDAY_SYNC_SMALL_STEPS=1: every step at once
+    static const bool everyStep = std::getenv("EDAY_SYNC_SMALL_STEPS") != nullptr;
+    const USkeletalMeshComponent* const skeletal = Cast<USkeletalMeshComponent>(CollisionComponent);
+    if (!everyStep && !bAlwaysEncroachCheck && Physics == PHYS_RigidBody && !body->GetNxActor()->isSleeping() && (!skeletal || skeletal->bUseSingleBodyPhysics)
+        && StandsAt(CollisionComponent->LocalToWorld, bodyToWorld, 0.15f, 1e-3f)) {
+#if defined(EDAY_CENSUS)
+        TellSteps(true, 0.f);
+#endif
+        CheckStillInWorld();
+        return;
+    }
+#endif
+
     // the component can stand away from the actor, the body belongs to the component
     const FMatrix componentToActor = CollisionComponent->LocalToWorld * MatrixInverse(LocalToWorld());
     const FMatrix actorToWorld = MatrixInverse(componentToActor) * bodyToWorld;
@@ -76,6 +113,20 @@ void AActor::SyncActorToRBPhysics()
     const FLOAT distanceSquared = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z;
     const UBOOL bTurned = newRotation.Pitch != Rotation.Pitch || newRotation.Yaw != Rotation.Yaw || newRotation.Roll != Rotation.Roll;
     if (bAlwaysEncroachCheck || distanceSquared > 0.0001f || bTurned) {
+#if defined(__vita__) && defined(EDAY_CENSUS)
+        TellSteps(false, std::sqrt(distanceSquared));
+        // (now and then one that only turns: which it is and what differs)
+        static INT turning = 0, told = 0;
+        if (distanceSquared <= 0.0001f && ++turning % 997 == 0 && told++ < 40) {
+            const FMatrix& stands = CollisionComponent->LocalToWorld;
+            GLog->Logf(TEXT("loose thing turns in place: %s, its body %s, asleep %d, encroach check %d, turned from %d %d %d to %d %d %d; rows %.5f %.5f %.5f / %.5f %.5f %.5f, the body's %.5f %.5f %.5f / %.5f %.5f %.5f"),
+                       *GetName(), *CollisionComponent->GetName(), static_cast<INT>(body->GetNxActor()->isSleeping()), static_cast<INT>(bAlwaysEncroachCheck), Rotation.Pitch, Rotation.Yaw,
+                       Rotation.Roll, newRotation.Pitch, newRotation.Yaw, newRotation.Roll, static_cast<DOUBLE>(stands.XPlane.X), static_cast<DOUBLE>(stands.XPlane.Y),
+                       static_cast<DOUBLE>(stands.XPlane.Z), static_cast<DOUBLE>(stands.ZPlane.X), static_cast<DOUBLE>(stands.ZPlane.Y), static_cast<DOUBLE>(stands.ZPlane.Z),
+                       static_cast<DOUBLE>(bodyToWorld.XPlane.X), static_cast<DOUBLE>(bodyToWorld.XPlane.Y), static_cast<DOUBLE>(bodyToWorld.XPlane.Z), static_cast<DOUBLE>(bodyToWorld.ZPlane.X),
+                       static_cast<DOUBLE>(bodyToWorld.ZPlane.Y), static_cast<DOUBLE>(bodyToWorld.ZPlane.Z));
+        }
+#endif
         FCheckResult hit;
         GWorld->MoveActor(this, delta, newRotation, 0, hit);
         bIsMoving = 1;

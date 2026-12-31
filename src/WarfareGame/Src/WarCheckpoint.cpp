@@ -17,6 +17,13 @@
 #include "UnBakeTour.h"
 #include "WarContent.h"
 #include "WarfareGameClasses.h"
+#if defined(__APPLE__)
+#include "UnParticleRender.h"
+#endif
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 
 void FlushRenderingCommands();       // 824453f8
 void NotifyStreamingOfLevelChange(); // slot 0xc of 82be81e4
@@ -32,6 +39,141 @@ void StartKillTest();
 DOUBLE GCheckpointWarmupEnd = 0.0; // 82bed098
 
 namespace {
+
+#if defined(__APPLE__)
+// dev aid, EDAY_KISMET="<seconds>:<what>|...": "list <text>" prints the script actions whose path or class has the text, "fire <text>"
+// starts the first of them, "load" is the pause menu's "load last checkpoint", "functions" prints the bytes of parameters each script function wants. so a chapter's end is run without playing to it.
+// "blood" hits the camera with a shotgun's blood, "spray <particle system>" starts one across the view 150 units in front of it. both tell of every emitter for two seconds, "sprays" of all there are for fifteen
+class FKismetTest final : public FTickableObject {
+public:
+    UBOOL IsTickable() override { return 1; }
+    void Tick(FLOAT) override
+    {
+        static std::string rest = std::getenv("EDAY_KISMET");
+        static const DOUBLE start = appSeconds();
+        TellSprays();
+        APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
+        if (rest.empty() || !player || !player->Pawn || !GWorld || appSeconds() - start < std::atof(rest.c_str()))
+            return;
+        const size_t end = rest.find('|'), from = rest.find(':') + 1;
+        const std::string what = rest.substr(from, end == std::string::npos ? end : end - from);
+        rest = end == std::string::npos ? std::string() : rest.substr(end + 1);
+        std::fprintf(stderr, "kismet test: %s\n", what.c_str());
+        if (const ACamera* const camera = player->PlayerCamera)
+            std::fprintf(stderr, "kismet test: the camera fades %d, %.2f of it\n", INT(camera->bEnableFading), static_cast<double>(camera->FadeAmount));
+        if (what == "load") {
+            player->ProcessEvent(player->FindFunctionChecked(FName(TEXT("RealLoadLastCheckpoint"))), nullptr);
+            return;
+        }
+        if (what == "functions") {
+            for (FObjectIterator it(UFunction::StaticClass()); it; ++it) {
+                const UFunction* const function = static_cast<UFunction*>(*it);
+                std::fprintf(stderr, "function %s %d %d\n", Plain(function->GetPathName()).c_str(), function->ParmsSize, function->NumParms);
+            }
+            return;
+        }
+        if (what == "sprays") {
+            bAll = true;
+            TellUntil = appSeconds() + 15.0;
+            return;
+        }
+        if (what == "blood") {
+            UObject* const blood = UObject::StaticFindObject(UClass::StaticClass(), reinterpret_cast<UObject*>(-1), TEXT("Emit_CameraBlood_Shotgun"));
+            UFunction* const spawn = player->FindFunctionChecked(FName(TEXT("ClientSpawnCameraBlood")));
+            std::fprintf(stderr, "kismet test: blood class %d, %d bytes\n", blood != nullptr, spawn->ParmsSize);
+            alignas(16) BYTE parms[64] = {};
+            if (!blood || spawn->ParmsSize > static_cast<INT>(sizeof(parms)))
+                return;
+            *reinterpret_cast<UObject**>(parms) = blood;
+            player->ProcessEvent(spawn, parms);
+            TellUntil = appSeconds() + 2.0;
+            return;
+        }
+        if (what.compare(0, 6, "spray ") == 0) {
+            const std::string name = what.substr(6);
+            const std::u16string wide(name.begin(), name.end());
+            auto* const system = static_cast<UParticleSystem*>(UObject::StaticFindObject(UParticleSystem::StaticClass(), reinterpret_cast<UObject*>(-1), reinterpret_cast<const TCHAR*>(wide.c_str())));
+            std::fprintf(stderr, "kismet test: system found %d\n", system != nullptr);
+            if (!system || !player->PlayerCamera)
+                return;
+            const auto& view = player->PlayerCamera->CameraCache.POV;
+            FRotator across = view.Rotation;
+            across.Yaw += 16384;
+            auto* const emitter = static_cast<AWarEmitter*>(GWorld->SpawnActor(AWarEmitter::StaticClass(), NAME_None, view.Location + RotatorVector(view.Rotation) * 150.f, across, nullptr, 1));
+            if (!emitter || !emitter->ParticleSystemComponent)
+                return;
+            emitter->ParticleSystemComponent->SetTemplate(system);
+            Spray = emitter->ParticleSystemComponent;
+            TellUntil = appSeconds() + 2.0;
+            return;
+        }
+        const bool fire = what.compare(0, 5, "fire ") == 0;
+        const std::string text = what.substr(5);
+        for (FObjectIterator it(USequenceOp::StaticClass()); it; ++it) {
+            USequenceOp* const op = static_cast<USequenceOp*>(*it);
+            if (!op->ParentSequence || !op->InputLinks.Num())
+                continue;
+            const std::string name = Plain(op->GetPathName()) + " (" + Plain(op->Class->GetName()) + ")";
+            if (name.find(text) == std::string::npos)
+                continue;
+            std::fprintf(stderr, "kismet test: %s %s\n", fire ? "starts" : "has", name.c_str());
+            if (!fire)
+                continue;
+            op->InputLinks(0).bHasImpulse = 1;
+            op->ParentSequence->QueueSequenceOp(op, 0);
+            break;
+        }
+    }
+
+private:
+    // material, shaders and first particle of each emitter of the blood or the spray, four times a second
+    void TellSprays()
+    {
+        static DOUBLE next = 0.0;
+        if (appSeconds() > TellUntil || appSeconds() < next || !GWorld)
+            return;
+        next = appSeconds() + 0.25;
+        for (FObjectIterator it(UParticleSystemComponent::StaticClass()); it; ++it) {
+            const auto* const system = static_cast<UParticleSystemComponent*>(*it);
+            if (!system->bAttached || (!bAll && system != Spray && !Cast<AEmit_CameraBlood>(system->Owner)))
+                continue;
+            INT particles = 0;
+            for (INT i = 0; i < system->EmitterInstances.Num(); i++)
+                if (const auto* const one = static_cast<const FEmitterInstance*>(system->EmitterInstances(i)))
+                    particles += one->ActiveParticles;
+            if (bAll && !particles)
+                continue;
+            std::fprintf(stderr, "spray %s: owner %s, active %d group %d drawn %.2f s ago\n", system->Template ? Plain(system->Template->GetName()).c_str() : "none", system->Owner ? Plain(system->Owner->GetName()).c_str() : "none",
+                INT(system->bIsActive), INT(system->DepthPriorityGroup), static_cast<double>(GWorld->GetTimeSeconds() - system->LastRenderTime));
+            for (INT i = 0; i < system->EmitterInstances.Num(); i++) {
+                const auto* const one = static_cast<const FEmitterInstance*>(system->EmitterInstances(i));
+                if (!one)
+                    continue;
+                UMaterialInstance* const used = one->SpriteTemplate ? static_cast<const UParticleSpriteEmitter*>(one->SpriteTemplate)->Material : nullptr;
+                const FMaterial* const material = used && used->GetInstance(0) ? used->GetInstance(0)->GetMaterial() : nullptr;
+                const FMaterialShaderMap* const map = material ? material->ShaderMap.Reference : nullptr;
+                std::fprintf(stderr, "  emitter %d: %d particles, %s, blend %d, light %d, sprite shaders %d, subuv shaders %d, for particles %d\n", i, one->ActiveParticles, used ? Plain(used->GetPathName()).c_str() : "no material",
+                    material ? INT(material->GetBlendMode()) : -1, material ? INT(material->GetLightingModel()) : -1, map && map->GetMeshShaderMap(&FParticleVertexFactory::StaticType),
+                    map && map->GetMeshShaderMap(&FParticleSubUVVertexFactory::StaticType), material ? INT(material->IsUsedWithParticleSystem()) : -1);
+                if (const FBaseParticle* const drop = one->GetLiveParticle(0))
+                    std::fprintf(stderr, "    age %.2f size %.1f %.1f %.1f color %.3f %.3f %.3f %.3f at %.0f %.0f %.0f\n", static_cast<double>(drop->RelativeTime), static_cast<double>(drop->Size.X), static_cast<double>(drop->Size.Y),
+                        static_cast<double>(drop->Size.Z), static_cast<double>(drop->Color.R), static_cast<double>(drop->Color.G), static_cast<double>(drop->Color.B), static_cast<double>(drop->Color.A),
+                        static_cast<double>(drop->Location.X), static_cast<double>(drop->Location.Y), static_cast<double>(drop->Location.Z));
+            }
+        }
+    }
+    const UParticleSystemComponent* Spray = nullptr;
+    DOUBLE TellUntil = 0.0;
+    bool bAll = false;
+    static std::string Plain(const FString& text)
+    {
+        std::string plain;
+        for (const TCHAR* at = *text; *at; at++)
+            plain += static_cast<char>(*at);
+        return plain;
+    }
+};
+#endif
 
 constexpr INT NumPlayers = 2;
 constexpr INT NumWeapons = 4;
@@ -630,6 +772,10 @@ void StartGameFromOptions()
     if (isLoading) {
         LoadCheckpoint(manager, 1);
         GWorld->bDelaySequenceStart = 0;
+#if defined(__APPLE__)
+        static FKismetTest* const test = std::getenv("EDAY_KISMET") ? new FKismetTest : nullptr;
+        (void)test;
+#endif
 #if defined(__vita__)
         if (BakeTourOn())
             StartBakeTour(manager);

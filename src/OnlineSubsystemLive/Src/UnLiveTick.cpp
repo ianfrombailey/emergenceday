@@ -20,7 +20,7 @@ APlayerController* GetPlayerController(DWORD user)
 
 static void SendInterface(UOnlineSubsystemLive* live, FName event)
 {
-    struct { UObject* NewInterface; } parms = { live };
+    struct { UObject* NewInterface; UBOOL ReturnValue; } parms = { live, 0 };
     live->ProcessEvent(live->FindFunctionChecked(event), &parms);
 }
 

@@ -454,7 +454,8 @@ int __wrap_sceGxmBeginScene(SceGxmContext* context, unsigned int flags, const Sc
 #ifdef EDAY_CENSUS
 // whether the vertex program writes every coordinate the fragment program reads. the console draws a pair that does not fit
 // wrongly and says nothing, vita3k ends on it. the block after a program's header has a vertex program's outputs in three bits a
-// coordinate, and a fragment program's inputs as a list with the coordinate's number in bits 12 to 15
+// coordinate, and a fragment program's inputs as a list: a coordinate handed to the program in bits 12 to 15, one that a texture is
+// read by before the program starts in bits 0 to 3
 static bool Fits(const SceGxmProgram* vertex, const SceGxmProgram* fragment)
 {
     const auto word = [](const SceGxmProgram* program, uint32_t at) {
@@ -464,9 +465,12 @@ static bool Fits(const SceGxmProgram* vertex, const SceGxmProgram* fragment)
     };
     const uint32_t outputs = 0x2c + word(vertex, 0x2c), inputs = 0x2c + word(fragment, 0x2c);
     const uint32_t written = word(vertex, outputs + 20), count = word(fragment, inputs + 12) & 0xffff;
-    for (uint32_t i = 0; i < std::min(count, 32u); i++)
-        if (const uint32_t which = word(fragment, inputs + 20 + 16 * i) >> 12 & 15; which < 10 && !(written >> (3 * which) & 7))
+    const auto missing = [written](uint32_t which) { return which < 10 && !(written >> (3 * which) & 7); };
+    for (uint32_t i = 0; i < std::min(count, 32u); i++) {
+        const uint32_t input = word(fragment, inputs + 20 + 16 * i);
+        if ((!(input & 0x40000000) && missing(input >> 12 & 15)) || (!(input & 0x400) && missing(input & 15)))
             return false;
+    }
     return true;
 }
 static std::map<std::pair<const void*, const void*>, bool>* GFits;

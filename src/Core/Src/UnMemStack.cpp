@@ -47,7 +47,7 @@ static BYTE* AlignTo8(BYTE* p) { return reinterpret_cast<BYTE*>((reinterpret_cas
 BYTE* FMemStack::PushBytes(INT size)
 {
     BYTE* result = AlignTo8(Top);
-    if (result + size > End) {
+    if (End - result < size) {
         AllocateNewChunk(size + 8);
         result = AlignTo8(Top);
     }

@@ -1307,8 +1307,33 @@ const void* FindPacked(int vertex, uint64_t name, size_t* size)
 std::map<std::pair<GLenum, uint64_t>, GLuint> GCompiledObjects;
 std::map<GLuint, uint32_t> GCompiledFrame; // the frame each was made in
 
+#ifdef EDAY_CENSUS
+// dev aid: data/emergenceday/instead.txt, lines of two names: the second compiled shader is drawn with where the first is asked for
+uint64_t InsteadOf(uint64_t name)
+{
+    static const std::map<uint64_t, uint64_t> all = [] {
+        std::map<uint64_t, uint64_t> read;
+        if (FILE* file = std::fopen("ux0:data/emergenceday/instead.txt", "r")) {
+            unsigned long long from = 0, to = 0;
+            while (std::fscanf(file, "%llx %llx", &from, &to) == 2)
+                read[from] = to;
+            std::fclose(file);
+        }
+        return read;
+    }();
+    const auto found = all.find(name);
+    if (found == all.end())
+        return name;
+    vita::Log("shader %016llX drawn instead of %016llX", static_cast<unsigned long long>(found->second), static_cast<unsigned long long>(name));
+    return found->second;
+}
+#endif
+
 GLuint LoadCompiled(GLenum kind, uint64_t name)
 {
+#ifdef EDAY_CENSUS
+    name = InsteadOf(name);
+#endif
     GLuint& kept = GCompiledObjects[{kind, name}];
     if (kept)
         return kept;
@@ -6717,6 +6742,7 @@ struct DrawChain {
     bool FormDirect = false; // Form was set by a direct draw
     bool Direct = false; // the last draw set its textures and vertices in the gxm alone: vitaGL's units and arrays are older
     const SceGxmFragmentProgram* Fragment = nullptr; // of a direct draw
+    const SceGxmVertexProgram* Vertex = nullptr;     // the one Form was set with, when FormDirect
 } GChain;
 
 // draws given to the gxm without vitaGL: it compares and sets everything of a draw again, 54 to 91 us of the console's cpu each. the
@@ -7045,6 +7071,7 @@ const GxmVertices* DirectForm(const Program& program, const VertexForm& form, co
 bool GiveVertices(const SceGxmVertexProgram* vertex, const int8_t (&slots)[GpuStreams + 1], const uint8_t* const (&bases)[GpuStreams], const uint32_t (&strides)[GpuStreams], int32_t baseVertex)
 {
     sceGxmSetVertexProgram(gxm_context, vertex);
+    GChain.Vertex = vertex;
     for (uint32_t n = 0; n < GpuStreams; n++)
         if (slots[n] >= 0)
             sceGxmSetVertexStream(gxm_context, static_cast<unsigned>(slots[n]), bases[n] + int64_t(baseVertex) * strides[n]);
@@ -7125,6 +7152,7 @@ Program* Prepare(const DrawState& state)
         const HostShader* const pixel = static_cast<const HostShader*>(state.PixelShader);
         if ((pixel && std::find(skipPixels.begin(), skipPixels.end(), int(pixel->Id)) != skipPixels.end()) || (int(target->Desc.Width) == skipWidth && target->Desc.Height == 256)) {
             GChain.Of = GChain.Set = nullptr;
+            GChain.Form = nullptr;
             GSkipped++;
             return nullptr;
         }
@@ -7163,6 +7191,8 @@ Program* Prepare(const DrawState& state)
         GChain.Form = nullptr;
     if (!program || (!targetsSame && !BindTargets(colour, static_cast<HostTexture*>(state.DepthTarget)))) {
         GSkipped++;
+        // (the next draw may share this one's streams, which were never given)
+        GChain.Form = nullptr;
         if (const HostShader* const pixel = static_cast<const HostShader*>(state.PixelShader); !program && pixel && pixel->Own)
             pixel->LeftOut++;
         vita::LeaveOut(program ? vita::LeftOut::TargetNotBound : vita::LeftOut::NoProgram, ShaderId(state.PixelShader));
@@ -9502,6 +9532,75 @@ static void RenewStorage(HostTexture* texture)
                   unsigned(texture->Desc.Format));
 }
 
+// a level of a cube's face, in a layout of all six faces with all their levels. vitaGL knows one level of a cube and takes each
+// further one for a new texture: a cube with levels ended as one of a single texel a face, over the memory of the others.
+// a face is its whole chain in morton order, padded to 2 KB from 32 texels on. false: vitaGL's own upload is right for it.
+// EDAY_OLD_CUBES=1: vitaGL's upload for all
+static bool UploadCubeLevel(HostTexture* texture, uint32_t level, uint32_t face, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height)
+{
+    const uint32_t top = texture->Desc.Width, levels = std::max(texture->Desc.Levels, 1u);
+    SceGxmTextureFormat format, plain;
+    static const bool old = std::getenv("EDAY_OLD_CUBES") != nullptr;
+    if (old || levels < 2 || !texture->Compressed || texture->Desc.RenderTarget || face >= 6 || level >= levels || top != texture->Desc.Height || (top & (top - 1)) ||
+        !CompressedGxmFormat(texture->Desc, &format, &plain))
+        return false;
+    const uint32_t number = texture->Desc.Format, block = number == 18 || number == 51 || number == 59 ? 8 : 16;
+    const auto across = [top](uint32_t at) { return std::max(((top >> at) + 3) / 4, 1u); };
+    uint32_t before = 0, chain = 0;
+    for (uint32_t i = 0; top >> i; i++) {
+        before += i < level ? across(i) * across(i) * block : 0;
+        chain += across(i) * across(i) * block;
+    }
+    if (top >= 32)
+        chain = (chain + 2047) & ~2047u;
+    SceGxmTexture* const gxm = vglGetGxmTexture(GL_TEXTURE_CUBE_MAP);
+    if (!texture->Filled) {
+        if (level || !MustFit(chain * 6))
+            return true;
+        // vitaGL's record from a small cube, whose memory goes again. (with no pixels: vitaGL copies those with a transfer, which
+        // may end after the memory has a new owner)
+        for (int i = 0; i < 6; i++)
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        void* memory = vglAlloc(chain * 6, VGL_MEM_VRAM);
+        if (!memory)
+            memory = vglAlloc(chain * 6, VGL_MEM_RAM);
+        if (!memory || sceGxmTextureInitCube(gxm, memory, format, top, top, levels) < 0) {
+            static int told;
+            if (told++ < 8)
+                vita::Log("a cube of %u with %u levels has no memory or no form: left out", unsigned(top), unsigned(levels));
+            if (memory)
+                vglFree(memory);
+            return true;
+        }
+        std::memset(memory, 0, chain * 6);
+        VglTextureHead* const head = HeadOf(gxm);
+        vglFree(head->Data);
+        head->Data = memory;
+        head->MipCount = static_cast<uint8_t>(levels);
+        head->UseMips = true;
+        texture->Bytes += chain * 6;
+        GTextureBytes += chain * 6;
+        FormatBucket(texture) += chain * 6;
+        texture->WrapS = texture->WrapT = texture->Mag = texture->Min = -1;
+        GSet.Known = false;
+    }
+    uint8_t* const to = static_cast<uint8_t*>(HeadOf(gxm)->Data) + size_t(chain) * face + before;
+    const uint32_t side = across(level), rows = std::max((height + 3) / 4, 1u), row = std::max((width + 3) / 4, 1u);
+    for (uint32_t y = 0; y < std::min(rows, side); y++)
+        for (uint32_t x = 0; x < std::min(row, side); x++) {
+            uint32_t place = 0;
+            for (uint32_t bit = 0; side >> (bit + 1); bit++)
+                place |= (y >> bit & 1) << (bit * 2) | (x >> bit & 1) << (bit * 2 + 1);
+            std::memcpy(to + size_t(place) * block, static_cast<const uint8_t*>(data) + size_t(y) * rowBytes + size_t(x) * block, block);
+        }
+    texture->Filled = true;
+    texture->Levels = std::max(texture->Levels, level + 1);
+    texture->TopWidth = texture->TopHeight = top;
+    texture->UploadFrame = GFrame;
+    texture->Uploads++;
+    return true;
+}
+
 void UploadTexture(Texture handle, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height)
 {
     GTexturesAt++;
@@ -9586,6 +9685,13 @@ void UploadTexture(Texture handle, uint32_t level, uint32_t slice, const void* d
         texture->Stacked = false;
         std::vector<uint8_t>().swap(stack);
         return;
+    }
+    if (texture->Target == GL_TEXTURE_CUBE_MAP && texture->Desc.Levels > 1) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, texture->Id);
+        // (a cube that vitaGL uploads keeps its first level: it has no others)
+        if (UploadCubeLevel(texture, level, slice, data, rowBytes, width, height) || level)
+            return;
     }
     // the mip chain goes in order
     if (level > texture->Levels)
@@ -10578,8 +10684,9 @@ bool DrawAgain(const DrawState& state, uint32_t primitive, const void* indices, 
         GChain.Wide = wide;
     } else {
         GPU_TALLY("gpu/direct", "draws with the vertices of the one before", 1);
+        sceGxmSetVertexProgram(gxm_context, GChain.Vertex);
     }
-    // (the emulator pairs the programs wrongly when this one is not given with each draw)
+    // (the emulator pairs the programs wrongly when one of the two is not given with each draw)
     sceGxmSetFragmentProgram(gxm_context, GChain.Fragment);
     if (!GShares.Textures)
         for (uint32_t left = program->Textures; left; left &= left - 1) {
@@ -10643,8 +10750,9 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
     Program* program = Prepare(state);
     GDirect.Wanted = false;
     if (!program || !count) {
-        // (nothing sent: vitaGL has not given its textures to the gxm)
+        // (nothing sent: vitaGL has not given its textures to the gxm, and nobody its vertices)
         GChain.Set = nullptr;
+        GChain.Form = nullptr;
         NotSent(program);
         return true;
     }
@@ -10660,6 +10768,8 @@ bool DrawIndexedBufferNow(const DrawState& state, uint32_t primitive, const Inde
             GChain.Base = baseVertex;
             GChain.FormDirect = true;
             GChain.Wide = wide;
+        } else {
+            sceGxmSetVertexProgram(gxm_context, GChain.Vertex);
         }
         if (set) {
             last.To(11);

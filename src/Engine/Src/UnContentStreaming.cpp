@@ -29,9 +29,15 @@ extern void (*GMakeRoom)(size_t bytes);
 extern void (*GReleaseVideo)();
 }
 #endif
-// UnSceneOcclusion.cpp
+#if defined(__vita__)
+// UnLevelBake.cpp
 UBOOL IsUnseenByBakedNodes(const FVector& center, FLOAT radius, const FVector& viewOrigin);
 void TakeUnseenCounts(DWORD& asked, DWORD& passed);
+#else
+// only the vita has a baked visibility
+static UBOOL IsUnseenByBakedNodes(const FVector&, FLOAT, const FVector&) { return 0; }
+static void TakeUnseenCounts(DWORD& asked, DWORD& passed) { asked = passed = 0; }
+#endif
 
 FStreamingManagerCollection* GStreamingManager;
 

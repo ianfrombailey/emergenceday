@@ -186,7 +186,9 @@ void AWarPawn::TickSpecial(FLOAT deltaSeconds)
         } else if (warpState == 3 && now >= warpAt + 14.f && Controller) {
             // (a second round two and a half minutes on: what the texture streaming did meanwhile shows there)
             const FLOAT since = now - warpAt - 14.f;
-            const INT view = since < 48.f ? static_cast<INT>(since / 3.f) : since < 150.f ? -1 : std::min(16 + static_cast<INT>((since - 150.f) / 3.f), 32);
+            // (EDAY_WARP_VIEW=n keeps to view n)
+            static const char* const kept = std::getenv("EDAY_WARP_VIEW");
+            const INT view = kept ? std::atoi(kept) : since < 48.f ? static_cast<INT>(since / 3.f) : since < 150.f ? -1 : std::min(16 + static_cast<INT>((since - 150.f) / 3.f), 32);
             if (view >= 32) {
                 warpState = 0;
             } else if (view >= 0) {

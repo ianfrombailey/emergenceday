@@ -355,8 +355,15 @@ static UBOOL NeedsDepthAhead(const FViewInfo&, const FPrimitiveSceneInfo*) { ret
 // 82553ea0
 UBOOL FSceneRenderer::RenderDepth(DWORD depthPriorityGroup, UBOOL bDrawOccluders)
 {
+#if defined(__vita__)
+    // (the depth is only cleared here for the other groups: with the velocity picture bound its 4 MB were made again after each
+    // time they were given back as idle)
+    if (depthPriorityGroup != SDPG_World)
+        RHISetRenderTargets(GDirect3DDevice, FSurfaceRHIRef(), GSceneDepthSurface);
+#else
     if (depthPriorityGroup != SDPG_World)
         RHISetRenderTargets(GDirect3DDevice, GVelocitySurface, GSceneDepthSurface);
+#endif
 #if !defined(__vita__)
     if (bDrawOccluders && GUseLastFrameOcclusion) {
         for (INT i = 0; i < Views.Num(); i++)

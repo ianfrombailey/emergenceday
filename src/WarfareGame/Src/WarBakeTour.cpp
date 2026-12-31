@@ -15,6 +15,7 @@
 #include "UnClass.h"
 #include "UnMisc.h"
 #include "UnOutputDevices.h"
+#include "UnParticle.h"
 #include "UnTickable.h"
 #include "UnWorld.h"
 #include "UnBakeTour.h"
@@ -641,7 +642,28 @@ public:
         static const FLOAT startAt = static_cast<FLOAT>(std::atof(std::getenv("EDAY_CAMERA_BLOOD")));
         Time += deltaTime;
         APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
-        if (Time < startAt || Time < NextAt || !player || !player->Pawn)
+        if (Time < startAt || !player || !player->Pawn)
+            return;
+        if (Time >= ToldAt) {
+            // where it is against the camera, what it has and when it was last drawn
+            ToldAt = Time + 0.3f;
+            for (FActorIterator it; it && player->PlayerCamera; ++it) {
+                const AEmit_CameraBlood* const drops = Cast<AEmit_CameraBlood>(*it);
+                const UParticleSystemComponent* const system = drops ? drops->ParticleSystemComponent : nullptr;
+                if (!system)
+                    continue;
+                const FVector away = drops->Location - player->PlayerCamera->CameraCache.POV.Location;
+                INT particles = 0;
+                for (INT i = 0; i < system->EmitterInstances.Num(); i++)
+                    if (const FEmitterInstance* const one = static_cast<const FEmitterInstance*>(system->EmitterInstances(i)))
+                        particles += one->ActiveParticles;
+                GLog->Logf(TEXT("camera blood: %.0f %.0f %.0f from the camera (wants %.0f), hidden %d, attached %d, active %d, %d emitters, %d particles, drawn %.2f s ago, size %.0f"),
+                           static_cast<DOUBLE>(away.X), static_cast<DOUBLE>(away.Y), static_cast<DOUBLE>(away.Z), static_cast<DOUBLE>(drops->DistFromCamera), static_cast<INT>(drops->bHidden),
+                           static_cast<INT>(system->bAttached), static_cast<INT>(system->bIsActive), system->EmitterInstances.Num(), particles,
+                           static_cast<DOUBLE>(GWorld->GetTimeSeconds() - system->LastRenderTime), static_cast<DOUBLE>(system->Bounds.SphereRadius));
+            }
+        }
+        if (Time < NextAt)
             return;
         NextAt = Time + 3.f;
         UFunction* const spawn = player->FindFunctionChecked(FName(TEXT("ClientSpawnCameraBlood")));
@@ -655,7 +677,7 @@ public:
     }
 
 private:
-    FLOAT Time = 0.f, NextAt = 0.f;
+    FLOAT Time = 0.f, NextAt = 0.f, ToldAt = 0.f;
 };
 
 // dev aid, EDAY_LOAD_CHECKPOINT=<seconds>[;<seconds>]: the pause menu's "load last checkpoint" at these times, by the script it runs
@@ -679,7 +701,7 @@ private:
     FLOAT Time = 0.f;
 };
 
-// dev aid, EDAY_KILL_ENEMIES=<seconds>[;<seconds>]: the enemies die at these times, by the game's own "kill enemies". what lies there is told after
+// dev aid, EDAY_KEEP_ALIVE=1 with it: the player takes no harm. EDAY_KILL_ENEMIES=<seconds>[;<seconds>]: the enemies die at these times, by the game's own "kill enemies". what lies there is told after
 class FKillTest final : public FTickableObject {
 public:
     UBOOL IsTickable() override { return 1; }
@@ -690,6 +712,25 @@ public:
         APlayerController* const player = GEngine && GEngine->GamePlayers.Num() ? GEngine->GamePlayers(0)->Actor : nullptr;
         if (!player || !player->Pawn)
             return;
+        static const bool keptAlive = std::getenv("EDAY_KEEP_ALIVE") != nullptr;
+        if (keptAlive) {
+            player->bGodMode = 1;
+            static INT most = 0;
+            most = std::max<INT>(most, player->Pawn->Health);
+            player->Pawn->Health = most;
+        }
+        // EDAY_SPAWN_WRETCHES=<seconds>: from then on eight of them, one every second and a half, by the game's own "spawn locust"
+        static const char* const spawnAt = std::getenv("EDAY_SPAWN_WRETCHES");
+        if (spawnAt && Spawned < 8 && Time >= static_cast<FLOAT>(std::atof(spawnAt)) + 1.5f * static_cast<FLOAT>(Spawned)) {
+            Spawned++;
+            UFunction* const spawn = player->FindFunctionChecked(FName(TEXT("SpawnLocust")));
+            struct {
+                FString Type = TEXT("wretch");
+                DWORD Rest[4] = {};
+            } parms;
+            if (spawn->ParmsSize <= static_cast<INT>(sizeof(parms)))
+                player->ProcessEvent(spawn, &parms);
+        }
         if (rest && *rest && Time >= static_cast<FLOAT>(std::atof(rest))) {
             rest = std::strpbrk(rest, ";,");
             rest = rest ? rest + 1 : nullptr;
@@ -716,6 +757,7 @@ public:
 
 private:
     FLOAT Time = 0.f, ToldAt = 1e9f;
+    INT Spawned = 0;
 };
 #endif
 

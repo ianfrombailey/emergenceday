@@ -1006,7 +1006,7 @@ UBOOL UObject::ScriptConsoleExec(const TCHAR* cmd, FOutputDevice& ar, UObject* e
     UBOOL isComplete = 1;
     INT index = 0;
     for (FPropertyIterator it(function); it && isInput(*it); ++it, index++) {
-        BYTE* const value = &parms(0) + it->Offset;
+        BYTE* const value = parms.GetData() + it->Offset;
         // a first parameter that takes the caller does not come from the text
         const UObjectProperty* const object = !index && executor ? Cast<UObjectProperty>(*it) : nullptr;
         if (object && executor->IsA(object->PropertyClass)) {
@@ -1028,8 +1028,8 @@ UBOOL UObject::ScriptConsoleExec(const TCHAR* cmd, FOutputDevice& ar, UObject* e
         break;
     }
     if (isComplete)
-        ProcessEvent(function, &parms(0));
+        ProcessEvent(function, parms.GetData());
     for (FPropertyIterator it(function); it && isInput(*it); ++it)
-        it->DestroyValue(&parms(0) + it->Offset);
+        it->DestroyValue(parms.GetData() + it->Offset);
     return 1;
 }

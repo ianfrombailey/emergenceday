@@ -458,7 +458,10 @@ void UObject::execStructMember(FFrame& Stack, RESULT_DECL)
 {
     UProperty* property = Stack.ReadProperty();
     const UStruct* owner = static_cast<UStruct*>(property->Outer);
-    BYTE* value = static_cast<BYTE*>(STACK_VALUE(Align(owner->GetPropertiesSize(), owner->MinAlignment)));
+    // the expression can be of a struct that extends the member's own, and all of that one is copied here. the heirs of vectors
+    // and the like add a word at most, no other adds more than 112 bytes
+    const INT size = Align(owner->GetPropertiesSize(), owner->MinAlignment);
+    BYTE* value = static_cast<BYTE*>(STACK_VALUE(size + (size <= 12 ? 8 : 128)));
     GPropAddr = nullptr;
     Stack.Step(this, value);
     GProperty = property;

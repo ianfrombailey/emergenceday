@@ -25,6 +25,7 @@
 #include <vector>
 
 namespace port::gfx {
+const char* DrawnMaterial = nullptr;
 extern "C" void* objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void* pool);
 
@@ -866,6 +867,8 @@ bool PrepareDraw(const DrawState& state)
     if (DebugGpu) {
         id<MTLTexture> t0 = AsTexture(state.Targets[0]);
         id<MTLTexture> d0 = AsTexture(state.DepthTarget);
+        if (DrawnMaterial)
+            std::fprintf(stderr, "material %s: ", DrawnMaterial);
         std::fprintf(stderr, "draw vs%llu ps%llu rt %p %lux%lu fmt%lu depth %p vp %.0f %.0f %.0f %.0f z %g %g vt %d blend %d %u %u zen %d zf %u zw %d cull %u write %x st %d f%u p%u ref%u m%x/%x layout %u str0 %u size %zu tex:",
                      (unsigned long long)static_cast<HostShader*>(state.VertexShader)->Id, (unsigned long long)(state.PixelShader ? static_cast<HostShader*>(state.PixelShader)->Id : 0),
                      (__bridge void*)t0, (unsigned long)t0.width, (unsigned long)t0.height, (unsigned long)t0.pixelFormat, (__bridge void*)d0,
@@ -1488,6 +1491,15 @@ Shader CreateShader(bool pixel, const void* code)
     // development aid: EDAY_DUMP_MSL=dir writes each shader's translated source as <dir>/<vs|ps><id>.metal
     if (const char* dir = std::getenv("EDAY_DUMP_MSL"))
         if (FILE* file = std::fopen((std::string(dir) + (pixel ? "/ps" : "/vs") + std::to_string(host->Id) + ".metal").c_str(), "w")) {
+            // the name the console's own file has in a dump of all shaders: a hash of its bytes
+            if (std::memcmp(text, "HLSL", 4) != 0) {
+                const auto* const at = static_cast<const uint8_t*>(code);
+                const auto word = [at](int i) { return uint32_t(at[i]) << 24 | uint32_t(at[i + 1]) << 16 | uint32_t(at[i + 2]) << 8 | at[i + 3]; };
+                uint64_t hash = 0xcbf29ce484222325ull;
+                for (uint32_t i = 0, size = word(4) + word(8); i < size; i++)
+                    hash = (hash ^ at[i]) * 0x100000001b3ull;
+                std::fprintf(file, "// %016llx\n", (unsigned long long)hash);
+            }
             std::fwrite(source.data(), 1, source.size(), file);
             std::fclose(file);
         }
@@ -2059,6 +2071,8 @@ void Present(Texture frontBuffer, uint32_t width, uint32_t height)
             lastShot = shotTime;
         uint32_t dumpIndex = presentCount++;
         if (dumping) {
+            if (shotDir)
+                std::fprintf(stderr, "picture %u taken\n", dumpIndex);
             // the window's own picture, so a capture shows what the player sees
             id<MTLTexture> shown = drawable.texture;
             dump = [Device newBufferWithLength:shown.width * shown.height * 4 options:MTLResourceStorageModeShared];

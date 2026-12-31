@@ -2,6 +2,15 @@
 
 #include "UnParticleRender.h"
 
+#if defined(__APPLE__)
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+#endif
+
 #if defined(__vita__)
 #include <atomic>
 #include <cstdio>
@@ -137,9 +146,50 @@ void FMeshDrawingPolicy::SetMeshRenderState(FCommandContextRHI* context, const F
     initializer.SlopeScaleDepthBias = mesh.SlopeScaleDepthBias;
     RHISetRasterizerStateImmediate(context, initializer);
 }
+#if defined(__APPLE__)
+namespace port::gfx {
+extern const char* DrawnMaterial; // for the draw log, in MetalGfx.mm
+}
+namespace {
+// dev aid: EDAY_HIDE_EACH=n,s leaves the meshes of one material out for s seconds, then those of the next, from n seconds after
+// the start on, with a line for each. two pictures then name the material of any place in them
+UBOOL HideForTest(const FMaterialInstance* instance)
+{
+    static const char* const setting = std::getenv("EDAY_HIDE_EACH");
+    if (!setting)
+        return 0;
+    static FLOAT first = 60.f, each = 1.f;
+    static const INT read = std::sscanf(setting, "%f,%f", &first, &each);
+    static const auto start = std::chrono::steady_clock::now();
+    static std::vector<std::string> names;
+    static INT shown = -1;
+    static std::string drawn;
+    drawn.clear();
+    const FString name = instance->GetMaterial()->GetFriendlyName();
+    for (const TCHAR* at = *name; *at; at++)
+        drawn += static_cast<char>(*at);
+    port::gfx::DrawnMaterial = drawn.c_str();
+    INT place = static_cast<INT>(std::find(names.begin(), names.end(), drawn) - names.begin());
+    const FLOAT since = std::chrono::duration<FLOAT>(std::chrono::steady_clock::now() - start).count() - first;
+    if (read < 1 || since < 0.f)
+        return 0;
+    if (place == static_cast<INT>(names.size()))
+        names.push_back(drawn);
+    const INT now = static_cast<INT>(since / each);
+    if (now != shown && now < static_cast<INT>(names.size()))
+        std::fprintf(stderr, "hidden material %d of %d: %s\n", now, static_cast<INT>(names.size()), names[now].c_str());
+    shown = now;
+    return place == now;
+}
+}
+#endif
 // 825c3f88
 void FMeshDrawingPolicy::DrawMesh(FCommandContextRHI* context, const FMeshElement& mesh) const
 {
+#if defined(__APPLE__)
+    if (HideForTest(MaterialInstance))
+        return;
+#endif
     const EPrimitiveType type = static_cast<EPrimitiveType>(mesh.Type);
     if (!mesh.UseDynamicData) {
         if (mesh.IndexBuffer)

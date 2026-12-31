@@ -6,9 +6,17 @@
 #include <cmath>
 #include <cstring>
 
+#if defined(EDAY_CENSUS)
+bool WasConvexMeshReleased(const void* mesh); // NxQuickLoad.cpp
+#endif
+
 // 8299e358: the mesh counts the shapes that use it. the core may have become another type.
 NpConvexShape::~NpConvexShape()
 {
+#if defined(EDAY_CENSUS)
+    if (Core && Core->GetType() == NX_SHAPE_CONVEX && WasConvexMeshReleased(GetCore()->GetMesh()))
+        return;
+#endif
     if (Core && Core->GetType() == NX_SHAPE_CONVEX)
         --static_cast<NpConvexMesh*>(GetCore()->GetNxMesh())->UseCount;
 }

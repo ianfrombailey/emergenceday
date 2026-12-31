@@ -57,7 +57,8 @@ APhysicsVolume* AWorldInfo::GetPhysicsVolume(const FVector& location, AActor* ac
         }
         if (bUseTouch) {
             for (INT i = 0; i < actor->Touching.Num(); i++) {
-                APhysicsVolume* volume = actor->Touching(i)->GetAPhysicsVolume();
+                // the place of an actor that is gone stays, empty
+                APhysicsVolume* const volume = Cast<APhysicsVolume>(actor->Touching(i));
                 if (volume && volume->Priority > best->Priority && (volume->bPhysicsOnContact || volume->Encompasses(location)))
                     best = volume;
             }

@@ -559,8 +559,8 @@ void AWarPC::OnLoginChanged(BYTE newStatus)
             if (!gri->bIsCoop)
                 if (UUIDataStore_WarfareGameResource* const resources = GetResources())
                     SetGlobalMessage(resources, profileTitle, profileMessage);
-            BITFIELD parms = 0;
-            SendEvent(this, TEXT("OnQuitToMainMenu"), &parms);
+            UObject* action = nullptr; // no menu action behind it
+            SendEvent(this, TEXT("OnQuitToMainMenu"), &action);
         }
         return;
     }
