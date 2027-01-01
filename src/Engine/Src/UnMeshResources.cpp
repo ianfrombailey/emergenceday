@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #if defined(__vita__)
@@ -46,7 +47,7 @@ void UStaticMesh::PostLoad()
 // mesh has, within a distance of 1.5% of its radius, so that the vertex buffer stays as it is. the first load of a chapter
 // takes longer for it, once. EDAY_THIN=0: none, EDAY_THIN_ERROR=percent
 static struct {
-    DWORD Meshes, Elements, Before, After[ThinLevelCount], Micros, Found, MadeHere, Missing;
+    DWORD Meshes, Elements, Before, After[ThinLevelCount], Micros, Found, MadeHere, Missing, Flat;
 } GThinTotals;
 
 // what the thinning gave is kept, a record for each element by what it is made of. the package brings the lists of the levels it was
@@ -174,6 +175,16 @@ static void KeepThin(QWORD key, const std::vector<WORD>& indices)
             std::setvbuf(GThinCardFile, nullptr, _IONBF, 0);
 }
 
+// steps lie within the bound of a ramp, so every level makes a ramp of them, and a line runs over the stairs where the level changes.
+// EDAY_THIN_STAIRS=1: thinned as the others
+static UBOOL IsStaircase(const UStaticMesh* mesh)
+{
+    static const UBOOL bOff = std::getenv("EDAY_THIN_STAIRS") != nullptr;
+    const FString name = mesh->GetName();
+    const std::string plain(*name, *name + name.Len());
+    return !bOff && (plain.find("Stair") != std::string::npos || plain.find("stair") != std::string::npos);
+}
+
 static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owner)
 {
     static const FLOAT percent = std::getenv("EDAY_THIN_ERROR") ? static_cast<FLOAT>(std::atof(std::getenv("EDAY_THIN_ERROR"))) : 1.5f;
@@ -187,6 +198,7 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
     static const UBOOL bLightOff = std::getenv("EDAY_THIN_LIGHTMAP") && std::atoi(std::getenv("EDAY_THIN_LIGHTMAP")) == 0;
     const INT lightPair = !bLightOff && owner->LightMapCoordinateIndex > 0 && owner->LightMapCoordinateIndex < static_cast<INT>(model.VertexBuffer.NumTexCoords)
                               ? owner->LightMapCoordinateIndex : 0;
+    const UBOOL bStairs = IsStaircase(owner);
     LoadThinKept();
     const auto start = std::chrono::steady_clock::now();
     UBOOL bAny = 0;
@@ -281,7 +293,8 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
             const INT firstIndex = model.IndexBuffer.Indices.Num();
             for (const WORD index : list)
                 model.IndexBuffer.Indices.AddItem(index);
-            element.Thin[level] = {firstIndex, static_cast<INT>(list.size() / 3), bOrdered};
+            element.Thin[level] = {firstIndex, static_cast<INT>(list.size() / 3), bOrdered, bStairs};
+            GThinTotals.Flat += bStairs;
             GThinTotals.After[level] += static_cast<DWORD>(list.size() / 3);
             bMade = 1;
             source.resize(list.size());
@@ -296,7 +309,7 @@ static void MakeThinLevels(FStaticMeshRenderData& model, const UStaticMesh* owne
     GThinTotals.Micros += static_cast<DWORD>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
     GThinTotals.Meshes++;
     if (GThinTotals.Meshes % 50 == 0)
-        std::fprintf(stderr, "thin levels so far: %u meshes (%u lists found, %u made here, %u elements whole as the package has none), %u elements tried, %u triangles to %u, then %u, then %u, %u ms\n", static_cast<unsigned>(GThinTotals.Meshes),
+        std::fprintf(stderr, "thin levels so far: %u of stairs passed over, %u meshes (%u lists found, %u made here, %u elements whole as the package has none), %u elements tried, %u triangles to %u, then %u, then %u, %u ms\n", static_cast<unsigned>(GThinTotals.Flat), static_cast<unsigned>(GThinTotals.Meshes),
                      static_cast<unsigned>(GThinTotals.Found), static_cast<unsigned>(GThinTotals.MadeHere), static_cast<unsigned>(GThinTotals.Missing),
                      static_cast<unsigned>(GThinTotals.Elements), static_cast<unsigned>(GThinTotals.Before), static_cast<unsigned>(GThinTotals.After[0]),
                      static_cast<unsigned>(GThinTotals.After[1]), static_cast<unsigned>(GThinTotals.After[2]), static_cast<unsigned>(GThinTotals.Micros / 1000));

@@ -191,7 +191,10 @@ static void FadeShadowOwner(TArray<FProjectedShadowInfo*>& sorted, const TArray<
     light = sorted(0)->LightSceneInfo->LightComponent;
     owner = sorted(0)->SubjectSceneInfo->Component;
     // (a strength of nothing at all is no shadow to the projection's shader)
-    sorted(0)->FadeAlpha *= std::max(strength, 0.01f);
+    // held faint: a fault in its depth picture that only the console shows ("shadow picture" in the log) lies on the whole body.
+    // EDAY_SHADOW_STRENGTH=100: the disc's
+    static const FLOAT most = std::getenv("EDAY_SHADOW_STRENGTH") ? static_cast<FLOAT>(std::atoi(std::getenv("EDAY_SHADOW_STRENGTH"))) * 0.01f : 0.2f;
+    sorted(0)->FadeAlpha *= std::max(strength * most, 0.01f);
 }
 
 // a shadow costs its casters drawn once more and a projection over the scene. the largest on screen stays, the rest are left out
@@ -285,10 +288,12 @@ static void TellShadowDrawn(const TArray<FProjectedShadowInfo*>& all, const TArr
         return;
     }
     const FBoxSphereBounds& b = subject->Bounds;
-    GLog->Logf(TEXT("real shadow: change %d, now %s, size %d, strength %d%%, at %d %d %d, extent %d %d %d, light mode %d, from the world %d"), changes,
+    GLog->Logf(TEXT("real shadow: change %d, now %s, size %d, strength %d%%, at %d %d %d, extent %d %d %d, light mode %d, from the world %d, leaves %d %d %d%% of the light"), changes,
                subject->Owner ? *subject->Owner->GetName() : TEXT("nobody"), static_cast<INT>(drawn->Resolution), static_cast<INT>(drawn->FadeAlpha * 100.f),
                static_cast<INT>(b.Origin.X), static_cast<INT>(b.Origin.Y), static_cast<INT>(b.Origin.Z), static_cast<INT>(b.BoxExtent.X), static_cast<INT>(b.BoxExtent.Y),
-               static_cast<INT>(b.BoxExtent.Z), static_cast<INT>(drawn->LightSceneInfo->LightShadowMode), static_cast<INT>(drawn->bPreShadow));
+               static_cast<INT>(b.BoxExtent.Z), static_cast<INT>(drawn->LightSceneInfo->LightShadowMode), static_cast<INT>(drawn->bPreShadow),
+               static_cast<INT>(drawn->LightSceneInfo->ModShadowColor.R * 100.f), static_cast<INT>(drawn->LightSceneInfo->ModShadowColor.G * 100.f),
+               static_cast<INT>(drawn->LightSceneInfo->ModShadowColor.B * 100.f));
 }
 
 // a thing whose shadow is left out of the frame, and a character too small on screen to be given one, gets a dark soft disc on

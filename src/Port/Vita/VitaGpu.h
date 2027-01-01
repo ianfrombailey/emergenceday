@@ -29,6 +29,7 @@ uint64_t ShaderContent(Shader shader);
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators);
 const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut);
 Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler);
+Shader SceneFreePixelShader(Shader original, uint32_t scene, uint32_t depth);
 uint32_t ShaderId(Shader shader);
 const MergedShaders* MergeShaders(const DrawState& first, Shader secondVertex, Shader secondPixel, const Texture* secondTextures, bool* waits);
 const JoinedLights* JoinLights(const DrawState& first, const LightPair* lights, uint32_t count, bool* waits);

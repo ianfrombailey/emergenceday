@@ -1,4 +1,5 @@
 // the physics modes of actors: changing them, turning, and what an actor stands on.
+#include <cstdlib>
 #include "PortStages.h"
 #include "PortCensus.h"
 #include "UnMatrix.h"
@@ -93,7 +94,15 @@ void AActor::performPhysics(FLOAT deltaSeconds)
     }
     if (bDeleteMe)
         return;
-    if (!IsZero(RotationRate))
+#if defined(__vita__)
+    // a thing that physics moves is turned by its body. a dropped weapon keeps the turn every pickup has by default as well: it was
+    // turned here and put back by the next tick, two moves a tick for one that lies still. EDAY_TURN_BODIES=1: both, as on the disc
+    static const bool bTurnsBodies = std::getenv("EDAY_TURN_BODIES") != nullptr;
+    const UBOOL bBodyTurns = !bTurnsBodies && Physics == PHYS_RigidBody && CollisionComponent && CollisionComponent->GetNxActor();
+#else
+    constexpr UBOOL bBodyTurns = 0;
+#endif
+    if (!bBodyTurns && !IsZero(RotationRate))
         physicsRotation(deltaSeconds);
 
     // one of the actors that waited for the end of the move

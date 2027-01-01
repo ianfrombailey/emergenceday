@@ -3220,9 +3220,9 @@ struct DepthUse {
 };
 std::map<const void*, DepthUse> GDepthUses;
 bool GOwnDepth, GDepthLoaded, GDepthStored;
-// the depth last resolved in place, and how many scenes had ended then: until one more has, its memory is behind
+// the depth last resolved in place: until a scene is begun after that, its memory is behind
 const HostTexture* GDepthOwed;
-uint32_t GDepthOwedAt, GDepthReadBreaks;
+uint32_t GDepthReadBreaks;
 
 const void* GDepthScene; // the framebuffer whose scene began with the two above, null for one begun in another way
 
@@ -5768,6 +5768,29 @@ const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut)
     return shader->Waits ? "it waits for the compiler's memory" : nullptr;
 }
 
+// another form of a pixel shader of the game, with the registers its own text reads; whoever makes it adds what is new in it
+HostShader* MakeForm(const xenos::CgResult& result, const std::string& text, uint32_t textures)
+{
+    static std::atomic<uint32_t> ids{0x30000};
+    HostShader* const shader = new HostShader;
+    shader->Pixel = shader->Hlsl = shader->Merged = shader->Valid = true;
+    shader->Id = ++ids;
+    shader->Text = text;
+    shader->Textures = textures;
+    shader->MergedConstants = result.Constants;
+    for (uint32_t i = 0; i < result.Constants; i++)
+        shader->MergedMap.push_back(result.ConstantMap.empty() ? uint16_t(i) : result.ConstantMap[i]);
+    shader->MergedSizes = result.Sizes;
+    shader->MergedInterpolators = result.Interpolators;
+    return shader;
+}
+void KeepForm(HostShader* shader)
+{
+    shader->Content = ContentOf(*shader);
+    const std::lock_guard<std::mutex> shaders(GShadersLock);
+    GShaders.push_back(shader);
+}
+
 // a distortion shader's other form (PortGfx.h BentPixelShader), made once for each of the game's and kept
 Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler)
 {
@@ -5795,24 +5818,48 @@ Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sample
         vita::Log("moment fx: a distortion shader's bent form is not in the package: it is not drawn");
         return nullptr;
     }
-    static uint32_t ids = 0x30000;
-    HostShader* const shader = new HostShader;
-    shader->Pixel = shader->Hlsl = shader->Merged = shader->Valid = true;
-    shader->Id = ++ids;
-    shader->Text = text;
-    shader->Textures = result.Textures | 1u << slot;
-    shader->MergedConstants = result.Constants + 1;
-    for (uint32_t i = 0; i < result.Constants; i++)
-        shader->MergedMap.push_back(result.ConstantMap.empty() ? uint16_t(i) : result.ConstantMap[i]);
+    HostShader* const shader = MakeForm(result, text, result.Textures | 1u << slot);
+    shader->MergedConstants++;
     shader->MergedMap.push_back(uint16_t(pixelRegister));
-    shader->MergedSizes = result.Sizes;
-    shader->MergedInterpolators = result.Interpolators;
-    shader->Content = ContentOf(*shader);
+    KeepForm(shader);
     kept = {shader, slot};
     *sampler = slot;
-    const std::lock_guard<std::mutex> shaders(GShadersLock);
-    GShaders.push_back(shader);
     return shader;
+}
+
+// a translucent shader's form that leaves the scene behind it to the blend (PortGfx.h SceneFreePixelShader), made once and kept
+Shader SceneFreePixelShader(Shader original, uint32_t scene, uint32_t depth)
+{
+    static std::mutex lock;
+    static std::unordered_map<const HostShader*, HostShader*> made;
+    const HostShader* const from = static_cast<const HostShader*>(original);
+    if (!from || !from->Pixel || !from->Valid || from->Hlsl || from->Merged || scene >= 16)
+        return nullptr;
+    const std::lock_guard<std::mutex> guard(lock);
+    if (const auto found = made.find(from); found != made.end())
+        return OwnUsable(found->second) ? found->second : nullptr;
+    HostShader*& kept = made[from];
+    kept = nullptr;
+    if (vita::MixesSceneByColor(from->Content))
+        return nullptr;
+    // (the depth picture is only drawn in part when the view is smaller)
+    xenos::CgVariant variant;
+    variant.ViewSamplers = depth < 16 ? 1u << depth : 0u;
+    const xenos::CgResult result = xenos::TranslateToCg(from->Parsed, variant);
+    std::string text;
+    if (!vita::SceneFreePixelText(result, scene, &text)) {
+        vita::Log("scene free smoke: f%u has no such form", unsigned(from->Id));
+        return nullptr;
+    }
+    if (!vita::IsCompilerOpen() && !IsPacked(false, VITAGL_XXH3_64bits(text.data(), text.size()))) {
+        vita::KeepMissingShader(text.data(), text.size(), false);
+        vita::Log("scene free smoke: the form of f%u is not in the package", unsigned(from->Id));
+        return nullptr;
+    }
+    HostShader* const shader = MakeForm(result, text, result.Textures & ~(1u << scene));
+    KeepForm(shader);
+    vita::Log("scene free smoke: f%u stands for f%u", unsigned(shader->Id), unsigned(from->Id));
+    return kept = shader;
 }
 
 namespace {
@@ -6016,6 +6063,8 @@ Program* ProgramForReads(const DrawState& state)
         vertexObject = LoadCompiled(GL_CG_VERTEX_SHADER_EXT, record.Texts[0]);
         pixelObject = vertexObject ? LoadCompiled(GL_CG_FRAGMENT_SHADER_EXT, record.Texts[1]) : 0;
         if (pixelObject) {
+            GCacheNames[vertexObject] = record.Texts[0];
+            GCacheNames[pixelObject] = record.Texts[1];
             program.VertexCount = record.VertexCount;
             program.PixelCount = record.PixelCount;
             program.VertexMap = record.VertexMap;
@@ -7168,24 +7217,19 @@ Program* Prepare(const DrawState& state)
             if (i >= 16 || (program->Textures >> i & 1))
                 if (HostTexture* const read = Read(static_cast<HostTexture*>(state.Textures[i])); read && read != colour && ShowHeldToRead(read))
                     targetsSame = same = false;
-    // (a depth resolved in the scene in hand is in memory only when that has ended)
-    if (__builtin_expect(program && GDepthOwed, 0)) {
-        if (ScenesEnded() != GDepthOwedAt) {
-            GDepthOwed = nullptr;
-        } else {
-            for (uint32_t left = program->Textures & 0xffff; left && GDepthOwed; left &= left - 1)
-                if (Read(static_cast<HostTexture*>(state.Textures[__builtin_ctz(left)])) == GDepthOwed) {
-                    // (the scene begun again loads it and stores it: vitaGL's way for the same framebuffer)
-                    dirty_framebuffer = GL_TRUE;
-                    GDepthScene = nullptr;
-                    targetsSame = same = false;
-                    GSet.Known = false;
-                    GTexturesAt++;
-                    GDepthOwed = nullptr;
-                    GDepthReadBreaks++;
-                }
-        }
-    }
+    // (a depth resolved in place is read from a scene begun after it, one that loads and stores it: vitaGL's way for the same
+    // framebuffer. a scene that ended in between does not count, for it may have left the depth unstored, and the emulator never shows that)
+    if (__builtin_expect(program && GDepthOwed, 0))
+        for (uint32_t left = program->Textures & 0xffff; left && GDepthOwed; left &= left - 1)
+            if (Read(static_cast<HostTexture*>(state.Textures[__builtin_ctz(left)])) == GDepthOwed) {
+                dirty_framebuffer = GL_TRUE;
+                GDepthScene = nullptr;
+                targetsSame = same = false;
+                GSet.Known = false;
+                GTexturesAt++;
+                GDepthOwed = nullptr;
+                GDepthReadBreaks++;
+            }
     // (another scene has none of the vertices the last one was given)
     if (!targetsSame)
         GChain.Form = nullptr;
@@ -7487,6 +7531,26 @@ Program* Prepare(const DrawState& state)
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         }
     }
+#ifdef EDAY_CENSUS
+    // dev aid: EDAY_BARE_PS=<id>: the draws of that pixel shader go 4 seconds each as they are, with no depth test, with no culling,
+    // with no blending and with none of the three. the next draw sets all its state anew
+    static const int barePixel = std::getenv("EDAY_BARE_PS") ? std::atoi(std::getenv("EDAY_BARE_PS")) : -1;
+    const bool bare = barePixel >= 0 && state.PixelShader && int(ShaderId(state.PixelShader)) == barePixel;
+    if (bare) {
+        static const unsigned long long start = sceKernelGetProcessTimeWide();
+        static int told = -1;
+        const int part = int((sceKernelGetProcessTimeWide() - start) / 4000000 % 5);
+        if (part != told)
+            vita::Log("bare draws of pixel shader %d: %s", barePixel, part == 0 ? "as they are" : part == 1 ? "no depth test" : part == 2 ? "no culling" : part == 3 ? "no blending" : "none of them");
+        told = part;
+        if (part == 1 || part == 4)
+            glDisable(GL_DEPTH_TEST);
+        if (part == 2 || part == 4)
+            glDisable(GL_CULL_FACE);
+        if (part == 3 || part == 4)
+            glDisable(GL_BLEND);
+    }
+#endif
     if (!known || now.Mask != was.Mask)
         glColorMask(mask & 1, mask >> 1 & 1, mask >> 2 & 1, mask >> 3 & 1);
     if (known && now.Offset && was.Offset) {
@@ -7502,6 +7566,9 @@ Program* Prepare(const DrawState& state)
     }
     GApplied = now;
     GSet.Known = true;
+#ifdef EDAY_CENSUS
+    GSet.Known = !bare;
+#endif
     GSet.Colour = state.Targets[0];
     GSet.Depth = state.DepthTarget;
     GSet.Coloured = state.PixelShader != nullptr;
@@ -7733,7 +7800,9 @@ Program* Prepare(const DrawState& state)
                 vita::Log("a format 36 map (one 32-bit float) is read with a linear filter asked: point given");
         }
         const GLint mag = sampler.MagFilter == 0 || single ? GL_NEAREST : GL_LINEAR;
-        const GLint min = texture->Levels > 1 ? (sampler.MinFilter == 0 || single ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_NEAREST)
+        // dev aid: EDAY_MIP_BLEND=1 blends between the levels, which the console leaves off
+        static const GLint linear = std::getenv("EDAY_MIP_BLEND") ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+        const GLint min = texture->Levels > 1 ? (sampler.MinFilter == 0 || single ? GL_NEAREST_MIPMAP_NEAREST : linear)
                                               : (sampler.MinFilter == 0 || single ? GL_NEAREST : GL_LINEAR);
         // the unit may not be the active one when BindUnit had nothing to do
         bool active = false;
@@ -7776,6 +7845,15 @@ Program* Prepare(const DrawState& state)
                   state.PixelShader ? unsigned(static_cast<HostShader*>(state.PixelShader)->Id) : 0u, unsigned(target->Id), unsigned(target->Desc.Width), unsigned(target->Desc.Height), unsigned(target->Desc.Format),
                   state.DepthTarget ? unsigned(static_cast<HostTexture*>(state.DepthTarget)->Id) : 0u, double(r.Viewport[0]), double(r.Viewport[1]), double(width), double(height), int(r.AlphaBlend), int(r.ZEnable),
                   unsigned(r.ZFunc), int(r.ZWrite), int(r.StencilEnable), unsigned(r.CullMode), unsigned(mask), int(r.Scissor), int(r.ScissorRect[0]), int(r.ScissorRect[1]), int(r.ScissorRect[2]), int(r.ScissorRect[3]), textures);
+        // (the names of its compiled shaders, as in the package and in instead.txt)
+        const auto vertexName = GCacheNames.find(program->VertexObject), pixelName = GCacheNames.find(program->PixelObject);
+        uint32_t cubes = 0;
+        for (uint32_t i = 0; i < 16; i++)
+            if (const HostTexture* x = static_cast<const HostTexture*>(state.Textures[i]); x && (program->Textures >> i & 1) && x->Target == GL_TEXTURE_CUBE_MAP)
+                cubes |= 1u << i;
+        vita::Log("T   compiled v %016llX f %016llX hash %016llx cubes %x", vertexName == GCacheNames.end() ? 0ull : static_cast<unsigned long long>(vertexName->second),
+                  pixelName == GCacheNames.end() ? 0ull : static_cast<unsigned long long>(pixelName->second),
+                  state.PixelShader ? static_cast<unsigned long long>(static_cast<const HostShader*>(state.PixelShader)->Content) : 0ull, unsigned(cubes));
     }
     if (Tracing() && target->Desc.Width >= 1 && state.PixelShader) {
         for (uint32_t i = 0; i < program->PixelCount && i < 48; i++) {
@@ -7794,6 +7872,18 @@ Program* Prepare(const DrawState& state)
             vita::Log("T   vertex texture %u %ux%u f%u filled %d", unsigned(x->Id), unsigned(x->Desc.Width), unsigned(x->Desc.Height), unsigned(x->Desc.Format), int(x->Filled));
         if (program->Id == 0)
             return nullptr;
+    }
+    if (Tracing() && r.AlphaBlend && state.Layout) {
+        vita::Log("T   blend %u/%u op %u alpha %u/%u op %u separate %d", unsigned(r.SrcBlend), unsigned(r.DestBlend), unsigned(r.BlendOp), unsigned(r.SrcBlendAlpha), unsigned(r.DestBlendAlpha),
+                  unsigned(r.BlendOpAlpha), int(r.SeparateAlpha));
+        // (a sprite's vertices: place, old place, size, coordinates, turn, colour)
+        const Stream& m = state.Streams[0];
+        for (uint32_t n = 0; n < 16 && m.Data && m.Stride == 64 && !m.BigEndian; n += 4) {
+            float v[16];
+            std::memcpy(v, static_cast<const uint8_t*>(m.Data) + n * 64, sizeof(v));
+            vita::Log("T   sprite %u at %g %g %g size %g %g %g uv %g %g turn %g colour %g %g %g %g", unsigned(n / 4), double(v[0]), double(v[1]), double(v[2]), double(v[6]), double(v[7]), double(v[8]),
+                      double(v[9]), double(v[10]), double(v[11]), double(v[12]), double(v[13]), double(v[14]), double(v[15]));
+        }
     }
     if (Tracing() && state.PixelShader) {
         static int fogs, blends;
@@ -10636,7 +10726,7 @@ bool DrawAids()
     static int state = -1;
     if (__builtin_expect(state < 0, 0)) {
         state = 0;
-        for (const char* name : {"EDAY_NO_AGAIN", "EDAY_STEPS", "EDAY_STEPS_AT", "EDAY_TRACE", "EDAY_TRACE_AT", "EDAY_SKIP_PS", "EDAY_SKIP_WIDTH", "EDAY_SHOW_SIZE", "EDAY_RAMP"})
+        for (const char* name : {"EDAY_NO_AGAIN", "EDAY_STEPS", "EDAY_STEPS_AT", "EDAY_TRACE", "EDAY_TRACE_AT", "EDAY_SKIP_PS", "EDAY_SKIP_WIDTH", "EDAY_SHOW_SIZE", "EDAY_RAMP", "EDAY_BARE_PS"})
             if (std::getenv(name))
                 state = 1;
     }
@@ -11611,7 +11701,6 @@ void Resolve(Texture fromHandle, const int32_t* rect, Texture toHandle, uint32_t
         if (GBoundDepth == from && in_use_framebuffer == active_write_fb && endsHere)
             dirty_framebuffer = GL_TRUE;
         GDepthOwed = from;
-        GDepthOwedAt = ScenesEnded();
         GSet.Known = false;
         GTexturesAt++;
         to->Alias = from;
@@ -11750,6 +11839,38 @@ void KeepPicture(Texture fromHandle, Texture keptHandle)
     Resolve(fromHandle, nullptr, keptHandle, 0, 0, 0, 1.f);
     // (a write to the card is not felt here, and a player who leaves from the pause menu loads no other level)
     latewrites::Flush();
+}
+
+// what the gpu left in the shadows' depth picture, every 300 frames: a right one is mostly 1 with one body's depths in it. all 1, no 1
+// or depths spread over the whole picture is a picture drawn wrong, which no emulator shows
+void TellShadowPicture()
+{
+    static uint32_t next;
+    if (int32_t(GFrame - next) < 0)
+        return;
+    for (const HostTexture* depth : GDepths) {
+        if (!depth->DepthData || depth->Desc.Width != 864 || depth->Desc.Height != 864 || GFrame - depth->TargetUsed > 2)
+            continue;
+        next = GFrame + 300;
+        uint32_t covered = 0, looked = 0, odd = 0, left = 864, top = 864, right = 0, bottom = 0;
+        float nearest = 2.f, farthest = -1.f;
+        const float* const texels = static_cast<const float*>(depth->DepthData);
+        for (uint32_t y = 4; y < 864; y += 8)
+            for (uint32_t x = 4; x < 864; x += 8) {
+                const float d = std::fabs(texels[y * 864 + x]);
+                looked++;
+                if (!(d <= 1.f)) {
+                    odd++;
+                } else if (d < 1.f) {
+                    covered++;
+                    nearest = std::min(nearest, d), farthest = std::max(farthest, d);
+                    left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+                }
+            }
+        vita::Log("shadow picture: %u of %u places covered, %u odd, from %u %u to %u %u, depths %.5f to %.5f, in main memory %d", unsigned(covered), unsigned(looked), unsigned(odd),
+                  unsigned(left), unsigned(top), unsigned(right), unsigned(bottom), double(nearest), double(farthest), int(InMain(depth->Lent)));
+        return;
+    }
 }
 
 // a depth texture written into a depth target, through the blit's vertex shader
@@ -11984,6 +12105,7 @@ void Present(Texture handle, uint32_t width, uint32_t height)
     GUsedProgram = 0;
     GSet.Known = false;
     Open();
+    TellShadowPicture();
     // (showing a picture is a use of it)
     if (HostTexture* const shown = static_cast<HostTexture*>(handle)) {
         shown->TargetUsed = GFrame;

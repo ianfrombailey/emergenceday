@@ -301,6 +301,10 @@ const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut);
 // a distortion pixel shader of the game in a form that draws what it bends: its offsets move the read of the texture in the
 // sampler it names, by the pixel register's numbers (1 / drawn target size, offset scale). null: nothing can be drawn
 Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler);
+// a translucent pixel shader of the game that mixes the scene behind it into its colour (from the sampler scene; its depth picture is
+// in the sampler depth, 16 for none) in a form that reads no scene and leaves that share to the blend by its alpha: drawn with the
+// console's own blend it gives the same colours. null: this one has to read the scene as it is now
+Shader SceneFreePixelShader(Shader original, uint32_t scene, uint32_t depth);
 // two pairs of shaders as one, for a mesh drawn once where the console draws it twice (its own colour, then a light added). the
 // second pair's pixel samplers take other slots of the draw, and its constants the registers from SecondRegister on
 struct MergedShaders {

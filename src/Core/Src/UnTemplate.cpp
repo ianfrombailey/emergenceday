@@ -18,7 +18,9 @@ INT FArray::Add(INT count, INT elementSize, DWORD alignment)
     const INT index = ArrayNum;
     ArrayNum += count;
     if (ArrayNum > ArrayMax) {
-        ArrayMax = ArrayNum + 3 * ArrayNum / 8 + 32;
+        // port: a large array made in one go takes its own size, a third more in one piece is hard to find late in a session
+        const bool isWhole = !ArrayMax && count > 1 && static_cast<size_t>(count) * elementSize >= 0x10000;
+        ArrayMax = isWhole ? ArrayNum : ArrayNum + 3 * ArrayNum / 8 + 32;
         Realloc(elementSize, alignment);
     }
     return index;

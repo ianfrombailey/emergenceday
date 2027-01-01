@@ -124,6 +124,7 @@ public:
             R.Constants = std::max(R.Constants, CurveRegister + CurveRegisters);
         }
         PackConstants(&code.Text);
+        PlaceLiterals(&code.Text);
         Writer out;
         out.Text += Prelude;
         if (UsesLod)
@@ -213,6 +214,39 @@ private:
                 value = "(true)";
             out.append(from, match[0].first);
             out += value;
+            from = match[0].second;
+        }
+        out.append(from, text->cend());
+        *text = std::move(out);
+    }
+
+    // the vita's compiler puts the parts of a literal vector that is read through a swizzle in the wrong order in some products and
+    // sums (the code is the same, two of its constants have changed places). such a vector is written in place, in the order it is
+    // read. after everything that looks for the literals by name
+    void PlaceLiterals(std::string* text) const
+    {
+        static const std::regex form(R"((\(-abs\(l(\d+)\)\)|\(-l(\d+)\)|abs\(l(\d+)\)|\bl(\d+))\.([xyzw]{4})\b)");
+        std::string out;
+        out.reserve(text->size() + text->size() / 4);
+        auto from = text->cbegin();
+        std::smatch match;
+        while (std::regex_search(from, text->cend(), match, form)) {
+            const std::string parts = match[6];
+            const bool absolute = match[2].matched || match[4].matched, negative = match[2].matched || match[3].matched;
+            const std::string number = match[2].matched ? match[2] : match[3].matched ? match[3] : match[4].matched ? match[4] : match[5];
+            const size_t index = std::stoul(number) * 4;
+            const bool plain = parts == "xyzw" || parts.find_first_not_of(parts[0]) == std::string::npos;
+            out.append(from, match[0].first);
+            if (plain || S.Literals.empty() || index + 3 >= S.Literals[0].Values.size()) {
+                out += match[0];
+            } else {
+                for (uint32_t i = 0; i < 4; i++) {
+                    float value = S.Literals[0].Values[index + (parts[i] == 'w' ? 3 : size_t(parts[i] - 'x'))];
+                    value = absolute ? std::fabs(value) : value;
+                    out += (i ? ", " : "float4(") + FloatLiteral(negative ? -value : value);
+                }
+                out += ")";
+            }
             from = match[0].second;
         }
         out.append(from, text->cend());

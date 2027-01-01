@@ -537,7 +537,7 @@ struct FSkinBufferPool {
     std::vector<FSpare> Spares;
     std::vector<FPreSkinnedVertexBuffer*> Holders;
     struct {
-        DWORD Turns, Made, TakenBack, Copied, Short;
+        DWORD Turns, Made, TakenBack, Copied;
     } Counts{};
 
     static bool IsOn()
@@ -547,12 +547,11 @@ struct FSkinBufferPool {
     }
     // a buffer goes to another mesh only when the frames after its last one are done too: the end of a frame's scenes is told before
     // everything has read its vertices, and the thing drawn from it stood there in the other mesh's. EDAY_SKIN_REST=n: so many (2).
-    // with no room left one frame has to do: the pose would be copied into each of its draws otherwise
-    bool bShort = false;
-    bool IsRested(DWORD frame) const
+    // with no room left the pose is copied into its draws: one frame of rest is not enough on the console
+    static bool IsRested(DWORD frame)
     {
         static const DWORD rest = std::getenv("EDAY_SKIN_REST") ? static_cast<DWORD>(std::clamp(std::atoi(std::getenv("EDAY_SKIN_REST")), 0, 8)) : 2;
-        return Xdk::IsDeviceFrameDone(frame + (bShort ? std::min<DWORD>(rest, 1) : rest));
+        return Xdk::IsDeviceFrameDone(frame + rest);
     }
     // (the last word holds the number of the pose's writing, for the device's check: VitaSubmit.cpp)
     static DWORD SizeFor(INT numVertices) { return (static_cast<DWORD>(numVertices) * sizeof(FPreSkinnedVertexBuffer::FVertex) + 4 + 0xfff) & ~0xfffu; }
@@ -570,17 +569,6 @@ struct FSkinBufferPool {
     FBufferRHIRef Take(DWORD size)
     {
         Counts.Turns++;
-        FBufferRHIRef buffer = Find(size);
-        if (!buffer) {
-            bShort = true;
-            buffer = Find(size);
-            bShort = false;
-            Counts.Short += buffer != nullptr;
-        }
-        return buffer;
-    }
-    FBufferRHIRef Find(DWORD size)
-    {
         size_t best = Spares.size();
         for (size_t i = 0; i < Spares.size(); i++) {
             const DWORD has = static_cast<FRHIBuffer*>(Spares[i].Buffer)->Size;
@@ -632,9 +620,9 @@ struct FSkinBufferPool {
             held += static_cast<FRHIBuffer*>(holder->Buffer)->Size / 1024;
         for (const FSpare& s : Spares)
             spare += static_cast<FRHIBuffer*>(s.Buffer)->Size / 1024;
-        std::fprintf(stderr, "skinned buffers: %u meshes hold %u KB, %u spare with %u KB; of %u turns %u made one, %u took one back from a mesh not drawn, %u took one that rested a single frame, %u found no "
+        std::fprintf(stderr, "skinned buffers: %u meshes hold %u KB, %u spare with %u KB; of %u turns %u made one, %u took one back from a mesh not drawn, %u found no "
                              "room (their draws take copies)\n", static_cast<unsigned>(Holders.size()), static_cast<unsigned>(held), static_cast<unsigned>(Spares.size()),
-                     static_cast<unsigned>(spare), static_cast<unsigned>(Counts.Turns), static_cast<unsigned>(Counts.Made), static_cast<unsigned>(Counts.TakenBack), static_cast<unsigned>(Counts.Short),
+                     static_cast<unsigned>(spare), static_cast<unsigned>(Counts.Turns), static_cast<unsigned>(Counts.Made), static_cast<unsigned>(Counts.TakenBack),
                      static_cast<unsigned>(Counts.Copied));
         Counts = {};
     }

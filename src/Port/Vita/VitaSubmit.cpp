@@ -1734,6 +1734,7 @@ uint64_t ShaderContent(Shader shader) { return gpu::ShaderContent(shader); }
 Shader OwnPixelShader(const char* text, uint32_t constants, uint32_t textures, uint32_t interpolators) { return gpu::OwnPixelShader(text, constants, textures, interpolators); }
 const char* OwnPixelShaderFault(const char* text, uint32_t* leftOut) { return gpu::OwnPixelShaderFault(text, leftOut); }
 Shader BentPixelShader(Shader original, uint32_t pixelRegister, uint32_t* sampler) { return gpu::BentPixelShader(original, pixelRegister, sampler); }
+Shader SceneFreePixelShader(Shader original, uint32_t scene, uint32_t depth) { return gpu::SceneFreePixelShader(original, scene, depth); }
 // (made on the thread that records the draws: it reads only what a shader is from its making on)
 uint32_t ShaderId(Shader shader) { return gpu::ShaderId(shader); }
 Shader PreSkinnedForm(Shader vertex) { return gpu::PreSkinnedForm(vertex); }

@@ -181,6 +181,9 @@ struct FMeshElement {
     BITFIELD Type : 3;         // EPrimitiveType
     BITFIELD ParticleType : 2; // EParticleMeshType
     BITFIELD DepthPriorityGroup : 3;
+#if defined(__vita__)
+    UBOOL bPastBake = 0; // drawn farther out than a bake knows it: it takes no baked triangle list
+#endif
 
     FMeshElement()
         : UseDynamicData(0), ReverseCulling(0), CastShadow(1), bWireframe(0), Type(PT_TriangleList), ParticleType(PARTICLE_None),

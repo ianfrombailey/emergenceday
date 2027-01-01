@@ -1,5 +1,7 @@
 // animations and their sets: raw and compressed tracks, the pose at a time, and which track moves which bone of a mesh.
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include "Decomp.h"
 #include "UnAnim.h"
@@ -282,17 +284,70 @@ static void SerializeTracks(UAnimSequence* sequence, FArchive& ar, UBOOL bPadded
     }
 }
 
+// port: the packed bytes of an animation read a piece at a time. a cutscene's has over 3 MB, a whole copy beside it finds no room late in a session
+class FPackedTracksReader final : public FArchive {
+public:
+    FPackedTracksReader(FArchive& from, INT size) : From(from), Left(size)
+    {
+        ArIsLoading = 1;
+        ArIsPersistent = 1;
+        ArForceByteSwapping = from.ArForceByteSwapping;
+        Buffer.Empty(std::min(size, PieceBytes));
+        Buffer.AddZeroed(std::min(size, PieceBytes));
+    }
+    using FArchive::operator<<;
+    void Serialize(void* data, INT length) override
+    {
+        BYTE* to = static_cast<BYTE*>(data);
+        while (length > 0) {
+            if (At == Held && !ReadPiece()) {
+                std::memset(to, 0, length);
+                return;
+            }
+            const INT count = std::min(length, Held - At);
+            std::memcpy(to, &Buffer(At), count);
+            At += count;
+            to += count;
+            length -= count;
+        }
+    }
+    // the archive below has to stand behind all of it
+    void SkipRest()
+    {
+        while (ReadPiece()) {
+        }
+    }
+
+private:
+    static constexpr INT PieceBytes = 0x10000;
+    UBOOL ReadPiece()
+    {
+        At = 0;
+        Held = std::min(Left, PieceBytes);
+        if (Held <= 0)
+            return Held = 0;
+        From.Serialize(Buffer.GetData(), Held);
+        Left -= Held;
+        return 1;
+    }
+
+    FArchive& From;
+    TArray<BYTE> Buffer;
+    INT Left;
+    INT At = 0;
+    INT Held = 0;
+};
+
 static void LoadTracks(UAnimSequence* sequence, FArchive& ar, UBOOL bPadded)
 {
     INT numBytes = 0;
     ar << numBytes;
-    TArray<BYTE> bytes;
-    bytes.AddZeroed(numBytes);
-    ar.Serialize(bytes.GetData(), numBytes);
+    FPackedTracksReader reader(ar, numBytes);
 #if defined(__vita__)
     // the bake tour poses nobody, and with the animations of all its levels it runs out of memory
     static const bool bTour = std::getenv("EDAY_TOUR") != nullptr;
     if (bTour) {
+        reader.SkipRest();
         sequence->CompressedTrackOffsets.Empty();
         sequence->CompressedByteStream.Empty();
         return;
@@ -300,15 +355,15 @@ static void LoadTracks(UAnimSequence* sequence, FArchive& ar, UBOOL bPadded)
 #endif
     // these packages were written with an other packing
     if (ar.ArVer == 0x123 && sequence->RotationCompressionFormat == ACF_Fixed48NoW) {
+        reader.SkipRest();
         sequence->CompressedTrackOffsets.Empty();
         sequence->CompressedByteStream.Empty();
         return;
     }
-    FMemoryReader reader(bytes.GetData(), numBytes);
-    reader.ArForceByteSwapping = ar.ArForceByteSwapping;
     sequence->CompressedByteStream.Empty(numBytes);
     sequence->CompressedByteStream.AddZeroed(numBytes);
     SerializeTracks(sequence, reader, bPadded);
+    reader.SkipRest();
 }
 
 // 823e2518

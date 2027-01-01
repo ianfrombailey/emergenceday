@@ -69,6 +69,9 @@ private:
     TStaticMeshDrawList<FShadowDepthDrawingPolicy> SubjectStaticMeshes;    // 0x170
 };
 
+// the pixel shader for what casts this shadow, null for the disc's (UnSceneShadowProjection.cpp)
+FRHIPixelShader* GetShadowDepthPixelShader(const FProjectedShadowInfo& shadow);
+
 // finds places for rectangles in a texture. each node is split in two until a part has the size that was asked for.
 class FTextureLayout {
 public:
@@ -626,7 +629,8 @@ private:
     UBOOL RenderFog();                               // 825d94a0
     UBOOL RenderDistortion(DWORD depthPriorityGroup); // 825d7438
     // port (vita): the bending meshes drawn in the scene itself, each reading the scene's texture at its own offsets
-    UBOOL RenderMomentDistortion(DWORD depthPriorityGroup, UBOOL bCopiedThisFrame);
+    UBOOL BendsInScene(DWORD depthPriorityGroup) const;
+    UBOOL RenderMomentDistortion(DWORD depthPriorityGroup);
     void FinishView(FViewInfo& view);                // 825d9f78, brings the picture to the target when no effect has
     void HidePrimitive(FViewInfo& view, INT primitiveId, UBOOL bSkipFirstLightType);
 #if defined(__vita__)

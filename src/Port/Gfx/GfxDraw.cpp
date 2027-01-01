@@ -1046,14 +1046,10 @@ const char* GetOwnPixelShaderFault([[maybe_unused]] const char* cgText, DWORD* l
 #endif
 }
 
-FRHIPixelShader* GetBentPixelShader([[maybe_unused]] const FRHIPixelShader* original, [[maybe_unused]] DWORD pixelRegister, [[maybe_unused]] DWORD* sampler)
-{
 #if defined(__vita__)
-    uint32_t slot = 0;
-    const gfx::Shader shader = gfx::BentPixelShader(GetDeviceShader(original, true), pixelRegister, &slot);
-    if (!shader)
-        return nullptr;
-    *sampler = slot;
+// the renderer's object for a form the backend made of one of the game's shaders
+static FRHIPixelShader* GetFormShader(gfx::Shader shader)
+{
     static std::mutex lock;
     static std::unordered_map<gfx::Shader, FRHIPixelShader*> made;
     const std::lock_guard<std::mutex> guard(lock);
@@ -1071,6 +1067,24 @@ FRHIPixelShader* GetBentPixelShader([[maybe_unused]] const FRHIPixelShader* orig
         kept->DeviceShader = shared;
     }
     return kept;
+}
+#endif
+FRHIPixelShader* GetBentPixelShader([[maybe_unused]] const FRHIPixelShader* original, [[maybe_unused]] DWORD pixelRegister, [[maybe_unused]] DWORD* sampler)
+{
+#if defined(__vita__)
+    uint32_t slot = 0;
+    const gfx::Shader shader = gfx::BentPixelShader(GetDeviceShader(original, true), pixelRegister, &slot);
+    *sampler = slot;
+    return shader ? GetFormShader(shader) : nullptr;
+#else
+    return nullptr;
+#endif
+}
+FRHIPixelShader* GetSceneFreePixelShader([[maybe_unused]] const FRHIPixelShader* original, [[maybe_unused]] DWORD scene, [[maybe_unused]] DWORD depth)
+{
+#if defined(__vita__)
+    const gfx::Shader shader = gfx::SceneFreePixelShader(GetDeviceShader(original, true), scene, depth);
+    return shader ? GetFormShader(shader) : nullptr;
 #else
     return nullptr;
 #endif

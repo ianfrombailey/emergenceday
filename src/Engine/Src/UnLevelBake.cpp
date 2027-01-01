@@ -862,7 +862,7 @@ void Report()
 bool IsBakedKind(const FStaticMesh* mesh)
 {
     return mesh && mesh->PrimitiveSceneInfo && mesh->PrimitiveSceneInfo->bStatic && mesh->DepthPriorityGroup == SDPG_World && mesh->Type == PT_TriangleList
-        && !mesh->UseDynamicData && !mesh->bWireframe && mesh->IndexBuffer && mesh->MaterialInstance;
+        && !mesh->UseDynamicData && !mesh->bWireframe && !mesh->bPastBake && mesh->IndexBuffer && mesh->MaterialInstance;
 }
 
 // (the game thread)

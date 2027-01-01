@@ -21,6 +21,8 @@ void CompileShader(const char* source, const char* profile, TArray<BYTE>& code);
 const char* GetOwnPixelShaderFault(const char* cgText, DWORD* leftOut);
 // port (vita): a distortion pixel shader's form that reads the picture it bends from the sampler it names (PortGfx.h BentPixelShader)
 ::FRHIPixelShader* GetBentPixelShader(const ::FRHIPixelShader* original, DWORD pixelRegister, DWORD* sampler);
+// port (vita): a translucent pixel shader's form that leaves the scene behind it to the blend (PortGfx.h SceneFreePixelShader)
+::FRHIPixelShader* GetSceneFreePixelShader(const ::FRHIPixelShader* original, DWORD scene, DWORD depth);
 // port: whether the shader's code reads the sampler (its parameters may name one that it does not)
 bool ReadsTexture(const ::FRHIPixelShader* shader, DWORD sampler);
 

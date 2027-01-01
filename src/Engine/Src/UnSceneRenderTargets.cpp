@@ -316,6 +316,16 @@ static UBOOL GSceneColorWaits;
 static DWORD GFramesReadBetween;
 void NoteSceneColorWaits(UBOOL bWaits) { GSceneColorWaits = bWaits; }
 UBOOL IsSceneColorReadBetween() { return GFramesReadBetween != 0 && GFramesReadBetween-- != 0; }
+static DWORD GGroupsReadScene;
+void NoteTranslucentSceneRead(FShader* shader)
+{
+    GGroupsReadScene = 60;
+    static INT told;
+    if (told++ < 12)
+        GLog->Logf(TEXT("a translucent thing reads the scene by %s: it is copied before the translucent things while that goes on"), shader->GetTypeName() ? shader->GetTypeName() : TEXT("a shader"));
+}
+// (asked once for each depth group of a frame)
+UBOOL IsSceneReadByTranslucent() { return GGroupsReadScene != 0 && GGroupsReadScene-- != 0; }
 void NoteSceneColorRead(FShader* shader, INT sampler)
 {
     if (GSceneColorWaits && Xdk::ReadsTexture(shader->GetPixelShader(), static_cast<DWORD>(sampler))) {

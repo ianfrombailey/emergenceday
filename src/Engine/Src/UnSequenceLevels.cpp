@@ -1,5 +1,6 @@
 // kismet actions that load levels, change the map and look at the world, and events about actors.
 #include <cmath>
+#include <cstdlib>
 #include "UnNavigation.h"
 #include "UnOutputDevices.h"
 
@@ -478,6 +479,81 @@ void USeqAct_Trace::Activated()
     OutputLinks(0).bHasImpulse = 1;
 }
 
+namespace {
+
+// port: a remote event that nobody has while a level that was asked for is still being read. the console reads it in time
+struct FUnheardEvent {
+    FName Name;
+    UBOOL bByPlayer;
+    TArray<FName> Levels;
+};
+TArray<FUnheardEvent> UnheardEvents;
+
+UBOOL IsLevelOnItsWay(ULevelStreaming* streaming)
+{
+    const FVector origin = {};
+    return streaming && !streaming->bIsVisible && !streaming->bIsRequestingUnloadAndRemoval && streaming->ShouldBeLoaded(origin)
+        && streaming->ShouldBeVisible(origin);
+}
+
+void KeepUnheardEvent(FName name, AActor* instigator)
+{
+    static const bool bDrops = std::getenv("EDAY_DROP_UNHEARD") != nullptr;
+    const AWorldInfo* const info = GetWorldInfoOrNull();
+    if (bDrops || !info || UnheardEvents.Num() >= 64)
+        return;
+    FUnheardEvent event = {name, instigator && instigator->IsControlledByPlayer(), {}};
+    for (INT i = 0; i < info->StreamingLevels.Num(); i++)
+        if (IsLevelOnItsWay(info->StreamingLevels(i)))
+            event.Levels.AddItem(info->StreamingLevels(i)->PackageName);
+    if (!event.Levels.Num())
+        return;
+    GLog->Logf(TEXT("kismet event kept: %s, %d levels on their way, the first is %s"), *name.ToString(), event.Levels.Num(), *event.Levels(0).ToString());
+    UnheardEvents.AddItem(event);
+}
+
+} // namespace
+
+// a kept event goes to each level it waited for as that comes in, and is dropped when none is asked for any more (a checkpoint's load)
+void SendUnheardEvents()
+{
+    AWorldInfo* const info = UnheardEvents.Num() ? GetWorldInfoOrNull() : nullptr;
+    if (!info || GWorld->bDelaySequenceStart)
+        return;
+    for (INT i = 0; i < UnheardEvents.Num(); i++) {
+        FUnheardEvent& kept = UnheardEvents(i);
+        for (INT l = kept.Levels.Num() - 1; l >= 0; l--) {
+            ULevelStreaming* streaming = nullptr;
+            for (INT s = 0; s < info->StreamingLevels.Num() && !streaming; s++)
+                if (info->StreamingLevels(s) && info->StreamingLevels(s)->PackageName == kept.Levels(l))
+                    streaming = info->StreamingLevels(s);
+            if (IsLevelOnItsWay(streaming))
+                continue;
+            kept.Levels.Remove(l);
+            const ULevel* const level = streaming && streaming->bIsVisible ? streaming->LoadedLevel : nullptr;
+            if (!level)
+                continue;
+            APlayerController* player = nullptr;
+            for (AController* c = info->ControllerList; c && !player; c = c->NextController)
+                player = Cast<APlayerController>(c);
+            AActor* const instigator = kept.bByPlayer && player && player->Pawn ? static_cast<AActor*>(player->Pawn) : info;
+            TArray<USequenceObject*> events;
+            for (INT s = 0; s < level->GameSequences.Num(); s++)
+                if (level->GameSequences(s))
+                    level->GameSequences(s)->FindSeqObjectsByClass(USeqEvent_RemoteEvent::StaticClass(), events, 1);
+            INT heard = 0;
+            for (INT e = 0; e < events.Num(); e++) {
+                USeqEvent_RemoteEvent* const event = static_cast<USeqEvent_RemoteEvent*>(events(e));
+                if (event && event->EventName == kept.Name && event->bEnabled)
+                    heard += event->CheckActivate(info, instigator) != 0;
+            }
+            GLog->Logf(TEXT("kismet event sent late: %s to %s, started %d"), *kept.Name.ToString(), *streaming->PackageName.ToString(), heard);
+        }
+        if (!kept.Levels.Num())
+            UnheardEvents.Remove(i--);
+    }
+}
+
 // 82357d78: the events with the name in all sequences of the level
 void USeqAct_ActivateRemoteEvent::Activated()
 {
@@ -498,6 +574,8 @@ void USeqAct_ActivateRemoteEvent::Activated()
             off++;
     }
     GLog->Logf(TEXT("kismet event: %s, started %d, switched off %d"), *EventName.ToString(), heard, off);
+    if (!heard && !off)
+        KeepUnheardEvent(EventName, Instigator);
 }
 
 // 82357f80

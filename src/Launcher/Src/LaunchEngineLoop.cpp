@@ -250,7 +250,20 @@ void FEngineLoop::Tick()
 #if defined(__vita__)
     // (the main menu does not pause the game)
     const UUIInteraction* const interface = GEngine->GameViewport ? GEngine->GameViewport->UIController : nullptr;
-    port::BeginTick(!GWorld || GWorld->IsPaused() || (interface && interface->bProcessInput));
+    // in a level only the pause's menus count: a screen left open there would keep the pad off for the whole level
+    const bool inMenuMap = GWorld && appStricmp(*GWorld->GetOutermost()->GetName(), TEXT("warstart")) == 0;
+    const int resting = (!GWorld ? 1 : 0) | (GWorld && GWorld->IsPaused() ? 2 : 0) | (inMenuMap && interface && interface->bProcessInput ? 4 : 0);
+    // why the rear touch pad rests, when that changes
+    static int told = -1;
+    if (resting != told) {
+        std::fprintf(stderr, "rear touch: %s%s%s%s\n", resting ? "rests," : "on", resting & 1 ? " no world" : "", resting & 2 ? " paused" : "", resting & 4 ? " a menu takes the input" : "");
+        if (resting & 4 && interface->SceneClient)
+            if (const auto* const client = Cast<UGameUISceneClient>(interface->SceneClient))
+                for (INT i = 0; i < client->ActiveScenes.Num(); i++)
+                    GLog->Logf(TEXT("rear touch:   scene %s, input mode %d"), *client->ActiveScenes(i)->GetName(), static_cast<INT>(client->ActiveScenes(i)->SceneInputMode));
+        told = resting;
+    }
+    port::BeginTick(resting != 0);
 #endif
     GEngine->Tick(deltaTime);
     FrameCounter++;

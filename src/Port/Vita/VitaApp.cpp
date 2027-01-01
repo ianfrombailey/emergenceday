@@ -23,6 +23,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -190,7 +191,25 @@ void ReadRearTouch(port::PadState* state)
     SceTouchData touches[64];
     const int count = sceTouchPeek(SCE_TOUCH_PORT_BACK, touches, 64);
     SceTouchData touch;
-    if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &touch, 1) >= 0)
+    const int now = sceTouchPeek(SCE_TOUCH_PORT_BACK, &touch, 1);
+    // (a pad that gives no samples is started again every few seconds)
+    static unsigned silent;
+    if (now > 0)
+        silent = 0;
+    else if (++silent % 200 == 0) {
+        const int started = sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
+        if (silent <= 1000)
+            port::vita::Log("rear touch: no samples (0x%08x), started again (0x%08x)", unsigned(now), unsigned(started));
+    }
+    // (told once each: a refusal, samples, and a touch that comes)
+    static bool toldRefused, toldSamples, toldTouch;
+    if (now > 0 && !std::exchange(toldSamples, true))
+        port::vita::Log("rear touch: the pad gives samples");
+    if (now < 0 && !std::exchange(toldRefused, true))
+        port::vita::Log("rear touch: the pad is refused (0x%08x)", unsigned(now));
+    if (now > 0 && touch.reportNum && !std::exchange(toldTouch, true))
+        port::vita::Log("rear touch: first touch at %d %d", int(touch.report[0].x), int(touch.report[0].y));
+    if (now >= 0)
         ReadRearQuarters(state, touch);
     for (int i = 0; i < count; i++)
         if (touches[i].timeStamp >= GTickBefore && touches[i].timeStamp < GTickStart)
@@ -542,6 +561,8 @@ int RunApp(int (*game)(int, char**), int, char**)
 {
     std::setvbuf(stdout, nullptr, _IOLBF, 1024);
     std::setvbuf(stderr, nullptr, _IOLBF, 1024);
+    // (before the game takes its memory: later there is no contiguous memory left for anyone)
+    const int touchStarted = sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
     scePowerSetArmClockFrequency(444);
     scePowerSetBusClockFrequency(222);
     scePowerSetGpuClockFrequency(222);
@@ -554,6 +575,7 @@ int RunApp(int (*game)(int, char**), int, char**)
     vita::Log("emergence day: eboot %u bytes; clocks: cpu %d, bus %d, gpu %d, xbar %d MHz", static_cast<unsigned>(info.st_size),
               scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
               scePowerGetGpuXbarClockFrequency());
+    vita::Log("rear touch: the pad was started (0x%08x)", unsigned(touchStarted));
     vita::Log("shader compiler: %s", sceIoGetstat("ur0:data/libshacccg.suprx", &info) >= 0 ? "there" : "NOT there");
     host::NoteThread("main");
     // (the memory line makes the game's block, whose size the dev file may set)
@@ -569,7 +591,6 @@ int RunApp(int (*game)(int, char**), int, char**)
     host::StartWatch();
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-    sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 
     GGame = game;
     const SceUID thread = sceKernelCreateThread("game main", GameThread, 0x10000100, 2 * 1024 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_ALL, nullptr);

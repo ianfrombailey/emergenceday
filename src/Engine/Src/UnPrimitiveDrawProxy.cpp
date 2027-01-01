@@ -29,7 +29,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const UPrimitiveComponent* component)
     }
 
 #if defined(__vita__)
-    // the passes of the groups after the world's do not reach the picture here: what the game puts into one by itself is named
+    // each group after the world's costs a clear and passes of its own: what the game puts into one by itself is named
     static INT told = 0;
     if (DepthPriorityGroup != SDPG_World && told < 40 && GLog) {
         told++;

@@ -208,11 +208,39 @@ void TTranslucencyDrawingPolicy<BlendPolicy>::DrawShared(FCommandContextRHI* con
     RHISetBoundShaderState(context, state);
 }
 
+#if defined(__vita__)
+// null: it does not read the scene, or has to read it as it is now (the frame is told, and copies it first)
+static FRHIPixelShader* GetSceneFreeShader(FMeshPixelShader* shader, UBOOL bTranslucent)
+{
+    static const UBOOL bOff = std::getenv("EDAY_SCENE_FREE") && !std::atoi(std::getenv("EDAY_SCENE_FREE"));
+    const FSceneTextureShaderParameters& scene = shader->MaterialParameters.SceneTextures;
+    if (bOff || !scene.SceneColorTexture.IsBound() || !Xdk::ReadsTexture(shader->GetPixelShader(), scene.SceneColorTexture.BaseIndex))
+        return nullptr;
+    FRHIPixelShader* const form = bTranslucent && !IsOneSceneFrame()
+                                      ? Xdk::GetSceneFreePixelShader(shader->GetPixelShader(), scene.SceneColorTexture.BaseIndex,
+                                                                     scene.SceneDepthTexture.IsBound() ? scene.SceneDepthTexture.BaseIndex : 16)
+                                      : nullptr;
+    if (!form)
+        NoteTranslucentSceneRead(shader);
+    return form;
+}
+#endif
 template <class BlendPolicy>
 static void DrawTranslucent(FCommandContextRHI* context, const FSceneView& view, const FMeshElement& mesh)
 {
     const TTranslucencyDrawingPolicy<BlendPolicy> policy(mesh.VertexFactory, mesh.MaterialInstance);
-    policy.DrawShared(context, view, policy.CreateBoundShaderState(GetDynamicStride(mesh)));
+#if defined(__vita__)
+    // the scene's texture is a frame old here: a smoke that mixes it in would take its own dark of the last frame for the scene
+    // and grow black. EDAY_SCENE_FREE=0: it reads the texture all the same
+    if (FRHIPixelShader* const form = GetSceneFreeShader(policy.PixelShader, BlendPolicy::BlendMode == BLEND_Translucent)) {
+        DWORD strides[MaxVertexElementCount];
+        mesh.VertexFactory->GetStreamStrides(strides);
+        if (const DWORD dynamicStride = GetDynamicStride(mesh))
+            strides[0] = dynamicStride;
+        policy.DrawShared(context, view, RHICreateBoundShaderState(mesh.VertexFactory->Declaration, strides, policy.VertexShader->GetVertexShader(), form));
+    } else
+#endif
+        policy.DrawShared(context, view, policy.CreateBoundShaderState(GetDynamicStride(mesh)));
     policy.SetMeshRenderState(context, mesh, 0);
     policy.DrawMesh(context, mesh);
 }

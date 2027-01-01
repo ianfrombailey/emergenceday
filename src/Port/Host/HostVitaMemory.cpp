@@ -63,7 +63,8 @@ bool InBlock(const void* memory)
 // of them are the block's. EDAY_OLD_MEMORY_MAP=1: they stay with vitaGL)
 constexpr size_t IdleInVitaGL = 6 * Megabyte;
 constexpr size_t LeftForOthers = 55 * Megabyte - IdleInVitaGL;
-// (the skinned vertices are in contiguous memory, so the block has their part of the main memory. EDAY_SKIN_IN_MAIN=1: they are in it)
+// (EDAY_SKIN_CONTIGUOUS=1: the skinned vertices are in contiguous memory and the block has their part of the main memory. that leaves
+// the graphics without contiguous memory)
 constexpr size_t SkinBlockBytes = 6 * Megabyte;
 constexpr size_t LargestBlock = 260 * Megabyte + IdleInVitaGL + SkinBlockBytes;
 
@@ -139,7 +140,7 @@ private:
     DWORD Next = 0, Used = 0, Peak = 0, Refused = 0;
     u16 Length[MaxPages] = {}; // of the block that begins at a page
 };
-// (the contiguous memory is 26 MB: the long sounds' and the skinned vertices'. a target that finds no other room is in the game's block)
+// (the contiguous memory is 26 MB and only targets that found no other room use it: they keep 6)
 // (skinned vertices: a buffer rests two frames before another mesh takes it, so the block is some three times what the meshes hold)
 constexpr size_t SoundBlockBytes = 20 * Megabyte;
 // (used by the first malloc, before anything is constructed)
@@ -164,8 +165,8 @@ public:
             GSoundBlock.Take("sounds", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, SoundBlockBytes);
         GSoundBlock.Ready = GSoundBlock.Base != nullptr;
         const char* const skin = std::getenv("EDAY_SKIN_BLOCK");
-        const char* const skinInMain = std::getenv("EDAY_SKIN_IN_MAIN");
-        if ((!skin || std::atoi(skin)) && !(skinInMain && std::atoi(skinInMain)))
+        const char* const contiguous = std::getenv("EDAY_SKIN_CONTIGUOUS");
+        if ((!skin || std::atoi(skin)) && contiguous && std::atoi(contiguous))
             GSkinBlock.Take("skinned vertices", SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_NC_RW, SkinBlockBytes);
         const size_t skinPart = GSkinBlock.Base ? SkinBlockBytes : 0;
         SceKernelFreeMemorySizeInfo free = {};

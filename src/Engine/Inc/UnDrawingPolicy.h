@@ -507,7 +507,7 @@ struct FShadowDepthDrawingPolicy : FMeshDrawingPolicy {
     FShadowDepthDrawingPolicy(const FVertexFactory* factory, const FMaterialInstance* materialInstance, const FProjectedShadowInfo* shadow); // 825bafe8
     void DrawShared(FCommandContextRHI* context, const FSceneView& view, const FBoundShaderStateRHIRef& state) const;                       // 825bb0a0
     void SetMeshRenderState(FCommandContextRHI* context, const FMeshElement& mesh, UBOOL bBackFace) const { SetMeshShaders(context, VertexShader, PixelShader, mesh, bBackFace); } // 825bb110
-    FBoundShaderStateRHIRef CreateBoundShaderState(DWORD dynamicStride) const { return CreateState(VertexShader, PixelShader, dynamicStride); } // 825d4dd0
+    FBoundShaderStateRHIRef CreateBoundShaderState(DWORD dynamicStride) const; // 825d4dd0
     void SetMeshRenderState(FCommandContextRHI* context, const FSceneView&, const FPrimitiveSceneInfo*, const FMeshElement& mesh, UBOOL bBackFace, const FNoElementData&) const { SetMeshRenderState(context, mesh, bBackFace); }
 
     bool operator==(const FShadowDepthDrawingPolicy& other) const { return IsSamePolicy(*this, other); }

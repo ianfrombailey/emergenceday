@@ -201,6 +201,7 @@ private:
     FSHVectorRGB DynamicEnvironment;                       // 0x78
     FSHVectorRGB ShadowEnvironment;                        // 0xa8
     FMadeFrom MadeFrom;                                    // the port's own
+    UBOOL bHasLight = 0;                                   // the port's own: updated once
 };
 
 static FDynamicLightEnvironmentState* GetState(const UDynamicLightEnvironmentComponent* component)
@@ -290,6 +291,11 @@ void FDynamicLightEnvironmentState::UpdateEnvironment(FLOAT deltaTime)
 
     FLOAT alpha = deltaTime / Component->EnvironmentTransitionTime;
     alpha = alpha >= 0.f ? (alpha < 1.f ? alpha : 1.f) : 0.f;
+    // the first light is taken whole: from nothing the console's actor comes out of the black over the transition time, seen as a
+    // black player after a loaded checkpoint
+    if (!bHasLight)
+        alpha = 1.f;
+    bHasLight = 1;
     StaticEnvironment = StaticEnvironment * (1.f - alpha) + staticLight * alpha;
     ShadowEnvironment = ShadowEnvironment * (1.f - alpha) + shadowLight * alpha;
     DynamicEnvironment = dynamicLight;

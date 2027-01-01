@@ -719,8 +719,68 @@ public:
             most = std::max<INT>(most, player->Pawn->Health);
             player->Pawn->Health = most;
         }
+        // EDAY_LATE_EVENT=<package>;<event>;<seconds> (or commas): that part of the level is asked for from then on, and the event sent at once, before
+        // the part can be there
+        static const char* const late = std::getenv("EDAY_LATE_EVENT");
+        static char latePart[64], lateName[64];
+        static FLOAT lateAt = 0.f;
+        static const bool hasLate = late && std::sscanf(late, "%63[^;,]%*1[;,]%63[^;,]%*1[;,]%f", latePart, lateName, &lateAt) == 3;
+        if (hasLate && Time >= lateAt) {
+            static bool isSent = false;
+            const auto nameOf = [](const char* text) {
+                TCHAR wide[64] = {};
+                for (INT i = 0; i < 63 && text[i]; i++)
+                    wide[i] = static_cast<TCHAR>(text[i]);
+                return FName(wide);
+            };
+            // its volumes are taken away: they let go of a part the player does not stand near
+            const FName partName = nameOf(latePart);
+            const TArray<ULevelStreaming*>& parts = GWorld->GetWorldInfo()->StreamingLevels;
+            for (INT i = 0; i < parts.Num(); i++) {
+                ULevelStreamingKismet* const level = Cast<ULevelStreamingKismet>(parts(i));
+                if (!level || level->PackageName != partName)
+                    continue;
+                static bool wasVisible = false;
+                if (!isSent || (level->bIsVisible && !wasVisible))
+                    GLog->Logf(TEXT("late event test: %s, visible %d"), *level->PackageName.ToString(), level->bIsVisible ? 1 : 0);
+                wasVisible = level->bIsVisible != 0;
+                level->EditorStreamingVolumes.Empty();
+                level->bShouldBeLoaded = 1;
+                level->bShouldBeVisible = 1;
+            }
+            if (!isSent) {
+                isSent = true;
+                TArray<USequenceObject*> senders;
+                if (GWorld->PersistentLevel->GameSequences.Num() && GWorld->PersistentLevel->GameSequences(0))
+                    GWorld->PersistentLevel->GameSequences(0)->FindSeqObjectsByClass(USeqAct_ActivateRemoteEvent::StaticClass(), senders, 1);
+                if (senders.Num()) {
+                    USeqAct_ActivateRemoteEvent* const sender = static_cast<USeqAct_ActivateRemoteEvent*>(senders(0));
+                    const FName own = sender->EventName;
+                    sender->EventName = nameOf(lateName);
+                    sender->Activated();
+                    sender->EventName = own;
+                }
+            }
+        }
         // EDAY_SPAWN_WRETCHES=<seconds>: from then on eight of them, one every second and a half, by the game's own "spawn locust"
         static const char* const spawnAt = std::getenv("EDAY_SPAWN_WRETCHES");
+        // EDAY_STREAM_IN=<package>: that part of the level is loaded, not shown, 30 seconds before the first, for the classes in it
+        static const char* streamIn = std::getenv("EDAY_STREAM_IN");
+        if (spawnAt && streamIn && Time >= static_cast<FLOAT>(std::atof(spawnAt)) - 30.f) {
+            TCHAR name[64] = {};
+            for (INT i = 0; i < 63 && streamIn[i]; i++)
+                name[i] = static_cast<TCHAR>(streamIn[i]);
+            const FName wanted(name);
+            INT found = 0;
+            const TArray<ULevelStreaming*>& parts = GWorld->GetWorldInfo()->StreamingLevels;
+            for (INT i = 0; i < parts.Num(); i++)
+                if (ULevelStreamingKismet* const part = Cast<ULevelStreamingKismet>(parts(i)); part && part->PackageName == wanted) {
+                    part->bShouldBeLoaded = 1;
+                    found++;
+                }
+            GLog->Logf(TEXT("kill test: %d parts of the level asked for by name"), found);
+            streamIn = nullptr;
+        }
         if (spawnAt && Spawned < 8 && Time >= static_cast<FLOAT>(std::atof(spawnAt)) + 1.5f * static_cast<FLOAT>(Spawned)) {
             Spawned++;
             UFunction* const spawn = player->FindFunctionChecked(FName(TEXT("SpawnLocust")));

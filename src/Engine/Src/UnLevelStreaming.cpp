@@ -20,6 +20,7 @@
 
 void FlushRenderingCommands();                 // 824453f8
 void NotifyStreamingOfLevelChange();           // slot 0xc of 82be81e4
+void SendUnheardEvents();                      // port: UnSequenceLevels.cpp
 
 UBOOL GViewportNeedsRedraw = 0;                // 82bfa0d4
 static TArray<ULevelStreaming*> LevelsToUnload; // 82c0c8dc
@@ -651,6 +652,7 @@ void UWorld::UpdateLevelStreaming(const TArray<FSceneView*>* views)
             info->StreamingLevels.Remove(i--);
         isAnyLoading = isAnyLoading || streaming->bHasLoadRequestPending;
     }
+    SendUnheardEvents();
     // before the game has begun nothing is worth more than the levels
     if (isAnyLoading && (!PersistentLevel->Actors.Num() || !GetWorldInfo()->bBegunPlay || GetWorldInfo()->TimeSeconds < 1.f))
         UObject::FlushAsyncLoading();

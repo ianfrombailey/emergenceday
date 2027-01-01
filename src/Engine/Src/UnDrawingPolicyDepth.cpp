@@ -23,6 +23,17 @@ FShadowDepthDrawingPolicy::FShadowDepthDrawingPolicy(const FVertexFactory* facto
       PixelShader(FindShader<FShadowDepthPixelShader>(GetShaders())), Shadow(shadow)
 {
 }
+FBoundShaderStateRHIRef FShadowDepthDrawingPolicy::CreateBoundShaderState(DWORD dynamicStride) const
+{
+    FRHIPixelShader* const own = GetShadowDepthPixelShader(*Shadow);
+    if (!own)
+        return CreateState(VertexShader, PixelShader, dynamicStride);
+    DWORD strides[MaxVertexElementCount];
+    VertexFactory->GetStreamStrides(strides);
+    if (dynamicStride)
+        strides[0] = dynamicStride;
+    return RHICreateBoundShaderState(VertexFactory->Declaration, strides, VertexShader->GetVertexShader(), own);
+}
 // 825bb0a0 with 825b9d88 for the vertices and 825ba050 for the pixels
 void FShadowDepthDrawingPolicy::DrawShared(FCommandContextRHI* context, const FSceneView& view, const FBoundShaderStateRHIRef& state) const
 {

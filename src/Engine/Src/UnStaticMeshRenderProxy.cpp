@@ -248,11 +248,21 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* pd
                 const FLOAT thinFrom = Bounds.SphereRadius * ThinLevelFrom[level] / (GetDetailBias() * nearer);
                 if (!thin || thinFrom >= most)
                     continue;
+#if defined(__vita__)
+                // (a flat level is passed over: what is drawn before it goes on, as a part of its own that the bake does not know)
+                if (thin->bFlat && mesh.bPastBake)
+                    continue;
+#endif
                 // (what is drawn up to this level's distance: the mesh's own, or the level before)
                 if (thinFrom > from) {
                     pdi->DrawMesh(mesh, from, thinFrom);
                     from = thinFrom;
                 }
+#if defined(__vita__)
+                mesh.bPastBake = thin->bFlat;
+                if (thin->bFlat)
+                    continue;
+#endif
                 mesh.FirstIndex = thin->FirstIndex;
                 mesh.NumPrimitives = thin->NumTriangles;
             }

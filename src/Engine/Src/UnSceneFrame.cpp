@@ -250,9 +250,12 @@ void FSceneRenderer::Render()
             bChanged |= RenderDistortion(group);
         // the console copies the scene to its texture before the translucent things, for those that read it. where a copy ends a
         // scene it is made then only when such a thing is in a view, and else once, after them
-        UBOOL bReadsScene = !DrawsInFewScenes();
+        UBOOL bReadsScene = !DrawsInFewScenes() || (!bWorld && IsSceneReadByTranslucent());
         for (INT i = 0; i < Views.Num() && !bReadsScene; i++)
             bReadsScene = Views(i).TranslucentPrimitives[group].SceneColorPrimitives.Num() > 0;
+        // port: the foreground's bent picture reads this frame's scene. the world's is drawn last, from the frame before: the world is
+        // not copied and begun again in the middle of a frame for it
+        bReadsScene |= !bWorld && (showFlags & SHOW_Translucency) && BendsInScene(group);
         UBOOL bOwed = 0;
         if (bChanged || bWaits || (bWorld && DrawsIntoSceneColor())) {
             bWaits = 0;
@@ -274,13 +277,15 @@ void FSceneRenderer::Render()
         UBOOL bTranslucent = 0;
         if (showFlags & SHOW_Translucency) {
             STAGE_SCOPE("render: translucent things");
-            bTranslucent = RenderTranslucency(group);
+            // port: the bent picture goes under the translucent things, as on the console
+            if (!bWorld)
+                bTranslucent = RenderMomentDistortion(group);
+            bTranslucent |= RenderTranslucency(group);
         }
         if (bTranslucent && (showFlags & SHOW_Decals))
             RenderDecals(group, 1, 0);
-        // port: what bends the picture, as the scene's last draws (it reads the texture, so it comes before the copy)
-        if (showFlags & SHOW_Translucency)
-            bTranslucent |= RenderMomentDistortion(group, bReadsScene && !bOwed && DrawsInFewScenes());
+        if (bWorld && (showFlags & SHOW_Translucency))
+            bTranslucent |= RenderMomentDistortion(group);
         if (bWorld && bMayWait && (bTranslucent || bOwed) && !HasPostProcess(Views, group)) {
             bWaits = 1;
             NoteSceneColorWaits(1);

@@ -101,6 +101,9 @@ void NoteSceneColorResolved();
 // the texture is behind the picture until the last group is drawn, and whether something read it then in the last frames
 void NoteSceneColorWaits(UBOOL bWaits);
 UBOOL IsSceneColorReadBetween();
+// port (vita): a translucent thing was drawn that has to have the scene as it is now, and whether one was in the last frames
+void NoteTranslucentSceneRead(class FShader* shader);
+UBOOL IsSceneReadByTranslucent();
 void NoteLightsDone(); // whoever reads the picture from here on wants it as it is now
 
 struct FViewportRHI {

@@ -109,11 +109,39 @@ void MakeOwedPoses();
 void ReportPoseBatches();
 #endif
 
+#if defined(__vita__)
+// an effect of the game's pool that waits for its next use: hidden, in stasis, its particle systems finished. a tick of it and of
+// them would return at once, and there are hundreds. EDAY_TICK_IDLE_EFFECTS=1: ticked
+static bool IsIdleEffect(AActor* actor)
+{
+    static const bool off = std::getenv("EDAY_TICK_IDLE_EFFECTS") != nullptr;
+    if (off || !actor->bStasis || !actor->bHidden || !actor->IsA(AEmitter::StaticClass()) || !actor->InStasis())
+        return false;
+    for (INT i = 0; i < actor->AllComponents.Num(); i++) {
+        const UActorComponent* const component = actor->AllComponents(i);
+        if (!component)
+            continue;
+        if (component->Class != UParticleSystemComponent::StaticClass())
+            return false;
+        const auto* const system = static_cast<const UParticleSystemComponent*>(component);
+        if (system->bIsActive || system->bAutoActivate)
+            return false;
+    }
+    return true;
+}
+#endif
+
 // ticks an actor or leaves it to the group it belongs to
 static void TickOrDefer(AActor* actor, FLOAT deltaSeconds, INT tickType, FDeferredTicks& deferred)
 {
     if (IsGoingAway(actor))
         return;
+#if defined(__vita__)
+    if (IsIdleEffect(actor)) {
+        actor->bTicked = GWorld->Ticked;
+        return;
+    }
+#endif
     if (GWorld->TickGroup < TG_DuringAsyncWork && actor->TickGroup == TG_DuringAsyncWork)
         deferred.DuringActors.AddItem(actor);
     else if (GWorld->TickGroup < TG_PostAsyncWork && actor->TickGroup == TG_PostAsyncWork)
