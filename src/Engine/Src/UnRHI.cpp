@@ -195,6 +195,11 @@ FTextureCubeRHIRef RHICreateTextureCube(DWORD size, BYTE format, DWORD numMips, 
     texture->Create(size, size, format, numMips, flags, 6);
     return texture;
 }
+#if defined(__vita__)
+namespace host {
+void* TryGpuBlock(size_t bytes); // HostVita.h
+}
+#endif
 // a mip of a texture in the device's layout is written into memory of its own, in the console's tiles
 static BYTE* BeginWrittenMip(FRHITexture& texture, DWORD mip, DWORD& stride)
 {
@@ -256,6 +261,19 @@ static void UnlockMip(FRHITexture& texture, DWORD mip)
 }
 void RHIUnlockTexture2D(FRHITexture2D* texture, DWORD mip) { UnlockMip(*texture, mip); }
 void RHIUnlockTextureCubeFace(FRHITextureCube* texture, DWORD, DWORD mip) { UnlockMip(*texture, mip); }
+UBOOL RHIReserveTexture2DMips([[maybe_unused]] FRHITexture2D* texture, [[maybe_unused]] DWORD count)
+{
+#if defined(__vita__)
+    for (DWORD mip = 0; texture->bHasDeviceLayout && mip < count; mip++) {
+        const DWORD size = GetMipLayout(*texture, std::min(mip, GetTailMip(*texture))).Size;
+        // (the texture frees those it got)
+        if (!texture->WrittenMips[mip] && !(texture->WrittenMips[mip] = static_cast<BYTE*>(host::TryGpuBlock(size))))
+            return 0;
+        std::memset(texture->WrittenMips[mip], 0, size);
+    }
+#endif
+    return 1;
+}
 void* RHIGetTexture2DMipAddress(FRHITexture2D* texture, DWORD mip)
 {
     DWORD stride;

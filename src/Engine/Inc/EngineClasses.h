@@ -1419,6 +1419,21 @@ struct FKCachedConvexData_Mirror
 
     FKCachedConvexData_Mirror() = default;
     FKCachedConvexData_Mirror(ENoInit) : CachedConvexElements(NoInit) {}
+    ~FKCachedConvexData_Mirror();
+};
+
+// fields whose types only the engine's own code knows. they own what they hold, it goes with the object
+struct FStaticLODModels : FIndirectArray_Mirror
+{
+    ~FStaticLODModels();
+};
+struct FModelElements : TArray<void*>
+{
+    ~FModelElements();
+};
+struct FMorphLODModels : TArray<INT>
+{
+    ~FMorphLODModels();
 };
 
 struct FGeomSelection
@@ -10486,7 +10501,7 @@ class UModelComponent : public UPrimitiveComponent
     INT ComponentIndex;
     TArray<void*> Nodes{};
     TArray<INT> Edges{};
-    TArray<void*> Elements{};
+    FModelElements Elements{};
 };
 
 class UMorphNodeBase : public UObject
@@ -10554,7 +10569,7 @@ class UMorphTarget : public UObject
     DECLARE_CLASS(UMorphTarget, UObject, UObject, 0x140, "Engine", "Engine")
 
     void Serialize(FArchive& ar) override;
-    TArray<INT> MorphLODModels{};
+    FMorphLODModels MorphLODModels{};
 };
 
 class UMorphTargetSet : public UObject
@@ -14989,7 +15004,7 @@ class USkeletalMesh : public UObject
     TArray<INT> RefSkeleton{};
     INT SkeletalDepth;
     FScriptMap NameIndexMap{};
-    FIndirectArray_Mirror LODModels{};
+    FStaticLODModels LODModels{};
     TArray<FMatrix> RefBasesInvMatrix{};
     TArray<FBoneMirrorInfo> SkelMirrorTable{};
     BYTE SkelMirrorAxis;

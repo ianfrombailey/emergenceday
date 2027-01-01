@@ -37,6 +37,8 @@ public:
     void BeginUpdateMipCount();   // 825401b8
     void BeginFinalizeMipCount(); // 82540310
     void BeginCancelUpdate();     // in 8253f5f0
+    // port: whether its memory is the game's own and not the texture pool's. while the render thread stands still
+    UBOOL IsBesidePool() const;
 
     // and these for the render thread
     void UpdateMipCount();   // 825404e8

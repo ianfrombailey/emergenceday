@@ -837,8 +837,10 @@ void UGameEngine::Tick(FLOAT deltaTime)
     STAGE_SCOPE("game: engine tick");
     constexpr FLOAT SecondsForLoading = 0.005f;
     constexpr FLOAT AggressiveRateDrop = 5.f;
-    if (Client)
+    if (Client) {
+        STAGE_SCOPE("game: input, the view and the hud drawn");
         Client->Tick(deltaTime);
+    }
     CleanupGameViewport();
     if (GIsClient && !GameViewport) {
         GIsRequestingExit = 1;
@@ -860,6 +862,7 @@ void UGameEngine::Tick(FLOAT deltaTime)
     GWorld->Tick(2, deltaTime);
 
     if (GameViewport) {
+        STAGE_SCOPE("game: menus ticked");
         if (GameViewport->IsProbing(NAME_Tick))
             GameViewport->ProcessEvent(GameViewport->FindFunctionChecked(NAME_Tick), &deltaTime);
         for (INT i = 0; i < GameViewport->GlobalInteractions.Num(); i++)
@@ -902,7 +905,10 @@ void UGameEngine::Tick(FLOAT deltaTime)
         GWorld->UpdateLevelStreaming(nullptr);
     if (Client && Client->GetAudioDevice())
         Client->GetAudioDevice()->Update(!GWorld->IsPaused());
-    TickTextureStreaming(deltaTime);
+    {
+        STAGE_SCOPE("game: texture streaming");
+        TickTextureStreaming(deltaTime);
+    }
     // zero ends the calls of a frame
     if (GScriptCallTracker) {
         GScriptCallTracker->AddItem(0);

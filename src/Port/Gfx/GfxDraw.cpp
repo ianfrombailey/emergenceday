@@ -1134,7 +1134,14 @@ void PrepareShader(const TArray<BYTE>& code, UBOOL isPixel)
     if (const FSharedShader* const shared = FindOrMakeShader(bytes, isPixel); shared->Shader)
         gfx::CompileAhead(shared->Shader, std::binary_search(std::begin(FirstShaderKeys), std::end(FirstShaderKeys), key));
 }
-void ReleaseBuffer(FRHIBuffer& buffer) { gfx::ForgetBuffer(buffer.Id); }
+void ReleaseBuffer(FRHIBuffer& buffer)
+{
+#if defined(__vita__)
+    if (buffer.bExternalData)
+        return gfx::ForgetPlacedBuffer(buffer.Id, buffer.Data, buffer.Size);
+#endif
+    gfx::ForgetBuffer(buffer.Id);
+}
 bool FreeBufferLater([[maybe_unused]] FRHIBuffer& buffer, [[maybe_unused]] void (*release)(void*))
 {
 #if defined(__vita__)

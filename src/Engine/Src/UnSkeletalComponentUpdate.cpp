@@ -94,7 +94,7 @@ void FollowParent(USkeletalMeshComponent* mesh)
     mesh->UpdateTransform();
 }
 
-// dev aid in every build: a body that goes far and is back where it was within a few ticks, or a limb that is drawn out.
+// dev aid, EDAY_WATCH_POSES=1: a body that goes far and is back where it was within a few ticks, or a limb that is drawn out.
 // each says what the mesh was doing, so that a bad place, a bad pose and bad physics tell themselves apart
 void WatchPose(const USkeletalMeshComponent* mesh)
 {
@@ -105,7 +105,6 @@ void WatchPose(const USkeletalMeshComponent* mesh)
         FLOAT Jump;
         DWORD Since;
         std::bitset<256> Drawn; // the bones that were far from their parents at the last look
-        BYTE Looks;
     };
     static FSeen seen[64];
     FSeen& was = seen[reinterpret_cast<std::uintptr_t>(mesh) / 16 % 64];
@@ -131,7 +130,7 @@ void WatchPose(const USkeletalMeshComponent* mesh)
                      static_cast<double>(mesh->MaxDistanceFactor), static_cast<double>(GWorld->GetWorldInfo()->DeltaSeconds));
     };
     if (was.Of != mesh || was.Index != mesh->Index) {
-        was = {mesh, mesh->Index, place, place, 0.f, 0, {}, 0};
+        was = {mesh, mesh->Index, place, place, 0.f, 0, {}};
     } else if (const FLOAT step = distance(place, was.Last); step > 24.f) {
         if (was.Since < 4 && was.Jump > 24.f && distance(place, was.Before) < std::min(was.Jump, step) * 0.5f)
             tell("there and back,", step, -1);
@@ -145,10 +144,6 @@ void WatchPose(const USkeletalMeshComponent* mesh)
     }
     // (the bones that are posed. the others keep what they had and nothing is drawn with them)
     if (mesh->ParentAnimComponent || !mesh->SkeletalMesh)
-        return;
-    // (all bones of a mesh at one pose in eight: a drawn out limb stays for longer than that. EDAY_WATCH_POSES=1: at every pose)
-    static const bool every = std::getenv("EDAY_WATCH_POSES") != nullptr;
-    if (!every && ++was.Looks % 8 != 1)
         return;
     // (a limb that is drawn out: a bone much farther from its parent than in the mesh's own skeleton. where the whole body is does not
     // count, a scene's animation may walk it away from its actor)
@@ -217,9 +212,11 @@ void SendPoses()
         if (i + 1 == meshes.size())
             FollowBones();
     }
+    static const bool watches = std::getenv("EDAY_WATCH_POSES") != nullptr;
     for (USkeletalMeshComponent* const mesh : meshes)
         if (FSkeletalMeshObject* const object = GetMeshObject(mesh)) {
-            WatchPose(mesh);
+            if (watches)
+                WatchPose(mesh);
             object->Update(mesh->PredictedLODLevel, mesh, mesh->ActiveMorphs);
             GLatePoses.Counts.Sent++;
         }

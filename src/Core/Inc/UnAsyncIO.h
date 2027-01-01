@@ -14,8 +14,9 @@ enum EAsyncIOPriority { AIOP_MIN, AIOP_Low, AIOP_BelowNormal, AIOP_Normal, AIOP_
 enum { IOSYSTEM_GenericAsync };
 
 // port: a compressed part of a file is unpacked into pieces of this size. after a long session the free memory lies in hundreds of
-// small pieces, and a part of some megabytes in one piece ended the game with 50 MB free
-constexpr INT PartPieceBytes = 8 * 0x20000;
+// small pieces, and a part of some megabytes in one piece ended the game with 50 MB free. it is the size of a compressed block, so each
+// is unpacked right where it stays
+constexpr INT PartPieceBytes = 0x20000;
 
 // takes the requests of the highest priority first, and of those the next one on the disc. (8210dd08)
 class FAsyncIOSystem {

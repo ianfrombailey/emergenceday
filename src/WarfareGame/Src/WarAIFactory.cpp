@@ -366,6 +366,16 @@ static FLOAT LastSpawnAt(const FAISpawnInfo& set)
     return last;
 }
 
+// port: to make a pawn takes a tenth of a second, and several factories that start together stopped the game for half a second. an
+// enemy waits for the next tick when this one has made an enemy. not in a scene, whose script may want it at once
+static FLOAT GEnemyMadeAt = -1.f;
+static UBOOL IsEnemyInPlay(USeqAct_AIFactory* factory, const FAISpawnInfo& set)
+{
+    const AWarPC* const player = FindLocalPlayer();
+    return player && player->Pawn && !player->bCinematicMode && !factory->SpawnInfo(set.AIType).bUnique && set.WarPawnClass
+        && appStrnicmp(*set.WarPawnClass->GetName(), TEXT("Pawn_Geist"), 10) == 0;
+}
+
 // 82203798
 void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
 {
@@ -397,7 +407,8 @@ void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
         }
         CountDead(factory, set, 0);
         UBOOL bFailed = 0;
-        while (set.WatchList.Num() < set.MaxAlive && !(set.CurrentDelay > 0.f) && !IsSpawnedOut(set) && !bFailed) {
+        const UBOOL bTakesTurns = IsEnemyInPlay(factory, set);
+        while (!(bTakesTurns && GEnemyMadeAt == GWorld->GetTimeSeconds()) && set.WatchList.Num() < set.MaxAlive && !(set.CurrentDelay > 0.f) && !IsSpawnedOut(set) && !bFailed) {
             const FVector extent = static_cast<AActor*>(set.WarPawnClass->GetDefaultObject())->GetCylinderExtent();
             FVector location = {};
             FRotator rotation = {};
@@ -427,6 +438,8 @@ void UpdateSpawning(USeqAct_AIFactory* factory, FLOAT deltaTime)
                 }
             } else {
                 bFailed = !SpawnPawn(factory, set, point, spawner, slot, location, rotation);
+                if (bTakesTurns && !bFailed)
+                    GEnemyMadeAt = GWorld->GetTimeSeconds();
                 if (bFailed)
                     GLog->Logf(TEXT("factory spawn refused: %s could not put a %s at %d %d %d (%s)"), *factory->GetName(), *set.WarPawnClass->GetName(),
                                static_cast<INT>(location.X), static_cast<INT>(location.Y), static_cast<INT>(location.Z), *point->GetName());

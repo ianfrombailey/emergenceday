@@ -191,9 +191,8 @@ static void FadeShadowOwner(TArray<FProjectedShadowInfo*>& sorted, const TArray<
     light = sorted(0)->LightSceneInfo->LightComponent;
     owner = sorted(0)->SubjectSceneInfo->Component;
     // (a strength of nothing at all is no shadow to the projection's shader)
-    // held faint: a fault in its depth picture that only the console shows ("shadow picture" in the log) lies on the whole body.
-    // EDAY_SHADOW_STRENGTH=100: the disc's
-    static const FLOAT most = std::getenv("EDAY_SHADOW_STRENGTH") ? static_cast<FLOAT>(std::atoi(std::getenv("EDAY_SHADOW_STRENGTH"))) * 0.01f : 0.2f;
+    // EDAY_SHADOW_STRENGTH: percent of the disc's
+    static const FLOAT most = std::getenv("EDAY_SHADOW_STRENGTH") ? static_cast<FLOAT>(std::atoi(std::getenv("EDAY_SHADOW_STRENGTH"))) * 0.01f : 1.f;
     sorted(0)->FadeAlpha *= std::max(strength * most, 0.01f);
 }
 

@@ -234,6 +234,8 @@ FStencilStateRHIRef RHICreateStencilState(const FStencilStateInitializerRHI& ini
 FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& initializer);                    // 8257c178
 // where a mip lies in the memory of a texture
 void* RHIGetTexture2DMipAddress(FRHITexture2D* texture, DWORD mip);
+// port: takes the memory that the first mips are written into ahead. 0 when there is none: nothing of it is kept then
+UBOOL RHIReserveTexture2DMips(FRHITexture2D* texture, DWORD count);
 
 // how the pixels of a format lie in memory (82bb7928, 0x24 bytes each)
 struct FPixelFormatInfo {

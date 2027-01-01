@@ -23,6 +23,7 @@
 #include "UnSystem.h"
 #include "UnViewport.h"
 #include "UnWorld.h"
+#include "PortStages.h"
 
 #if defined(__vita__)
 namespace port::gfx {
@@ -575,6 +576,7 @@ void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
         DrawPausePicture(canvas, viewport);
     } else if (!bDisableWorldRendering) {
         NoteWorldDrawn();
+        STAGE_SCOPE("game: the view handed to the renderer");
         BeginRenderingViewFamily(canvas, &family);
         if (pausePicture == PAUSE_WorldKept)
             KeepPausePicture(viewport);
@@ -599,6 +601,7 @@ void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
             GWorld->LineBatcher->BatchedLines.Empty();
         PushViewOrigin(canvas, canvasObject, playerViews[i]);
         if (AHUD* const hud = controller->myHUD) {
+            STAGE_SCOPE("game: hud drawn by its scripts");
             hud->Canvas = canvasObject;
             hud->ProcessEvent(hud->FindFunctionChecked(ENGINE_PostRender), nullptr);
             hud->Canvas = nullptr;
@@ -622,6 +625,7 @@ void UGameViewportClient::Draw(FViewport* viewport, FCanvas* canvas)
     canvasObject->SizeY = static_cast<INT>(layout.Y);
     canvasObject->SceneView = nullptr;
     canvasObject->Init();
+    STAGE_SCOPE("game: menus drawn");
     UIController->SceneClient->RenderScenes(canvas);
     ProcessEvent(FindFunctionChecked(ENGINE_PostRender), &canvasObject);
     if (GShowFrameTime)

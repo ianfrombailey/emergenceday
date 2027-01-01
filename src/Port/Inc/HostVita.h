@@ -30,6 +30,12 @@ void ReportMemory(const char* when);
 #ifdef EDAY_CENSUS
 void LookAtStacks(); // one thread's a call
 #endif
+// memory of a buffer that is gone but that the gpu reads up to a place in its work: what is freed of it waits until LetGoOfHeld is
+// given that place. false when it cannot be held, the gpu is waited for then
+bool HoldForGpu(const void* data, size_t bytes, unsigned long long place);
+void LetGoOfHeld(unsigned long long done);
+bool HasHeldFrees();
+void ChopMemory(); // dev aid
 // what is free of the game's own memory at this moment, in all its pieces
 size_t FreeGameMemory();
 // the largest of those pieces

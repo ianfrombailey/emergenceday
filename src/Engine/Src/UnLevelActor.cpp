@@ -541,12 +541,12 @@ constexpr INT MaxTraceHits = 64;
 static INT CompareHits(const FCheckResult& a, const FCheckResult& b) { return a.Time < b.Time ? -1 : a.Time > b.Time ? 1 : 0; }
 
 // hits at the same time come out in the order of the console's qsort, which does up to eight entries this way
-static void SortHits(FCheckResult* hits, INT num)
+static void SortHits(FCheckResult** hits, INT num)
 {
     for (INT last = num - 1; last > 0; last--) {
         INT latest = 0;
         for (INT i = 1; i <= last; i++)
-            if (CompareHits(hits[i], hits[latest]) > 0)
+            if (CompareHits(*hits[i], *hits[latest]) > 0)
                 latest = i;
         std::swap(hits[latest], hits[last]);
     }
@@ -565,22 +565,23 @@ FCheckResult* UWorld::MultiLineCheck(FMemStack& mem, const FVector& end, const F
         DrawWireBox(LineBatcher, BoxAround(end, extent), MakeColor(0, 255, 255));
     }
 
-    FCheckResult hits[MaxTraceHits];
+    FCheckResult levelHit;
+    FCheckResult* hits[MaxTraceHits];
     INT numHits = 0;
     FVector hashEnd = end;
     FLOAT hashTime = 1.f; // the part of the trace that is left for the hash
-    if ((traceFlags & TRACE_Level) && !LevelLineCheck(hits[0], nullptr, end, start, extent, traceFlags)) {
-        hits[0].Actor = GetWorldInfo();
-        const FLOAT distance = sqrtf(SizeSquared(hits[0].Location - start));
-        const FLOAT time = hits[0].Time * (distance + 5.f) / (distance + 0.0001f); // a bit behind the hit
+    if ((traceFlags & TRACE_Level) && !LevelLineCheck(levelHit, nullptr, end, start, extent, traceFlags)) {
+        levelHit.Actor = GetWorldInfo();
+        const FLOAT distance = sqrtf(SizeSquared(levelHit.Location - start));
+        const FLOAT time = levelHit.Time * (distance + 5.f) / (distance + 0.0001f); // a bit behind the hit
         hashTime = 1.f - time >= 0.f ? time : 1.f;
         hashEnd = start + (end - start) * hashTime;
-        numHits = 1;
+        hits[numHits++] = &levelHit;
     }
     if (hashTime > 1e-8f && !(numHits && (traceFlags & TRACE_SingleResult)) && (traceFlags & TRACE_Hash) && Hash) {
         for (FCheckResult* hit = Hash->ActorLineCheck(mem, hashEnd, start, extent, traceFlags, source, light); hit && numHits < MaxTraceHits; hit = hit->Next) {
             hit->Time *= hashTime;
-            hits[numHits++] = *hit;
+            hits[numHits++] = hit;
         }
     }
     if (!numHits)
@@ -589,7 +590,7 @@ FCheckResult* UWorld::MultiLineCheck(FMemStack& mem, const FVector& end, const F
     SortHits(hits, numHits);
     FCheckResult* const result = reinterpret_cast<FCheckResult*>(mem.PushBytes(numHits * static_cast<INT>(sizeof(FCheckResult))));
     for (INT i = 0; i < numHits; i++) {
-        new (&result[i]) FCheckResult(hits[i]);
+        new (&result[i]) FCheckResult(*hits[i]);
         result[i].Next = i + 1 < numHits ? &result[i + 1] : nullptr;
     }
     return result;

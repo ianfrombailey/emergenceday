@@ -290,13 +290,17 @@ void UWorld::UpdateStreamingVolumes(const FVector* viewLocationOverride)
 }
 
 // 823cf798: waits while a level is on its way in
-void UWorld::CollectGarbageAndPurgeActors()
+static UBOOL IsLevelOnItsWay()
 {
     const TArray<ULevelStreaming*>& streaming = GWorld->GetWorldInfo()->StreamingLevels;
     for (INT i = 0; i < streaming.Num(); i++)
         if (streaming(i) && streaming(i)->bHasLoadRequestPending)
-            return;
-    if (UObject::IsAsyncLoading())
+            return 1;
+    return UObject::IsAsyncLoading();
+}
+void UWorld::CollectGarbageAndPurgeActors()
+{
+    if (IsLevelOnItsWay())
         return;
 
     UObject::CollectGarbage(RF_Native, 0);
@@ -626,7 +630,8 @@ static UBOOL IsMomentForGarbage([[maybe_unused]] UWorld* world, [[maybe_unused]]
         why = "no fight";
     else if (world->TimeSinceGarbageCollection > 3.f * interval)
         why = "it waited three intervals";
-    if (!why)
+    // (nothing is collected while a level loads)
+    if (!why || IsLevelOnItsWay())
         return 0;
     std::fprintf(stderr, "garbage: collected %.0f s after the last one (due after %.0f): %s\n", static_cast<double>(world->TimeSinceGarbageCollection),
                  static_cast<double>(interval), why);

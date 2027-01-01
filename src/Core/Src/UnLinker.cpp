@@ -117,8 +117,10 @@ void ULinker::StaticConstructor()
 void ULinker::Serialize(FArchive& ar)
 {
     Super::Serialize(ar);
-    if (ar.ArIsCountingMemory)
-        ar << ImportMap << ExportMap << NameMap;
+    if (ar.ArIsCountingMemory) {
+        ar << ImportMap << NameMap;
+        ExportMap.CountBytes(ar);
+    }
     ::SerializeObject(ar, LinkerRoot);
     for (INT i = 0; i < ExportMap.Num(); i++)
         ar << ExportMap(i).ObjectName;

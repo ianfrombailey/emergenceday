@@ -146,7 +146,7 @@ void DissociateImportsAndForcedExports()
 
     if (UObject::GObjForcedExportCount)
         for (INT i = 0; i < UObject::GObjLoaders.Num(); i++) {
-            TArray<FObjectExport>& exports = UObject::GObjLoaders(i)->ExportMap;
+            FExportMap& exports = UObject::GObjLoaders(i)->ExportMap;
             for (INT n = 0; n < exports.Num(); n++) {
                 UObject* object = exports(n).Object;
                 if (!object || !(exports(n).ExportFlags & EF_ForcedExport))

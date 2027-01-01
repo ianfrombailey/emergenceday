@@ -154,6 +154,7 @@ void FTexture2DResource::BeginFinalizeMipCount()
     PendingStatus()--;
     RunMipCountCommand<&FTexture2DResource::FinalizeMipCount>(this, TEXT("FFinalineMipCountCommand"));
 }
+UBOOL FTexture2DResource::IsBesidePool() const { return Texture2DRHI && Texture2DRHI->Memory && Texture2DRHI->MemorySource == TM_Own; }
 void FTexture2DResource::BeginCancelUpdate()
 {
     RunMipCountCommand<&FTexture2DResource::CancelUpdate>(this, TEXT("FCancelUpdateCommand"));
@@ -174,7 +175,7 @@ void FTexture2DResource::UpdateMipCount()
     // port: more detail is done without when there is no memory for it. less detail is always made: it gives memory back
     const DWORD mayFail = requested > resident ? TexCreate_MayFail : 0;
     IntermediateTextureRHI = RHICreateTexture2D(first.SizeX, first.SizeY, Owner->Format, requested, (Owner->SRGB ? TexCreate_SRGB : 0) | mayFail);
-    if (mayFail && !IntermediateTextureRHI->Memory) {
+    if (mayFail && (!IntermediateTextureRHI->Memory || !RHIReserveTexture2DMips(IntermediateTextureRHI, requested - shared))) {
         IntermediateTextureRHI = nullptr;
         IORequestCount = 0;
         bMipChangeRefused = true;

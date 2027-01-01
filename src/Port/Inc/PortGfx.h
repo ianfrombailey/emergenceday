@@ -74,6 +74,9 @@ Texture CreateTexture(const TextureDesc& desc);
 void DestroyTexture(Texture texture);
 // the backend's copies of a buffer (by its Id) let go of: the game freed it.
 void ForgetBuffer(uint64_t id);
+// the same for a buffer in memory of the game's own, which goes back to the game's allocator after this. it does not wait for the gpu:
+// the allocator keeps what the gpu still reads (the vita's)
+void ForgetPlacedBuffer(uint64_t id, const void* data, size_t bytes);
 // rows of blocks, already untiled and in host byte order
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes,
                    uint32_t width, uint32_t height);

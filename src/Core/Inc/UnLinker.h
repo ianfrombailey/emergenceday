@@ -96,6 +96,40 @@ struct FObjectImport {
 };
 FArchive& operator<<(FArchive& ar, FObjectImport& entry); // 82494878
 
+// port: the exports of a file, in pieces of 1024. a level has over thirty thousand, three megabytes that had to be one free piece
+class FExportMap {
+public:
+    FExportMap() = default;
+    FExportMap(const FExportMap&) = delete;
+    FExportMap& operator=(const FExportMap&) = delete;
+    ~FExportMap() { Empty(); }
+
+    INT Num() const { return Count; }
+    FObjectExport& operator()(INT i) { return Pieces(i / PerPiece)[i % PerPiece]; }
+    const FObjectExport& operator()(INT i) const { return Pieces(i / PerPiece)[i % PerPiece]; }
+    FObjectExport& Add()
+    {
+        if (Count == Pieces.Num() * PerPiece)
+            Pieces.AddItem(static_cast<FObjectExport*>(appMalloc(PerPiece * sizeof(FObjectExport))));
+        return *new (&(*this)(Count++)) FObjectExport;
+    }
+    void Empty()
+    {
+        for (INT i = 0; i < Count; i++)
+            (*this)(i).~FObjectExport();
+        for (INT i = 0; i < Pieces.Num(); i++)
+            appFree(Pieces(i));
+        Pieces.Empty();
+        Count = 0;
+    }
+    void CountBytes(FArchive& ar) const { ar.CountBytes(Count * sizeof(FObjectExport), Pieces.Num() * PerPiece * sizeof(FObjectExport)); }
+
+private:
+    static constexpr INT PerPiece = 1024;
+    TArray<FObjectExport*> Pieces;
+    INT Count = 0;
+};
+
 class ULinker : public UObject {
     DECLARE_CLASS(ULinker, UObject, UObject, 0x10000008, "Core", "Engine")
 
@@ -103,7 +137,7 @@ class ULinker : public UObject {
     FPackageFileSummary Summary;     // 0x40
     TArray<FName> NameMap;           // 0xa8
     TArray<FObjectImport> ImportMap; // 0xb4
-    TArray<FObjectExport> ExportMap; // 0xc0
+    FExportMap ExportMap;            // 0xc0
     FString Filename;                // 0xcc
     QWORD ContextFlags;              // 0xd8, objects with none of these are not loaded
 

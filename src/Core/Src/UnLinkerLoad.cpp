@@ -293,7 +293,7 @@ UBOOL ULinkerLoad::SerializePackageFileSummary()
         appErrorf(*LocalizeError(TEXT("FileVersionNewerThanEngineVersion")), *Filename);
 
     ImportMap.Empty(Summary.ImportCount);
-    ExportMap.Empty(Summary.ExportCount);
+    ExportMap.Empty();
     NameMap.Empty(Summary.NameCount);
     HasSerializedPackageFileSummary = 1;
     return !IsTimeLimitExceeded();
@@ -363,8 +363,7 @@ UBOOL ULinkerLoad::SerializeExportMap()
     if (!ExportMapIndex && Summary.ExportCount > 0)
         Seek(Summary.ExportOffset);
     while (ExportMapIndex < Summary.ExportCount && !IsTimeLimitExceeded(100)) {
-        ExportMap.AddItem(FObjectExport());
-        static_cast<FArchive&>(*this) << ExportMap(ExportMap.Num() - 1);
+        static_cast<FArchive&>(*this) << ExportMap.Add();
         ExportMapIndex++;
     }
     return ExportMapIndex == Summary.ExportCount && !IsTimeLimitExceeded();

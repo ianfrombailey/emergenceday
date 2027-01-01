@@ -1498,7 +1498,8 @@ struct LateFree {
     void (*Release)(void*);
 };
 std::vector<LateFree> GLateFrees;
-constexpr uint32_t MostLateBytes = 4 * 1024 * 1024;
+// how much of it may wait: a level that goes has many megabytes of buffers, and with room for them nothing has to be waited for
+uint32_t MostLateBytes() { return std::max<uint32_t>(4 * 1024 * 1024, static_cast<uint32_t>(host::FreeGameMemory() / 4)); }
 
 bool FreeLater(uint64_t id, void* memory, uint32_t bytes, void (*release)(void*), bool forget)
 {
@@ -1507,7 +1508,7 @@ bool FreeLater(uint64_t id, void* memory, uint32_t bytes, void (*release)(void*)
     SettleBuffer(id);
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     const auto found = GBuffers.find(id);
-    if (found == GBuffers.end() || GpuIsPast(found->second.End) || GLateBytes + bytes > MostLateBytes)
+    if (found == GBuffers.end() || GpuIsPast(found->second.End) || GLateBytes + bytes > MostLateBytes())
         return false;
     GLateFrees.push_back({found->second.End, memory, bytes, release});
     GLateBytes += bytes;
@@ -1523,8 +1524,11 @@ bool FreeLater(uint64_t id, void* memory, uint32_t bytes, void (*release)(void*)
 void FreeLateOnes()
 {
     std::vector<LateFree> done;
+    uint64_t past;
     {
         const std::lock_guard<port::RecursiveLock> guard(Lock());
+        GpuIsPast(GWritten);
+        past = GGpuDone;
         for (size_t i = 0; i < GLateFrees.size();) {
             if (!GpuIsPast(GLateFrees[i].End)) {
                 i++;
@@ -1536,6 +1540,7 @@ void FreeLateOnes()
             GLateFrees.pop_back();
         }
     }
+    host::LetGoOfHeld(past);
     for (const LateFree& one : done)
         one.Release(one.Memory);
 }
@@ -1583,6 +1588,9 @@ void ReleaseVideo()
             return;
         Writer(Op::TakeBack, sizeof(uint32_t)).Put(uint32_t(1));
         WaitUntil(GWritten);
+        // (what was freed while the gpu read it is wanted now)
+        if (!GLateFrees.empty() || host::HasHeldFrees())
+            WaitForPlace(GWritten);
     }
     FreeLateOnes();
 }
@@ -1631,12 +1639,30 @@ void ForgetBuffer(uint64_t id)
     SettleBuffer(id);
     const std::lock_guard<port::RecursiveLock> guard(Lock());
     if (const auto found = GBuffers.find(id); found != GBuffers.end()) {
-        WaitForGpu(found->second);
+        WaitForGpu(found->second, __builtin_return_address(0));
         // (one changed too often to be kept is still read by the gpu thread, from memory that goes after this)
         WaitUntil(found->second.End);
         DropRecord(id);
     }
     Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
+}
+
+void ForgetPlacedBuffer(uint64_t id, const void* data, size_t bytes)
+{
+    if (!id)
+        return;
+    SettleBuffer(id);
+    {
+        const std::lock_guard<port::RecursiveLock> guard(Lock());
+        const auto found = GBuffers.find(id);
+        if (found == GBuffers.end() || GpuIsPast(found->second.End) || host::HoldForGpu(data, bytes, found->second.End)) {
+            if (found != GBuffers.end())
+                DropRecord(id);
+            Writer(Op::ForgetBuffer, sizeof(uint64_t)).Put(id);
+            return;
+        }
+    }
+    ForgetBuffer(id);
 }
 
 void UploadTexture(Texture texture, uint32_t level, uint32_t slice, const void* data, uint32_t rowBytes, uint32_t width, uint32_t height)
@@ -2489,9 +2515,12 @@ bool IsFrameDone(uint32_t frame)
 void FinishGpu()
 {
     SettleDraws();
-    const std::lock_guard<port::RecursiveLock> guard(Lock());
-    if (GWork >= 0)
-        WaitForPlace(GWritten);
+    {
+        const std::lock_guard<port::RecursiveLock> guard(Lock());
+        if (GWork >= 0)
+            WaitForPlace(GWritten);
+    }
+    FreeLateOnes();
 }
 
 // occlusion queries: not counted on the vita yet, so whatever was asked about counts as seen

@@ -25,6 +25,13 @@
 #include <cstdlib>
 #include <string>
 
+#if defined(__vita__)
+namespace host {
+void ReportMemory(const char* when); // HostVita.h
+void ChopMemory();
+}
+#endif
+
 void FlushRenderingCommands();       // 824453f8
 void NotifyStreamingOfLevelChange(); // slot 0xc of 82be81e4
 #if defined(__vita__)
@@ -548,6 +555,11 @@ void ProcessCheckpointLevels(AWarCheckpointManager* manager, const FString& pack
     }
     UObject::CollectGarbage(RF_Native, 1);
     FlushRenderingCommands();
+#if defined(__vita__)
+    // (the piece kept back for a load is taken again here, while the free memory lies in large pieces)
+    host::ChopMemory();
+    host::ReportMemory("old checkpoint unloaded");
+#endif
 
     INT checkpointLevel = -1;
     if (!(packageName == persistentName)) {

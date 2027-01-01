@@ -65,10 +65,7 @@ constexpr FLOAT MaxFudgeFactor = 10.f; // 82bb8440
 // 0 for 1 and less
 INT CeilLogTwo(DWORD value)
 {
-    INT result = 0;
-    while (result < 32 && (QWORD(1) << result) < value)
-        result++;
-    return result;
+    return value > 1 ? 32 - __builtin_clz(value - 1) : 0;
 }
 void WaitForRenderThread()
 {
@@ -80,8 +77,9 @@ void WaitForRenderThread()
 #if defined(__vita__)
 thread_local bool GIsStreamingThread; // the game's
 
-// textures give up a level of detail until a piece of that size is free. a smaller texture is made before the larger one goes, so
-// they go a few at a time and what they held leaves the memory before the next few are made
+// the textures that lie in the game's memory give up detail until a piece of that size is free, the largest first. (those in the
+// pool have none of it: they lost their detail for nothing.) a smaller texture is made before the larger one goes, so they go a few
+// at a time and what they held leaves the memory before the next few are made
 void GiveTextureRoom(size_t bytes)
 {
     if (!GIsStreamingThread || !GStreamingManager)
@@ -97,10 +95,20 @@ void GiveTextureRoom(size_t bytes)
             host::GReleaseVideo();
         waiting = 0;
     };
-    for (auto* link = GStreamableTextures; link && host::LargestFreeGamePiece() < bytes + 64 * 1024; link = static_cast<FTextureLinkedListMirror*>(link->Next)) {
+    // (the render thread is done with all it was given, so where the textures lie stands still)
+    WaitForRenderThread();
+    std::vector<UTexture2D*> beside;
+    for (auto* link = GStreamableTextures; link; link = static_cast<FTextureLinkedListMirror*>(link->Next)) {
         UTexture2D* const texture = static_cast<UTexture2D*>(link->Element);
+        if (texture->bIsStreamable && !texture->NeverStream && texture->Resource && static_cast<FTexture2DResource*>(texture->Resource)->IsBesidePool())
+            beside.push_back(texture);
+    }
+    std::sort(beside.begin(), beside.end(), [](UTexture2D* a, UTexture2D* b) { return a->GetSize(a->ResidentMips) > b->GetSize(b->ResidentMips); });
+    constexpr INT Rounds = 3;
+    for (size_t i = 0; i < beside.size() * Rounds && host::LargestFreeGamePiece() < bytes + 64 * 1024; i++) {
+        UTexture2D* const texture = beside[i % beside.size()];
         const INT least = std::max(MinResidentMips, texture->Mips.Num() - texture->MipTailBaseIdx);
-        if (!texture->bIsStreamable || texture->NeverStream || !texture->Resource || texture->PendingMipChangeRequestStatus.Value != 0 || texture->ResidentMips <= least)
+        if (texture->PendingMipChangeRequestStatus.Value != 0 || texture->ResidentMips <= least)
             continue;
         texture->RequestedMips = texture->ResidentMips - 1;
         given += texture->GetSize(texture->ResidentMips) - texture->GetSize(texture->RequestedMips);
@@ -111,7 +119,8 @@ void GiveTextureRoom(size_t bytes)
     }
     if (waiting)
         settle();
-    std::fprintf(stderr, "texture streaming: %d textures gave up a level of detail (%d KB) for a request of %u KB, largest free piece now %u KB\n", count, given / 1024,
+    std::fprintf(stderr, "texture streaming: %d textures of %u in the game's memory gave up a level of detail (%d KB) for a request of %u KB, largest free piece now %u KB\n", count,
+                 static_cast<unsigned>(beside.size()), given / 1024,
                  static_cast<unsigned>(bytes / 1024), LargestPieceKB());
 }
 #endif
@@ -455,18 +464,19 @@ INT FStreamingHandlerTextureStatic::GetWantedMips(UTexture2D* texture, const TAr
             const FStreamingViewInfo& view = views(j);
             for (INT k = 0; k < instances->Num(); k++) {
                 const FStreamableTextureInstance& instance = (*instances)(k);
-                // port: a thing the baked visibility hides from here is not drawn, its textures' detail is not wanted
-                if (IsUnseenByBakedNodes(instance.Center, instance.Radius, view.ViewOrigin))
-                    continue;
                 const FLOAT distanceSquared =
                     SizeSquared(instance.Center - view.ViewOrigin) * (fudgeFactor * fudgeFactor) - instance.Radius * instance.Radius;
+                INT own = texture->Mips.Num();
                 if (distanceSquared > 1.f) {
                     const FLOAT screenSize = instance.Radius / std::sqrt(distanceSquared) * view.ScreenSize * 2.f;
                     const INT pixels = static_cast<INT>(screenSize / (instance.Radius * 2.f) * instance.TexelFactor);
-                    wanted = std::max(wanted, CeilLogTwo(static_cast<DWORD>(pixels)) + 1);
-                } else {
-                    wanted = texture->Mips.Num();
+                    own = CeilLogTwo(static_cast<DWORD>(pixels)) + 1;
                 }
+                // port: a thing the baked visibility hides from here is not drawn, its textures' detail is not wanted. (only one that
+                // would want more than those before it is looked up)
+                if (own <= wanted || IsUnseenByBakedNodes(instance.Center, instance.Radius, view.ViewOrigin))
+                    continue;
+                wanted = own;
                 if (wanted >= maxMips)
                     return wanted;
             }

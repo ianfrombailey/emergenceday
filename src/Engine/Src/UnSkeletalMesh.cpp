@@ -12,6 +12,12 @@
 
 IMPLEMENT_CLASS(UShadowMap1D)
 
+// (these run after FinishDestroy of every object that goes together: nothing draws from them any more)
+FStaticLODModels::~FStaticLODModels() { reinterpret_cast<TIndirectArray<FStaticLODModel>*>(this)->Empty(); }
+FModelElements::~FModelElements() { reinterpret_cast<TIndirectArray<FModelElement>*>(this)->Empty(); }
+FMorphLODModels::~FMorphLODModels() { reinterpret_cast<TArray<FMorphTargetLODModel>*>(this)->Empty(); }
+FKCachedConvexData_Mirror::~FKCachedConvexData_Mirror() { reinterpret_cast<FKCachedConvexData*>(this)->CachedConvexElements.Empty(); }
+
 static FArchive& operator<<(FArchive& ar, FMeshEdge& e) { return ar << e.Vertices[0] << e.Vertices[1] << e.Faces[0] << e.Faces[1]; }
 
 static FArchive& operator<<(FArchive& ar, FJointPos& pos) // 82477840

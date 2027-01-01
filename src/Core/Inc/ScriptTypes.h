@@ -30,4 +30,7 @@ struct FScriptMap {
 
     FScriptMap() = default;
     FScriptMap(ENoInit) : Pairs(NoInit) {}
+    FScriptMap(const FScriptMap&) = delete;
+    FScriptMap& operator=(const FScriptMap&) = delete;
+    ~FScriptMap() { appFree(Hash); }
 };

@@ -94,6 +94,8 @@ void NoteThread(const char* name)
     // heavy ones get a core each: the game alone, as a fight's frame is as long as its tick; the render thread with the gpu
     // thread, which it waits for anyway; the mixer with the second recorder, which draws beside the gpu thread.
     // a movie is made beside the game's core: the one that loops while a level loads took a third of the core that loads it.
+    // the physics and the files' thread go before the game's: on its core each took its time from the tick. they and the workers
+    // keep to the other two.
     // EDAY_NO_PINNING: as before. EDAY_GPU_CORE (1): the gpu thread's core
     static const bool pins = std::getenv("EDAY_NO_PINNING") == nullptr;
     static const int gpuCore = std::getenv("EDAY_GPU_CORE") ? std::atoi(std::getenv("EDAY_GPU_CORE")) : 1;
@@ -102,6 +104,8 @@ void NoteThread(const char* name)
         const char* Name;
         int Mask;
     } places[] = {{"game", SCE_KERNEL_CPU_MASK_USER_0}, {"gpu", gpuMask}, {"render", SCE_KERNEL_CPU_MASK_USER_1}, {"audio out", SCE_KERNEL_CPU_MASK_USER_2},
+                  {"physics", SCE_KERNEL_CPU_MASK_USER_2}, {"files", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2},
+                  {"pool", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}, {"occlusion", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2},
                   {"recorder", SCE_KERNEL_CPU_MASK_USER_2}, {"movie builder", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2},
                   {"movie helper", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}, {"movie reader", SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2}};
     for (const auto& place : places)

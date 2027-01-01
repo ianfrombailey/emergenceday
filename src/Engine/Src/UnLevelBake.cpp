@@ -15,7 +15,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <mutex>
+#include <string>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
 #include <thread>
@@ -67,6 +69,7 @@ struct {
 
     bool Has(DWORD set, DWORD done) const { return Sets[set * Head->SetBytes + done / 8] >> (done % 8) & 1; }
 } GBake;
+constexpr DWORD MostResident = 16 * 1024 * 1024;
 DWORD GBakeSerial = 1; // goes up with every file: what the scene's things remember of the last one is void
 DWORD GMap;
 
@@ -506,14 +509,40 @@ void LetGo()
     GOutside = true;
     LetPagesGo();
     GBake.Head = nullptr;
-    GBake.Bytes.Empty();
     GBakeSerial++;
     GRefused = GNoRecord = GCounts.Met = GCounts.MetKnown = 0;
+}
+// the file's memory is one piece of up to 3 MB. it is taken once, for the largest file of the package, and kept: after hours of play
+// there may be no such piece when a checkpoint has been loaded
+void KeepRoom(DWORD bytes)
+{
+    static bool looked;
+    if (!looked) {
+        looked = true;
+        if (DIR* const folder = opendir("app0:bake")) {
+            while (const dirent* const entry = readdir(folder)) {
+                FLevelBakeHead head = {};
+                std::FILE* const file = std::strncmp(entry->d_name, "bake-", 5) ? nullptr : std::fopen((std::string("app0:bake/") + entry->d_name).c_str(), "rb");
+                if (!file)
+                    continue;
+                if (std::fread(&head, 1, sizeof(head), file) == sizeof(head) && head.Magic == LevelBakeMagic && head.Version == LevelBakeVersion && head.Resident < MostResident)
+                    bytes = std::max(bytes, head.Resident);
+                std::fclose(file);
+            }
+            closedir(folder);
+        }
+    }
+    if (static_cast<DWORD>(GBake.Bytes.Num()) >= bytes)
+        return;
+    GBake.Bytes.Empty();
+    GBake.Bytes.AddZeroed(static_cast<INT>(bytes));
+    std::fprintf(stderr, "level bake: %u KB kept for the files\n", static_cast<unsigned>(bytes / 1024));
 }
 void LoadMap(FScene& scene, DWORD map)
 {
     CENSUS_SCOPE("render/occlusion", "level bake: file read");
     LetGo();
+    KeepRoom(0);
     GMap = map;
     char path[64];
     std::snprintf(path, sizeof(path), "app0:bake/bake-%08x.bin", static_cast<unsigned>(map));
@@ -540,10 +569,10 @@ void LoadMap(FScene& scene, DWORD map)
         return start;
     };
     bool good = std::fread(&head, 1, sizeof(head), file) == sizeof(head) && head.Magic == LevelBakeMagic && head.Version == LevelBakeVersion
-        && head.Resident >= sizeof(head) && head.Resident <= static_cast<DWORD>(size) && head.Resident < 16 * 1024 * 1024 && head.LargestPage < 4 * 1024 * 1024;
+        && head.Resident >= sizeof(head) && head.Resident <= static_cast<DWORD>(size) && head.Resident < MostResident && head.LargestPage < 4 * 1024 * 1024;
     if (good) {
         std::rewind(file);
-        GBake.Bytes.AddZeroed(static_cast<INT>(head.Resident));
+        KeepRoom(head.Resident);
         good = std::fread(&GBake.Bytes(0), 1, head.Resident, file) == head.Resident;
     }
     std::fclose(file);
@@ -563,7 +592,6 @@ void LoadMap(FScene& scene, DWORD map)
     }
     if (!good) {
         std::fprintf(stderr, "level bake: %s IS NOT WHOLE, not used\n", path);
-        GBake.Bytes.Empty();
         return;
     }
     GBake.Head = reinterpret_cast<const FLevelBakeHead*>(&GBake.Bytes(0));

@@ -35,6 +35,12 @@
 #include "UnViewport.h"
 #include "UnWorld.h"
 
+#if defined(__vita__)
+namespace host {
+bool GiveReserve(size_t bytes); // HostVita.h
+}
+#endif
+
 extern UBOOL GUseBackupLoadingMovie;
 extern UBOOL GAreScreenUpdatesEnabled;
 extern FLOAT GGlobalVolumeMultiplier;
@@ -281,7 +287,7 @@ private:
     UBOOL OpenStreamedMovie(const TCHAR* fileName);
     UBOOL OpenPreloadedMovie(const TCHAR* fileName);
     void InitializeVolumes();
-    void CreateTextures();
+    UBOOL CreateTextures();
     void ReleaseTextures();
     UBOOL DrawNextFrame();
     void DrawFrame(const TCHAR* subtitle);
@@ -351,12 +357,23 @@ static void ClearScreen()
 }
 
 // 8221cf48, with 8221cc38 for each plane: bink writes right into the memory of the textures
-void FFullScreenMovieBink::CreateTextures()
+// port: 0 when there is no memory for one, the movie is done without then
+UBOOL FFullScreenMovieBink::CreateTextures()
 {
-    const auto create = [](FTexture2DRHIRef& texture, BINKPLANE& plane, DWORD width, DWORD height) {
-        if (!plane.Allocate)
+    UBOOL bGood = 1;
+    const auto create = [&bGood](FTexture2DRHIRef& texture, BINKPLANE& plane, DWORD width, DWORD height) {
+        if (!plane.Allocate || !bGood)
             return;
-        texture = RHICreateTexture2D(width, height, PF_G8, 1, TexCreate_Linear);
+        texture = RHICreateTexture2D(width, height, PF_G8, 1, TexCreate_Linear | TexCreate_MayFail);
+#if defined(__vita__)
+        if (!texture->Memory && host::GiveReserve(width * height))
+            texture = RHICreateTexture2D(width, height, PF_G8, 1, TexCreate_Linear | TexCreate_MayFail);
+#endif
+        if (!texture->Memory) {
+            texture = nullptr;
+            bGood = 0;
+            return;
+        }
         DWORD stride = 0;
         plane.Buffer = RHILockTexture2D(texture, 0, 1, stride);
         plane.BufferPitch = stride;
@@ -367,6 +384,7 @@ void FFullScreenMovieBink::CreateTextures()
         create(Textures[i].CR, FrameBuffers.Frames[i].cRPlane, FrameBuffers.cRcBBufferWidth, FrameBuffers.cRcBBufferHeight);
         create(Textures[i].CB, FrameBuffers.Frames[i].cBPlane, FrameBuffers.cRcBBufferWidth, FrameBuffers.cRcBBufferHeight);
     }
+    return bGood;
 }
 // 8221d200, with 8221cd58
 void FFullScreenMovieBink::ReleaseTextures()
@@ -502,9 +520,13 @@ UBOOL FFullScreenMovieBink::OpenStream(DWORD mode, const TCHAR* fileName, BYTE* 
     BinkGetRealtime(Bink, &realtime, 0);
     SecondsPerFrame = static_cast<DOUBLE>(realtime.FrameRateDiv) / static_cast<DOUBLE>(realtime.FrameRate);
     BinkGetFrameBuffersInfo(Bink, &FrameBuffers);
-    CreateTextures();
-    BinkRegisterFrameBuffers(Bink, &FrameBuffers);
     bHasTextures = 1;
+    if (!CreateTextures()) {
+        std::fprintf(stderr, "movie: no memory for its pictures, not shown\n");
+        StopCurrentAndPlayNext();
+        return 0;
+    }
+    BinkRegisterFrameBuffers(Bink, &FrameBuffers);
 
     // the speakers of each track, by the number of its bin
     const s32 effects = static_cast<s32>(EffectsVolume), voice = static_cast<s32>(VoiceVolume);
